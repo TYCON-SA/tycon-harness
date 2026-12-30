@@ -120,16 +120,16 @@ const ALL_OPTIONAL_STEPS = MODE_STEPS.filter((s) => !s.core).map((s) => s.id);
 // arreglo sin click de hoy. Sacar un modo de esta lista es apagarla en ese modo.
 const CI_FIX_EN = Object.freeze(['new-feature', 'improvement', 'small-change', 'urgent']);
 const conCiFix = (id, checks) => (CI_FIX_EN.includes(id) ? [...checks, 'ci_fix'] : checks);
-/** Los cuatro de fábrica, en el orden en que se ofrecen. `new-feature` es el de más controles y el predeterminado. */
+/** Los cuatro de fábrica, en el orden en que se ofrecen. `new-feature` es el de más controles y el predeterminado. Ninguno delega. */
 const FACTORY_MODES = deepFreeze([
   factoryMode({
-    id: 'new-feature', name: 'Funcionalidad nueva', purpose: 'Para algo nuevo que va a usar alguien.', isDefault: true, story: 'full', delegate: true,
+    id: 'new-feature', name: 'Funcionalidad nueva', purpose: 'Para algo nuevo que va a usar alguien.', isDefault: true, story: 'full', delegate: false,
     on: ALL_OPTIONAL_STEPS,
     checks: conCiFix('new-feature', ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'final_summary']),
     tuned: { 'plan-review': { level: 'strong', effort: 'high' }, 'adversarial-pass': { level: 'max', effort: 'high' } },
   }),
   factoryMode({
-    id: 'improvement', name: 'Mejora', purpose: 'Para mejorar algo que ya existe y ya se usa.', story: 'short', delegate: true,
+    id: 'improvement', name: 'Mejora', purpose: 'Para mejorar algo que ya existe y ya se usa.', story: 'short', delegate: false,
     on: ['validate-story', 'plan', 'approve-plan', 'reviewers'],
     checks: conCiFix('improvement', ['by_person', 'tests_first', 'mutation', 'final_summary']),
   }),

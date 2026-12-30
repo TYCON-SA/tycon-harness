@@ -118,7 +118,10 @@ aprobarlo solo sale 2 sin escribir nada. Lo aprueba:
 instalador, una migración, la constancia de controles, o `sensible:` en el frontmatter; en duda, delicada. Su plan es
 nivel 2: lo aprueba el dev con su click o su «aprobado», también de noche, y su maqueta lo mismo. La revisión corre
 sobre él, pero sólo ataca y avisa. No hay salida sin el dev: ni la coordinadora, ni la firma de trámite, ni la revisión
-de la propia sesión, aunque el perfil nombre `plan-approval:delicada`.
+de la propia sesión, aunque el perfil nombre `plan-approval:delicada`. La única excepción la escribe la organización:
+con `plan_review.delicate_approval: review` y sin modo de trabajo, lo aprueba su revisión si dio «aprobado».
+`marker.js plan-review` te dice cuál de los dos es tu caso: seguí lo que dice
+(`guides/automatic-reviews.md`, «Dejar lo delicado a la revisión»).
 
 **El cuadro de la firma dice el resultado.** La pregunta de `plan-approval` trae una línea «Revisión automática: …» con
 el resultado de la revisión de ese mismo plan, y si el plan cambió después, que la revisión es de otra versión.
@@ -215,11 +218,12 @@ compara lo construido contra ella.
    corrige la maqueta y se aprueba de nuevo. Palabras como «panel» o «sección» no la contradicen: un panel puede abrirse
    encima. La prueba en vivo lo comprueba (capa 12).
 3. **Mirarla antes de mostrarla**: `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js shots <ruta>`
-   la abre con el navegador sin pantalla del arnés (el Playwright fijado, `scripts/lib/pinned-playwright.js`) a 1440 y a
-   390 px. Guarda una captura de cada ancho al lado de la maqueta (`<clave>-mockup-1440.png`, `<clave>-mockup-390.png`) y
+   la abre sin mostrar una ventana, a 1440 y a 390 px, con el Playwright fijado del arnés
+   (`scripts/lib/pinned-playwright.js`) o, si no está, con el Google Chrome de la máquina
+   (`scripts/lib/machine-chrome.js`, en macOS y en Linux), que no baja nada. Guarda una captura de cada ancho al lado de la maqueta (`<clave>-mockup-1440.png`, `<clave>-mockup-390.png`) y
    un informe (`<clave>-mockup-review.json`). Busca textos que se pisan, una página más ancha que la ventana y palabras
    partidas. Con un hallazgo sale 1: se arregla el modelo y se vuelve a mirar. «Aprobar el plan» no cierra sin el
-   informe de esa misma maqueta y sin hallazgos. Sin el Playwright fijado sale 2 y lo dice: se instala con
+   informe de esa misma maqueta y sin hallazgos. Sin ninguno de los dos sale 2 y lo dice: el fijado se instala con
    `node scripts/lib/pinned-playwright.js install`. Lo nuevo se marca con fondo y borde de zona, y lo explica la
    leyenda de arriba; nada se dibuja encima del contenido.
 4. **Presentarla con el plan, en el chat**: **las dos capturas, mandadas a la conversación de quien aprueba** (no sólo

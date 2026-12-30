@@ -578,7 +578,8 @@ La lista completa está en `guides/owner-signatures.md`.
 
 El portón compara el modo de trabajo de cada pedido con su registro (`scripts/lib/work-mode-gate.js`). El
 registro lo escribe el arnés con el click de la persona al encargar, un archivo por elección en
-`.tycon/work-mode-choices/` del repo del cambio.
+`.tycon/work-mode-choices/` del repo del cambio. En un repo cuyo `.gitignore` ignora esa carpeta, como el público del
+arnés, el registro queda en la máquina: el arnés lo lee de ahí, y el pedido llega a la CI sin modo elegido.
 
 ### Las tres fases
 
@@ -594,8 +595,13 @@ productos. Un repo que no se reconoce va con los productos. El día empieza a la
 Un pedido sin modo elegido no se frena por eso. El portón dice «Sin modo elegido: se le piden los mismos controles que
 siempre», y no perdona nada. Si los registros no se pueden leer, sí frena: no es lo mismo que no tener ninguno.
 
-La fecha la pone un commit con su constancia de cambio de control. Ninguna variable ni opción de la línea de comandos
-cambia la fase.
+La fecha la pone un commit con su constancia de cambio de control. Ninguna variable ni opción de la línea de comandos la
+cambia.
+
+**En la nube de Claude.** Si el perfil del equipo prende ahí los modos (`modes_in_cloud`,
+[work-modes.md](work-modes.md)), el control de antes del commit, que corre en esa nube, ya está en «freno». La CI no
+corre ahí y sigue con la fecha. Hasta que llegue, a una historia que se cierra le pide la evidencia y el registro de
+autoría aunque su modo no los traiga, y el pedido sale en rojo.
 
 ### Qué vale en la CI
 
@@ -613,7 +619,9 @@ Un registro que la base ya tenía no se cambia ni se borra: para cambiar de modo
 ### La línea del pedido y el resumen
 
 «Preparar el pull request» pone primero, en el texto del pedido, los renglones de `work-mode-choice.js pr-line` (la
-hora, en la zona de quien eligió, que queda en el registro; uno sin zona sale en UTC). Si la rama cambió de modo, el
+hora, con el huso de la máquina que eligió: `2026-12-06 18:30 (+05:30)`). El registro guarda sólo ese huso, nunca el
+nombre de la zona, que trae una ciudad; uno sin huso sale en UTC, y uno de antes que la nombra vale y sale con el huso.
+Si la rama cambió de modo, el
 texto nombra también el de antes; lo que se pide lo decide sólo el vigente. La plantilla de cada plataforma le pasa ese texto al portón (`--pr-body`) y publica el resumen
 (`--summary`). Sin el texto, el portón dice «el texto del pedido no llegó al portón: la línea no se comparó», y no frena
 por eso. Cuando la ejecución cambió más de un repo, el mismo paso copia el registro a cada uno con `work-mode-choice.js

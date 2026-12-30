@@ -580,7 +580,9 @@ The full list is in `guides/owner-signatures.md`.
 
 The gate compares each pull request's work mode with its record (`scripts/lib/work-mode-gate.js`). The
 harness writes the record with the person's click when the task is assigned, one file per choice in
-`.tycon/work-mode-choices/` of the change's repo.
+`.tycon/work-mode-choices/` of the change's repo. In a repo whose `.gitignore` ignores that folder, like the harness's
+public one, the record stays on the machine: the harness reads it from there, and the pull request reaches CI with no
+chosen mode.
 
 ### The three phases
 
@@ -597,7 +599,12 @@ A pull request with no chosen mode is not blocked for that. The gate says «Sin 
 controles que siempre» (no chosen mode: the same checks as always), and forgives nothing. If the records cannot be read
 it does block: that is not the same as having none.
 
-The date is set by a commit with its control-change record. No variable or command-line option changes the phase.
+The date is set by a commit with its control-change record. No variable or command-line option changes it.
+
+**In the Claude cloud.** If the team profile turns modes on there (`modes_in_cloud`,
+[work-modes.en.md](work-modes.en.md)), the check before the commit, which runs in that cloud, is already in «freno». CI
+does not run there and still goes by the date. Until that day, it asks a story being closed for the evidence and the
+authorship record even if its mode does not have them, and the pull request comes out red.
 
 ### What counts in CI
 
@@ -615,7 +622,9 @@ A record the base already had is neither changed nor deleted: to change modes, c
 ### The pull request's line and the summary
 
 «Prepare the pull request» puts first, in the pull request's text, the lines from `work-mode-choice.js pr-line` (the
-time, in the time zone of whoever chose, which is kept in the record; one without a zone shows UTC). If the branch
+time, with the UTC offset of the machine that chose: `2026-12-06 18:30 (+05:30)`). The record keeps only that offset, never
+the name of the time zone, which carries a city; one without an offset shows UTC, and an older one that names the zone is
+still valid and shows the offset. If the branch
 changed modes, the text also names the previous one; only the one in force decides what is asked. Each platform's template passes that text to the gate (`--pr-body`) and publishes the summary
 (`--summary`). Without the text, the gate says «el texto del pedido no llegó al portón: la línea no se comparó» (the
 line was not compared), and does not block over it. When the run changed more than one repo, the same step copies the

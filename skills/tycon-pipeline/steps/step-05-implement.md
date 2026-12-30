@@ -245,7 +245,9 @@ no la puede arreglar.
 incompleta.
 
 **La historia.** Sólo cambia las tildes, el `Dev Agent Record`, la `File List` y el `Change Log`, salvo lo que apruebe el
-portón de arriba. Actualiza `Agent Model Used`, `Debug Log References`, `Completion Notes List`, `File List` y `Change Log`.
+portón de arriba. Actualiza `Agent Model Used` (el modelo exacto; en la nube de Claude, donde lo que se sube no lo puede
+nombrar, sólo su nivel: el que da `lib/commit-trailers.js show`), `Debug Log References`, `Completion Notes List`,
+`File List` y `Change Log`.
 
 **Con una maqueta aprobada** (story con pantalla, «Aprobar el plan»): la maqueta fija el contenido y los estados, no la
 forma de presentarlos. La forma sale de la story y de la guía del stack del producto. Donde la maqueta marca una capa

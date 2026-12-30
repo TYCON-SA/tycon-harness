@@ -1,13 +1,17 @@
 'use strict';
 if (require.main === module) try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 /**
- * risk-by-content.js — el riesgo alto por el contenido del cambio, en sombra (@story-10.36, T-905).
+ * risk-by-content.js — qué toca un cambio, leído por otro modelo (@story-10.36, @story-9.32). No decide nada: anota.
  *
- * Hoy el riesgo alto de una ruta lo decide primero la lista de seis palabras (`auth`, `security`, `payment`, `crypto`,
+ * El riesgo alto de una ruta lo decide primero la lista de seis palabras (`auth`, `security`, `payment`, `crypto`,
  * `secret`, `credential`: `RE_RUTA_SENSIBLE` de topics.js, la regla `rutas-sensibles` de risk-paths.js). Este módulo le
- * pide además a un modelo su juicio sobre el diff del cambio y anota los dos, para que el dueño decida con el número si
- * la lista se apaga.
+ * pide además a un modelo que lea el diff y conteste cinco preguntas (risk-judge.workflow.js), y anota los dos, para que
+ * el dueño decida con el número si la lista se apaga.
  *
+ *   leerElCambio({ repo, story, antes })  → lo que toca el cambio entero de un repo, con su renglón, los tokens y los
+ *       dólares: el objeto del archivo que viaja con el trabajo, `.advisors/dod-runtime/<clave>-change-reading.json`.
+ *       Nunca tira por el modelo: si no se pudo leer, `status` es `not-read` y `reason` dice por qué.
+ *   pedirLectura({ repo, story, esperar }) → la misma lectura, en un proceso aparte: vuelve en el acto.
  *   pedirJuicio({ repo, origen, rutas })  → lanza al juez aparte y vuelve en el acto: no demora la decisión. Lo llaman
  *       `computeDelicate` de pipeline-risk.js (origen `historia`: la base contra la punta), el carril corto al abrirse,
  *       `riesgoConLaRama` de adhoc-list.js (origen `carril`: lo preparado de sus archivos), y el freno de guardar con
@@ -17,27 +21,29 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
  *   juzgar({ diff, estado, juez })        → `{ huella, veredicto, causa, motivo }`. Lo guardado por la huella del
  *       contenido se contesta sin llamar al modelo; una falla, un veredicto ilegible, el tope de tiempo o un diff más
  *       grande que el tope cuentan como riesgo alto con su causa aparte, y no se guardan.
- *   riesgoConModo(files, opciones, { modo, juicio }) → la regla de riesgo con el modo: en `sombra`, la de hoy; en
- *       `decide`, sin las seis palabras y con el veredicto del modelo (una falla, alto). Una ruta que la regla pregunta
- *       y no está en el diff que juzgó el modelo la sigue decidiendo la lista de seis palabras.
+ *   riesgoConElModo(files, opciones)      → la regla de riesgo de hoy, `riesgoDeArchivos`, para sus dos llamadores.
  *   report({ estado, dias })             → las cuatro cuentas (los dos, sólo la lista, sólo el modelo, ninguno), las
  *       fallas aparte y hasta diez huellas de cada desacuerdo con sus rutas.
  *
- * El registro guarda la huella, las rutas y los veredictos; nunca el texto del diff, y lo guardado por la huella es el
- * veredicto solo, sin el motivo del modelo (podría citar el diff). El registro se aparta pasados 2 MB y el informe lee el
- * actual y el anterior. Lo que no se puede anotar va al registro de fallas del arnés. Al juez le llega sólo el diff que da
- * git, entre marcas de dato (risk-judge.workflow.js): ningún argumento, historia ni mensaje del agente.
+ * El registro guarda la huella, las rutas, los veredictos y qué contestó cada pregunta; nunca el texto del diff, y lo
+ * guardado por la huella va sin el motivo ni los renglones del modelo (citan el diff). El registro se aparta pasados 2 MB
+ * y el informe lee el actual y el anterior. Lo que no se puede anotar va al registro de fallas del arnés. Al juez le llega
+ * sólo el diff que da git, entre marcas de dato: ningún argumento, historia ni mensaje del agente.
  *
  * Desde la línea de comandos:
+ *   node risk-by-content.js read [--repo <carpeta>] [--story <historia>] [--write] [--json]
+ *       lee el cambio de la rama, con lo que no se guardó; con `--write` deja el archivo que viaja con el trabajo. No
+ *       pregunta nada. Sale 0 aunque no se haya podido leer (lo dice el archivo) y 2 si no hay qué leer: sin repo o mal
+ *       escrito. Un cambio ya leído no se lee otra vez, y un trabajo tiene un tope de lecturas (`TOPE_DE_LECTURAS`).
  *   node risk-by-content.js report [--json] [--days N]
  *   node risk-by-content.js judge --args-file <archivo>   (el proceso aparte que lanza `pedirJuicio`)
  *
- * Se apaga con el interruptor `switches.risk_shadow: off`, en el perfil del equipo o en el archivo de la máquina (de
- * fábrica, encendida): apagada, la sombra no pide juicios ni anota nada. El interruptor no vale en `decide`: ahí el juicio
- * es la decisión. Ninguna variable de entorno la apaga ni le cambia el juez. Fuera de una sesión de Claude Code o de
- * Codex, bajo `node --test`, en la CI o con la casa o el repo en la carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba pone en su propio
- * proceso con `ponerJuezDePrueba(<módulo que exporta async (diff) => ({ veredicto, motivo })>)`. Sus juicios quedan
- * marcados como de prueba y el informe no los cuenta.
+ * La sombra se apaga con el interruptor `switches.risk_shadow: off`, en el perfil del equipo o en el archivo de la máquina
+ * (de fábrica, encendida): apagada, no pide juicios ni anota nada. `read` es un pedido y no lo mira. Ninguna variable de
+ * entorno la apaga ni le cambia el juez. Fuera de una sesión de Claude Code o de Codex, bajo `node --test`, en la CI o con
+ * la casa o el repo en la carpeta temporal no se lanza al modelo de verdad: sólo con el juez de las pruebas, que la prueba
+ * pone en su propio proceso con `ponerJuezDePrueba(<módulo que exporta async (diff) => ({ veredicto, motivo })>)`. Sus
+ * juicios quedan marcados como de prueba y el informe no los cuenta.
  */
 
 const fs = require('fs');
@@ -46,16 +52,16 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 
-// `sombra`: la decisión es de la lista y el modelo sólo se anota. `decide`: el modelo reemplaza a la lista. Pasar a
-// `decide` es un pedido de una línea, con la firma del dueño, después de la sombra.
-const MODO = 'sombra';
-const MODOS = Object.freeze(['sombra', 'decide']);
 const VEREDICTOS = Object.freeze(['alto', 'normal']);
 // el modelo del juez: una sola llamada corta por cambio
 const MODELO = 'sonnet';
-// el diff viaja al corredor en una variable de ambiente: Windows topa cada una en 32.767 caracteres y Linux en 128 KB.
-// Más grande que esto, sin juzgar (lo que deja lugar para el resto del pedido)
-const TOPE_DEL_DIFF = process.platform === 'win32' ? 28 * 1024 : 100 * 1024;
+// más grande que esto, sin leer: es lo más largo que se midió. Un corredor que no lee el pedido de la entrada estándar
+// topa antes en Windows, y lo dice él
+const TOPE_DEL_DIFF = 100 * 1024;
+// las lecturas de un mismo trabajo: pasado el tope no se lee más, y se dice
+const TOPE_DE_LECTURAS = 6;
+// hasta dónde se copia el renglón que hizo contestar así
+const TOPE_DEL_RENGLON = 300;
 // el juez es una sola llamada; el tope sólo corta un corredor colgado
 const ESPERA_DEL_JUEZ_MS = 5 * 60 * 1000;
 // los desacuerdos que muestra el informe, de cada lado
@@ -91,10 +97,17 @@ function loQueDiceLaLista(rutas) {
 
 const archivoGuardado = (estado, huella) => path.join(carpetaDe(estado), 'por-huella', `${huella}.json`);
 
+/** La huella de las preguntas: la del guion que las trae. Lo que se contestó con otras no vale. */
+let preguntas = null;
+function huellaDeLasPreguntas() {
+  if (!preguntas) preguntas = crypto.createHash('sha256').update(fs.readFileSync(GUION_DEL_JUEZ, 'utf8').replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+  return preguntas;
+}
+
 function leerGuardado(estado, huella) {
   try {
     const g = JSON.parse(fs.readFileSync(archivoGuardado(estado, huella), 'utf8'));
-    return g && VEREDICTOS.includes(g.veredicto) ? g : null;
+    return g && VEREDICTOS.includes(g.veredicto) && g.preguntas === huellaDeLasPreguntas() ? g : null;
   } catch (_) { return null; }
 }
 
@@ -105,13 +118,17 @@ function escribirDeUnaVez(archivo, texto) {
   fs.renameSync(tmp, archivo);
 }
 
+/** Qué contestó cada pregunta, sin el archivo ni el renglón (`{ money: 'no', … }`), o null si el juez no las trae. */
+const soloLasRespuestas = (respuestas) => (respuestas ? Object.fromEntries(Object.entries(respuestas).map(([k, v]) => [k, v.answer])) : null);
+
 /**
- * Sólo un veredicto del modelo se guarda: una falla vuelve a pedir el juicio la próxima vez. Se guarda el veredicto
- * solo, sin el motivo: el motivo lo escribe el modelo y podría citar el diff, que nunca queda en disco.
+ * Sólo un veredicto del modelo se guarda: una falla vuelve a pedir el juicio la próxima vez. Se guarda sin el motivo ni
+ * los renglones: los escribe el modelo y citan el diff, que nunca queda en disco.
  */
 function guardar(estado, huella, r) {
   if (!r || !VEREDICTOS.includes(r.veredicto)) return;
-  try { escribirDeUnaVez(archivoGuardado(estado, huella), `${JSON.stringify({ veredicto: r.veredicto })}\n`); } catch (_) { /* sin guardar: la próxima vez se vuelve a pedir */ }
+  const dato = { veredicto: r.veredicto, respuestas: soloLasRespuestas(r.respuestas), preguntas: huellaDeLasPreguntas() };
+  try { escribirDeUnaVez(archivoGuardado(estado, huella), `${JSON.stringify(dato)}\n`); } catch (_) { /* sin guardar: la próxima vez se vuelve a pedir */ }
 }
 
 // ── el juicio ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -133,7 +150,7 @@ async function juzgar({ diff, estado, juez, tope = TOPE_DEL_DIFF, espera = ESPER
     return { huella, veredicto: 'alto', causa: 'grande', motivo: `sin juzgar: grande (más de ${tope} bytes)`, guardado: false };
   }
   const ya = estado ? leerGuardado(estado, huella) : null;
-  if (ya) return { huella, veredicto: ya.veredicto, causa: null, motivo: 'guardado por la huella', guardado: true };
+  if (ya) return { huella, veredicto: ya.veredicto, respuestas: ya.respuestas || null, causa: null, motivo: 'guardado por la huella', guardado: true };
   let r;
   try { r = await conTope(Promise.resolve().then(() => juez(normal)), espera); } catch (e) {
     return { huella, veredicto: 'alto', causa: 'falla', motivo: `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`, guardado: false };
@@ -143,12 +160,22 @@ async function juzgar({ diff, estado, juez, tope = TOPE_DEL_DIFF, espera = ESPER
     return { huella, veredicto: 'alto', causa: 'falla', motivo: `alto por falla: ${por}`, guardado: false };
   }
   if (estado) guardar(estado, huella, r);
-  return { huella, veredicto: r.veredicto, causa: null, motivo: String(r.motivo || '').slice(0, 500), guardado: false };
+  return { huella, veredicto: r.veredicto, respuestas: soloLasRespuestas(r.respuestas), causa: null, motivo: String(r.motivo || '').slice(0, 500), guardado: false };
+}
+
+/** Lo que gastó una corrida del corredor: `{ tokens, usd }`, cada uno null si el corredor no lo dice. */
+function gastoDe(corredor) {
+  const agentes = Object.values((corredor && corredor.tokens && corredor.tokens.por_agente) || {});
+  const conDolares = agentes.filter((x) => Number.isFinite(x.usd));
+  return { tokens: corredor && corredor.tokens && Number.isFinite(corredor.tokens.total) ? corredor.tokens.total : null,
+    usd: conDolares.length ? conDolares.reduce((s, x) => s + x.usd, 0) : null };
 }
 
 /**
  * El juez de verdad: workflow-lite.js corre risk-judge.workflow.js con la lista de corredores de la organización, como el
- * juez del cambio al plan (plan-review.js `juezPorElCorredor`). `{ veredicto, motivo }` o `{ sinModelo }`. Nunca tira.
+ * juez del cambio al plan (plan-review.js `juezPorElCorredor`). `{ veredicto, respuestas, motivo, tokens, usd }`, o
+ * `{ sinModelo, por, tokens, usd }`: el motivo para una persona y su clase (`timeout`, `no-runner`, `no-answer` o
+ * `bad-answer`). Nunca tira.
  */
 function juezPorElCorredor({ carpeta, repo = null, modelo = MODELO, espera = ESPERA_DEL_JUEZ_MS } = {}) {
   return async (diff) => {
@@ -165,32 +192,40 @@ function juezPorElCorredor({ carpeta, repo = null, modelo = MODELO, espera = ESP
         let res;
         try { res = JSON.parse(fs.readFileSync(out, 'utf8')); } catch (_) {
           const causa = String((r.error && r.error.message) || r.stderr || '').trim().split('\n').filter(Boolean).pop();
-          return { sinModelo: `el corredor no dejó su respuesta${causa ? ` (${causa.slice(0, 200)})` : ''}` };
+          return { sinModelo: `el corredor no dejó su respuesta${causa ? ` (${causa.slice(0, 200)})` : ''}`, por: r.error && r.error.code === 'ETIMEDOUT' ? 'timeout' : 'no-answer' };
         }
-        if (res && res.corredor && res.corredor.de_prueba) return { sinModelo: 'contestó el corredor de prueba (TYCON_WFLITE_AGENT_CMD), que no es un modelo' };
-        if (!res || res.pedido !== pedido) return { sinModelo: 'la respuesta no es la de este pedido' };
-        if (!res.juzgado) return { sinModelo: res.motivo || 'el modelo no juzgó' };
-        return { veredicto: res.veredicto, motivo: res.motivo };
+        const c = (res && res.corredor) || {};
+        if (c.de_prueba) return { sinModelo: 'contestó el corredor de prueba (TYCON_WFLITE_AGENT_CMD), que no es un modelo', por: 'no-runner' };
+        const gasto = gastoDe(c);
+        if (!res || res.pedido !== pedido) return { sinModelo: 'la respuesta no es la de este pedido', por: 'bad-answer', ...gasto };
+        if (!res.juzgado) {
+          // ninguno de la lista se pudo lanzar: no hay lector en esta máquina, que no es lo mismo que uno que no contestó
+          const lanzo = (c.lista || []).some((n) => !/no se pudo lanzar/.test(((c.caidos || {})[n] || {}).causa || ''));
+          const ultimo = (c.muertos || []).map((m) => m.causa).filter(Boolean).pop();
+          return { sinModelo: `${res.motivo || 'el modelo no juzgó'}${ultimo ? ` (${String(ultimo).slice(0, 200)})` : ''}`,
+            por: !lanzo ? 'no-runner' : res.ilegible || /sin las claves pedidas/.test(ultimo || '') ? 'bad-answer' : 'no-answer', ...gasto };
+        }
+        return { veredicto: res.veredicto, respuestas: res.respuestas || null, motivo: res.motivo, ...gasto };
       } finally {
-        for (const f of [argsFile, out]) { try { fs.rmSync(f, { force: true }); } catch (_) { /* ya no estaba */ } }
+        for (const f of [argsFile, out, out.replace(/\.json$/, '.uso.json')]) { try { fs.rmSync(f, { force: true }); } catch (_) { /* ya no estaba */ } }
       }
     } catch (e) {
-      return { sinModelo: `no pude lanzar al juez (${String((e && e.message) || e).split('\n')[0]})` };
+      return { sinModelo: `no pude lanzar al juez (${String((e && e.message) || e).split('\n')[0]})`, por: 'no-runner' };
     }
   };
 }
 
 /**
  * Borra de la carpeta del juez los pedidos y las respuestas más viejos que la espera del juez y un minuto: los de un
- * juicio cuyo proceso murió antes de borrarlos (judge-now cortado por su tope). El pedido lleva el diff, que no queda en
- * disco. Devuelve cuántos borró. Nunca tira.
+ * juicio cuyo proceso murió antes de borrarlos. El pedido lleva el diff, que no queda en disco. Devuelve cuántos borró.
+ * Nunca tira.
  */
 function barrerJuez(carpeta, espera = ESPERA_DEL_JUEZ_MS, ahora = Date.now()) {
   let borrados = 0;
   let nombres = [];
   try { nombres = fs.readdirSync(carpeta); } catch (_) { return 0; }
   for (const n of nombres) {
-    if (!/\.(args|resultado)\.json$/.test(n)) continue;
+    if (!/\.(args|resultado|resultado\.uso)\.json$/.test(n)) continue;
     const f = path.join(carpeta, n);
     try {
       if (ahora - fs.statSync(f).mtimeMs <= espera + 60 * 1000) continue;
@@ -232,9 +267,9 @@ function gitDe(repo, args, { vale = [0], tope = 30000 } = {}) {
   return { out: r.raw };
 }
 
-/** La base de la historia: donde la punta se separó de main (la remota primero). null si no hay. */
+/** La base de la historia: donde la punta se separó de la principal (la que dice el remoto primero). null si no hay. */
 function baseDeLaHistoria(repo) {
-  for (const rama of ['origin/main', 'main', 'origin/master', 'master']) {
+  for (const rama of ['origin/HEAD', 'origin/main', 'main', 'origin/master', 'master']) {
     const b = gitDe(repo, ['merge-base', 'HEAD', rama]).out;
     if (b && b.trim()) return b.trim();
   }
@@ -362,6 +397,10 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
   return enElOrdenDeGit(diff.out, rutasDelDiff, nuevosLeidos);
 }
 
+// un diff, partido por archivo. Sólo después de un `\n`: con la bandera `m`, `^` toma también un `\r` suelto de adentro de un
+// archivo, y su contenido pasaría por otro archivo
+const bloquesDelDiff = (diff) => String(diff || '').split(/(?<=\n)(?=diff --git )/).filter(Boolean);
+
 /**
  * Lo editado y los archivos nuevos en un solo diff, archivo por archivo en el orden de las rutas de git (por bytes),
  * como lo da `git diff` después del commit: el mismo cambio tiene el mismo diff y la misma huella gane el commit o el
@@ -369,7 +408,7 @@ function diffDeGit({ repo, origen, rutas = [], desde = null }) {
  * coinciden, los nuevos van al final.
  */
 function enElOrdenDeGit(editado, rutas, nuevos) {
-  const bloques = String(editado || '').split(/^(?=diff --git )/m).filter(Boolean);
+  const bloques = bloquesDelDiff(editado);
   if (bloques.length !== rutas.length) {
     return { diff: editado + nuevos.map((n) => n.diff).join(''), rutas: sinRepetir([...rutas, ...nuevos.map((n) => n.ruta)]) };
   }
@@ -751,9 +790,9 @@ function tomarCandado(estado, huella, espera) {
   };
 }
 
-const renglon = (p, { huella, rutas, veredicto, causa, guardado = false }) => ({
+const renglon = (p, { huella, rutas, veredicto, respuestas = null, causa, guardado = false }) => ({
   ts: new Date().toISOString(), origen: p.origen, repo: path.basename(p.repo), huella, rutas,
-  lista: loQueDiceLaLista(rutas), modelo: veredicto, causa, guardado, juez: p.juezModulo ? 'prueba' : 'modelo',
+  lista: loQueDiceLaLista(rutas), modelo: veredicto, ...(respuestas ? { respuestas } : {}), causa, guardado, juez: p.juezModulo ? 'prueba' : 'modelo',
 });
 
 /**
@@ -778,7 +817,7 @@ async function juicioDelPedido(p) {
     const juez = p.juezModulo ? require(p.juezModulo) : juezPorElCorredor({ carpeta: path.join(carpetaDe(p.estado), 'juez'), repo: p.repo });
     // el juicio de un juez de prueba no se guarda por huella: lo guardado lo da por bueno el modelo de verdad
     const j = await juzgar({ diff: g.diff, estado: p.juezModulo ? null : p.estado, juez });
-    const e = renglon(p, { huella: j.huella, rutas: g.rutas, veredicto: j.veredicto, causa: j.causa, guardado: j.guardado });
+    const e = renglon(p, { huella: j.huella, rutas: g.rutas, veredicto: j.veredicto, respuestas: j.respuestas, causa: j.causa, guardado: j.guardado });
     // lo guardado que ya se anotó hoy no suma otro renglón igual: sólo toca su marca, que el informe lee como la hora
     if (j.guardado && anotadoHoy(p.estado, p.origen, j.huella)) {
       tocarMarca(p.estado, p.origen, j.huella);
@@ -806,142 +845,201 @@ async function trabajar(argsFile) {
   }
 }
 
-// ── el modo ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/**
- * Las rutas de `files` que no están en el diff que juzgó el modelo. `juicio.diffs` (`[{ repo, rutas }]`, uno por repo
- * juzgado) o, en uno solo, `juicio.repo` y `juicio.rutas`. Una ruta absoluta se compara con las de su repo; una relativa,
- * con las de cualquiera. Si de algún repo no se sabe qué juzgó el modelo, ninguna está: todas las decide la lista.
- */
-function fueraDelDiff(files, juicio) {
-  const diffs = Array.isArray(juicio.diffs) ? juicio.diffs : [{ repo: juicio.repo, rutas: juicio.rutas }];
-  if (!diffs.length || diffs.some((d) => !d || !Array.isArray(d.rutas))) return [...files];
-  const { slashPath } = require('./path-resolver.js');
-  const limpia = (x) => slashPath(String(x)).replace(/^\.\//, '');
-  return files.filter((f) => {
-    const o = f && typeof f === 'object' ? f : { rel: String(f), abs: path.isAbsolute(String(f)) ? String(f) : null };
-    if (o.abs) return !diffs.some((d) => d.repo && relativas(d.repo, [o.abs]).some((rel) => d.rutas.includes(rel)));
-    return !diffs.some((d) => d.rutas.map(limpia).includes(limpia(o.rel)));
-  });
+/** La regla de riesgo de hoy, para `computeDelicate` y el carril corto: lo que contesta el modelo no la cambia. */
+function riesgoConElModo(files, opciones = {}) {
+  return require('./risk-paths.js').riesgoDeArchivos(files, opciones);
 }
 
-/**
- * La regla de riesgo con el modo. `sombra`: `riesgoDeArchivos` tal cual. `decide`: `riesgoDeArchivos` sin las seis
- * palabras (`rutasSensibles: false`) y, si ninguna otra regla marca, el veredicto del modelo (`juicio`, de `juzgar`):
- * `alto` o una falla cuentan como riesgo alto. Una ruta que la regla pregunta y el modelo no vio (no está en el diff que
- * juzgó: `fueraDelDiff`) la sigue decidiendo la regla entera, con las seis palabras: el modelo no puede decir normal de
- * lo que no vio. `riesgoDeArchivos` de hoy no tiene la opción `rutasSensibles`: llega con el pedido del día del sí, junto
- * con el cambio de `MODO`. Hasta entonces `decide` sigue marcando por las seis palabras, y las pruebas le pasan en
- * `regla` la de ese pedido.
- */
-function riesgoConModo(files, opciones = {}, { modo = MODO, juicio = null, regla = null } = {}) {
-  const riesgoDeArchivos = regla || require('./risk-paths.js').riesgoDeArchivos;
-  // sin juicio (nada que juzgar: un cambio vacío, o el modelo no se llama acá) decide la regla de hoy
-  if (modo !== 'decide' || !juicio) return riesgoDeArchivos(files, opciones);
-  const r = riesgoDeArchivos(files, { ...opciones, rutasSensibles: false });
-  if (r.value) return r;
-  if (juicio.causa || juicio.veredicto !== 'normal') {
-    const por = juicio.causa ? (juicio.motivo || `alto por ${juicio.causa}`) : `el modelo dice alto: ${juicio.motivo || ''}`.trim();
-    return { value: true, rule: 'contenido', file: null, reason: `contenido: ${por}` };
-  }
-  const fuera = fueraDelDiff(files || [], juicio);
-  if (fuera.length) {
-    const l = riesgoDeArchivos(fuera, opciones);
-    if (l.value) return l;
-  }
-  return r;
+// ── la lectura que viaja con el trabajo ───────────────────────────────────────────────────────────────────────────────
+
+/** La clase de un archivo por su ruta o su terminación: `database`, `dependencies`, `production`, `harness-controls` o null. */
+function claseDe(repo, ruta) {
+  const { esManifiesto, riesgoDeArchivos } = require('./risk-paths.js');
+  if (/\.sql$|(^|\/)drizzle\//i.test(ruta)) return 'database';
+  if (esManifiesto(ruta)) return 'dependencies';
+  const { rule } = riesgoDeArchivos([ruta], { repo, superficie: () => null });
+  return { produccion: 'production', 'porton-instalador-migracion': 'harness-controls', controles: 'harness-controls' }[rule] || null;
 }
 
-// las fallas ya esperadas en este proceso: computeDelicate se calcula varias veces por corrida, y una falla (que no se
-// guarda por huella) no se vuelve a esperar entera en cada cálculo. Un veredicto no va acá: lo guarda la huella del
-// contenido, y lo preparado puede cambiar entre dos cálculos
-const fallasDelProceso = new Map();
+// lo que no es texto y se puede saltear: una imagen, una letra, un sonido, un video. Cualquier otra cosa que git no
+// muestre como texto (una planilla, un .csv guardado en UTF-16) puede traer un precio o un dato: queda sin leer
+const SE_SALTEA = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|woff2?|ttf|otf|eot|mp3|wav|ogg|mp4|webm|mov)$/i;
 
-/**
- * El juicio de un cambio esperado en el acto, para el modo `decide`: `{ veredicto, causa, motivo, repo, rutas }` (`rutas`:
- * las del diff que juzgó el modelo, relativas a `repo`; null si no se saben), o null si no hay
- * nada que juzgar (el cambio está vacío, o las rutas nombradas no son del repo) o el modelo no se llama acá (`seLanza`
- * dice que no: bajo pruebas, en la CI, con la casa o el repo en la temporal y, lo más común, fuera de una sesión de
- * Claude Code): entonces decide la regla de hoy, sin renglón en el registro, porque no es una falla del juez. Lo corre un proceso aparte con el juez de verdad; `juezModulo`
- * sólo lo pasan las pruebas. Si otro proceso juzga el mismo cambio, espera su respuesta guardada. Nunca tira: lo que
- * falla es `alto` por falla.
- */
-function juicioAhora({ repo, origen, rutas = [], estado = null, juezModulo = null }) {
-  const falla = (motivo) => ({ veredicto: 'alto', causa: 'falla', motivo: `alto por falla: ${motivo}` });
-  try {
-    if (!repo || !fs.existsSync(repo)) return null;
-    if (!juezModulo && !seLanza(repo, process.env, { conJuezDePrueba: false }).si) return null;
-    const rels = relativas(repo, rutas);
-    if (Array.isArray(rutas) && rutas.length && !rels.length) return null;
-    const clave = JSON.stringify([real(repo), origen, rels]);
-    if (fallasDelProceso.has(clave)) return fallasDelProceso.get(clave);
-    const dest = estado || estadoPorDefecto();
-    const argsFile = path.join(carpetaDe(dest), 'pedidos', `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.json`);
-    escribirDeUnaVez(argsFile, `${JSON.stringify({ repo: real(repo), origen, rutas: rels, estado: dest, juezModulo })}\n`);
-    const r = spawnSync(process.execPath, [__filename, 'judge-now', '--args-file', argsFile], { encoding: 'utf8', timeout: ESPERA_DEL_JUEZ_MS + 30 * 1000, windowsHide: true, cwd: os.tmpdir() });
-    let j;
-    try { j = JSON.parse(String(r.stdout || '').trim().split('\n').pop()); } catch (_) { j = null; }
-    const out = !j ? falla('el juez no dejó su respuesta') : j.sinCambio ? null
-      : VEREDICTOS.includes(j.veredicto) ? { veredicto: j.veredicto, causa: j.causa || null, motivo: j.motivo || '', repo: real(repo), rutas: Array.isArray(j.rutas) ? j.rutas : null }
-        : falla('respuesta ilegible');
-    if (out && out.causa) fallasDelProceso.set(clave, out);
-    return out;
-  } catch (e) {
-    return falla(String((e && e.message) || e).split('\n')[0]);
-  }
+/** Los archivos de un diff: `[{ ruta, texto, binario }]`. */
+function archivosDelDiff(diff) {
+  return bloquesDelDiff(diff).map((texto) => ({ texto,
+    ruta: (rutasDe(texto.split('\n', 1)[0]) || [''])[0], binario: /\n(?:Binary files .* differ|GIT binary patch)\n/.test(`${texto}\n`) }));
 }
 
+// lo que se copia del cambio va a un archivo que se guarda en git, y el cambio trae también lo que nadie guardó todavía (un
+// .env olvidado): una clave sale tapada
+const sinClaves = (texto) => require('./smoke-secrets.js').redact(String(texto || '')).text;
+
 /**
- * `judge-now`: el juicio del pedido (`{ veredicto, causa, motivo }` o `{ sinCambio }`); si otro proceso juzga el mismo
- * cambio, espera lo que guarde. Nunca tira: lo que falla en el camino (un pedido ilegible, el disco) queda anotado como
- * `alto` por falla, con su motivo, igual que en el proceso aparte.
+ * El renglón que nombró el modelo, como está en el cambio: `{ file, line }`, con su `+` o su `-`, las claves tapadas y
+ * hasta `TOPE_DEL_RENGLON` letras. Se busca primero en el archivo que nombró, y entre los que cambian antes que en los de
+ * contexto. Uno que no está en el cambio queda vacío: nadie tiene que creerle.
  */
-async function juzgarAhora(argsFile) {
-  let p = null;
-  try {
-    p = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
-    const hasta = Date.now() + ESPERA_DEL_JUEZ_MS;
-    for (;;) {
-      const r = await juicioDelPedido(p);
-      if (r.sinCambio) return r;
-      // las rutas del diff juzgado: en `decide`, lo que la regla pregunta y no está acá lo decide la lista
-      if (!r.enCurso) return { veredicto: r.modelo, causa: r.causa || null, motivo: r.motivo || '', rutas: r.rutas || null };
-      const g = leerGuardado(p.estado, r.enCurso);
-      if (g) return { veredicto: g.veredicto, causa: null, motivo: 'guardado por la huella', rutas: r.rutas || null };
-      if (Date.now() > hasta) return { veredicto: 'alto', causa: 'falla', motivo: 'alto por falla: otro proceso juzga el mismo cambio y no contestó' };
-      await new Promise((ok) => setTimeout(ok, 1000));
+function renglonDelCambio(archivos, file, line) {
+  const pelado = (l) => l.replace(/^[+\- ]/, '').trim();
+  const dicho = String(line || '').split('\n').find((l) => l.trim()) || '';
+  for (const a of [...archivos.filter((x) => x.ruta === file), ...archivos.filter((x) => x.ruta !== file)]) {
+    const cuerpo = a.texto.split('\n');
+    const iguales = cuerpo.slice(cuerpo.findIndex((l) => l.startsWith('@@')) + 1)
+      .filter((l) => pelado(l) && (l === dicho || pelado(l) === dicho.trim() || pelado(l) === pelado(dicho)));
+    const l = iguales.find((x) => x === dicho) || iguales.find((x) => /^[+-]/.test(x)) || iguales[0];
+    if (l) return { file: a.ruta, line: sinClaves(l.trimEnd()).slice(0, TOPE_DEL_RENGLON) };
+  }
+  return { file: archivos.some((x) => x.ruta === file) ? file : '', line: '' };
+}
+
+/** La clave con que se nombra la evidencia de un trabajo, y el número de su historia: sin historia, la rama. */
+function claveDelTrabajo(repo, story) {
+  if (story) {
+    const K = require('./evidence-key.js');
+    try { const k = K.evidenceKey(story); return { clave: k.key, id: k.id }; } catch (_) {
+      const id = K.storyIdFrom('', story);
+      return { clave: id, id };
     }
-  } catch (e) {
-    const f = anotarFalla(p, `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`);
-    return { veredicto: 'alto', causa: 'falla', motivo: f.motivo };
-  } finally { try { fs.rmSync(argsFile, { force: true }); } catch (_) { /* ya no estaba */ } }
+  }
+  const rama = String(gitDe(repo, ['branch', '--show-current']).out || '').trim();
+  return { clave: rama.replace(/[^A-Za-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '') || 'no-branch', id: null };
+}
+
+const archivoDeLaLectura = (repo, clave) => path.join(repo, '.advisors', 'dod-runtime', `${clave}-change-reading.json`);
+
+/**
+ * Lo que toca el cambio entero de un repo: la rama contra donde salió de la principal, con lo que no se guardó y los
+ * archivos nuevos. Se lee todo lo que es texto, también un documento o una lista de precios; una imagen se cuenta en
+ * `skipped`, y con otra cosa que no es texto el cambio queda sin leer. No entran la evidencia, la memoria ni la propia historia (`story`): no son del producto.
+ *
+ * Devuelve `{ version, story, at, change: { base, tree, fingerprint, skipped }, status, reason, answers, why,
+ * file_classes, questions, readings, tokens, usd }`. `status`: `read`; `nothing-to-read` (sólo imágenes); o `not-read`,
+ * con `reason`: `size`, `not-text`, `limit`, `timeout`, `no-answer`, `bad-answer`, `no-runner`, `no-diff` o `no-change`.
+ * `tree` es el árbol del código sin los archivos que cuentan el cambio. `readings`, `tokens` y `usd` suman todas las lecturas del trabajo.
+ *
+ * `antes` es la lectura anterior de ese trabajo: con el mismo cambio y las mismas preguntas, vale y no se lee otra vez.
+ * El resultado es `{ lectura, detalle, rutas, nueva }`: `detalle` dice por qué no se leyó, para una persona, y no va al
+ * archivo; `nueva`, si esta vez se leyó o se quiso leer.
+ */
+async function leerElCambio({ repo, story = null, antes = null, juez, tope = TOPE_DEL_DIFF, espera = ESPERA_DEL_JUEZ_MS }) {
+  const previa = antes && antes.version === 1 ? antes : {};
+  const base = baseDeLaHistoria(repo);
+  let tree = null;
+  try { tree = require('./after-main.js').arbolDelCambio(repo); } catch (_) { /* un repo sin commits: sin árbol que nombrar */ }
+  const out = { version: 1, story: claveDelTrabajo(repo, story).id, at: new Date().toISOString(),
+    change: { base, tree, fingerprint: null, skipped: 0 }, status: 'not-read', reason: null, answers: null, why: null, file_classes: [],
+    questions: huellaDeLasPreguntas(), readings: previa.readings || 0, tokens: previa.tokens ?? null, usd: previa.usd ?? null };
+  let rutas = [];
+  const fin = (mas, detalle, nueva = false) => ({ lectura: { ...out, ...mas }, detalle, rutas, nueva });
+  const sin = (reason, detalle) => fin({ reason }, detalle, true);
+  const g = base ? diffDeGit({ repo, origen: 'guardado', desde: base }) : { causa: 'falla', motivo: 'sin base contra la rama principal' };
+  if (g.causa) return sin(g.causa === 'grande' ? 'size' : 'no-diff', g.motivo);
+
+  const { esPapeleo } = require('./adhoc-list.js');
+  const dePapel = new Set(story ? relativas(repo, [path.resolve(story), path.resolve(story).replace(/\.md$/i, '.intent.md')]) : []);
+  const archivos = archivosDelDiff(g.diff).filter((a) => !esPapeleo(a.ruta) && !dePapel.has(a.ruta));
+  rutas = archivos.map((a) => a.ruta);
+  const leibles = archivos.filter((a) => !a.binario);
+  const texto = leibles.map((a) => a.texto).join('');
+  out.change.fingerprint = huellaDe(texto);
+  out.change.skipped = archivos.length - leibles.length;
+  out.file_classes = archivos.map((a) => ({ class: claseDe(repo, a.ruta), file: a.ruta })).filter((x) => x.class);
+  // sin ningún archivo no se sabe si no hubo trabajo o si está en otro lado: no es lo mismo que un cambio de sólo imágenes
+  if (!archivos.length) return sin('no-change', 'no hay ningún cambio contra la rama principal');
+  const raro = archivos.find((a) => a.binario && !SE_SALTEA.test(a.ruta));
+  if (raro) return sin('not-text', `git no muestra ${raro.ruta} como texto`);
+  if (!leibles.length) return fin({ status: 'nothing-to-read' }, 'el cambio no trae texto');
+  if (previa.status === 'read' && previa.answers && previa.questions === out.questions && (previa.change || {}).fingerprint === out.change.fingerprint) {
+    return fin({ status: 'read', answers: previa.answers, why: previa.why }, 'el mismo cambio, ya leído');
+  }
+  const normal = normalizarDiff(texto);
+  if (Buffer.byteLength(normal, 'utf8') > tope) return sin('size', `más de ${tope} bytes`);
+  if (out.readings >= TOPE_DE_LECTURAS) return sin('limit', `este trabajo ya se leyó ${out.readings} veces`);
+
+  out.readings += 1;
+  let r;
+  try { r = await conTope(Promise.resolve().then(() => juez(normal)), espera); } catch (e) {
+    return sin(e && e.tope ? 'timeout' : 'no-answer', String((e && e.message) || e).split('\n')[0]);
+  }
+  for (const k of ['tokens', 'usd']) if (r && Number.isFinite(r[k])) out[k] = (out[k] || 0) + r[k];
+  if (!r || !r.respuestas) return sin((r && r.por) || 'bad-answer', (r && r.sinModelo) || 'contestó sin las cinco respuestas');
+  const answers = Object.fromEntries(Object.entries(r.respuestas).map(([k, v]) => [k, { answer: v.answer,
+    ...(v.answer === 'no' ? { file: '', line: '' } : renglonDelCambio(leibles, v.file, v.line)) }]));
+  return fin({ status: 'read', answers, why: sinClaves(r.motivo) }, null, true);
+}
+
+/** El renglón que imprime `read`. */
+function textoDeLaLectura({ lectura: l, detalle }) {
+  const toca = l.answers ? Object.entries(l.answers).filter(([, v]) => v.answer !== 'no').map(([k, v]) => `${k}: ${v.answer}${v.file ? ` (${v.file})` : ''}`) : [];
+  const que = l.status === 'read' ? (toca.length ? toca.join(' · ') : 'no toca nada de lo que se pregunta')
+    : l.status === 'nothing-to-read' ? 'nada para leer' : `sin leer (${l.reason})`;
+  const gasto = l.readings ? ` · ${l.readings} lectura(s)${l.tokens === null ? '' : `, ${l.tokens} tokens`}${l.usd === null ? '' : `, USD ${l.usd.toFixed(3)}`}` : '';
+  return `lectura del cambio: ${que}${detalle ? ` — ${detalle}` : ''}${gasto}`;
+}
+
+/** Una lectura también suma su renglón al registro de esta máquina (origen `rama`), para el informe. No poder no la tira. */
+function anotarLaLectura(repo, { lectura: l, rutas, nueva }) {
+  if (!nueva || !l.change.fingerprint || !rutas.length) return;
+  const respuestas = soloLasRespuestas(l.answers);
+  const toca = !respuestas || ['money', 'access', 'data', 'outside'].some((q) => respuestas[q] !== 'no');
+  try {
+    anotar(estadoPorDefecto(), renglon({ repo, origen: 'rama' }, { huella: l.change.fingerprint, rutas, veredicto: toca ? 'alto' : 'normal', respuestas,
+      causa: respuestas ? null : l.reason === 'size' ? 'grande' : 'falla' }));
+  } catch (e) { ultimoRecurso(`lectura del cambio: ${String((e && e.message) || e).split('\n')[0]}`); }
 }
 
 /**
- * La regla de riesgo de un llamador con el modo de este archivo. En `sombra`, `riesgoDeArchivos(files, opciones)` tal
- * cual, sin esperar nada. En `decide`, el juicio de cada repo de `repos` esperado en el acto (`juicioAhora`; `juicio`
- * lo da hecho y `juezModulo` lo cambia, en las pruebas) y `riesgoConModo`: un repo en `alto` o con una falla cuenta
- * alto; los repos sin nada que juzgar no cuentan, y sin ningún juicio decide la regla de hoy. Pasar a `decide` es
- * cambiar `MODO` y sumar a `riesgoDeArchivos` la opción `rutasSensibles` (ver `riesgoConModo`): computeDelicate y el
- * carril corto ya llaman acá.
+ * Pide la lectura del cambio de un repo, en su propio proceso, y vuelve en el acto: `{ lanzado, motivo }`. En la nube de
+ * Claude deja además el archivo que viaja, y con `esperar` lo espera: el archivo tiene que estar antes de guardar. No se
+ * lanza donde tampoco corre la sombra (`seLanza`, el interruptor). `lanzar` y `env` los cambia una prueba. Nunca tira.
  */
-function riesgoConElModo(files, opciones = {}, { repos = [], origen = 'historia', rutas = [], modo = MODO, juicio, juezModulo = null, regla = null } = {}) {
-  if (modo !== 'decide') return (regla || require('./risk-paths.js').riesgoDeArchivos)(files, opciones);
-  let j = juicio;
-  if (j === undefined) {
-    const juicios = repos.map((repo) => juicioAhora({ repo, origen, rutas, juezModulo })).filter(Boolean);
-    j = juicios.find((x) => x.causa || x.veredicto !== 'normal') || juicios[0] || null;
-    // lo que vio el modelo en todos los repos juzgados: un repo sin nada que juzgar no está, y sus rutas las decide la lista
-    if (j) j = { ...j, diffs: juicios.map((x) => ({ repo: x.repo, rutas: x.rutas })) };
+function pedirLectura({ repo, story = null, esperar = false, env = process.env, lanzar = { spawn, spawnSync } } = {}) {
+  try {
+    const enLaNube = env.CLAUDE_CODE_REMOTE === 'true';
+    const l = seLanza(repo, env, { conJuezDePrueba: false });
+    if (!l.si) return { lanzado: false, motivo: l.motivo };
+    if (!enLaNube && !sombraEncendida({ env })) return { lanzado: false, motivo: 'la sombra está apagada (switches.risk_shadow: off)' };
+    const args = [__filename, 'read', '--repo', repo, ...(story ? ['--story', story] : []), ...(enLaNube ? ['--write'] : [])];
+    if (enLaNube && esperar) {
+      const r = lanzar.spawnSync(process.execPath, args, { encoding: 'utf8', timeout: ESPERA_DEL_JUEZ_MS + 30 * 1000, windowsHide: true, env });
+      return { lanzado: r.status === 0, motivo: String((r.error && r.error.message) || r.stdout || r.stderr || '').trim().split('\n').pop() };
+    }
+    const ch = lanzar.spawn(process.execPath, args, { detached: true, stdio: 'ignore', windowsHide: true, env });
+    ch.on('error', (e) => ultimoRecurso(`lectura del cambio: ${e.message}`));
+    ch.unref();
+    return { lanzado: true, motivo: null };
+  } catch (e) { return { lanzado: false, motivo: String((e && e.message) || e).split('\n')[0] }; }
+}
+
+/** `read`: lee el cambio, lo dice, y con `--write` deja el archivo que viaja. Devuelve el código de salida. */
+async function comandoLeer(argv, valor) {
+  const pedida = path.resolve(valor('--repo') || '.');
+  const story = valor('--story');
+  const raiz = fs.existsSync(pedida) ? gitDe(pedida, ['rev-parse', '--show-toplevel']).out : null;
+  if (!raiz || !raiz.trim() || (story && !fs.existsSync(story))) {
+    process.stderr.write(`risk-by-content.js read: ${raiz && raiz.trim() ? `no está la historia ${story}` : `${pedida} no es un repo de git`}\n`);
+    return 2;
   }
-  return riesgoConModo(files, opciones, { modo, juicio: j || null, regla });
+  const repo = path.resolve(raiz.trim());
+  const archivo = archivoDeLaLectura(repo, claveDelTrabajo(repo, story).clave);
+  let antes = null;
+  try { antes = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (_) { /* la primera lectura, o una que no se lee: se lee de nuevo */ }
+  // una suite que llega hasta acá no gasta modelo
+  const juez = process.env.NODE_TEST_CONTEXT ? async () => ({ sinModelo: 'bajo pruebas no se llama al modelo', por: 'no-runner' })
+    : juezPorElCorredor({ carpeta: path.join(carpetaDe(estadoPorDefecto()), 'juez'), repo });
+  const r = await leerElCambio({ repo, story, antes, juez });
+  if (argv.includes('--write')) escribirDeUnaVez(archivo, `${JSON.stringify(r.lectura, null, 2)}\n`);
+  anotarLaLectura(repo, r);
+  process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r.lectura, null, 2)}\n` : `${textoDeLaLectura(r)}${argv.includes('--write') ? ` → ${archivo}` : ''}\n`);
+  return 0;
 }
 
 module.exports = {
-  MODO, MODOS, VEREDICTOS, MODELO, TOPE_DEL_DIFF, ESPERA_DEL_JUEZ_MS, GUION_DEL_JUEZ,
-  normalizarDiff, huellaDe, loQueDiceLaLista, leerGuardado, juzgar, juezPorElCorredor, diffDeGit, anotar, leerRegistro,
-  report, textoDelInforme, seLanza, ponerJuezDePrueba, pedirJuicio, trabajar, riesgoConModo, riesgoConElModo, juicioAhora, archivoDelRegistro,
-  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO, ORIGENES, sombraEncendida, fueraDelDiff,
+  VEREDICTOS, MODELO, TOPE_DEL_DIFF, TOPE_DE_LECTURAS, ESPERA_DEL_JUEZ_MS, GUION_DEL_JUEZ,
+  normalizarDiff, huellaDe, huellaDeLasPreguntas, loQueDiceLaLista, leerGuardado, juzgar, juezPorElCorredor, diffDeGit, anotar, leerRegistro,
+  report, textoDelInforme, seLanza, ponerJuezDePrueba, pedirJuicio, trabajar, riesgoConElModo, archivoDelRegistro,
+  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO, ORIGENES, sombraEncendida, leerElCambio, pedirLectura,
 };
 
 if (require.main === module) {
@@ -953,22 +1051,15 @@ if (require.main === module) {
     if (!f) { process.stderr.write('uso: risk-by-content.js judge --args-file <archivo>\n'); process.exit(2); }
     // este proceso se lanza sin salida: lo que se escape de trabajar (que no tira) va al registro de fallas del arnés
     trabajar(f).then(() => process.exit(0), (e) => { ultimoRecurso(`judge: ${String((e && e.message) || e).split('\n')[0]}`); process.exit(0); });
-  } else if (cmd === 'judge-now') {
-    const f = valor('--args-file');
-    if (!f) { process.stderr.write('uso: risk-by-content.js judge-now --args-file <archivo>\n'); process.exit(2); }
-    // juzgarAhora no tira; si igual algo se escapa, la respuesta es alto por falla, con su motivo y en el registro
-    juzgarAhora(f).then((r) => { process.stdout.write(`${JSON.stringify(r)}\n`); process.exit(0); }, (e) => {
-      const g = anotarFalla(null, `alto por falla: ${String((e && e.message) || e).split('\n')[0].slice(0, 200)}`);
-      process.stdout.write(`${JSON.stringify({ veredicto: 'alto', causa: 'falla', motivo: g.motivo })}\n`);
-      process.exit(0);
-    });
+  } else if (cmd === 'read') {
+    comandoLeer(argv, valor).then((c) => process.exit(c), (e) => { process.stderr.write(`risk-by-content.js read: ${(e && e.message) || e}\n`); process.exit(1); });
   } else if (cmd === 'report') {
     const dias = valor('--days') === null ? 14 : Number(valor('--days'));
     if (!Number.isFinite(dias) || dias <= 0 || dias > 3650) { process.stderr.write('risk-by-content.js report: --days pide un número de días entre 1 y 3650\n'); process.exit(2); }
     const r = report({ dias });
     process.stdout.write(argv.includes('--json') ? `${JSON.stringify(r, null, 2)}\n` : `${textoDelInforme(r)}\n`);
   } else {
-    process.stderr.write('uso: risk-by-content.js report [--json] [--days N] · judge --args-file <archivo>\n');
+    process.stderr.write('uso: risk-by-content.js read [--repo <carpeta>] [--story <historia>] [--write] [--json] · report [--json] [--days N] · judge --args-file <archivo>\n');
     process.exit(2);
   }
 }

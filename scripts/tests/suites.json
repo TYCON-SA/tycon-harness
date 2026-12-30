@@ -3562,8 +3562,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-access-guard.test.sh (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh): el índice, las formas de nombrar un servidor y la forma canónica de la puerta.",
       "raiz": "arnes",
-      "ruta": "tests/prod-access-guard.test.sh",
+      "ruta": "tests/prod-access-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-access-guard.test.sh: el secuestro de la puerta, las fallas propias del freno, los nombres como los lee el shell y el contenido que sólo se escribe a un archivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-access-guard.test.sh: los casos del pase adversarial, el cuadro que muestra la consulta, los lectores que corren otro programa, lo que dice la guía y la puerta de fondo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-access-guard.test.sh: los agujeros y los frenos falsos, cada uno con su par inofensivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p4.test.sh",
       "requiere": []
     },
     {
@@ -5630,6 +5649,12 @@
       "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La corrida abierta lleva un modo sin plan y el portón de la CI pide igual su aprobación (al modo no lo eligió una persona, u otra parte de la historia sí lleva plan): el cierre (tycon-pipeline/scripts/lib/pipeline-findings.js porQueElPortonPideElPlan) frena por lo mismo, dice por qué, y las salidas que nombra andan. Con los guiones reales en una casa de prueba, entre uno y dos minutos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/close-and-gate-plan.test.js",
       "requiere": []
     },
     {
@@ -7854,6 +7879,12 @@
       "__nota": "Las pruebas y herramientas que abren un navegador usan la versión fija de Playwright del arnés (scripts/lib/pinned-playwright.js), nunca la primera que encuentren subiendo carpetas (2026-10-27): un `require('playwright')` suelto tomaba uno viejo de la carpeta personal cuyo Chromium no arranca. Mira que nada en scripts/ pida Playwright por nombre, y con una carpeta personal de juguete que el módulo de ahí no se toma, que la caché con otra versión tampoco, y que TYCON_PLAYWRIGHT sigue siendo la salida explícita; sin red. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/pinned-playwright.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El Google Chrome que ya está en la máquina, manejado sin bajar nada (scripts/lib/machine-chrome.js): dónde lo busca en cada sistema, que abre, lee y captura con un perfil que se borra, que la página no sale a la red por ningún camino, y que una página que no termina o un Chrome que no arranca dan su motivo. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "arnes",
+      "ruta": "tests/machine-chrome.test.js",
       "requiere": []
     },
     {

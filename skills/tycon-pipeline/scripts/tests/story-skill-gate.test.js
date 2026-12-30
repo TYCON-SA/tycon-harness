@@ -687,6 +687,36 @@ test('T29 Gate_PrimeraVez_NoPideLaRevision @story-8.84: una historia del modo pr
   assert.equal(editar(p, 's29', 'status: draft', 'status: ready-for-dev', mkState()), null);
 });
 
+test('T30 Gate_PedidoSinEscribirEnLaConversacion_PideRepetir: frena sin decir que falta validar; con el pedido escrito, el mismo cambio pasa, y sin validar frena como siempre', () => {
+  const repo = mkRepo({ yaml: TOTORA_PATTERN });
+  const p = borrador(repo);
+  revisada(p);
+  const promote = (sid, st) => editar(p, sid, 'status: draft', 'status: ready-for-dev', st);
+  const asked = [persona('creá una historia para esto')];
+  const missingState = mkState();
+  conversacion('s30', [...asked, ...validado(p)], 'toolu_otro');
+  const missing = promote('s30', missingState);
+  assert.ok(missing && missing.block, 'sin poder comprobarlo tiene que frenar');
+  assert.match(missing.block, /NO PUDE COMPROBAR LA VALIDACIÓN/); assert.match(missing.block, /repetí el mismo cambio/);
+  assert.doesNotMatch(missing.block, /HISTORIA SIN VALIDAR|sign-file/);
+  assert.match(gatesLog(missingState), /"kind":"draft-promote-request-missing".*"status":"blocked"/);
+  // el de un subagente no llega nunca a esta conversación: el cartel no pide repetirlo, lo manda a la principal
+  const subagentState = mkState();
+  const subagent = handler.handle({ tool_name: 'Edit', session_id: 's30', tool_use_id: 'toolu_edit', agent_id: 'a1', cwd: path.dirname(p),
+    tool_input: { file_path: p, old_string: 'status: draft', new_string: 'status: ready-for-dev' } }, { stateDir: subagentState });
+  assert.match(subagent.block, /NO PUDE COMPROBAR LA VALIDACIÓN/); assert.match(subagent.block, /conversación principal/);
+  assert.doesNotMatch(subagent.block, /repetí el mismo cambio/);
+  assert.match(gatesLog(subagentState), /"kind":"draft-promote-request-missing-subagent"/);
+  conversacion('s30', [...asked, ...validado(p)], 'toolu_edit');
+  assert.equal(promote('s30', mkState()), null);
+  // con el pedido a la vista y sin validador, el cartel y el tipo son los de una historia sin validar
+  const unvalidatedState = mkState();
+  conversacion('s30b', asked, 'toolu_edit');
+  const unvalidated = promote('s30b', unvalidatedState);
+  assert.match(unvalidated.block, /HISTORIA SIN VALIDAR/); assert.match(unvalidated.block, /sign-file story-skill-bypass/);
+  assert.match(gatesLog(unvalidatedState), /"kind":"draft-promote",/);
+});
+
 test('T9 Gate_EditarBorradorSinCambiarEstado_Pasa: corregir el cuerpo de un borrador pasa siempre', () => {
   const p = borrador(mkRepo({ yaml: TOTORA_PATTERN }));
   conversacion('s9', [persona('creá una historia para esto')], 'toolu_edit');
