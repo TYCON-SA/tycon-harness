@@ -68,7 +68,7 @@ function enLaCarpeta(base) {
   const home = path.join(base, 'home');
   const stories = { [DESTINO]: path.join(repo, 'specs', 'story-9.91-juguete.md'), [COORD]: path.join(repo, 'specs', 'story-9.92-juguete.md') };
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_PROFILE: '0' };
-  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS', 'CLAUDE_CODE_REMOTE']) delete env[k];
   const marker = (sid, args, ventana, extraEnv = {}) => spawnSync(process.execPath, [MARKER, ...args], { cwd: repo, encoding: 'utf8',
     env: ventana ? conVentana({ ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid }, ventana) : { ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid } });
   return { repo, home, stories, env, marker };
@@ -1747,6 +1747,19 @@ function revisionPropia(lab, resultado = APROBADO, extraEnv = {}) {
   return { preparada: s, anotada: a };
 }
 const aprobarSolo = (lab, extraEnv = {}) => lab.marker(DESTINO, ['complete-step', 'approve-plan'], null, extraEnv);
+
+// 🔴 Falla con: la aprobación que se sube desde la nube de Claude con el nombre del modelo que revisó
+test('PlanReview_EnLaNube_LaAprobacionLlevaElNivel', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  const nube = { CLAUDE_CODE_REMOTE: 'true' };
+  revisionPropia(lab, APROBADO, nube);
+  const r = aprobarSolo(lab, nube);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  const ap = lab.aprobaciones().find((x) => x.que === 'plan');
+  assert.strictEqual(ap.tipo, 'automatica');
+  assert.strictEqual(ap.quien, 'revisión automática (strong)');
+  assert.doesNotMatch(JSON.stringify(ap), /opus/i);
+});
 
 test('PlanReview_RutinaSinCoordinadora_AprobadoAprueba (T21) @story-8.267 @ac-16', (t) => {
   const lab = laboratorio(t, { designada: null });
