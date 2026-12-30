@@ -185,15 +185,30 @@ function respuestasDelValidador(registros) {
   return n;
 }
 
+// Claude Code escribe el pedido en la conversación mientras el freno ya corre: suele aparecer en menos de 200 ms
+const REQUEST_WAIT_MS = 2000;
+const PAUSE_MS = 50;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 /**
- * La constancia para una sesión y una ruta: `{ legible, hay, escrita, llamadas, motivo? }`. `pedido` es la punta de la
- * cadena (el `tool_use_id` que se juzga); sin él, el último registro. Sin conversación legible, no hay constancia.
+ * La constancia para una sesión y una ruta: `{ legible, hay, escrita, llamadas, motivo?, requestMissing? }`. `pedido` es
+ * la punta de la cadena (el `tool_use_id` que se juzga); sin él, el último registro. Sin conversación legible, no hay
+ * constancia. Si el pedido no está en la conversación, la vuelve a leer hasta `waitMs`; si no aparece, contesta
+ * `requestMissing`: no se sabe si el validador corrió. No usa en su lugar el último registro: puede ser de otra rama de
+ * la conversación, y daría por buena una validación ajena.
  */
-function constancia({ sesion, ruta, repoRoot, pedido, home = os.homedir(), env = process.env } = {}) {
+function constancia({ sesion, ruta, repoRoot, pedido, home = os.homedir(), env = process.env, waitMs = REQUEST_WAIT_MS } = {}) {
   const pok = require('./person-ok.js');
-  const conv = pok.leerConversacion({ env, home, sesion });
-  if (!conv.legible) return { legible: false, hay: false, escrita: false, llamadas: 0, motivo: conv.motivo };
-  return { legible: true, ...enRegistros(conRespuestas(conv.registros, { pedido }), { ruta, repoRoot, home }) };
+  const none = { legible: false, hay: false, escrita: false, llamadas: 0 };
+  const deadline = performance.now() + waitMs;
+  for (;;) {
+    const conv = pok.leerConversacion({ env, home, sesion });
+    if (!conv.legible) return { ...none, motivo: conv.motivo };
+    const chain = conRespuestas(conv.registros, { pedido });
+    if (!pedido || chain.length) return { legible: true, ...enRegistros(chain, { ruta, repoRoot, home }) };
+    if (performance.now() >= deadline) return { ...none, requestMissing: true, motivo: 'el pedido que se juzga no está escrito en ella' };
+    pause(PAUSE_MS);
+  }
 }
 
 module.exports = { constancia, enRegistros, conRespuestas, escritosPorTerminal, respuestasDelValidador, nombres, nombra };
