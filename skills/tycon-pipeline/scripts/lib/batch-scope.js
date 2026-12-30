@@ -310,7 +310,8 @@ function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe }) {
 /**
  * El freno del cierre, con el marcador de la sesión (`markerPath`): `{ texto }` si no guarda, o null. Si el diff entero
  * sale delicado con el plan aprobado por la coordinadora, «Aprobar el plan» vuelve a pendiente con una persona (se
- * escribe en el marcador y en gates.log de `estado`); el código queda en la rama. Sin red, no guarda.
+ * escribe en el marcador y en gates.log de `estado`); el código queda en la rama. Sin red, no guarda. Si la organización
+ * deja lo delicado a la revisión del plan (plan-review.js `delicadaPorSuRevision`), no mide ni frena.
  */
 function frenoDelCierre({ markerPath, estado, sid }) {
   let marker;
@@ -327,6 +328,9 @@ function frenoDelCierre({ markerPath, estado, sid }) {
   if (!marker || !marker.planApproval || marker.planApproval.mode !== 'revision') return null;
   // la coordinadora ya lo aprobó como delicado, con `plan-approval:delicada` delegada en el perfil: no hay qué reabrir
   if (marker.planApproval.delicada === true) return null;
+  // la organización deja lo delicado a la revisión del plan (`plan_review.delicate_approval`): el cambio lo mira una
+  // persona antes de publicarlo, no al guardar
+  if (require('./plan-review.js').delicadaPorSuRevision(marker)) return null;
   const path = require('path');
   const repo = marker.repoPath || null;
   const story = marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo || process.cwd(), marker.storyPath)) : null;

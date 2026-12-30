@@ -1502,11 +1502,36 @@ const SIEMPRE_UNA_PERSONA = Object.freeze(['produccion', 'base-de-datos', 'permi
 const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, motivo, ...extra });
 
 /**
+ * ¿La organización deja que el plan de una historia delicada lo apruebe su revisión (`plan_review.delicate_approval:
+ * review`)? Vale sólo sin modo de trabajo: es un puente hasta que lo decida una casilla del modo. De fábrica, con un valor
+ * malo en cualquier clave de `plan_review` o sin poder leer la configuración, no: lo aprueba una persona. Como afloja, los
+ * valores y sus problemas salen de una sola lectura, la del árbol de este arnés, igual que las listas de firmas:
+ * TYCON_GUIDES_DIR, que un comando puede poner delante de sí mismo, ni la prende ni tapa lo que está mal escrito.
+ */
+const delicadaPorSuRevision = (marker, opts) => claveDeLoDelicado(marker, opts).deja;
+
+/** Lo mismo, con el porqué: `{ deja, ignorada }`. `ignorada` dice qué problema la anula cuando la organización la escribió. */
+function claveDeLoDelicado(marker, { config } = {}) {
+  if (marker && marker.workMode) return { deja: false, ignorada: null };
+  try {
+    const { values, problems, raw = config } = config ? policy().normalize(config) : configDeLaOrganizacion({ arnes: RAIZ });
+    const malos = problems.filter(esProblemaDelAprobador);
+    if (malos.length) {
+      const escrita = (raw && raw.plan_review && raw.plan_review.delicate_approval === 'review') || malos.some((p) => p.path === 'plan_review.delicate_approval');
+      return { deja: false, ignorada: escrita ? `plan_review.delicate_approval no se usó: ${malos[0].path} ${malos[0].message}` : null };
+    }
+    // la organización o la máquina que piden siempre una persona mandan sobre esta clave
+    return { deja: values.plan_review.delicate_approval === 'review' && values.plan_review.routine_approval === 'review', ignorada: null };
+  } catch (_) { return { deja: false, ignorada: null }; }
+}
+
+/**
  * Quién aprueba el plan de la corrida de `marker`: `{ quien: 'persona' | 'revision', fuente, motivo }`. Es el único lugar
  * que lo decide; `preparar`, `antesDeAprobar`, `planParaDelegar` y `accionDelPlan` le preguntan a ella.
  *
- * Sin modo de trabajo, lo de hoy: una historia delicada (`delicada`), `plan_review.routine_approval: person` de la
- * organización (`organizacion`) o de la máquina (`maquina`), y si no la revisión. Con modo, el primero que aplica:
+ * Sin modo de trabajo: una historia delicada o que no se pudo medir (`delicada`), salvo una medida que la organización
+ * deje a su revisión (`claveDeLoDelicado`); `plan_review.routine_approval: person` de la organización (`organizacion`) o de la máquina
+ * (`maquina`), y si no la revisión. Con modo, el primero que aplica:
  *   0. el freno del cierre lo devolvió a una persona (el diff entero salió delicado) → persona (`cierre`)
  *   1. una regla que pide el plan de una persona, o sin medir       → persona (`regla:<id>` o `no-medido`); si el modo no
  *      tiene «Revisar el plan», con `sumaRevision` ({ regla, nombre, archivo, por }): la regla le suma la revisión
@@ -1525,15 +1550,27 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
     let d = delicate;
     if (!d) {
       try { d = delicadaDe(marker, { story: storyFile || (marker ? storyDe(marker) : null), repo: marker && marker.repoPath, planText: planText || '', ...(batch ? { batch } : {}) }); } catch (e) {
-        d = { value: true, reason: `no pude saber si es delicada (${String((e && e.message) || e).split('\n')[0]})` };
+        d = { value: true, rule: 'no-pude-saber', reason: `no pude saber si es delicada (${String((e && e.message) || e).split('\n')[0]})` };
       }
     }
-    if (d.value) return unaPersona('delicada', d.reason || 'historia delicada');
+    const clave = d.value ? claveDeLoDelicado(marker, { config }) : { deja: false, ignorada: null };
+    // la clave alcanza a lo que se midió y salió delicado. Sin poder leer la historia o el plan, o sin poder saber si es
+    // delicada, una persona, como con modo (`no-medido`)
+    const leidos = Boolean(storyFile) && planText != null;
+    const porSuRevision = clave.deja && leidos && d.rule !== 'no-pude-saber';
+    if (d.value && !porSuRevision) {
+      const porque = clave.ignorada || (clave.deja && !leidos ? 'no pude leer la historia o el plan, y la revisión no aprueba lo que no se leyó' : null);
+      return unaPersona('delicada', `${d.reason || 'historia delicada'}${porque ? ` — ${porque}` : ''}`);
+    }
     const cfg = configUsada(config);
     if (cfg.plan_review.routine_approval !== 'review') {
       // la variable de la máquina sólo cuenta sin configuración inyectada: ahí la organización sola decía `review`
       const deLaOrg = config ? cfg : policy().normalize(configDeLaOrganizacion().raw || {}).values;
       return unaPersona(deLaOrg.plan_review.routine_approval !== 'review' ? 'organizacion' : 'maquina', PIDE_EL_CLICK(cfg));
+    }
+    if (porSuRevision) {
+      return { quien: 'revision', fuente: 'organizacion',
+        motivo: `plan delicado (${d.reason || 'historia delicada'}): la organización lo deja a la revisión automática (plan_review.delicate_approval: review)` };
     }
     return { quien: 'revision', fuente: 'organizacion', motivo: 'plan de rutina: lo aprueba el «aprobado» de la revisión automática' };
   }
@@ -1637,8 +1674,8 @@ function planParaDelegar({ estado, destino } = {}) {
 /**
  * Las condiciones de la aprobación del plan sin persona (la delegación, la firma de trámite, «hecho y avisado», la
  * revisión de la propia sesión): `{ codigo: 2, motivo }` para no firmar (el pedido no se gasta), o
- * `{ codigo: 0, via: 'revision', constancia }`. Primero si la story es delicada: entonces no, nunca, diga lo que diga el
- * perfil; después si el perfil deja que la coordinadora apruebe, y la constancia. Todo se vuelve a calcular ahora: el
+ * `{ codigo: 0, via: 'revision', constancia }`. Primero si el plan lo aprueba una persona (approverOf): entonces no, liste
+ * lo que liste `approvals`; después si el perfil deja que la coordinadora apruebe, y la constancia. Todo se vuelve a calcular ahora: el
  * plan, la story y si es delicada. `delegacion(o)` (opcional) mira la delegación del perfil; sin ella, la miró antes el
  * freno de la firma.
  */
@@ -1961,7 +1998,7 @@ module.exports = {
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
-  approverOf, aprobadorDe, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA,
+  approverOf, aprobadorDe, delicadaPorSuRevision, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
 };
 

@@ -57,6 +57,21 @@ Los resultados:
 | «sin veredicto» | Le llega al dueño con «no se pudo revisar: <motivo>». Si el plan o la historia cambiaron mientras corría, se reintenta una sola vez, con todos los cambios juntos. De la historia cuenta lo que define la construcción: su registro de después, «Ajustes después de la firma» y el `status` no la cambian; ante la duda, cuenta la historia entera |
 | Se eligió no revisar | Aprueba el dueño, y el cuadro dice «sin revisión» |
 
+### Dejar lo delicado a la revisión
+
+Hay equipos donde una persona mira cada cambio antes de publicarlo, en otro lugar que el arnés no ve. Para ellos el click
+del plan llega antes de que haya algo que mirar. Con `plan_review.delicate_approval: review` en `team-repos.json`, el plan
+de una historia delicada lo aprueba su revisión, si dio «aprobado», y el cierre no lo devuelve a una persona.
+
+- **Prendela sólo si alguien mira el cambio antes de publicarlo.** El arnés no lo comprueba: sin esa persona, un cambio
+  delicado llega al final sin que nadie lo haya visto.
+- **De fábrica está apagada** (`person`): lo aprueba el dueño, como dice la tabla de arriba. También si algo de
+  `plan_review` está mal escrito, y el motivo dice qué.
+- **Alcanza a lo que se midió y salió delicado.** Si el arnés no pudo saberlo, o no pudo leer el plan, lo aprueba el dueño.
+- **No cambia lo demás.** Un plan rechazado sigue sin pasar, `plan_review.routine_approval: person` manda sobre ella, los
+  revisores y la revisión a fondo corren igual, y los frenos de producción y de borrado no se mueven.
+- **Vale sólo en un cambio sin modo de trabajo.** Es un puente: se retira cuando esto lo decida una casilla de cada modo.
+
 ### Con un modo de trabajo
 
 Con un modo de trabajo, quién aprueba el plan lo dice el modo, y la organización manda sobre él para pedir más: con

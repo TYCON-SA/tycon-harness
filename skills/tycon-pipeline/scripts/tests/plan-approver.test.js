@@ -291,6 +291,64 @@ test('T7 ApproverOf_SinModo_ComoHoy @story-9.10 @ac-7', () => {
   } finally { delete process.env.TYCON_PLAN_ROUTINE_APPROVAL; }
 });
 
+/** Cada caso de quién aprueba: sin modo y con cada modo de fábrica, delicada o no, con regla, sin medir y con la organización que pide una persona. */
+function casosDeQuienAprueba(planReview) {
+  const sinModo = { storyId: '1.1', repoPath: path.join(LAB.dir, 'repo'), storyPath: path.join(LAB.dir, 'repo', 's.md') };
+  const medidas = { nada: sinReglas, regla: () => ({ ...sinReglas(), hits: [hit('base-de-datos', ['human-plan'], 'db/1.sql')] }), rota: () => { throw new Error('no se mide'); } };
+  const out = {};
+  for (const routine of ['review', 'person']) {
+    const config = { plan_review: { routine_approval: routine, ...planReview } };
+    for (const value of [true, false]) {
+      out[`sin modo · ${value ? 'delicada' : 'rutina'} · ${routine}`] = PR.approverOf(base(sinModo, { config, delicate: { value, reason: 'porton-instalador-migracion: db/1.sql' } }));
+    }
+    for (const id of WM.FACTORY_MODES.map((m) => m.id)) {
+      for (const [k, evaluar] of Object.entries(medidas)) out[`${id} · ${k} · ${routine}`] = PR.approverOf(base(marcador(id), { config, evaluar }));
+    }
+  }
+  return out;
+}
+
+test('T7d ApproverOf_LoDelicadoASuRevision_ApagadoNoCambiaNada', () => {
+  const hoy = casosDeQuienAprueba({});
+  assert.ok(Object.keys(hoy).length >= 28, `${Object.keys(hoy).length} casos`);
+  assert.deepEqual([hoy['sin modo · delicada · review'].quien, hoy['sin modo · rutina · review'].quien], ['persona', 'revision']);
+  assert.deepEqual(casosDeQuienAprueba({ delicate_approval: 'person' }), hoy, 'en person, lo mismo que sin la clave');
+  // con un valor malo, nadie aprueba sin una persona donde hoy hace falta
+  const mala = casosDeQuienAprueba({ delicate_approval: 'quizas' });
+  for (const [k, r] of Object.entries(hoy)) if (r.quien === 'persona') assert.equal(mala[k].quien, 'persona', k);
+});
+
+test('T7e ApproverOf_LoDelicadoASuRevision_SoloSinModo', () => {
+  const hoy = casosDeQuienAprueba({});
+  const con = casosDeQuienAprueba({ delicate_approval: 'review' });
+  const cambian = Object.keys(hoy).filter((k) => JSON.stringify(hoy[k]) !== JSON.stringify(con[k]));
+  assert.deepEqual(cambian, ['sin modo · delicada · review'], 'con un modo elegido, o con la organización que pide una persona, no cambia nada');
+  const r = con['sin modo · delicada · review'];
+  assert.deepEqual([r.quien, r.fuente], ['revision', 'organizacion']);
+  assert.match(r.motivo, /db\/1\.sql.*plan_review\.delicate_approval: review/, 'el motivo dice por qué es delicada y qué clave lo deja');
+  // sin poder leer el plan o la historia, una persona: la revisión no aprueba lo que nadie leyó
+  const config = { plan_review: { delicate_approval: 'review' } };
+  const marker = { storyId: '1.1', repoPath: LAB.dir, storyPath: path.join(LAB.dir, 's.md') };
+  for (const falta of [{ planText: null }, { storyFile: null }]) {
+    const x = PR.approverOf(base(marker, { config, delicate: { value: true, reason: 'x' }, ...falta }));
+    assert.deepEqual([x.quien, x.fuente], ['persona', 'delicada'], JSON.stringify(falta));
+    assert.match(x.motivo, /^x — no pude leer la historia o el plan/, JSON.stringify(falta));
+  }
+  // sin poder saber si es delicada, una persona, como con modo: la clave alcanza sólo a lo que se midió
+  const sinMedir = PR.approverOf(base(marker, { config, delicate: { value: true, rule: 'no-pude-saber', reason: 'no pude saber: falta un repo compañero' } }));
+  assert.deepEqual([sinMedir.quien, sinMedir.fuente, sinMedir.motivo], ['persona', 'delicada', 'no pude saber: falta un repo compañero']);
+  const noEsta = PR.approverOf({ marker, config, storyFile: path.join(LAB.dir, 'no-esta.md'), planText: '# Plan\n' });
+  assert.deepEqual([noEsta.quien, noEsta.fuente], ['persona', 'delicada'], noEsta.motivo);
+  assert.match(noEsta.motivo, /^no pude saber/);
+  // la organización la prendió y otra clave mal escrita la anula: una persona, y el motivo dice cuál
+  const motivoCon = (plan_review) => PR.approverOf(base(marker, { config: { plan_review }, delicate: { value: true, reason: 'x' } })).motivo;
+  assert.match(motivoCon({ delicate_approval: 'review', owner_away_minutes: 'veinte' }), /^x — plan_review\.delicate_approval no se usó: plan_review\.owner_away_minutes /);
+  assert.match(motivoCon({ delicate_approval: 'Review' }), /^x — plan_review\.delicate_approval no se usó: plan_review\.delicate_approval /);
+  // quien no la escribió ve el motivo de siempre, también con otra clave mal escrita
+  assert.equal(motivoCon({ owner_away_minutes: 'veinte' }), 'x');
+  assert.equal(motivoCon({ delicate_approval: 'person' }), 'x');
+});
+
 test('T7b PlanReview_PersonaDeApproverOf_ManDaLaMatriz @story-9.10 @ac-15', () => {
   const cfg = RP.normalize(CONFIG).values;
   // sin `persona`, la matriz de hoy; con `persona`, manda lo que dijo approverOf

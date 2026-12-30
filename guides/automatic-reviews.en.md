@@ -58,6 +58,23 @@ large. The results:
 | «no verdict» | It reaches the owner with «could not review: <reason>». If the plan or the story changed while it ran, it is retried only once, with all the changes together. From the story, what defines the build counts: its later record, «Ajustes después de la firma» and the `status` do not change it; when in doubt, the whole story counts |
 | Chose not to review | The owner approves, and the box says «no review» |
 
+### Leaving delicate plans to the review
+
+In some teams a person looks at every change before it is published, somewhere the harness does not see. For them the
+click on the plan comes before there is anything to look at. With `plan_review.delicate_approval: review` in
+`team-repos.json`, the plan of a delicate story is approved by its review, if it said «approved», and the closing check
+does not send it back to a person.
+
+- **Turn it on only if someone looks at the change before it is published.** The harness does not check that: without that
+  person, a delicate change reaches the end with nobody having seen it.
+- **Built-in, it is off** (`person`): the owner approves, as the table above says. The same happens if anything in
+  `plan_review` is misspelled, and the reason says what.
+- **It covers what was measured and came out delicate.** If the harness could not tell, or could not read the plan, the
+  owner approves.
+- **It changes nothing else.** A rejected plan still does not pass, `plan_review.routine_approval: person` overrides it,
+  the reviewers and the deep review run just the same, and the brakes on production and on deleting stay as they are.
+- **It only applies to a change with no work mode.** It is a bridge: it goes away once a checkbox in each mode decides this.
+
 ### With a work mode
 
 With a work mode, the mode says who approves the plan, and the organization overrides it to ask for more: with
