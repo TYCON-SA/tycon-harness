@@ -31,7 +31,7 @@ function find({ platform = process.platform, env = process.env, exists = fs.exis
   return places.find((p) => exists(p)) || null;
 }
 
-async function launch(bin, { timeout = 60000 } = {}) {
+function open(bin, timeout) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-chrome-'));
   // como administrador, Chrome no arranca con su encierro; en los demás casos queda puesto
   const asRoot = process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : [];
@@ -140,7 +140,21 @@ async function launch(bin, { timeout = 60000 } = {}) {
     // en Windows el sistema tarda en soltar el perfil; si no se puede, lo borra el barrido de la carpeta temporal
     try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* queda para el barrido */ }
   }
-  return { newPage, close };
+  // ¿contesta? Si en `ms` no lo hizo, se lo corta
+  const answers = (ms) => {
+    const late = setTimeout(() => stop('Chrome no contestó al abrirse'), ms);
+    return send('Browser.getVersion').then(() => true, () => false).finally(() => clearTimeout(late));
+  };
+  return { newPage, close, answers };
+}
+
+/** En una máquina de Windows recién hecha, la primera vez que se abre no contesta nunca y las siguientes sí: se abre otra vez. */
+async function launch(bin, { timeout = 60000 } = {}) {
+  const start = Date.now();
+  const first = open(bin, timeout);
+  if (await first.answers(Math.min(20000, timeout / 2))) return first;
+  await first.close();
+  return open(bin, Math.max(1000, timeout - (Date.now() - start)));
 }
 
 /** Lo que maneja al Chrome de `bin`, o null si en la máquina no hay uno. */
