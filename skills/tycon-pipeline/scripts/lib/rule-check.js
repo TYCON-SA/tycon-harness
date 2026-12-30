@@ -323,7 +323,7 @@ function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
   // una regla propia que no se puede usar o medir se dice, al arrancar y con el diff real: quien la escribió cree que vale.
   // Lo que no se pudo medir del riesgo de hoy ya va en su renglón
   for (const u of res.unmeasured || []) if (u !== res.hoy.reason) process.stderr.write(`⚠️  reglas de trabajo: ${u}\n`);
-  const out = sumar(marker, res, { log, step: paso });
+  const out = require('./run-mode.js').stampAdded(sumar(marker, res, { log, step: paso }), { log });
   // lo que sumó una regla y falta hacer, con la regla y el archivo: el orden, que frena después, sólo nombra el paso
   const faltan = paso === 'prepare-commit' ? renglones(out).filter((r) => !require('./run-facts.js').isDone(out, r.paso)) : [];
   for (const t of new Set(faltan.map((r) => r.texto))) process.stderr.write(`ℹ️  falta hacer ${t}\n`);

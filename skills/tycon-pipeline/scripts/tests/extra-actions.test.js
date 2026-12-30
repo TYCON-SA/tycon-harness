@@ -32,6 +32,7 @@ const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { llave } = require('./lib/mode-run.js');
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
 const PACKS_STUB = path.join(__dirname, 'lib', 'harness-packs-stub.js');
 const EA = () => require(EA_PATH);
@@ -185,9 +186,13 @@ function casaConPaquetes() {
   return casa;
 }
 
-/** La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. */
+/**
+ * La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. Con `modos`, los guiones corren con
+ * los modos de trabajo prendidos (true) o apagados (false), sea cual sea el día (modes-launch.js); sin él, como estén.
+ */
 function entorno(opts = {}) {
   const casa = casaConPaquetes();
+  const previas = opts.modos === undefined ? process.env.NODE_OPTIONS : llave({ dir: casa, prendida: opts.modos }).NODE_OPTIONS;
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
   const R = repoDePrueba(opts);
@@ -199,7 +204,7 @@ function entorno(opts = {}) {
     TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
     TYCON_PACKS_DIR: vacia, TYCON_PACKS_DEFAULT: '', EA_COUNT: cuenta, EA_FLAG: path.join(casa, 'bandera'),
     TYCON_TEST_ACCOUNT_HOME: casa, TYCON_TEST_HARNESS_PACKS: packsDir,
-    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB} --require ${PACKS_STUB}`.trim(), ...extra,
+    NODE_OPTIONS: `${previas || ''} --require ${STUB} --require ${PACKS_STUB}`.trim(), ...extra,
   });
   const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: R.dir });
   const estado = () => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
@@ -326,7 +331,7 @@ test('T6 ExtraActions_List @story-9.14 @ac-6', () => {
 // --- sin registro, como hoy --------------------------------------------------------------------------------------------
 
 test('T7 SinRegistro_NingunaAccion @story-9.14 @ac-7 @ac-28', () => {
-  const E = entorno();
+  const E = entorno({ modos: false });
   // un perfil cuyo modo trae acciones, sin registro de la rama: no cuenta
   perfil({ improvement: conAcciones('improvement', 'improvement', 'Mejora', { 'start.before': [a('exit-one', true)], 'plan.after': [a('exit-zero')] }) });
   let r = E.arrancar('s-t7');
@@ -1159,9 +1164,16 @@ test('T29 AprobarPlan_MaquetaCambiada_PideFirma @story-9.14 @ac-29', () => {
   assert.ok(!abierto(E, 's-t29m'));
 });
 
-test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', () => {
-  const E = entorno({ pipelines: ['a', 'b'] });
+/** La historia con dos tandas y los modos apagados, o prendidos y con el predeterminado elegido para la tanda `a`. */
+function conTandas(modos) {
+  const E = entorno({ pipelines: ['a', 'b'], modos });
+  if (modos) elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: WM.FACTORY_MODES.find((m) => m.default).name, tanda: 'a' });
+  return E;
+}
+const esquemaViejo = (modos) => () => {
+  const E = conTandas(modos);
   assert.equal(E.arrancar('s-t30', ['--batch', 'a']).status, 0);
+  assert.equal(Boolean(E.leer('s-t30').workMode), modos);
   const { stepScheme: _nuevo, ...m } = E.leer('s-t30');
   E.escribir('s-t30', { ...m, stepsCompleted: [0, 1, 2, 3], stepsPending: [4, 5, 6, 7, 8] });
   fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('status: in-progress', 'status: review'));
@@ -1169,7 +1181,9 @@ test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', () => 
   assert.match(r.stdout, /ya tenía anotada la tanda a; no cambié nada/);
   assert.doesNotMatch(r.stdout, /PIPE-C4|PIPE-C5/);
   assert.match(fs.readFileSync(E.story, 'utf8'), /^status: review$/m);
-});
+};
+test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', esquemaViejo(false));
+test('T30b Arranque_EsquemaViejo_ConTanda_ConModo_NoRearranca @story-9.14 @ac-30', esquemaViejo(true));
 
 test('T31 Retry_ConArranqueAbierto_CorreAntesDeProgramar @story-9.14 @ac-31', () => {
   const E = conModo('arranque-abierto', { 'start.after': [a('flag-file', true)], 'implement.before': [a('exit-zero', true)] });
@@ -1272,8 +1286,8 @@ test('T36 ErrorInterno_NoAnotaLasQueSalieronBien @story-9.14 @ac-36', () => {
   assert.ok(!WMC.prLine({ repo: E.dir, casa: E.casa }).lines.some((l) => /exit.zero/.test(l)));
 });
 
-test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', () => {
-  const E = entorno({ pipelines: ['a', 'b'] });
+const tandaYCierreFallan = (modos) => () => {
+  const E = conTandas(modos);
   const falla = (...cmds) => conRequire(E, `if (/marker\\.js$/.test(process.argv[1] || '') && ${JSON.stringify(cmds)}.includes(process.argv[2])) { process.stderr.write('roto a propósito\\n'); process.exit(1); }\n`);
   const arrancar = (extra) => JSON.parse(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous', '--batch', 'a'], 's-t37', extra).stdout);
   const ids = (out) => (out.pauses || []).map((p) => p.id);
@@ -1284,7 +1298,10 @@ test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', 
   assert.equal(arrancar({}).ready, true);
   assert.equal(E.leer('s-t37').batch, 'a');
   assert.ok(E.leer('s-t37').stepsCompleted.includes('start'));
-});
+  assert.equal(Boolean(E.leer('s-t37').workMode), modos);
+};
+test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', tandaYCierreFallan(false));
+test('T37b Arranque_TandaYCierreFallan_ConModo_DevuelveLasDosPausas @story-9.14 @ac-37', tandaYCierreFallan(true));
 
 test('T38 SinCarpeta_NingunResultadoPrevioVale @story-9.14 @ac-38', () => {
   const E = conModo('sin-carpeta', { 'implement.before': [a('exit-zero', true)] });

@@ -53,6 +53,34 @@ test('ModesLaunch_LasFechasDelArchivo_EstanBienYEnOrden', () => {
   assert.deepEqual(ML.problems(FACTORY), []);
 });
 
+test('ModesLaunch_ElArnes_SePrendeALas0UTCDeSuFecha_YNingunProducto', (t) => withDates({ harness: ML.MODES_FROM_HARNESS }, () => {
+  // con la fecha del arnés del archivo, cualquiera que sea, y los productos sin fecha, que la fija la prueba: el día
+  // empieza a las 00:00 UTC, en Buenos Aires las 21:00 del anterior
+  const start = Date.parse(`${ML.MODES_FROM_HARNESS}T00:00:00Z`);
+  const states = (when) => {
+    t.mock.timers.enable({ apis: ['Date'], now: when });
+    try { return { harness: ML.live(HARNESS), product: ML.live(PRODUCT), unknown: ML.live(null), any: ML.anyLive() }; } finally { t.mock.timers.reset(); }
+  };
+  const off = { harness: false, product: false, unknown: false, any: false };
+  const on = { harness: true, product: false, unknown: false, any: true };
+  assert.deepEqual(states(start - 1000), off, 'un segundo antes, apagados');
+  assert.deepEqual(states(start), on, 'a esa hora, prendidos sólo en el arnés');
+  for (const days of [0.5, 1, 180]) assert.deepEqual(states(start + days * 86400000), on, `${days} días después`);
+}));
+
+test('ModesLaunch_LaFechaPrevistaDeLosProductos_SoloAnuncia', () => {
+  // con la fecha del arnés del archivo, una prevista a los siete días y sin la que los prende, que fija la prueba: los
+  // productos la ven anunciada y no se prenden
+  const start = Date.parse(`${ML.MODES_FROM_HARNESS}T00:00:00Z`);
+  const day = (n) => new Date(start + n * 86400000).toISOString().slice(0, 10);
+  withDates({ harness: ML.MODES_FROM_HARNESS, planned: day(7) }, () => {
+    for (const n of [0, 6, 7, 8, 180]) assert.deepEqual([ML.phase(PRODUCT, day(n)), ML.live(PRODUCT, day(n))], ['antes', false], day(n));
+    // el aviso sale en un producto desde que se prende el arnés, más de tres días antes, y dice que se puede correr
+    assert.equal(ML.notice(PRODUCT, start - 1000), null);
+    for (const n of [0, 6]) assert.match(ML.notice(PRODUCT, start + n * 86400000).text, /prevista y se puede correr/, day(n));
+  });
+});
+
 test('ModesLaunch_Problems_FrenaUnaFechaMalPuesta', () => {
   const bad = (d) => ML.problems({ MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: null, MODES_PLANNED_PRODUCTS: null, ...d }).join('\n');
   assert.match(bad({ MODES_FROM_HARNESS: '31/12/2026' }), /MODES_FROM_HARNESS/);

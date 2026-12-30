@@ -3,18 +3,16 @@
  * test-skill-contract.js — el SKILL.md del pipeline se puede achicar, pero no puede perder nada.
  *
  * El SKILL.md se carga ENTERO en cada corrida y el hilo principal lo relee en cada respuesta: por eso
- * pesa menos de 25 KB, con la historia (casos, fechas, mediciones) en HISTORIA.md, que no se carga sola. Recortar a
+ * pesa menos de 25 KB, y la historia (casos, fechas, mediciones) queda en git. Recortar a
  * mano un archivo de reglas es exactamente cómo se pierde una en silencio, así que el recorte vive
  * detrás de esta guarda:
  *
  *   1. CONTRATO — cada id de regla, subcomando de marker.js/pipeline.js, flag y variable de entorno
  *      que nombraban el SKILL.md de la base y los step files sigue apareciendo en el SKILL.md nuevo o
  *      en algún step file, o está en `historicos` con su motivo. Si falta uno, falla nombrándolo.
- *   2. PÁRRAFOS — cada párrafo del SKILL.md de la base está, literal, en el SKILL.md nuevo o en
- *      HISTORIA.md. La historia se muda; no se tira. HISTORIA.md nombra los productos del equipo: vive en el repo
- *      de mantenimiento y no se publica. Por eso el contrato declara, por su huella, qué párrafos se mudaron allá
- *      (`en_historia`): donde está HISTORIA.md (el árbol armado de los nocturnos) se verifica que cada uno esté de
- *      verdad; en el público solo, un párrafo de la base tiene que estar en el SKILL.md o figurar en esa lista.
+ *   2. PÁRRAFOS — cada párrafo del SKILL.md de la base está, literal, en el SKILL.md nuevo, o el contrato declara por su
+ *      huella que salió a propósito (`en_historia`: casos con nombres de productos, que quedan en la historia de git del
+ *      repo de mantenimiento).
  *   3. FORMA — el SKILL.md pesa ≤ 25 KB, su frontmatter es el de la base, y trae las tres
  *      correcciones obligatorias (exit 4 del test-gate, cierre del Step 8 con
  *      `marker.js clear` + review, resumen de la matriz en el Step 7).
@@ -26,8 +24,6 @@
  *   node test-skill-contract.js              verifica (exit 0 verde · 1 rojo)
  *   node test-skill-contract.js --generate   regenera fixtures/skill-contract.json desde la base
  *                                            (conserva `historicos`; pide git)
- *   node test-skill-contract.js --history    escribe HISTORIA.md con los párrafos de la base que
- *                                            el SKILL.md actual no tiene literales (pide git)
  *   --skill <ruta>                           verificar otro SKILL.md (para probar mutantes)
  */
 'use strict';
@@ -39,7 +35,6 @@ const { execFileSync } = require('child_process');
 const SKILL_DIR = path.join(__dirname, '..', '..');
 const REPO = path.join(SKILL_DIR, '..', '..');
 const FIXTURE = path.join(__dirname, 'fixtures', 'skill-contract.json');
-const HISTORIA = path.join(SKILL_DIR, 'HISTORIA.md');
 const STEPS = path.join(SKILL_DIR, 'steps');
 const REL_SKILL = 'skills/tycon-pipeline/SKILL.md';
 const TOPE_BYTES = 25 * 1024;
@@ -97,14 +92,9 @@ function presente(tipo, entrada, texto, ex = extraer(texto)) {
 }
 
 // ── Párrafos ────────────────────────────────────────────────────────────────────────────────
-// Párrafo = bloque entre líneas en blanco. Se compara normalizado (sin sangría ni espacios de más) y
-// se escribe crudo, para que HISTORIA.md conserve las listas anidadas tal como estaban.
-const normalizar = (p) => p.split('\n').map((l) => l.trim()).join('\n').trim();
-function parrafosCrudos(texto) {
-  return sinFrontmatter(texto).split(/\n[ \t]*\n/).map((p) => p.replace(/^\n+|\s+$/g, '')).filter((p) => normalizar(p).length > 3);
-}
+// Párrafo = bloque entre líneas en blanco. Se compara normalizado (sin sangría ni espacios de más).
 function parrafos(texto) {
-  return parrafosCrudos(texto).map(normalizar);
+  return sinFrontmatter(texto).split(/\n[ \t]*\n/).map((p) => p.split('\n').map((l) => l.trim()).join('\n').trim()).filter((p) => p.length > 3);
 }
 const hash = (p) => crypto.createHash('sha1').update(p.replace(/\s+/g, ' ')).digest('hex').slice(0, 16);
 
@@ -143,25 +133,6 @@ function generar() {
   console.log(`contrato regenerado desde ${base}: ${n} entradas, ${contrato.parrafos.length} párrafos`);
 }
 
-function historia() {
-  const c = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
-  const skillBase = leerBase(c.base);
-  const nuevos = new Set(parrafos(leer(path.join(SKILL_DIR, 'SKILL.md'))).map(hash));
-  const salen = parrafosCrudos(skillBase).filter((p) => !nuevos.has(hash(normalizar(p))));
-  const cab = [
-    '# tycon-pipeline — historia',
-    '',
-    '> **No se carga sola.** La regla vigente está en `SKILL.md` y en `steps/`. Acá quedan, textuales y en su',
-    `> orden, los párrafos que el \`SKILL.md\` tenía hasta el commit \`${c.base.slice(0, 7)}\` (107 KB) y que el recorte de la`,
-    '> story 7.7 del arnés (2026-09-19) sacó: los casos disparadores, las fechas, las mediciones y el detalle de',
-    '> cada freno. Se lee para entender por qué una regla dice lo que dice, antes de relajarla o podarla.',
-    '> La guarda que verifica que nada se perdió es `scripts/tests/test-skill-contract.js`.',
-    '',
-  ];
-  fs.writeFileSync(HISTORIA, cab.join('\n') + '\n' + salen.join('\n\n') + '\n');
-  console.log(`HISTORIA.md: ${salen.length} párrafos`);
-}
-
 // La guarda se prueba a sí misma antes de juzgar: si el criterio de «presente» se afloja, un
 // comando puede desaparecer y T2 seguir verde. Cada caso es un fallo concreto.
 function autoprueba() {
@@ -186,7 +157,6 @@ function verificar(skillPath) {
   const fallas = autoprueba();
   const c = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const skill = leer(skillPath);
-  const hist = fs.existsSync(HISTORIA) ? leer(HISTORIA) : '';
   const nEntradas = Object.values(c.entradas || {}).reduce((a, v) => a + (Array.isArray(v) ? v.length : 0), 0);
   const nParrafos = Array.isArray(c.parrafos) ? c.parrafos.length : 0;
   if (!c.frontmatter || nEntradas < MIN_ENTRADAS || nParrafos < MIN_PARRAFOS) {
@@ -212,16 +182,8 @@ function verificar(skillPath) {
     if (!h.motivo || !String(h.motivo).trim()) fallas.push(`T2 SkillContrato_NadaFalta: el histórico «${h.id}» no dice su motivo`);
   }
 
-  // T3 — párrafos conservados. Con HISTORIA.md al lado, cuenta lo que trae; sin ella (el público solo), cuentan los
-  // párrafos que el contrato declara mudados allá — y donde está, cada declarado tiene que estar de verdad.
-  const enHistoria = new Set(Array.isArray(c.en_historia) ? c.en_historia : []);
-  const tiene = new Set([...parrafos(skill), ...(hist ? parrafos(hist) : [])].map(hash));
-  if (!hist) for (const h of enHistoria) tiene.add(h);
-  else {
-    const histHashes = new Set(parrafos(hist).map(hash));
-    const mienten = c.parrafos.filter((p) => enHistoria.has(p.h) && !histHashes.has(p.h));
-    for (const p of mienten.slice(0, 20)) fallas.push(`T3 Historia_TodoParrafoConservado: el contrato lo declara en HISTORIA.md y no está: «${p.inicio}…»`);
-  }
+  // T3 — párrafos conservados: los del SKILL.md y los que el contrato declara que salieron a propósito
+  const tiene = new Set([...parrafos(skill).map(hash), ...(Array.isArray(c.en_historia) ? c.en_historia : [])]);
   const perdidos = c.parrafos.filter((p) => !tiene.has(p.h));
   for (const p of perdidos.slice(0, 20)) fallas.push(`T3 Historia_TodoParrafoConservado: párrafo perdido: «${p.inicio}…»`);
   if (perdidos.length > 20) fallas.push(`T3 Historia_TodoParrafoConservado: … y ${perdidos.length - 20} párrafos perdidos más`);
@@ -241,7 +203,6 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   try {
     if (args.includes('--generate')) { generar(); process.exit(0); }
-    if (args.includes('--history')) { historia(); process.exit(0); }
     const i = args.indexOf('--skill');
     const skillPath = i >= 0 ? path.resolve(args[i + 1]) : path.join(SKILL_DIR, 'SKILL.md');
     const fallas = verificar(skillPath);

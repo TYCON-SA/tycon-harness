@@ -6,7 +6,7 @@
 //   · sin fechas, el portón no mira el modo y la entrada no pregunta nada, en ningún repo;
 //   · la fecha del arnés no prende un producto, ni en la entrada ni en el portón;
 //   · ninguna variable de la máquina cambia la fecha ni el grupo de un repo;
-//   · un pedido que sólo trae documentos no pide modo; uno que trae algo más, sí.
+//   · un pedido sin modo elegido no se frena por eso, traiga documentos o programas.
 //
 // stable-data: las fechas se fijan dentro del proceso y el día se pasa como argumento; los repos son temporales y sin red.
 const test = require('node:test');
@@ -68,6 +68,8 @@ function withDates({ harness = null, products = null, planned = products }, fn) 
 }
 const HARNESS = repo(HARNESS_URL).commit({ 'src/a.js': '1\n' });
 const PRODUCT = repo(PRODUCT_URL).commit({ 'src/a.js': '1\n' });
+/** Con un registro del modo que no se puede leer: el portón lo rechaza, y con eso se ve si avisa o frena. */
+const unreadable = (url) => repo(url).commit({ 'src/a.js': '1\n', '.tycon/work-mode-choices/a.json': '{' });
 const modeRules = (list) => (list || []).map((h) => h.regla).filter((r) => /^modo-/.test(r));
 /** Lo que el portón dice del modo de ese pedido ese día: `apagado`, o las reglas que avisan y las que frenan. */
 function gateSays(r, today) {
@@ -93,7 +95,7 @@ test('ModesSwitch_SinSaberElRepo_AlcanzaConUnaDeLasDosFechas @story-9.24 @ac-3',
     });
   }
   withDates({ harness: '2999-01-01' }, () => assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false]));
-  assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false], 'sin fechas, nada');
+  withDates({}, () => assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false], 'sin fechas, nada'));
 });
 
 test('ModesSwitch_FechaMalEscrita_ElPortonFrena @story-9.24 @ac-2', () => withDates({ harness: '31/12/2026' }, () => {
@@ -177,19 +179,20 @@ test('ModesSwitch_LaEntrada_PreguntaSoloEnElGrupoPrendido @story-9.24 @ac-1 @ac-
 });
 
 test('CiGate_FechaPorGrupo_AvisaYFrena @story-9.24 @ac-15', () => {
-  const noRecord = ['modo-sin-registro'];
-  withDates({}, () => { for (const r of [HARNESS, PRODUCT]) assert.equal(gateSays(r, '2099-01-01'), 'apagado'); });
+  const rejected = ['modo-registro-rechazado'];
+  const [harness, product] = [HARNESS_URL, PRODUCT_URL].map(unreadable);
+  withDates({}, () => { for (const r of [harness, product]) assert.equal(gateSays(r, '2099-01-01'), 'apagado'); });
   withDates({ harness: '2026-12-31', products: '2027-01-10' }, () => {
-    assert.equal(gateSays(PRODUCT, '2026-12-31'), 'apagado', 'diez días antes, como hoy');
-    assert.deepEqual(gateSays(PRODUCT, '2027-01-09'), { avisa: noRecord, frena: [] });
-    assert.deepEqual(gateSays(PRODUCT, '2027-01-10'), { avisa: [], frena: noRecord });
-    assert.equal(gateSays(HARNESS, '2026-12-30'), 'apagado', 'el arnés no tiene días de aviso');
-    assert.deepEqual(gateSays(HARNESS, '2026-12-31'), { avisa: [], frena: noRecord });
+    assert.equal(gateSays(product, '2026-12-31'), 'apagado', 'diez días antes, como hoy');
+    assert.deepEqual(gateSays(product, '2027-01-09'), { avisa: rejected, frena: [] });
+    assert.deepEqual(gateSays(product, '2027-01-10'), { avisa: [], frena: rejected });
+    assert.equal(gateSays(harness, '2026-12-30'), 'apagado', 'el arnés no tiene días de aviso');
+    assert.deepEqual(gateSays(harness, '2026-12-31'), { avisa: [], frena: rejected });
   });
   // el aviso dice la fecha de su grupo
   withDates({ harness: '2026-12-31', products: '2027-01-10' }, () => {
-    const out = gate.revisar({ repo: PRODUCT.dir, base: PRODUCT.base, hoy: '2027-01-09' });
-    assert.match(out.avisos.find((h) => h.regla === 'modo-sin-registro').mensaje, /desde el 2027-01-10, frena/);
+    const out = gate.revisar({ repo: product.dir, base: product.base, hoy: '2027-01-09' });
+    assert.match(out.avisos.find((h) => h.regla === 'modo-registro-rechazado').mensaje, /desde el 2027-01-10, frena/);
   });
 });
 
@@ -200,7 +203,7 @@ test('CiGate_SoloConstancias_MiraLaFechaDelGrupo @story-9.24 @ac-3 @ac-15', () =
   const home = tmp('modes-switch-home-');
   const rules = (r, dates, where) => {
     const pre = path.join(tmp('modes-switch-pre-'), 'dates.js');
-    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify(dates)});\n`);
+    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify({ MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: null, ...dates })});\n`);
     const p = spawnSync(process.execPath, ['-r', pre, path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'), '--repo', r.dir, ...where, '--only-signed-records', '--json'],
       { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), TYCON_CI_BASE: '' } });
     const found = JSON.parse(p.stdout).hallazgos.map((h) => h.regla);
@@ -225,19 +228,13 @@ test('CiGate_SoloConstancias_MiraLaFechaDelGrupo @story-9.24 @ac-3 @ac-15', () =
   }
 });
 
-test('Gate_SoloDocumentos_NoPideModo @story-9.24 @ac-15', () => {
+test('Gate_SinModoElegido_NoFrena_ConDocumentosNiConProgramas @story-9.24 @ac-15', () => {
   const docs = { 'specs/story-1.2-una.md': '# una\n', 'docs/fotos/a.png': 'x', '.specs/epic-1.md': '# e\n' };
-  const asks = (files, steps) => gateSays(repo(PRODUCT_URL, { 'src/viejo.js': 'uno\ndos\ntres\n' }).commit(files, steps), '2027-01-05').frena;
+  const says = (files, steps) => gateSays(repo(PRODUCT_URL, { 'src/viejo.js': 'uno\ndos\ntres\n' }).commit(files, steps), '2027-01-05');
   withDates({ harness: '2026-12-31', products: '2027-01-05' }, () => {
-    assert.deepEqual(asks(docs), [], 'sólo documentos');
-    const pide = ['modo-sin-registro'];
-    assert.deepEqual(asks({ ...docs, 'src/a.js': '1\n' }), pide, 'con un programa');
-    assert.deepEqual(asks({ 'docs/correr.js': '1\n' }), pide, 'un programa en docs/ no es un documento');
-    assert.deepEqual(asks({}, [['rm', '-q', 'src/viejo.js']]), pide, 'borrar un programa');
-    assert.deepEqual(asks({ 'docs/nota.md': 'x\n' }, [['mv', 'src/viejo.js', 'docs/viejo.txt']]), pide, 'un programa movido a docs/');
-    assert.deepEqual(asks({}), pide, 'uno vacío');
-    for (const f of ['docs/.tycon/work-rules.json', 'specs/.advisors/x.md', 'docs/SKILL.md', 'docs/CLAUDE.md', 'README.md', 'pipelines/a.yml']) {
-      assert.deepEqual(asks({ ...docs, [f]: '1\n' }), pide, f);
-    }
+    const cases = { 'sólo documentos': [docs], 'con un programa': [{ ...docs, 'src/a.js': '1\n' }], 'borrar un programa': [{}, [['rm', '-q', 'src/viejo.js']]], vacío: [{}] };
+    for (const [name, args] of Object.entries(cases)) assert.deepEqual(says(...args), { avisa: [], frena: [] }, name);
+    // el día ya frena: un registro que no se puede leer no pasa por «sin modo»
+    assert.deepEqual(gateSays(unreadable(PRODUCT_URL), '2027-01-05').frena, ['modo-registro-rechazado']);
   });
 });

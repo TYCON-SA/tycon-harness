@@ -54,7 +54,8 @@ retired or why it stays).
   `bootstrap.js` checks the Node floor, that the link resolves and that the tree has `harness.js`, and launches `harness.js
   startup`; if any of that fails, the shell fallback does the usual `git pull --ff-only --autostash` on both
   repos and runs the applier. That way a broken `harness.js`, a dangling link or a version that does not start do not leave a machine
-  stuck. The copy **is only refreshed** from the tree when an `update` passed the health check, or in `install`. It is the
+  stuck. With the downloaded version, if the whole harness folder is missing, the fallback puts the previous one back and the
+  next startup downloads the latest; without a previous one, it tells the assistant that the brakes do not run. The copy **is only refreshed** from the tree when an `update` passed the health check, or in `install`. It is the
   doctrine «what is durable does not travel along the broken path».
 
 ## The policy: channel and application
@@ -239,7 +240,12 @@ The signature is reopened —the risk stops being accepted just like that— if 
 6. Who can edit the publishing pipeline changes: whoever can change its YAML on `main` can use the credential.
 
 What the mechanism does not cover, and stays written: the startup's shell fallback does `git pull` on the current branch, and on
-`tycon/installed` it does not update (it only runs the applier); a shallow clone (`--depth 1`) is not contemplated.
+`tycon/installed` it does not update (it only runs the applier).
+
+The clone of a fixed version (`git clone --depth 1 --branch <version>`, or the commit that CI fetches) installs and works:
+its scripts are recognized by the commit the installer recorded. It does not update by itself: without a branch, `update`
+does not move it and says so. To switch to another version, on a machine built from scratch change the number in its script;
+on one that stays, `harness.js migrate --to-home` and then `harness.js install --version <n>`.
 
 ## How it reaches a machine that already has the harness
 

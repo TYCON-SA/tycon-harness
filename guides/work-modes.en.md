@@ -2,8 +2,9 @@
 
 In Spanish: [work-modes.md](work-modes.md).
 
-> **They are off today.** The harness does not ask for a mode yet, and work goes on as always. They are turned on on a
-> date announced beforehand. If the harness did not ask you for a mode, they are not on yet where you work.
+> **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
+> beforehand, and until then work goes on as always. If the harness did not ask you for a mode, they are not on yet where
+> you work.
 
 ## What you choose and what it changes for you
 
@@ -54,18 +55,20 @@ No mode turns this off:
 
 ## How it is chosen
 
-You ask for the work as always, and how you ask depends on whether the mode has a story:
+You ask for the work as always, and how you ask depends on whether it has a story:
 
-- **With a story** («Funcionalidad nueva» and «Mejora»): the work starts from a story. If you do not have one yet, ask
+- **With a story** (usual in «Funcionalidad nueva» and «Mejora»): the work starts from a story. If you do not have one yet, ask
   the assistant to write it («create a story for …»), and then: «implementemos la story specs/story-3-2.md» (let's
   implement the story; the harness recognizes the phrase as written).
-- **Without a story** («Cambio chico» and «Urgencia»): you ask for it directly, for example «fix the text of the Save
+- **Without a story** (usual in «Cambio chico» and «Urgencia»): you ask for it directly, for example «fix the text of the Save
   button».
 
 When it starts, the harness shows a box: «¿Con qué modo de trabajo va…?» (which work mode does this go with?), with
 each mode and what it costs. You click one. The assistant cannot choose for you, and the choice is saved with the
-change. For work without a story, the box offers only the modes without a story; if you
-choose one without a story for a story, the harness stops and tells you how to go on.
+change. The box offers the same modes with or without a story. Without a story, whatever needs one does not run: each
+option and the text of the pull request say so. If the work started without a story and gets one later, it keeps the mode
+you chose. A story can also go in «Cambio chico» or «Urgencia», only if you choose it yourself: if the change touches
+something sensitive, the reviewers are added anyway.
 
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
@@ -76,15 +79,24 @@ choose one without a story for a story, the harness stops and tells you how to g
   you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs.
 - **With nobody there to choose,** such as a nightly job, the default runs. A fix without a story that the
   coordinator opens on your delegation goes in «Cambio chico», and the pull request says so.
-- **With a single mode,** there is nothing to choose: no box shows up.
+- **With a single active mode,** no box shows up: that one is recorded, and the pull request says it was the only one.
+  Nobody checks that it was, so it does not lower any of the gate's controls. A branch that already had another mode keeps
+  it.
+- **A pull request with no chosen mode** is not blocked for that. The gate says so and asks for the same checks as always.
 
 **Changing the mode.** Ask the assistant to change it: it runs
 `node <harness>/scripts/lib/work-mode-choice.js choose --repo <repo>` and the box comes back. Moving to a mode that has
 everything the current one has, and more, is always allowed. Moving to any other is allowed only before there is
-code.
+code. An open fix without a story changes with it, also one from another session in the same folder, and the next save asks
+for what is new. If the fix was already closed, the pull request says which steps were left unmeasured. What you choose for
+a fix does not lower the mode of the story on the same branch.
+
+**A pull request from outside.** One that comes from a fork is not asked for a mode, and gets the same controls as always.
+If it brings a mode, that mode lowers none of them.
 
 **The pull request says it.** Its text starts with a line such as «Modo de trabajo: Mejora · eligió <dev> (click) ·
-<date>».
+<date>». In a public repo, neither the file nor the pull request carries your name: they say «eligió la persona» (the person
+chose).
 
 ## Where it is configured
 
@@ -101,9 +113,9 @@ the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Addi
 default is still written by hand.
 
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
-model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A mode without a story
-that also turns on reviewers, the plan, the deep review or the live check does not work yet: that fix opens without a
-mode, as today, and those steps do not run. To check what you wrote before proposing it:
+model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A fix without a
+story also asks for the reviewers, the deep review and the live check its mode has; and if it has «Aprobar el plan»
+(approve the plan), it shows you a plan to approve before touching code. To check what you wrote before proposing it:
 `node <harness>/scripts/lib/work-modes.js check --tree <profile clone>`.
 
 To go further: the organization's own actions a mode runs before or after a step, in

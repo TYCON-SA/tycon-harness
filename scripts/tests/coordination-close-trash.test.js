@@ -21,6 +21,8 @@ const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
 const { stateDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
 const { trashDir } = require(path.join(ROOT, 'scripts', 'lib', 'trash-folder.js'));
 
+// el cierre lee el interruptor del barrido del ambiente de este proceso: una casa de prueba lo trae en 0
+delete process.env.TYCON_WORKTREE_SWEEP;
 const NOW = Date.parse('2026-12-21T15:00:00.000Z');
 const COORD_SID = 'coord-close-trash';
 const git = (dir, ...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=a', '-c', 'user.email=a@b', '-C', dir, ...a], { encoding: 'utf8' }).stdout.trim();

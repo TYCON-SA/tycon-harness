@@ -130,7 +130,8 @@
 #                                   de ésos: 2, con el uso.
 #   TYCON_PUBLIC_CI_OUT=<carpeta>   dónde queda la salida: `<n>-<paso>.log` por paso, `agent-skills-suites.tsv` (una
 #                                   línea `✅|❌<TAB>raiz/ruta` por suite del paso 6, ordenadas), la salida de cada una
-#                                   en `agent-skills-suites/` y el reporte del banco en `bench.json`. Sin la variable va a
+#                                   en `agent-skills-suites/`, el reporte del banco en `bench.json` y, en `running.txt`, qué
+#                                   portables corren ahora (con la variable, se muestra cada minuto). Sin la variable va a
 #                                   una carpeta temporal, que el resumen nombra. No cambia qué corre.
 #   TYCON_PUBLIC_CI_PARALLEL=<n>    cuántas suites del paso 6 a la vez (4; un valor que no sea un entero ≥ 1 → 4)
 #   TYCON_PUBLIC_CI_CAP_MS=<ms>     el tope de cada suite del paso 6 (900000; nunca menos de 1000): agotarlo es rojo, no
@@ -243,7 +244,7 @@ if [ -n "${TYCON_PUBLIC_CI_OUT:-}" ]; then
   mkdir -p "${TYCON_PUBLIC_CI_OUT}" 2>/dev/null && OUT="$(cd "${TYCON_PUBLIC_CI_OUT}" && pwd)" \
     || { echo "public-ci: no pude crear TYCON_PUBLIC_CI_OUT=${TYCON_PUBLIC_CI_OUT}" >&2; exit 2; }
   # lo de una corrida anterior no puede leerse como veredicto de ésta
-  rm -rf "${OUT}/agent-skills-suites" "${OUT}/agent-skills-suites.tsv" "${OUT}/bench.json" "${OUT}"/[0-9]*-*.log
+  rm -rf "${OUT}/agent-skills-suites" "${OUT}/agent-skills-suites.tsv" "${OUT}/bench.json" "${OUT}/running.txt" "${OUT}"/[0-9]*-*.log
 else
   OUT="$(mktemp -d "${TMPDIR:-/tmp}/public-ci.XXXXXX")" || { echo "public-ci: no pude crear una carpeta temporal para la salida" >&2; exit 2; }
 fi
@@ -1003,9 +1004,26 @@ if wants portable-suites && [ "${WITH_RANGE}" -eq 1 ] && [ "${PART}" != installe
   # en un pedido, sólo lo que toca (T-625); en la cola, en main y a mano, como siempre
   if [ "${TYCON_PUBLIC_CI_EVENT:-}" = pull_request ]; then pr_skips; else installer_skips; fi
 fi
+# el avance de las portables a la vista, un renglón por minuto con lo último que anotó el corredor (T-2448): su salida va a
+# un archivo hasta el final, y una parte lenta o cortada a mano no decía qué corría. Termina con el paso y se lleva su sleep;
+# si matan al guion, se entera a los 5 s: hasta ahí retiene la salida de quien llama
+ALIVE=""
+if wants portable-suites; then
+  ( set +u; trap 'kill $! 2>/dev/null; exit 0' TERM
+    while :; do
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        sleep 5 > /dev/null 2>&1 & wait $!
+        kill -0 $$ 2>/dev/null || exit 0   # tolera: pregunta si el guion sigue vivo; que no esté es la respuesta que termina esto
+      done
+      [ ! -s "${OUT}/running.txt" ] || head -n 1 "${OUT}/running.txt" | ci_neutral | sed 's/^/     … /'
+    done ) &
+  ALIVE=$!
+fi
 wants portable-suites && run_step portable-suites file scripts/tests/portable-suites.test.sh "bash node" \
   env TYCON_PORTABLE_SHARD="${PORTABLE_SHARD}" TYCON_PORTABLE_ONLY="${PORTABLE_ONLY}" TYCON_PORTABLE_SKIP="${PORTABLE_SKIP}" \
   TYCON_PORTABLE_EMPTY_OK="${PORTABLE_EMPTY_OK}" bash scripts/tests/portable-suites.test.sh
+# tolera: es sólo el aviso; si ya había terminado, no hay nada que cortar
+[ -z "${ALIVE}" ] || { kill "${ALIVE}"; wait "${ALIVE}"; } 2>/dev/null
 wants agent-skills-suites && run_step agent-skills-suites own scripts/tests/suites.json "bash node" agent_skills_suites
 wants controls-bench && run_step controls-bench own scripts/controls-bench/runner.js "node" controls_bench
 [ -z "${BASE_ARG}" ] || ! wants controls-bench-base || run_step controls-bench-base own "" "git node" bench_against_base

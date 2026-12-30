@@ -26,10 +26,14 @@ bash ~/.claude/agent-skills/skills/tycon-pipeline/scripts/test-gate.sh <repo_pat
 ```
 
 **Con filtro (`--touched`)**: con vitest corre `vitest related` sobre lo tocado, con jest `--findRelatedTests`, y con
-.NET un `--filter` por clase (una prueba tocada por su nombre, un `Foo.cs` por `FooTests`). Corre entero, y lo dice, si no
-se sabe qué se tocó o se tocó algo que cambia todas las pruebas (la configuración de la herramienta, un paquete, un
-proyecto o una solución de .NET, una migración `.sql`). Las demás herramientas corren entero, y suites.json se acota por
-su cuenta (abajo). Si ninguna prueba lee lo tocado, no es un rojo: la constancia lo dice (`filtered_run.none_matched`).
+.NET un `--filter` por clase (una prueba tocada por su nombre, un `Foo.cs` por `FooTests`, y un `Foo.Alta.cs`, de una clase
+partida en varios archivos, por `FooTests` y `FooAltaTests`). Corre entero, y lo dice, si no se sabe qué se tocó, si se tocó
+algo que cambia todas las pruebas (la configuración de la herramienta, un paquete, un proyecto o una solución de .NET, una
+migración `.sql`) o si el nombre de un `.cs` no dice la clase (lo generado: `Foo.g.cs`, `Foo.Designer.cs`). Las demás
+herramientas corren entero, y suites.json se acota por su cuenta (abajo). Si el filtro no encuentra ninguna prueba, no es
+un rojo: la constancia lo dice (`filtered_run.none_matched`). Con vitest y jest quiere decir que ninguna prueba lee lo
+tocado. Con .NET, que busca por el nombre: ninguna prueba se llama como lo tocado; no se sabe si alguna lo prueba, y la
+suite completa corre antes del pedido.
 `tests-result.json` lleva `filtered_run` con lo que se filtró; la completa la pide la salida de los revisores, y
 «Preparar el pull request» no cierra con un verde filtrado.
 

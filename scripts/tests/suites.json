@@ -3317,6 +3317,24 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera pasó su tope de 1800 s en Windows). Qué mide, en la nota de la parte 1.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p4.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
@@ -3539,8 +3557,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-access-guard.test.sh (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh): el índice, las formas de nombrar un servidor y la forma canónica de la puerta.",
       "raiz": "arnes",
-      "ruta": "tests/prod-access-guard.test.sh",
+      "ruta": "tests/prod-access-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-access-guard.test.sh: el secuestro de la puerta, las fallas propias del freno, los nombres como los lee el shell y el contenido que sólo se escribe a un archivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-access-guard.test.sh: los casos del pase adversarial, el cuadro que muestra la consulta, los lectores que corren otro programa, lo que dice la guía y la puerta de fondo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-access-guard.test.sh: los agujeros y los frenos falsos, cada uno con su par inofensivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p4.test.sh",
       "requiere": []
     },
     {
@@ -5453,7 +5490,7 @@
       "requiere": []
     },
     {
-      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido que sólo trae documentos no pide modo. Segundos.",
+      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido sin modo elegido no se frena por eso. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/modes-launch-switch.test.js",
       "requiere": []
@@ -5469,6 +5506,19 @@
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/modes-launch-open-runs.test.js",
       "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: actualizar desde una versión de antes de los modos de trabajo, con los modos ya prendidos, no deja ningún gancho ni aviso doble, y con un modo elegido las vueltas y el nivel de los revisores son los del modo, no los de las opciones viejas de la organización. Instala con git de verdad en un laboratorio, con el perfil mínimo y con el completo. Pide la historia completa del repo: sin ella dice que no midió. Unos 5 minutos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-update.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/setup/**",
+        "scripts/lib/**",
+        "scripts/hooks/**",
+        "scripts/tests/lib/**",
+        "skills/tycon-pipeline/scripts/**"
+      ]
     },
     {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
@@ -5551,7 +5601,7 @@
     {
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p1.test.js",
       "requiere": []
     },
     {
@@ -5561,7 +5611,13 @@
       "requiere": []
     },
     {
-      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
+      "__nota": "Los mismos modos de trabajo con o sin historia: una persona hace una historia con cualquier modo y llega a done y pasa el portón; nadie más la baja; lo delicado suma sus controles; la historia se juzga y arranca con el modo que se eligió para ella, no con el de un arreglo de la misma rama; el cambio que empezó sin historia no vuelve a preguntar. Unos 3 min.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/same-modes-with-or-without-story.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Abre con cualquier modo elegido para el arreglo, que queda escrito en el carril y lo conserva aunque se saque el registro; elegir otro cambia los caminos abiertos, a todos o a ninguno; con un solo modo activo abre con ése; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
       "requiere": []
@@ -5582,6 +5638,12 @@
       "__nota": "En un camino corto, guardar pide lo que trae su modo (tycon-pipeline/scripts/lib/mode-owed.js): los revisores, la revisión a fondo y la prueba en vivo, con su constancia y sobre lo que se guarda; lo de riesgo alto, igual que siempre; la suspensión del perfil no los apaga; lo que sin historia no corre se nombra y no frena; advisors y deep-review-gate con --adhoc dan el nivel del modo. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/mode-owed.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",
       "requiere": []
     },
     {
@@ -7496,7 +7558,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.16, tanda C (T32, T33, T35 a T37, T40): los perfiles de instalación — el aplicador REAL en minimal (sólo los seis hooks de minimal, ningún freno, sin los dos ajustes, sin hooks de git, cero tareas de fondo de full; un node intermediario las anota sin correrlas) y el control en full; sin valor igual a full; la configuración rota deja lo del perfil como está; la variable manda en los dos sentidos; harness.js install --profile (la clave después de la conformidad, el plan por perfil, la variable que contradice sale 2); el cambio de perfil full → minimal → full con removePieces y su copia, también por archivo en el próximo startup; los inválidos; y el perfil del equipo contra el aplicador de antes de la tanda (la punta de la B, 6f1f6dec: necesita la historia entera). Usa una terminal de juguete (python3 + pty).",
+      "__nota": "story 8.16, tanda C (T32, T33, T35 a T37): los perfiles de instalación — el aplicador REAL en minimal (sólo los seis hooks de minimal, ningún freno, sin los dos ajustes, sin hooks de git, cero tareas de fondo de full; un node intermediario las anota sin correrlas) y el control en full; sin valor igual a full; la configuración rota deja lo del perfil como está; la variable manda en los dos sentidos; harness.js install --profile (la clave después de la conformidad, el plan por perfil, la variable que contradice sale 2); el cambio de perfil full → minimal → full con removePieces y su copia, también por archivo en el próximo startup; los inválidos; y la instalación con el perfil del equipo (si el árbol no lo trae, sale de la historia; en la copia pública no se mide). Usa una terminal de juguete (python3 + pty).",
       "raiz": "arnes",
       "ruta": "tests/harness-profile.test.sh",
       "requiere": []
@@ -8110,6 +8172,12 @@
       "__nota": "scripts/hooks/temp-sweep.js, el barrido diario de las carpetas temporales viejas. Sobre una carpeta de prueba dentro de una carpeta temporal de verdad: borra la carpeta y el archivo viejos con sufijo al azar; deja el nombre que escribe una persona (palabra, fecha, versión) y los de otras aplicaciones; deja lo que cambió dentro del plazo (también por fecha de cambio), lo que tiene un socket, la carpeta de trabajo de un proceso vivo y la que tiene un archivo abierto (con un Node de verdad lanzado ahí), lo de otro usuario, los enlaces, la entrada que otro alcanza con una carpeta donde otro escribe y la que tiene una carpeta ilegible que se deja atravesar; no mira una raíz donde cualquiera escribe sin sticky ni una ruta fuera de las carpetas temporales; sin la lista de procesos vivos no borra; lo que no se deja borrar se nombra; el camino de Windows (cambio de nombre y vuelta) se ejercita en cualquier plataforma; con el tope agotado cuenta pendientes. El gancho como proceso, con un HOME de prueba por caso: dice su línea, sella el día y calla al segundo arranque, --force pasa de nuevo, un sello futuro cuenta como vencido, cortado por el tope vuelve en una hora, los dos interruptores no tocan nada, los valores que no valen se dicen, y suelto (sin la librería del sello) no barre y lo dice. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/temp-sweep.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/session-copies.js y su lugar en scripts/hooks/temp-sweep.js: de las copias de prueba de una sesión de fondo terminada se borra sólo lo que está en un servidor. En una casa de prueba, con sesiones de mentira y un clon con un remoto inventado: un archivo que no está en ningún servidor sobrevive siempre (sin clones, con el clon viejo o roto, con git que no contesta, con un remoto que es una carpeta, con una rama de trabajo, con un remoto fingido); el estado de la sesión, el plazo y los procesos vivos; los parches; el .git con algo propio, caso por caso; los .tar; la nota que rearma la copia, también cortada en cada punto; sin la marca de borrar sólo lista. El gancho como proceso: no espera, lo hace de fondo, lo dice una vez y con menos de 10 GB libres vuelve a la hora. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/session-copies.test.js",
       "requiere": []
     },
     {

@@ -93,7 +93,7 @@ test('OpenRuns_VolverAEntrar_NoPierdeLoHecho @story-9.24 @ac-25', () => {
 test('OpenRuns_ElModoDeUnArregloDeLaRama_NoEsElDeLaHistoria @story-9.24 @ac-25', () => {
   const E = openStory('s-arreglo');
   const antes = E.leer('s-arreglo');
-  MR.elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: 'Cambio chico', sesion: 's-otra' });
+  MR.elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: 'Cambio chico', sesion: 's-otra', historia: null });
   const r = next(E, 's-arreglo', true);
   assert.ok(asked(r), `la historia pregunta igual: ${r.stdout}`);
   const m = E.leer('s-arreglo');
@@ -201,7 +201,7 @@ test('OpenRuns_Choose_SinFechas_EligeComoHoy @story-9.24 @ac-31', () => {
   // con los modos apagados `choose` destraba un pedido como siempre: la historia abierta no lo frena
   const E = openStory('s-choose-hoy');
   fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
-  const choose = () => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' });
+  const choose = () => MR.withModes(() => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' }), false);
   MR.clickear(E.casa, 's-otra', choose().cuadro.questions[0].question, 'Mejora', Date.now());
   const r = choose();
   assert.equal(r.ok, true, r.motivo);
@@ -235,7 +235,7 @@ test('OpenRuns_ConSuRegistroPerdido_ElDeUnArregloNoLeSacaElModo @story-9.24 @ac-
   const abierta = E.leer('s-perdido').workMode;
   const carpeta = path.join(E.dir, '.tycon', 'work-mode-choices');
   for (const f of fs.readdirSync(carpeta).filter((x) => x.endsWith('.json'))) fs.rmSync(path.join(carpeta, f));
-  MR.elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: 'Cambio chico', sesion: 's-otra' });
+  MR.elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: 'Cambio chico', sesion: 's-otra', historia: null });
   next(E, 's-perdido', true);
   assert.deepEqual(E.leer('s-perdido').workMode, abierta);
 });

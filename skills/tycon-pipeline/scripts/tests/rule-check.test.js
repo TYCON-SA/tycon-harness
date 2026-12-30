@@ -244,7 +244,7 @@ test('T54 RuleCheck_LoSumado_SobreviveALaVersionAnterior @story-9.9 @ac-18', () 
   const arbol = tmp('rc-vieja-');
   const tar = spawnSync('git', ['-C', RAIZ, 'archive', VIEJA, 'scripts/lib', 'scripts/setup', 'skills/tycon-pipeline/scripts/lib'], { env: sinGitDelPadre(), maxBuffer: 1 << 30 });
   assert.equal(tar.status, 0, String(tar.stderr));
-  const x = spawnSync('tar', ['-x', '-C', arbol], { input: tar.stdout });
+  const x = spawnSync('tar', ['-x'], { cwd: arbol, input: tar.stdout }); // sin `-C`: el tar de Git no abre `C:\…`
   assert.equal(x.status, 0, String(x.stderr));
   const RMV = require(path.join(arbol, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
   const WMCV = require(path.join(arbol, 'scripts', 'lib', 'work-mode-choice.js'));
@@ -807,6 +807,27 @@ test('T68 ReglaPropia_MiraTodoElRepo_YDiceLoDeAfuera @story-9.17', () => {
   assert.match(measure(['src/a.js'], plan).unmeasured.join(), /regla «codigo»: no suma nada: pide que una persona apruebe el plan, y este modo no tiene plan/);
   const withPlan = RC.evaluate({ files: ['src/a.js'], repo: R.dir, pasos: pasosDe('new-feature'), modeId: 'new-feature', tree: profile(plan) });
   assert.deepEqual([withPlan.unmeasured, withPlan.adds], [[], ['human-plan']]);
+});
+
+// 🔴 Falla con: la regla de la organización suma un control, la constancia del modo no lo anota y la CI no lo pide.
+test('T69 ReglaPropia_LoQueSumaQuedaEnLaConstanciaDelModo @story-9.17', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const { file } = RM.stampPath({ storyPath: R.story });
+  const copia = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'small-change')));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ registro: { modo: 'small-change', nombre: copia.name, huella_modo: 'h-chica', tanda: null, cambio: 'main', en: '2026-12-30T10:00:00.000Z', copia } }));
+  const baseSha = git(R.dir, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(R.dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(R.dir, 'src', 'a.js'), '1;\n');
+  const close = (paso, ...rules) => {
+    RC.alCerrar(marcador('small-change', { repoPath: R.dir, storyPath: R.story, extra: { baseSha } }), { paso, log: sinRegistro, tree: profile(...rules) });
+    return JSON.parse(fs.readFileSync(file, 'utf8')).sumados;
+  };
+  // al arrancar, con lo que declara la historia; al cerrar «Preparar», con lo que cambió de verdad
+  for (const paso of ['start', 'prepare-commit']) {
+    assert.equal(close(paso), undefined, `${paso}: sin reglas propias, nada sumado`);
+    assert.deepEqual(close(paso, ownRule('codigo', 'folder', [{ repo: path.basename(R.dir), glob: 'src/**' }], ['live-check'])), ['live-check'], paso);
+  }
 });
 
 test('T64 ReglaPropia_AlCerrar_SumaElPasoYLoDice @story-9.17', () => {
