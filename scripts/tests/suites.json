@@ -7877,6 +7877,12 @@
       "requiere": []
     },
     {
+      "__nota": "El Google Chrome que ya está en la máquina, manejado sin bajar nada (scripts/lib/machine-chrome.js): dónde lo busca en cada sistema, que abre, lee y captura con un perfil que se borra, que la página no sale a la red por ningún camino, y que una página que no termina o un Chrome que no arranca dan su motivo. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "arnes",
+      "ruta": "tests/machine-chrome.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.38: una prueba nueva no depende de un sha ni de una hora que cambian. Las pruebas que crean commits fijan GIT_AUTHOR_DATE y GIT_COMMITTER_DATE y apagan el mantenimiento automático de git; las que leen el reloj inyectan la fecha o lo declaran con «stable-data: <motivo>». Las que ya existían están en fixtures/stable-test-data-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/stable-test-data.test.js",
