@@ -887,6 +887,12 @@ test('ConModo_LoQueLlegaEnLaCorrida_Cuenta_AunqueSuCommitSeaDeAntes', () => {
   fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE x;\n');
   assert.deepEqual(sobra(), ['database/007_baja.sql', 'tarde.js']);
   git(c.repo, 'reset', '-q', '--hard', 'HEAD~1');
+  // lo mismo, preparado y sin guardar
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE y;\n');
+  git(c.repo, 'add', 'database/007_baja.sql');
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE x;\n');
+  assert.deepEqual(sobra(), ['database/007_baja.sql', 'tarde.js']);
+  git(c.repo, 'reset', '-q', '--hard');
   fs.utimesSync(path.join(c.repo, 'database', '007_baja.sql'), new Date('2026-10-22T11:00:00.000Z'), new Date('2026-10-22T11:00:00.000Z'));
   // si git no puede comparar, frena como siempre y se dice por qué
   const roto = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: 'f'.repeat(40) });
@@ -894,6 +900,17 @@ test('ConModo_LoQueLlegaEnLaCorrida_Cuenta_AunqueSuCommitSeaDeAntes', () => {
   assert.ok(roto.avisos.some((a) => /no pude comparar con el commit donde arrancó la corrida/.test(a)), JSON.stringify(roto.avisos));
   // sin saber dónde estaba la rama al arrancar, nada pasa por igual
   assert.deepEqual(sobra({ startHead: null }), ['package.json', 'tarde.js']);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_UnNombreRaroCreadoEnLaCorrida_Cuenta', { skip: process.platform === 'win32' && 'Windows no admite esos nombres' }, () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conLoDeAntes();
+  // git los escribe entre comillas, o la lista les recorta el espacio
+  const raros = ['comi"llas.js', 'barra\\invertida.js', 'ta\tb.js', ' espacio-adelante.js'];
+  for (const f of raros) fs.writeFileSync(path.join(c.repo, f), '1;\n');
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, startHead: c.startHead, conModo: true });
+  assert.equal(r.sobra.length, raros.length, JSON.stringify(r));
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 

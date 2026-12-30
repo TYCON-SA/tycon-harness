@@ -312,6 +312,56 @@ test('NombresRaros_SeSumanEnteros_YElAvisoLosMuestraEnUnRenglon', (t) => {
   assert.equal(r.avisos.split('\n').length, 1, r.avisos);
 });
 
+test('CommitsFirmados_YGitQueMuestraLaFirma_LoPropioSeSuma', { skip: process.platform === 'win32' && 'el firmador de mentira es un guion de sh' }, (t) => {
+  const c = corral(t);
+  // un firmador de mentira: al firmar devuelve una firma, y al comprobarla escribe un renglón, como el de verdad
+  const firmador = path.join(c.home, 'firmador.sh');
+  fs.writeFileSync(firmador, ['#!/bin/sh', 'cat >/dev/null', 'case "$*" in',
+    "  *--verify*) echo 'firma buena de prueba' >&2; echo '[GNUPG:] GOODSIG 0123456789ABCDEF prueba';;",
+    "  *) echo '[GNUPG:] SIG_CREATED D' >&2; echo '-----BEGIN PGP SIGNATURE-----'; echo; echo prueba; echo '-----END PGP SIGNATURE-----';;",
+    'esac', ''].join('\n'), { mode: 0o755 });
+  git(c.repo, 'config', 'gpg.program', firmador);
+  escribir(c.repo, 'database/012_firmada.sql', 'DROP TABLE Firmada;\n');
+  git(c.repo, 'add', 'database/012_firmada.sql');
+  git(c.repo, 'commit', '-q', '-S', '-m', 'firmado');
+  // ya está en la troncal: sólo saber que es propio lo deja en la lista
+  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(c.repo, 'config', 'log.showSignature', 'true');
+  assert.match(git(c.repo, 'log', '-1', '--format='), /firma buena/, 'este git muestra la firma');
+  assert.ok(completar(c, ['src/a.js']).files.includes('database/012_firmada.sql'));
+});
+
+test('Enlaces_ElQueApuntaAUnoNombrado_SeSuma_YElQueNoTieneDestino_SeDice', { skip: process.platform === 'win32' && 'crear enlaces pide permiso en Windows' }, (t) => {
+  const c = corral(t);
+  fs.symlinkSync('a.js', path.join(c.repo, 'src', 'enlace.js'));
+  fs.symlinkSync('no-existe', path.join(c.repo, 'src', 'roto.js'));
+  guardar(c.repo, 'enlaces', {});
+  const r = completar(c, ['src/a.js']);
+  assert.ok(r.files.includes('src/enlace.js'), r.files.join());
+  assert.match(r.avisos, /enlaces sin destino, que no sumo: src\/roto\.js/);
+  // con el repo nombrado por un enlace, un borrado que ya se nombró no se vuelve a pedir
+  git(c.repo, 'rm', '-q', 'README.md');
+  git(c.repo, 'commit', '-q', '-m', 'borra', '--', 'README.md');
+  const atajo = path.join(c.home, 'atajo');
+  fs.symlinkSync(c.repo, atajo);
+  assert.doesNotMatch(completar(c, ['README.md'], { args: { repo: atajo, allowMissingFiles: true } }).avisos, /README/);
+});
+
+test('SoloUnBorradoConEspacioNombrado_ElRestoSeSuma', (t) => {
+  const c = corral(t);
+  const base = guardar(c.repo, 'uno con espacio', { 'mi archivo.js': '1;\n' });
+  git(c.repo, 'rm', '-q', 'mi archivo.js');
+  guardar(c.repo, 'lo borra y suma otro', { 'src/otro.js': '1;\n' });
+  const r = completar(c, ['mi archivo.js'], { marker: { baseSha: base }, args: { allowMissingFiles: true } });
+  assert.ok(r.files.includes('src/otro.js'), r.files.join());
+});
+
+test('LaConstanciaDelModo_NoSeSuma', (t) => {
+  const c = corral(t);
+  guardar(c.repo, 'la constancia', { '.tycon/work-mode-choices/historias/0123456789abcdef.json': '{}\n' });
+  assert.deepEqual([...completar(c, ['src/a.js']).files].sort(), ['src/a.js', MIGRACION, E2E].sort());
+});
+
 test('LaHistoriaYElPapeleo_NoSeSuman', (t) => {
   const c = corral(t);
   fs.appendFileSync(c.story, '\nun renglón\n');

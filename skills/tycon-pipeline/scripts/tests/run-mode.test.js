@@ -1915,8 +1915,11 @@ function entraADevPorOtroCommit(E, como) {
   git(E.dir, 'fetch', '-q', 'origin');
   git(E.dir, 'merge', '-q', '--no-ff', '--no-edit', 'origin/dev');
 }
-/** Una historia con su primera corrida hecha, en una rama que sale de `dev`; `propio`, si guardó código. */
-function corridaDesdeDev({ propio }) {
+/**
+ * Una historia con su primera corrida hecha, en una rama que sale de `dev`; `propio`, si guardó código, y `secundaria`, si lo
+ * hizo en otra rama que después unió a la de la historia.
+ */
+function corridaDesdeDev({ propio, secundaria = false }) {
   const E = entorno();
   git(E.dir, 'checkout', '-q', '-b', 'dev', 'main');
   guardar(E, 'src/en-dev.js', '1;\n');
@@ -1924,7 +1927,12 @@ function corridaDesdeDev({ propio }) {
   git(E.dir, 'checkout', '-q', '-B', E.rama, 'dev');
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
   abrir(E, 's-uno');
+  if (secundaria) git(E.dir, 'checkout', '-q', '-b', 'tarea');
   if (propio) guardar(E, 'src/propio.js', '1;\n');
+  if (secundaria) {
+    git(E.dir, 'checkout', '-q', E.rama);
+    git(E.dir, 'merge', '-q', '--no-ff', '--no-edit', 'tarea');
+  }
   reabrir(E, 's-uno');
   return E;
 }
@@ -1946,6 +1954,14 @@ for (const como of ['aplastado', 'copiado']) {
     assert.doesNotMatch(dijo, /BASE:/);
   });
 }
+
+test('VueltaAAbrir_LoDeUnaRamaSecundaria_QueEntroADevAplastado_SeRevisa', () => {
+  const E = corridaDesdeDev({ propio: true, secundaria: true });
+  entraADevPorOtroCommit(E, 'aplastado');
+  const { m, dijo } = abrir(E, 's-dos');
+  assert.ok(loQueVen(E, m).includes('src/propio.js'), loQueVen(E, m).join());
+  assert.match(dijo, /BASE: la rama ya traía 1 archivo\(s\) de antes de esta corrida \(src\/propio\.js\)/);
+});
 
 for (const caso of ['sin modo y elige después', 'registro ilegible que vuelve']) {
   test(`ModoQueApareceEnNext_LosArchivosLleganSolos_YSeVe: ${caso}`, () => {

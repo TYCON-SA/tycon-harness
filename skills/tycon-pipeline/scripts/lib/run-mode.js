@@ -637,9 +637,10 @@ function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = 
     // sin nada propio del otro lado de `desde`, la de la primera corrida no agrega más que lo que se trajo de otros
     const propios = (...no) => git(repo, ['rev-list', '--count', '--first-parent', punta, ...no.map((x) => `^${x}`)]);
     // lo propio que entró a la rama de integración por otro commit (aplastado o copiado) no se ve contra `desde`, y nadie lo
-    // revisó. Si git no contesta, cuenta como que falta: se revisa de más
+    // revisó: es lo que tocan los commits que `desde` no tiene, también los de una rama secundaria unida a ésta. Si git no
+    // contesta, cuenta como que falta: se revisa de más
     const falta = (primera) => {
-      const [desdeLaPrimera, deAhora, suyos] = [['diff', primera, punta], ['diff', desde, punta], ['log', '--first-parent', '--no-merges', '--format=', `${primera}..${punta}`]]
+      const [desdeLaPrimera, deAhora, suyos] = [['diff', primera, punta], ['diff', desde, punta], ['log', '--no-merges', '--no-show-signature', '--format=', `${primera}..${punta}`, `^${desde}`]]
         .map(([cmd, ...resto]) => git(repo, [cmd, '--name-only', '--no-renames', '-z', ...resto]));
       if ([desdeLaPrimera, deAhora, suyos].includes(null)) return true;
       const [cambio, sigue] = [desdeLaPrimera, deAhora].map((x) => new Set(x.split('\0')));
