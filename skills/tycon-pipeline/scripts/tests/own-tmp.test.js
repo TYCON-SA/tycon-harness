@@ -124,9 +124,9 @@ test('T5 SinPoderBorrar_LoDiceYNoCambiaElResultado', (t) => {
   assert.match(r.stderr, /no pude borrar .*[0-9a-f]{6}p\d+-\w{6} \(EBUSY\)/);
 });
 
-// En Windows, git no abre una ruta de más de 259 letras. Lo más hondo que abre hoy adentro de esta carpeta mide 230 sin
-// contar su nombre: los objetos de git del producto de prueba, en plan-approval-by-mode.test.js y en la CI. Quedan 29, y
-// con 21 sobran 8 para la próxima.
+// En Windows, git no abre una ruta de más de 259 letras, y adentro de esta carpeta van repos enteros. Cuentan también las
+// carpetas que git arma por un instante: al recibir un empuje suma 29 letras a la ruta de cada objeto
+// (`./objects/tmp_objdir-incoming-XXXXXX/`).
 const TOPE = 21;
 // 🔴 Falla con: el nombre vuelve a llevar el del archivo de prueba, o cualquier otra cosa que lo alargue.
 test('T6 ElNombre_NoPasaDelTope_ConElArchivoDePruebaMasLargo', (t) => {
