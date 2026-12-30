@@ -15,6 +15,7 @@
  *   live(repo, hoy)    sólo en 'salida'
  *   dateOf(repo)       la fecha de su grupo, o null
  *   anyLive(hoy)       ¿ya se prendió algún grupo? Para lo que no sabe en qué repo está
+ *   cloud()            { on, problem }: ¿los prende la nube de Claude? Con algo mal escrito, `problem` dice qué
  *   notice(repo, ahora, { activeModes })   { key, text } o null
  *   problems(fechas)   lo que está mal en las tres fechas, un renglón por cosa
  */
@@ -45,20 +46,33 @@ function isHarness(repo) {
   const HR = require('./harness-repo.js');
   return HR.esRepoDelArnes(repo, { env: { ...process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined } });
 }
+/**
+ * Además de la fecha, la nube de Claude prende los productos con las dos cosas a la vez: la sesión corre ahí
+ * (`CLAUDE_CODE_REMOTE`) y el `team-repos.json` de esta instalación trae `modes_in_cloud: true`. En una máquina no se lee
+ * el archivo. Con el archivo mal escrito siguen apagados.
+ */
+function cloud() {
+  const file = module.exports.TEAM_REPOS;
+  if (process.env.CLAUDE_CODE_REMOTE !== 'true' || !fs.existsSync(file)) return { on: false, problem: null };
+  const r = require('./team-repos.js').load(file);
+  const bad = r.problems.concat((r.sectionProblems || {}).modes_in_cloud || [])[0];
+  return { on: !bad && r.data.modes_in_cloud === true, problem: bad ? [bad.path, bad.message].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 200) : null };
+}
 /** La fecha del grupo de `repo`, o null. */
 const dateOf = (repo) => module.exports[isHarness(repo) ? 'MODES_FROM_HARNESS' : 'MODES_FROM_PRODUCTS'];
 
 function phase(repo, today = utcDay(Date.now())) {
   const { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: products } = module.exports;
-  if (harness == null && products == null) return 'antes';
+  const inCloud = cloud().on;
+  if (harness == null && products == null && !inCloud) return 'antes';
   const own = isHarness(repo);
   const from = own ? harness : products;
-  if (reached(from, today)) return 'salida';
+  if (reached(from, today) || (inCloud && !own)) return 'salida';
   return from != null && !own && today >= plus(from, -NOTICE_DAYS) ? 'aviso' : 'antes';
 }
 const live = (repo, today) => phase(repo, today) === 'salida';
 function anyLive(today = utcDay(Date.now())) {
-  return reached(module.exports.MODES_FROM_HARNESS, today) || reached(module.exports.MODES_FROM_PRODUCTS, today);
+  return reached(module.exports.MODES_FROM_HARNESS, today) || reached(module.exports.MODES_FROM_PRODUCTS, today) || cloud().on;
 }
 
 /** «martes 5/1», el día en que se nota. */
@@ -81,6 +95,8 @@ function notice(repo, now = Date.now(), { activeModes = () => 2 } = {}) {
   const { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: products, MODES_PLANNED_PRODUCTS: planned } = module.exports;
   if (!repo || !anyLive(today)) return null;
   const own = isHarness(repo);
+  // en la nube ya se eligen: el aviso de la fecha diría que todavía no
+  if (!own && cloud().on) return null;
   const date = own ? harness : products || planned;
   if (!isDate(date) || today > plus(date, NOTICE_DAYS)) return null;
   // con un solo modo activo no hay nada que elegir
@@ -108,4 +124,5 @@ function problems(dates) {
   return out;
 }
 
-module.exports = { MODES_FROM_HARNESS, MODES_FROM_PRODUCTS, MODES_PLANNED_PRODUCTS, phase, live, dateOf, anyLive, notice, problems };
+// `TEAM_REPOS`: el perfil del equipo en esta instalación; las pruebas ponen el suyo
+module.exports = { MODES_FROM_HARNESS, MODES_FROM_PRODUCTS, MODES_PLANNED_PRODUCTS, TEAM_REPOS: path.join(__dirname, '..', '..', 'team-repos.json'), cloud, phase, live, dateOf, anyLive, notice, problems };
