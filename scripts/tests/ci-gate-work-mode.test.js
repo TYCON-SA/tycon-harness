@@ -1119,7 +1119,8 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const correr = (env = {}) => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
     '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
     cwd: J, encoding: 'utf8', input: '', windowsHide: true,
-    env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
+    // sin la carpeta del agente de Azure: con ella, el guion corre el control del árbol de la corrida de verdad
+    env: { ...ENV_GIT, AGENT_TEMPDIRECTORY: '', HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
       TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
       ...accountHome(casa, `--require ${pre}`), ...env },
@@ -1242,6 +1243,21 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(uno.registros().length, 1);
   assert.equal(JSON.parse(git(uno.remoto, 'show', `${uno.rama}:${uno.registros()[0]}`)).sin_persona_por, 'proceso', 'la noche siguiente lo reconoce por la causa');
   assert.match(uno.pedidos()[0].body, /Modo de trabajo: Funcionalidad nueva/);
+});
+
+test('OpenPrPerFinding_LaPruebaNoHeredaLaCarpetaDelAgente', () => {
+  // en el agente de Azure esa carpeta trae el control del árbol de la corrida de verdad, que no reconoce el de la prueba
+  const agente = tmp('wmg-agente-');
+  escribir(agente, 'arnes-guion/harness-tree.js', 'process.exit(1);\n');
+  ENV_GIT.AGENT_TEMPDIRECTORY = agente;
+  try {
+    const r = nocheDelGuion({ fase: 'apagado' }).correr();
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+    // y con la carpeta puesta a propósito, frena: el caso mide lo que dice
+    const conLaCarpeta = nocheDelGuion({ fase: 'apagado' }).correr({ AGENT_TEMPDIRECTORY: agente });
+    assert.equal(conLaCarpeta.status, 1, `${conLaCarpeta.stdout}${conLaCarpeta.stderr}`);
+    assert.match(`${conLaCarpeta.stdout}${conLaCarpeta.stderr}`, /el árbol ya no es el que dejó la superposición/);
+  } finally { delete ENV_GIT.AGENT_TEMPDIRECTORY; }
 });
 
 // ── el registro en los otros repos de la corrida ───────────────────────────────────────────────────────────────────

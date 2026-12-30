@@ -30,6 +30,8 @@ const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-appro
 const { datesCode, modesOff } = require('./lib/mode-run.js');
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
+// el arnés es este árbol. Donde no está instalado, sin decirlo, el núcleo no puede medir y suma los revisores
+process.env.TYCON_GUIDES_DIR = RAIZ;
 
 const AHORA = Date.now();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -1653,6 +1655,26 @@ test('PrimeraCorrida_EnDev_LoDeOtrosYaEmpujado_NoCuenta', () => {
   assert.equal(m.baseSha, cabeza(E));
   assert.doesNotMatch(dijo, /BASE:/);
   assert.ok(!LOS_TRES.some((p) => alPreparar(m).workMode.pasos.includes(p)));
+});
+
+test('SinEncontrarElArnes_SumaLosRevisores_YDicePorQue', () => {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+  const { m } = abrir(E, 's-sin-arnes');
+  assert.ok(!RM.nucleo(m, { log: () => {} }).workMode.pasos.includes('reviewers'), 'con el arnés a mano, este cambio no los pide');
+  // una casa vacía y nadie que diga dónde está el arnés
+  const vacia = tmp('rm-casa-vacia-');
+  const sin = { HOME: vacia, USERPROFILE: vacia, TYCON_GUIDES_DIR: undefined, TCG: undefined, TYCON_HOME: undefined, TYCON_PACKS_DEFAULT: undefined, TYCON_PACKS_DIR: undefined };
+  const antes = Object.fromEntries(Object.keys(sin).map((k) => [k, process.env[k]]));
+  const poner = (vars) => { for (const [k, v] of Object.entries(vars)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
+  const renglones = [];
+  let suma;
+  poner(sin);
+  try { suma = RM.nucleo(m, { log: (x) => renglones.push(x) }); } finally { poner(antes); }
+  assert.ok(['reviewers', 'findings'].every((p) => suma.workMode.pasos.includes(p) && suma.stepsPending.includes(p)), JSON.stringify(suma.stepsPending));
+  const motivos = renglones.filter((x) => x.name === 'mode-core-added' && x.motivo === 'no-medido').map((x) => x.archivo);
+  assert.ok(motivos.includes('(las señales no se pudieron cargar: no encuentro el arnés)'), JSON.stringify(motivos));
+  assert.ok(!motivos.some((x) => /paquete roto/.test(x)), JSON.stringify(motivos));
 });
 
 test('PrimeraCorrida_EnUnaRamaNacidaDeOtra_RevisaLaDeAbajo_YLoDice', () => {
