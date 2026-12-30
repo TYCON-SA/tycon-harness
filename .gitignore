@@ -183,9 +183,8 @@ skills/xlsx
 /.advisors/
 /.dashboard/
 /.engram/
-# de esta carpeta sí se commitea el registro del modo de trabajo de cada pedido: el portón de la CI lo lee
-/.tycon/*
-!/.tycon/work-mode-choices/
+# entera: el registro del modo de trabajo de cada cambio queda en la máquina, no se publica
+/.tycon/
 /_bmad/
 /artifacts/
 /inbox/

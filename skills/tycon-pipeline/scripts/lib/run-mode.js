@@ -35,6 +35,7 @@
  *   nucleo(marker, { log, step })     el marcador con los revisores sumados por el núcleo, si hace falta
  *   addCore(marker, hallazgos, o)     lo mismo, con los hallazgos ya medidos
  *   stampPath / stampedSteps / checkStamp / liveCheckOff / leerTandasDe / tandasDe   la constancia y el paso a `done`
+ *   modoQuePide({ marker, storyPath, regla })  el modo por el que el portón pide algo que el de la corrida no tiene, o null
  */
 const fs = require('fs');
 const path = require('path');
@@ -759,9 +760,59 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
   return true;
 }
 
+/**
+ * El modo por el que el portón de la CI (scripts/lib/work-mode-gate.js `juzgar`) le pide `regla` a la historia de la corrida
+ * abierta aunque el suyo no tenga ese paso, o null si no la pide. El portón la perdona sólo si la perdonan todos: el vigente
+ * de cada parte y el de cada constancia de la historia. Con varios, primero el que tiene el paso y después el que no es de
+ * esta corrida: con ésos, elegir el suyo no alcanza. Devuelve `{ nombre, tanda, sumados, ilegible }` del modo, y `propio`,
+ * `otraHistoria` (su número, o null), `faltaLaPersona` (tampoco tiene el paso, pero no lo eligió nadie) y `hayQueElegir`.
+ */
+function modoQuePide({ marker, storyPath, regla }) {
+  const C = WMC();
+  const G = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  const { runGit } = require('./path-resolver.js');
+  const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+  const parteDe = (t) => (t == null ? null : String(t));
+  const puntos = (id) => String(id).replace(/[^a-z0-9]+/gi, '.');
+  const otraHistoria = (m) => (m.historia && puntos(m.historia) !== puntos(marker.storyId) ? String(m.historia) : null);
+  // el que lleva la corrida es el suyo, aunque se haya puesto para otra historia de la rama
+  const loLleva = (m) => m.en === marker.workMode.en && m.huella_modo === marker.workMode.huella_modo;
+  const propio = (m) => !m.ilegible && parteDe(m.tanda) === parteDe(marker.batch) && (!otraHistoria(m) || loLleva(m));
+  // lo pide el portón del repo de la historia: a él van además los registros del repo del código
+  const { repo: suRepo, rel } = stampPath({ storyPath });
+  const registros = [...new Set([real(marker.repoPath), suRepo])].flatMap((repo) => {
+    const { aceptados, rechazados } = C.read({ repo, base: G.baseDelCommit(repo) });
+    // el que se eligió en otra máquina no tiene acá su click, y el portón lo cuenta igual
+    const deOtraMaquina = rechazados.filter((x) => !x.ilegible).map((x) => G.verificarRegistro({ texto: leer(x.archivo) })).filter((v) => v.ok);
+    return [...aceptados.map((r) => C.withFullCopy(r)), ...deOtraMaquina.map((v) => v.registro)];
+  });
+  // y los elegidos para esta historia, aunque un click posterior para otra los haya reemplazado
+  const vigentes = [registros, registros.filter((r) => r.historia && !otraHistoria(r))].flatMap((rs) => C.vigentesDe(rs));
+  // las constancias, como en work-mode-gate.js `modosDeLaHistoria`: las de esta historia y las que no se leen. Si el pedido
+  // trae alguna, no cuentan las que están igual en la base (sin mirar los fines de línea, que en Windows cambian)
+  const base = G.baseDelCommit(suRepo);
+  const carpeta = path.join(suRepo, STAMP_DIR);
+  const deLaHistoria = (fs.existsSync(carpeta) ? fs.readdirSync(carpeta) : []).filter((f) => f.endsWith('.json')).map((f) => {
+    const texto = leer(path.join(carpeta, f)).replace(/\r/g, '');
+    let c = null;
+    try { c = JSON.parse(texto); } catch (_) { /* queda como una que no se lee */ }
+    return { f, texto, c: c && typeof c === 'object' && !Array.isArray(c) ? c : null };
+  }).filter(({ c }) => !c || c.historia === rel);
+  const delPedido = deLaHistoria.filter(({ f, texto }) => !texto || runGit(carpeta, ['show', `${base}:./${f}`]).raw.replace(/\r/g, '') !== texto);
+  const constancias = (delPedido.some((x) => x.c) ? delPedido : deLaHistoria).map(({ f, c }) => {
+    try { return { ...C.withFullCopy(c.registro), sumados: c.sumados }; } catch (_) { return { ilegible: f }; }
+  });
+  const piden = [...vigentes, ...constancias].filter((m) => !G.perdona(regla, [m]));
+  if (!piden.length) return null;
+  const faltaLaPersona = (m) => G.perdona(regla, [{ ...m, como: 'click' }]);
+  const m = piden.find((x) => !faltaLaPersona(x)) || piden.find((x) => !propio(x)) || piden[0];
+  return { ...m, tanda: parteDe(m.tanda), propio: propio(m), otraHistoria: otraHistoria(m), faltaLaPersona: faltaLaPersona(m), hayQueElegir: C.modosActivos().length > 1 };
+}
+
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, runBase, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
   controlSteps, stepName, paraLaHistoria,
+  modoQuePide,
 };

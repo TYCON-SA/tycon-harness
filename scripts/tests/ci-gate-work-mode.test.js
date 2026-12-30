@@ -225,18 +225,21 @@ test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
   }
 });
 
-// Con el `.gitignore` de este repo: la carpeta del equipo se ignora entera salvo la del registro. Ignorada también ésa, el
-// registro no entra al commit, git no lo dice, y el pedido llega a la CI sin modo.
-test('HarnessGitignore_ElRegistroDelModo_EntraConGitAdd', () => {
+// Con el `.gitignore` de este repo, que se publica: nada de la carpeta del equipo entra a un commit, tampoco el registro del
+// modo. Un registro que git viera suelto frenaría las pruebas y los revisores en una máquina que no deja publicar esa carpeta.
+test('HarnessGitignore_LaCarpetaDelEquipo_NoEntraConGitAdd', () => {
   const r = repo({ base: { '.gitignore': fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8') } });
   const { nombre } = registroDeClick({ dir: r.dir });
+  assert.ok(fs.existsSync(path.join(r.dir, CARPETA, nombre)), 'el registro está en el disco');
   // la constancia de con qué modo se hizo cada historia, que la corrida deja al lado
   escribir(r.dir, `${CARPETA}/historias/1.1.json`, '{}\n');
   escribir(r.dir, '.tycon/advisors.yaml', 'i18n:\n');
   escribir(r.dir, '.tycon/otra/nota.json', '{}\n');
+  escribir(r.dir, 'nota.md', 'x\n');
   r.commit();   // `git add -A` y el commit, como los hace cualquiera
-  const enElCommit = git(r.dir, 'ls-tree', '-r', '--name-only', 'HEAD', '--', '.tycon').split('\n').sort();
-  assert.deepEqual(enElCommit, [`${CARPETA}/${nombre}`, `${CARPETA}/historias/1.1.json`].sort());
+  const enElCommit = (...rutas) => git(r.dir, 'ls-tree', '-r', '--name-only', 'HEAD', '--', ...rutas).trim();
+  assert.deepEqual([enElCommit('.tycon'), enElCommit('nota.md')], ['', 'nota.md']);
+  assert.equal(git(r.dir, 'status', '--porcelain', '-uall').trim(), '', 'git no los ve sueltos');
 });
 
 test('T2 CiGateWorkMode_Fase_PorFecha @story-9.6 @ac-1 @ac-11', () => {
@@ -446,7 +449,7 @@ test('T8 CiGateWorkMode_MuestraElModo @story-9.6 @ac-5', () => {
   r.commit(enCarpeta(chico));
   const res = correr(r, { modeGate: 'aviso' });
   assert.deepEqual(res.modo.renglones, [WMC.renglonDe(chico.registro)]);
-  assert.match(res.modo.renglones[0], /^Modo de trabajo: Cambio chico · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
+  assert.match(res.modo.renglones[0], /^Modo de trabajo: Cambio chico · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\([+-]\d{2}:\d{2}\))$/);
   assert.equal(res.modo.fase, 'aviso');
   assert.equal(res.modo.verificacion, 'ejecución registrada');
   assert.ok(Array.isArray(res.modo.rechazados) && Array.isArray(res.modo.faltantes));
