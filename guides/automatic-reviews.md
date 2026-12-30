@@ -8,6 +8,12 @@ Todo se configura en el sitio de la organización, pestaña Configuración, «C�
 plan**, **Con qué corre la revisión**, **Revisión a fondo** y **Vueltas de revisores**), y queda en `team-repos.json` del
 repo del perfil. Un valor malo cae al de fábrica sólo en su clave, y se dice.
 
+**Primero manda el modo de trabajo** ([Los modos de trabajo](work-modes.md)): dice si el cambio lleva la revisión del plan
+y la revisión a fondo, y quién aprueba el plan; ahí tu organización puede pedir más: que lo apruebe siempre una persona
+(`plan_review.routine_approval: person`). Si el modo las trae, las matrices de abajo dicen cuándo corren. Si no las
+trae, no corren, salvo que el cambio toque algo delicado o no se pueda medir: ahí la revisión a fondo se suma igual y el
+plan lo aprueba una persona.
+
 ## Delicada o de rutina
 
 Una historia es **delicada** si `pipeline.js risk-class` la marca así: toca seguridad, datos, frenos, firmas, el
@@ -53,13 +59,16 @@ Los resultados:
 
 ### Con un modo de trabajo
 
-Con un modo de trabajo, quién aprueba el plan y qué lentes corren los dice el modo, no `plan_review.routine_approval` ni
-`plan_review.lenses`. Va a una persona, en este orden, si: el modo no tiene «Revisar el plan»; una regla pide que el plan
-lo apruebe una persona, o no se pudo medir; el modo tiene prendida «lo aprueba una persona»; o la máquina lo pide
+Con un modo de trabajo, quién aprueba el plan lo dice el modo, y la organización manda sobre él para pedir más: con
+`plan_review.routine_approval: person`, el plan lo aprueba siempre una persona, aunque el modo lo deje a la revisión. Al
+revés no: `review` no le saca el click a un modo que lo pide. El plan va a una persona, en este orden, si: una regla pide
+que lo apruebe una persona, o no se pudo medir; el modo no tiene «Revisar el plan»; el modo tiene prendida «lo aprueba
+una persona»; lo pide la organización, o no se pudo leer qué pide; o lo pide la máquina
 (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
 la base de datos o quién ve qué va siempre a una persona: ninguna casilla del modo ni una regla editada lo cambian. Las
-lentes son las casillas de «Revisar el plan» del modo. El tope de rechazos sigue el mismo orden que las vueltas de
-revisores: el repo, el modo, la organización y el de fábrica. Sin modo, todo como arriba, hasta el día de salida.
+lentes son las casillas de «Revisar el plan» del modo, no `plan_review.lenses`; ésas corren sólo si una regla le suma la
+revisión a un modo que no la trae. El tope de rechazos sigue el mismo orden que las vueltas de
+revisores: el repo, el modo, la organización y el de fábrica. Un cambio sin modo elegido sigue todo como arriba.
 
 ### Qué garantiza la revisión que lanza la propia sesión
 
@@ -183,6 +192,9 @@ demás queda abierto, y lo avisa; también si la base o el diff no se pueden lee
 como crítico y lo decide una persona al cerrar.
 
 ## Las opciones
+
+En un cambio con modo de trabajo, O4 en `person` manda sobre el modo; en `review`, decide el modo. O18 la dice el modo.
+O15 vale sólo si ni el repo ni el modo fijan las vueltas.
 
 | Opción | Qué hace | Clave | Valores | De fábrica | Cuándo cambiarla |
 |---|---|---|---|---|---|

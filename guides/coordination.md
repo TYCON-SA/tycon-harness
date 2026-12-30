@@ -711,7 +711,8 @@ medir, dice «no medido».
 
 ## La prioridad de un modo
 
-**Apagada hasta que salgan los modos de trabajo.** Un modo del perfil con `priority: true` (de fábrica, Urgencia) hace
+**Rige donde los modos de trabajo están prendidos:** en los repos del arnés ya lo están; en los productos, todavía no
+(la fecha se avisa antes). Un modo del perfil con `priority: true` (de fábrica, Urgencia) hace
 que su trabajo pase primero. La prioridad sale de la elección del dev: el registro del modo de cada cambio, o el click en
 el cuadro de `propose-modes` para una tarea que todavía no tiene sesión. Vale 12 horas desde la elección. Manda en
 cuatro lugares:
