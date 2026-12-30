@@ -425,7 +425,7 @@ test('T9 WorkModeChoice_SinPersona_Predeterminado @story-9.5 @ac-8', () => {
   assert.equal(archivos(dir6).length, 0);
   assert.equal(fs.existsSync(op6.pendiente), false, 'la propuesta sin persona vencida se descarta');
   // por la línea de comandos de la coordinadora: apagado, no abre nada
-  const coordCli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'open', '--cwd', dir4, '--proposal', 'small-change', '--why', 'x', '--', 'encargo'], { encoding: 'utf8', env: { ...process.env, HOME: casa4 } });
+  const coordCli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'open', '--cwd', dir4, '--proposal', 'small-change', '--why', 'x', '--', 'encargo'], { encoding: 'utf8', env: { ...process.env, HOME: casa4, ...MR13().llave({ dir: casa4, prendida: false }) } });
   assert.notEqual(coordCli.status, 0);
   assert.match(`${coordCli.stdout}${coordCli.stderr}`, /--proposal: los modos de trabajo todavía están apagados/);
 });
@@ -555,7 +555,8 @@ test('T15 WorkModeChoice_DosRegistros_ValeElUltimo @story-9.5 @ac-14', () => {
   assert.equal(archivos(dir).length, 2, 'ningún registro se borra');
 });
 
-test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', () => {
+test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', (t) => {
+  MR13().modesOff(t);
   const firma = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js'));
   assert.equal(typeof firma.workMode, 'function', 'el subcomando sign work-mode');
   const casa = tmp('wmc-casa-');
@@ -728,8 +729,9 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   assert.equal(vacio.stdout.trim(), 'Modo de trabajo: sin registro');
 });
 
-test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
-  assert.equal(WMC.LIVE, false, 'apagado de fábrica hasta la salida de los modos');
+test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', (t) => {
+  MR13().modesOff(t);
+  assert.equal(WMC.LIVE, false, 'sin fechas, apagado');
   const casa = tmp('wmc-casa-');
   const dir = repo();
   const tree = perfil();
@@ -742,7 +744,7 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
   assert.equal(archivos(dir).length, 0);
   assert.ok(!fs.existsSync(path.join(stateDir(casa), 'work-mode-choices')));
   // ninguna variable de la máquina lo prende
-  const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true' } });
+  const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true', ...MR13().llave({ dir: casa, prendida: false }) } });
   assert.equal(r.stdout, 'false');
   // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`.
   // Ninguna, con algo de la línea de comandos
@@ -758,13 +760,14 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
   assert.match(o.message, /apagad/);
 });
 
-// La versión que corre de la T23 de los modos, que mira en el código quién los carga: con los modos apagados de fábrica y
+// La versión que corre de la T23 de los modos, que mira en el código quién los carga: con los modos apagados y
 // sin registro en la rama, ningún lector abre los modos de la organización. Es lo que cuida que un dev de producto no
 // vea nada distinto hasta el día de salida.
 // 🔴 mutación: leer los modos antes de mirar si el cuadro está prendido (`modosDe` antes de `on` en askFor, record o
 // atEntry), dejar la ficha de una tarea sin mirar LIVE en el gancho, o que la corrida tome el modo predeterminado cuando
 // la rama no tiene registro: cualquiera abre los modos con todo apagado.
 test('T18b WorkModes_LectoresDetrasDelRegistro_SinRegistroNadieLee @story-9.5 @ac-21', (t) => {
+  MR13().modesOff(t);
   const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
   const GANCHO = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
   const leidas = [];
@@ -1971,7 +1974,8 @@ test('T21 WorkModeGate_LoCompletadoPrendido_CuentaYSeMuestra @story-9.10 @ac-21'
   }
 });
 
-test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', () => {
+test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', (t) => {
+  MR13().modesOff(t);
   const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
   assert.equal(WMC.LIVE, false);
   assert.equal(WMG.faseDelPorton(), 'apagado');
