@@ -142,15 +142,17 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las nueve de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
 
-**Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia, en lugar de «delicada» y el riesgo alto del camino corto por separado.
+Una regla propia de la organización mira una carpeta, la pantalla o el tamaño, y sólo suma: lo de fábrica lo decide el riesgo de hoy. La que no se puede usar se dice.
 
-**Quién la usa:** `rule-check.js`, para el nombre de cada regla; la corrida no lee todavía las de la organización.
+**Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia.
 
-**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`) y `work-rules-checks.test.js` (`convert` y el lector de `concurrency_paths:`)
+**Quién la usa:** `rule-check.js` con historia y `mode-owed.js` en el camino corto, por lo que suman las propias.
+
+**Dónde se prueba:** `scripts/tests/work-rules.test.js` y `work-rules-checks.test.js`
 
 ## skills/tycon-pipeline/scripts/lib/rule-check.js — qué regla pide cada control
 
-**Qué es:** Le pone nombre al riesgo alto de hoy (`computeDelicate` con historia, `riesgoDeArchivos` sin ella): qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
+**Qué es:** Le pone nombre al riesgo alto de hoy (`computeDelicate` con historia, `riesgoDeArchivos` sin ella): qué regla lo pide, por qué archivo y qué le falta al modo. Suma lo de las reglas propias. Lo que los temas verían de más va aparte (`sombra`).
 
 **Por qué existe:** Para que una persona vea «lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
 
@@ -252,7 +254,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
 
-**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
+**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y por las reglas propias que toca, y qué le falta. Cada cosa vale con su constancia; cambiar código la vence. Sin modo no pide nada; lo de riesgo alto se pide igual; la suspensión del perfil no la apaga. Lo que sin historia no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que elegir un modo con revisores valga lo mismo con historia o sin ella.
 

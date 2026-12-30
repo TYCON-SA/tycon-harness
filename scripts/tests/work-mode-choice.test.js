@@ -754,7 +754,8 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', (t) => {
   // ninguna variable de la máquina lo prende
   const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true', ...MR13().llave({ dir: casa, prendida: false }) } });
   assert.equal(r.stdout, 'false');
-  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`.
+  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`,
+  // después de mirar la fecha del repo de la tarea (coordination-mode-choice.test.js).
   // Ninguna, con algo de la línea de comandos
   for (const rel of ['skills/tycon-pipeline/scripts/lib/pipeline-start.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'scripts/tools/coordination.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
