@@ -66,6 +66,18 @@ con historia o sin ella. Sin historia, lo que la necesita no corre: lo dicen cad
 trabajo empezó sin historia y después tiene una, sigue con el modo que elegiste. Una historia también puede ir en
 «Cambio chico» o «Urgencia», sólo si lo elegís vos: si el cambio toca algo delicado, los revisores se suman igual.
 
+**En un arreglo sin historia, un solo click.** El click con que elegís el modo también abre el arreglo. El cuadro dice de
+qué arreglo se trata, y ya no sale otro para aprobarlo. El que muestra la lista de archivos sigue saliendo si el arreglo:
+
+- toca algo delicado, o la rama ya lo tocó;
+- pasa el tope de archivos de tu organización (8 de fábrica);
+- trae una maqueta para que la apruebes.
+
+Cada click abre el arreglo que nombra el cuadro, una sola vez. El siguiente en la misma rama pide su cuadro con la lista, y no
+vuelve a preguntar el modo. Como no viste la lista, el asistente trabaja sólo con los archivos que nombró al pedirlo: mientras
+el arreglo está abierto puede sumar otros comunes, y si necesita uno delicado sale el cuadro. En Codex, con un solo modo activo, y en una sesión que abrió la coordinadora sin que hayas elegido el modo, el
+arreglo se firma como siempre.
+
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
   `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo.
@@ -91,7 +103,8 @@ la historia de la misma rama.
 controles que siempre. Si trae un modo, no le baja ninguno.
 
 **El pedido lo dice.** Su texto arranca con un renglón como «Modo de trabajo: Mejora · eligió <dev> (click) · <fecha>».
-En un repo público, ni el archivo ni el pedido llevan tu nombre: dicen «eligió la persona».
+En un repo público, ni el archivo ni el pedido llevan tu nombre: dicen «eligió la persona». También dice cuántas firmas no
+te pidió el modo: una por cada arreglo que abriste con ese click.
 
 ## Dónde se configura
 

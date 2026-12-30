@@ -72,7 +72,8 @@ function medirDatosAlAbrir({ allowedFiles, previo }) {
 function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
   const LISTA = require('./adhoc-list.js');
   // quién abrió: sin persona, el texto no dice que firmó una («avisado»: riesgo bajo, abierto con aviso)
-  const abrir = obj.via === 'delegacion' ? 'la de abrirlo, ya dada por la coordinadora, por delegación'
+  const abrir = obj.porElModo ? 'ninguna aparte: lo abrió el click con que se eligió el modo'
+    : obj.via === 'delegacion' ? 'la de abrirlo, ya dada por la coordinadora, por delegación'
     : obj.via === 'avisado' ? 'ninguna para abrirlo: se abrió sin firma, con aviso a la persona, por ser de riesgo bajo'
       : `la de abrirlo, ya dada por una persona${obj.via ? ` (${obj.via})` : ''}`;
   const deCodigo = relLista.filter((f) => require('./story-gate.js').isCodeFile(f));
@@ -1323,7 +1324,7 @@ function cmdAdhoc(sub, payloadJson) {
       firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)) })) {
       // el modo elegido en el cuadro después de abrir: se registra con el click, que es su firma; el carril no pide otra
       const conModo = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo: actual.ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true });
+        firma: null, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true });
       if (conModo.texto) console.error(conModo.texto);
       if (conModo.negado) negarPorElModo(conModo.negado, { destino, abierto: true });
       const conElModo = llevaElModo(conModo.modoDelCarril) ? { ...actual, workMode: conModo.modoDelCarril.workMode } : actual;
@@ -1361,6 +1362,35 @@ function cmdAdhoc(sub, payloadJson) {
         } catch (e) { console.error(`marker.js adhoc set: ${e.message}`); process.exit(1); }
         r = { codigo: 0, via: 'propia', sesion: estado.SID };
       } else console.error(`marker.js adhoc set: el arreglo del rojo propio no se abre sin firma: ${vio.motivo}.`);
+    }
+    // un arreglo común lo abre el click del modo: el freno vio este comando y dejó su constancia, y el modo se registra acá,
+    // antes de abrir. Sin uno que haya elegido una persona no abre: va el cuadro, y se repite el mismo comando. El click abre
+    // uno solo; usado, vale para agrandar ése mientras está abierto, con la firma que ya tiene
+    let porElModo = null;
+    if (!r && firmaDelPedido === 'adhoc-lane' && clasificacion.nivel !== 'alto' && process.env[ow.PRECHEQUEO] !== '1'
+      && ow.consumirRojoPropio({ dir: STATE_DIR, firma: firmaDelPedido, sesion: estado.SID, argv: process.argv.slice(1), cwd: process.cwd() }).ok) {
+      const WMC = cargarWMC();
+      const sigue = ow.sigueElDelModo({ dir: STATE_DIR, sesion: destino, repo: carpetaDeLaLista, fix: reason, lista: allowedFiles });
+      const opens = () => { const x = WMC && WMC.modeOpens({ repo: carpetaDeLaLista, sesion: estado.SID, fix: reason }); return x === 'ya' || (x === 'usado' && sigue) ? x : null; };
+      // el modo escrito en un carril abierto no alcanza si su elección ya no está en la rama: se vuelve a preguntar
+      porElModo = modoTrasLaFirma({ WMC, ciRojo, yaElegido: opens() ? modoDelCarril : null, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
+        firma: null, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true });
+      const abre = porElModo.negado ? null : opens();
+      if (!abre && porElModo.texto) console.error(porElModo.texto);
+      if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual });
+      if (!abre) {
+        console.error(`marker.js adhoc set: Todavía no abrí el arreglo: lo abre el click con que la persona elige el modo, y no hace falta otra firma. ${/— cuadro: /.test(porElModo.texto || '') ? 'Mostrale el cuadro de arriba tal cual y, con su respuesta, repetí' : 'Repetí'} este mismo comando.`);
+        process.exit(3);
+      }
+      if (abre === 'ya') {
+        try {
+          WMC.markOpened({ repo: carpetaDeLaLista, fix: reason });
+          ow.firmar({ firma: firmaDelPedido, via: 'click', sesion: estado.SID, destino, resumen: enUnRenglon(`por el click del modo · «${reason}» · ${enLaLista}`),
+            key: ow.claveDelPedido({ firma: firmaDelPedido, destino, argv: process.argv.slice(1) }), anotar: anotarFirma });
+        } catch (e) { console.error(`marker.js adhoc set: no pude anotar que lo abrió el click del modo (${e.message}). No abrí nada: repetí el comando.`); process.exit(1); }
+      }
+      // la persona no vio la lista: el carril lleva la marca de lo que se abre sin mostrarla, y los frenos lo tratan como delegado
+      r = { codigo: 0, via: 'avisado', sesion: estado.SID, ...(abre === 'usado' ? { sinFirma: true, agregados: LISTA.faltanEnLaNueva(allowedFiles, actual.allowedFiles).map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)) } : {}) };
     }
     // lo que la lista ya cambió se mide antes de la firma (T-2136 §2 A), con el mismo control de datos y las bases que se
     // van a anotar. Va en la pregunta sólo si entra entera; el sí cubre esa huella sólo si lo da una persona (abajo)
@@ -1439,14 +1469,14 @@ function cmdAdhoc(sub, payloadJson) {
     // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
     const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, CARRIL, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
-    const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
+    const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes: porElModo ? { ...topes, delegado: topes.maximo } : topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
     // anterior con más que el tope no la tiene: termina con su número, sin pedirla
     const sobreCupo = firmaDelPedido === firmas.SOBRE_CUPO ? { sobreCupo: true, cupoPedido: maxFiles, eligio: via === 'delegacion' ? 'coordinadora' : 'persona' }
       : existing && existing.sobreCupo && maxFiles > topes.maximo ? { sobreCupo: true, cupoPedido: existing.cupoPedido, eligio: existing.eligio } : {};
     // el modo de trabajo (scripts/lib/work-mode-choice.js, desde la fecha del grupo del repo, en modes-launch.js), con la
     // vía de la firma y antes de escribir el carril. La carpeta del cambio es la de la sesión destino (o la de --repo)
-    const trasLaFirma = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
+    const trasLaFirma = porElModo || modoTrasLaFirma({ WMC: cargarWMC(), ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
       firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing });
     if (trasLaFirma.negado) {
       if (trasLaFirma.texto) console.error(trasLaFirma.texto);
@@ -1470,7 +1500,7 @@ function cmdAdhoc(sub, payloadJson) {
       // sesión: agrandarlo en la misma copia no lo cambia
       ...(trabajoDelCarril.clave ? { trabajo: { clave: trabajoDelCarril.clave, repo: trabajoDelCarril.repo, rama: trabajoDelCarril.rama } } : {}),
       llevaDesde: (delMismoRepo && (delMismoRepo.llevaDesde || delMismoRepo.adoptedAt || delMismoRepo.declaredAt)) || nowIso(),
-      via, by,
+      via, by, ...(porElModo ? { porElModo: true } : {}),
       // la clasificación del riesgo, para auditar quién podía firmarlo (T-1026)
       riesgo: { nivel: clasificacion.nivel, motivo: clasificacion.motivo, ...(clasificacion.regla ? { regla: clasificacion.regla } : {}) },
       ...sobreCupo,
@@ -1534,13 +1564,17 @@ function cmdAdhoc(sub, payloadJson) {
     const gateOn = String(process.env.TYCON_STORY_GATE || '').toLowerCase() !== 'off';
     const maquina = r.registro && r.registro.maquina ? r.registro.maquina : null;
     appendLog('adhoc.log', { kind: existing ? 'ADHOC_UPDATE' : 'ADHOC_SET', reason, maxFiles, prevMaxFiles: existing ? existing.maxFiles : null,
-      files: obj.files.length, cwd: process.cwd(), via, by, destino, ...(CARRIL !== destino ? { carril: CARRIL } : {}), riesgo: obj.riesgo.nivel, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
+      files: obj.files.length, cwd: process.cwd(), via, by, destino, ...(porElModo ? { porElModo: true } : {}), ...(CARRIL !== destino ? { carril: CARRIL } : {}), riesgo: obj.riesgo.nivel, ...sobreCupo, ...(r.sinFirma ? { sinFirma: true, agregados: r.agregados } : {}), ...(maquina ? { maquina } : {}), ...(gateOn ? {} : { gate: 'off' }),
       ...(maqueta ? { mockup: maqueta.file, mockupApproved: maqueta.approval } : {}), ...(obj.datos ? { datos: obj.datos } : {}), allowedFiles,
       ...(ciRojo ? { ciRojo: { pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre } } : {}),
       ...(copiasReemplazadas ? { otraCopia: copiasReemplazadas } : {}),
       // abrió como hoy, sin modo, en una rama que tiene uno: cuál, quién lo eligió y si era el de su historia
       ...(modoAbierto && modoAbierto.comoHoy ? { abrioConHistoria: { modo: modoAbierto.workMode.id, como: modoAbierto.como,
         ...(modoAbierto.heredado ? { heredado: true } : {}) } } : {}) });
+    // la firma que el modo no pidió, una por arreglo (work-mode-choice.js lineasDelNucleo)
+    if (porElModo && !(delMismoRepo && delMismoRepo.reason === reason)) {
+      appendLog('gates.log', { name: 'adhoc-opened-by-mode', status: 'ok', repo: carpetaDeLaLista, rama: require('./run-mode.js').branchOf(carpetaDeLaLista), modo: modoAbierto.workMode.id, destino });
+    }
     // el pedido lo dice (work-mode-choice.js lineasDelNucleo): va con la raíz del repo y la rama, como lo demás que lee
     if (modoAbierto && modoAbierto.comoHoy && modoAbierto.heredado) {
       appendLog('gates.log', { name: 'adhoc-inherited', status: 'ok', repo: carpetaDeLaLista, rama: require('./run-mode.js').branchOf(carpetaDeLaLista), modo: modoAbierto.workMode.id, destino });
@@ -1614,7 +1648,7 @@ function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = fal
  * El modo de trabajo del camino corto que se abre. El cuadro lo ve y lo contesta la sesión que corre el comando, también
  * con `--for-session`: el gancho anota el click con esa sesión, así que el registro se busca con ella y no con la destino.
  * Ofrece los mismos modos que una historia. `firma` es la vía de la firma de abrir (`{ via, automatica }`) y `why` el
- * motivo del arreglo, que queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
+ * motivo del arreglo, que va en la pregunta del cuadro y queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
  * modo sin historia. `soloConClick`: no registra sin el click de una persona (un carril que ya estaba abierto: ampliarlo no
  * elige un modo por nadie).
  */
@@ -1623,7 +1657,7 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null,
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   try {
     return WMC.atEntry({ repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
-      ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
+      ...(why ? { fix: why } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
   } catch (e) { return { ok: false, motivo: `no ofrezco el cuadro: ${e.message}; abro como hoy, sin modo` }; }
 }
 

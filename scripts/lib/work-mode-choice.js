@@ -235,6 +235,8 @@ function ofrecidos(activos, o) {
 }
 
 const PREGUNTA = '¿Con qué modo de trabajo va';
+/** Lo que el cuadro dice del arreglo sin historia que abre: su motivo (`fix`). */
+const forFix = (fix) => `Es para «${una(fix, 220)}»`;
 const laHistoria = ({ historia, tanda }) => `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}`;
 function askFor(o = {}) {
   if (!on(o)) return null;
@@ -253,7 +255,7 @@ function askFor(o = {}) {
   const codigo = sha(sra().canonico({ modos: activos.map((m) => [m.id, m.name]), cambio, tanda, historia, sesion })).slice(0, 12);
   const sello = `modo de trabajo · sesión ${sesion} · código ${codigo}`;
   const objeto = historia ? laHistoria({ historia, tanda }) : `el cambio ${cambio}`;
-  const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
+  const porque = o.fix ? ` ${forFix(o.fix)}.` : o.porque ? ` ${una(o.porque, 240)}.` : '';
   const pregunta = `${PREGUNTA} ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
   return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def, conHistoria: historia != null }) }], pregunta, sello };
 }
@@ -676,6 +678,8 @@ function record(o = {}) {
     return noQueda(`no pude pasar el modo al camino corto (${e.message}): volvé a correr choose`);
   }
   if (gastar && gastar.pendiente) soltar(gastar.pendiente);
+  // el que cambió el modo de un arreglo abierto es de ese arreglo: sigue con él, y no abre otro
+  if (caminos.length && !o.fix) { try { markOpened({ repo, casa, fix: caminos[0].carril.reason }); } catch (_) { /* el modo ya quedó cambiado, que es lo que pidió la persona */ } }
   return { ...conFicha({ casa, repo, sesion: o.sesionDeTrabajo || reg.sesion }, final, archivo), ...dicho, ...(caminos.length ? { caminos } : {}) };
 }
 
@@ -883,6 +887,44 @@ function conHistoria({ aceptados, rechazados }) {
 
 /** Con la persona ausente, lo que le impide a una delegación abrir en una rama que ya tiene un modo sin historia. Sólo lee. */
 const delegacionNoBaja = (o = {}) => (on(o) && sinPersonaDe({ casa: casaDe(o), sesion: sesionDe(o), ahora: ahoraDe(o) }) === 'owner-away' ? conHistoria(read({ repo: o.repo, casa: casaDe(o) })) : null);
+
+// la elección del modo que ya abrió un arreglo, en el estado de esta máquina: un click abre uno, una sola vez
+const openedPath = (casa, reg) => path.join(estadoModos(casa), 'opened', require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(reg)));
+/** La elección vigente de la rama, la haya hecho una persona o no, o undefined sin ninguna. */
+const currentChoice = ({ repo, casa }) => vigentesDe(read({ repo, casa, tanda: null }).aceptados.filter((r) => r.cambio === ramaDe(repo)))[0];
+/** ¿La persona hizo esta elección viendo el arreglo `fix`? Su cuadro lo nombra, o es el de la tarea que le propuso la coordinadora. */
+const sawTheFix = (casa, reg, fix) => reg.como === 'propuesta'
+  || (reg.como === 'click' && String((aprobacionEnLaMaquina(casa, reg.cuadro.aprobacion) || {}).pregunta).startsWith(`${PREGUNTA} el cambio ${reg.cambio}? ${forFix(fix)}. `));
+
+/**
+ * ¿El click del modo abre el arreglo `fix` (su motivo) sin otra firma? `ya`: la persona eligió el modo viendo ese arreglo, o
+ * contestó el cuadro de la coordinadora para esta carpeta, y ese click no abrió ninguno. `usado`: ya abrió uno, y vale sólo
+ * para seguir con ése mientras está abierto (lo mira quien llama). `falta`: nadie eligió y la persona está para contestar.
+ * null: sigue la firma de siempre (los modos apagados, un solo modo, el de una historia, uno que se puso sin una persona o
+ * uno que se eligió sin ver este arreglo). Sólo lee.
+ */
+function modeOpens(o = {}) {
+  if (!on(o) || modosDe(o.tree).activos.length < 2) return null;
+  const casa = casaDe(o);
+  const repo = real(o.repo);
+  const vig = currentChoice({ repo, casa });
+  if (vig) {
+    if (vig.como === 'sin-persona' || vig.historia) return null;
+    if (fs.existsSync(openedPath(casa, vig))) return 'usado';
+    return sawTheFix(casa, vig, o.fix) ? 'ya' : null;
+  }
+  const p = leerJson(pendientePath(casa, repo));
+  if (p && p.sinPersona !== true && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts)).ok) return 'ya';
+  return sinPersonaDe({ casa, sesion: sesionDe(o), ahora: ahoraDe(o) }) ? null : 'falta';
+}
+
+/** Gasta la elección vigente de la rama en el arreglo `fix`. Tira si ya abrió uno: dos sesiones no abren con el mismo click. */
+function markOpened(o = {}) {
+  const casa = casaDe(o);
+  const f = openedPath(casa, currentChoice({ repo: real(o.repo), casa }));
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, `${JSON.stringify({ fix: o.fix })}\n`, { flag: 'wx' });
+}
 
 /** Las constancias de las historias que corrieron en `repo`: `{ registros, sinLeer }`, con lo que no se pudo leer. */
 function deLasHistorias(repo) {
@@ -1349,29 +1391,32 @@ function pasosQueNoTiene(copia, { sumados = null } = {}) {
 /**
  * Un renglón por cada paso que sumó el núcleo en esta rama (`mode-core-added`), por el arreglo que abrió sin modo porque la
  * rama tenía el de su historia (`adhoc-inherited`, de marker-adhoc.js) y por cada «pruebas de lo tocado» sin
- * medir que aceptó una persona (`untested-accepted`), de `gates.log` de esta máquina. Sin `gates.log` legible lo dice:
- * no poder mirar no es «no sumó nada».
+ * medir que aceptó una persona (`untested-accepted`), y cuántas firmas no pidió el modo: una por arreglo que abrió su click
+ * (`adhoc-opened-by-mode`). De `gates.log` de esta máquina. Sin `gates.log` legible lo dice: no poder mirar no es «no sumó
+ * nada».
  */
 function lineasDelNucleo({ repo, tandas, casa }) {
   let texto;
-  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Lo que sumó el núcleo: no medido en esta máquina']; }
+  try { texto = fs.readFileSync(path.join(stateDir(casa), 'gates.log'), 'utf8'); } catch (_) { return ['Lo que sumó el núcleo: no medido en esta máquina', 'Firmas que este modo no pidió: no medido en esta máquina']; }
   const rama = ramaDe(repo);
   const out = [];
   const { nativeRecord } = rutas();
   const limpiar = limpiador();
+  let opened = 0;
   for (const t of texto.split('\n')) {
     let l;
     try { l = JSON.parse(t); } catch (_) { continue; }
     l = nativeRecord(l);
-    if (!l || !['mode-core-added', 'adhoc-inherited', 'untested-accepted'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
+    if (!l || !['mode-core-added', 'adhoc-inherited', 'untested-accepted', 'adhoc-opened-by-mode'].includes(l.name) || !l.repo || real(l.repo) !== repo || l.rama !== rama) continue;
     if (l.tanda != null && !tandas.includes(l.tanda)) continue;
+    if (l.name === 'adhoc-opened-by-mode') { opened += 1; continue; }
     const linea = l.name === 'mode-core-added'
       ? `Se sumaron por el núcleo: Revisores (${limpiar(l.motivo)}: ${limpiar(l.archivo)})`
       : l.name === 'adhoc-inherited' ? 'Arreglo sin historia en esta rama — sin modo: la rama ya tenía el de su historia'
       : `Pruebas de lo tocado: sin medir en ${limpiar(l.archivo)}, lo aceptó ${limpiar(l.persona)}: ${limpiar(l.porque)}`;
     if (!out.includes(linea)) out.push(linea);
   }
-  return out;
+  return [...out, `Firmas que este modo no pidió: ${opened}${opened ? ' (abrir el arreglo sin historia)' : ''}`];
 }
 
 // --- un cambio de afuera, los procesos y los otros repos de la corrida --------------------------------------------------
@@ -1754,6 +1799,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, proposalRefusal, openRefusal, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
+module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, proposalRefusal, openRefusal, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, modeOpens, markOpened, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

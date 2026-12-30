@@ -70,6 +70,18 @@ option and the text of the pull request say so. If the work started without a st
 you chose. A story can also go in «Cambio chico» or «Urgencia», only if you choose it yourself: if the change touches
 something sensitive, the reviewers are added anyway.
 
+**In a fix without a story, a single click.** The click that chooses the mode also opens the fix. The box says which fix it
+is, and there is no other box to approve it. The one that shows the list of files still comes up if the fix:
+
+- touches something sensitive, or the branch already did;
+- goes past your organization's file cap (8 out of the box);
+- brings a mockup for you to approve.
+
+Each click opens the fix its box names, only once. The next one on the same branch asks for its box with the list, and does
+not ask for the mode again. Since you did not see the list, the assistant works only with the files it named when asking:
+while the fix is open it can add other ordinary ones, and if it needs a sensitive one the box comes up. In Codex, with a single active mode, and in a session the coordinator opened without you
+having chosen the mode, the fix is signed as always.
+
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
   `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number.
@@ -97,7 +109,7 @@ If it brings a mode, that mode lowers none of them.
 
 **The pull request says it.** Its text starts with a line such as «Modo de trabajo: Mejora · eligió <dev> (click) ·
 <date>». In a public repo, neither the file nor the pull request carries your name: they say «eligió la persona» (the person
-chose).
+chose). It also says how many signatures the mode did not ask you for: one for each fix you opened with that click.
 
 ## Where it is configured
 

@@ -2572,6 +2572,40 @@ function adhocYaAbierto({ palabras, destino, casa = null, cwd = null, sesion = n
 }
 
 /**
+ * ¿El pedido sigue con el arreglo que la sesión abrió en esa copia con el click del modo? El mismo motivo, su firma vigente y
+ * una lista que contiene entera a la abierta. Lo preguntan el freno y el guion con un click que ya abrió su arreglo.
+ */
+function sigueElDelModo({ dir, sesion, repo, fix, lista }) {
+  const io = require(path.join(LIB, 'story-gate-io.js'));
+  const { numero, carril } = io.carrilDeLaCopia(dir, sesion, repo);
+  return Boolean(carril && carril.porElModo && carril.reason === fix && io.adhocFirmado(dir, numero, carril))
+    && !require(path.join(LIB, 'adhoc-list.js')).faltanEnLaNueva(carril.allowedFiles, lista).length;
+}
+
+/**
+ * ¿El `adhoc set` de `palabras` (canónicas, de la propia sesión) lo abre el click con que la persona elige el modo, sin otra
+ * firma? Sólo un arreglo común: nada delicado en la lista ni en lo que la rama ya cambió, sin cambio de datos y sin una
+ * maqueta que aprobar (pasar el tope de archivos es otra firma y no llega acá). Y sólo si el modo lo abre
+ * (work-mode-choice.js `modeOpens`) y la sesión no tiene una ejecución abierta, que un arreglo sin firma no reemplaza.
+ * `preguntaAca`: con el modo sin elegir, ¿la persona contesta en esta pestaña? Lo que no se puede leer da false: sigue la
+ * firma de siempre.
+ */
+function abreConElModo({ palabras, cwd = null, casa, sesion, preguntaAca }) {
+  try {
+    const pedido = pedidoDelComando(palabras.slice(3));
+    const repo = carpetaDelPedido({ palabras, cwd, casa, sesion });
+    if (!pedido || !repo || palabras.includes('--terminal') || pedido.mockup !== undefined || pedido.mockupApproved !== undefined || corridaDe(casa, sesion)) return false;
+    const L = require(path.join(LIB, 'adhoc-list.js'));
+    const { lista } = L.normalizar(pedido.allowedFiles, { cwd: repo });
+    const fix = String(pedido.reason || '').trim();
+    const abre = require('./work-mode-gate.js').modeOpens({ repo, sesion, casa, fix });
+    if (!lista || !(abre === 'ya' || (abre === 'falta' && preguntaAca()) || (abre === 'usado' && sigueElDelModo({ dir: stateDir(casa), sesion, repo, fix, lista })))) return false;
+    // lo sensible del arnés cuenta como riesgo alto; un archivo sin repo no se puede medir
+    return lista.every(L.raizDe) && L.clasificarCarril({ lista, datos: pedido.datos, cwd: repo, riesgo: (l) => L.riesgoConLaRama(l).riesgo }).nivel !== 'alto';
+  } catch (_) { return false; }
+}
+
+/**
  * La carpeta contra la que se resuelve la lista de un `adhoc set`: con `--for-session` de otra sesión, la carpeta de
  * trabajo de esa sesión (su transcripción), o null si no se sabe (el guion lo niega igual); si no, `cwd`, la del evento.
  */
@@ -2749,12 +2783,13 @@ const envSwitches = () => require('./env-switches.js');
  * sesión en una variable) abriría el carril de esa sesión sin firma. Ata lo mismo que el pedido de un click: la sesión
  * del evento, el comando exacto (sus palabras) y la carpeta donde lo vio, de un solo uso. Vive en la
  * carpeta del estado (`owner-window/rojo-propio/<sesión>.json`); el guion la lee en la suya, la de la casa con que corre:
- * con la casa cambiada, el carril que abriera tampoco sería el de la máquina.
+ * con la casa cambiada, el carril que abriera tampoco sería el de la máquina. Con otra `firma`, es la del arreglo común que
+ * abre el click del modo (`abreConElModo`): la misma atadura, y no vale una por la otra.
  */
 const ROJO_PROPIO_DIR = 'rojo-propio';
 const NO_LO_VIO = 'el freno no vio este comando (sin su constancia, el arreglo del rojo propio no se abre sin firma: corré el comando solo y a la vista, sin un guion de consola ni la sesión en una variable)';
 
-function anotarRojoPropio(dir, { sesion, comando, palabras, cwd, ahora = Date.now() }) {
+function anotarRojoPropio(dir, { firma = CI_ROJO, sesion, comando, palabras, cwd, ahora = Date.now() }) {
   sinEscribir('la constancia del rojo propio');
   const d = path.join(dir, 'owner-window', ROJO_PROPIO_DIR);
   fs.mkdirSync(d, { recursive: true });
@@ -2762,20 +2797,20 @@ function anotarRojoPropio(dir, { sesion, comando, palabras, cwd, ahora = Date.no
   const tmp = `${destino}.tmp-${process.pid}`;
   let real = cwd;
   try { real = fs.realpathSync(cwd); } catch (_) { /* la carpeta tal como vino */ }
-  fs.writeFileSync(tmp, JSON.stringify({ firma: CI_ROJO, sesion, comando, sha256: sha256(comando), palabras, cwd: real, ts: new Date(ahora).toISOString() }), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify({ firma, sesion, comando, sha256: sha256(comando), palabras, cwd: real, ts: new Date(ahora).toISOString() }), { mode: 0o600 });
   fs.renameSync(tmp, destino);
   return destino;
 }
 
 /** El guion: ¿hay una constancia vigente del freno para esta sesión, estos argumentos y esta carpeta? La gasta. `{ ok }` o `{ ok: false, motivo }`. */
-function consumirRojoPropio({ dir, sesion, argv = process.argv.slice(1), cwd = process.cwd(), ahora = Date.now(), casa = os.homedir(), plataforma = process.platform } = {}) {
+function consumirRojoPropio({ dir, firma = CI_ROJO, sesion, argv = process.argv.slice(1), cwd = process.cwd(), ahora = Date.now(), casa = os.homedir(), plataforma = process.platform } = {}) {
   if (!dir || !SESION.test(String(sesion || '')) || sesion === SIN_SESION) return { ok: false, motivo: NO_LO_VIO };
   const f = path.join(dir, 'owner-window', ROJO_PROPIO_DIR, `${sesion}.json`);
   let reg;
   try { reg = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return { ok: false, motivo: NO_LO_VIO }; }
   let aca = cwd;
   try { aca = fs.realpathSync(cwd); } catch (_) { /* tal como vino */ }
-  if (!reg || reg.firma !== CI_ROJO || reg.sesion !== sesion || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)
+  if (!reg || reg.firma !== firma || reg.sesion !== sesion || typeof reg.comando !== 'string' || reg.sha256 !== sha256(reg.comando)
     || reg.cwd !== aca || !mismosArgumentos(reg.palabras, argv, casa, plataforma === 'win32')) return { ok: false, motivo: NO_LO_VIO };
   const edad = ahora - Date.parse(reg.ts);
   if (!(edad >= 0)) return { ok: false, motivo: NO_LO_VIO };
@@ -3058,10 +3093,13 @@ const ORDEN_DE_LAS_REGLAS = Object.freeze([
   { regla: 'chequeoDelTramite' },
   { regla: 'firmaDeTramite' },
   { regla: 'otraHerramientaArriba', ctx: (e) => ({ arriba: e.arriba, i: e.i, tool: e.tool, casa: e.casa, enWindows: e.enWindows }), cuando: (e) => e.saltoElArbol },
+  { paso: 'modoDeLaPestana' },
+  // el arreglo común que abre el click del modo, después del trámite (que no pide nada) y antes de la delegación: con el modo
+  // elegido no hay nada que delegar
+  { regla: 'caminoCortoPorElModo' },
   // la delegación del perfil, el sólo click para otra sesión y el desvío a la coordinadora
   { regla: 'delegacionDelPerfil' },
   { regla: 'soloClickParaOtra' },
-  { paso: 'modoDeLaPestana' },
   { regla: 'desvioALaCoordinadora' },
   // lo que queda no decide a quién le toca: usa la respuesta ya obtenida
   { regla: 'seguirEnAutonomo' },
@@ -3958,7 +3996,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, CAUSA_DE_NO_PASA, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA, cuadroSinEfectos,
-  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, sigueElDelModo, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 // despertar PowerShell al mostrar un cuadro (`despertarPowerShell`)
 Object.assign(module.exports, { despertarPowerShell, despertarSiPideClick, entornoDePowerShell });
 // lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera
@@ -3969,7 +4007,7 @@ module.exports.AYUDAS_DE_LAS_REGLAS = Object.freeze({
   MERGE_BYPASS, PEDIDO_DE_AFUERA, CAMBIO_DE_ORIGIN, CONFIG_GLOBAL,
   // las de la parte de quién firma (REGLAS_DE_QUIEN_FIRMA)
   canonicaDe, SIN_CLASE_A_TIEMPO, REFIRMA, CI_ROJO, SOBRE_CUPO, DELEGADAS_POR_DEFECTO, rojoPropio, casaDeLaCuenta, anotarRojoPropio, stateDir, destinoDe,
-  forSessionDe, adhocYaAbierto, hayAprobacionesAnotadas, cuadroPara, aprobacionExplicita, rutinaSinPermisos, CON_PRECHEQUEO, CHEQUEO_ANTES_DEL_CUADRO,
+  forSessionDe, adhocYaAbierto, abreConElModo, hayAprobacionesAnotadas, cuadroPara, aprobacionExplicita, rutinaSinPermisos, CON_PRECHEQUEO, CHEQUEO_ANTES_DEL_CUADRO,
   CHEQUEO_APARTE, huellaDeEstaMaquina, escribirRegistro, sha256, corridaDe, delegacionDelFreno, WS, anotarFirmaEnLaLista, claveEnLaLista, avisarOficina,
   permisoDeAutonomia, esDeControl, entradasFueraDeLaPunta, terminalDe, anotarNegativa, coordinadoraDeLaSesion, anotarEnLosErrores, porQueSinLista,
   negarSinVentana, listaSinTerminar, negarSinCuadroDeControl, aprobacionesDeLaCuenta, quedaAlFreno, MARGEN_DEL_FRENO_MS, sinTiempoParaFirmar,

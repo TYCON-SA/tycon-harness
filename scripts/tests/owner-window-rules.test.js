@@ -672,7 +672,7 @@ test('T16 ReglasDeQuienFirma_PreguntanAlLugarUnico @story-10.35 @ac-16', async (
   // las que nunca contestan: suman lo que supieron, y la tabla ve su efecto en la respuesta de otra
   const sumanDatos = ['tramiteDelPerfil', 'tramiteSegunElLugarUnico', 'aprobacionGanaAlTramite', 'topeDelTramite', 'chequeoDelTramite', 'aprobacionDeLaPersona'];
   // las que contestan en la suite de su caso
-  const enOtraSuite = { caminoCortoYaAbierto: 'adhoc-already-open.test.js', desvioALaCoordinadora: 'delegation-routing.test.js',
+  const enOtraSuite = { caminoCortoYaAbierto: 'adhoc-already-open.test.js', caminoCortoPorElModo: 'mode-click-opens-lane.test.js', desvioALaCoordinadora: 'delegation-routing.test.js',
     controlFueraDeLaPunta: 'owner-window.test.js', controlSinCuadro: 'range-list-under-load.test.js' };
   // las que se miran acá, solas
   const solas = ['soloClickParaOtra', 'cuadroIlegible', 'seguirEnAutonomo'];

@@ -5617,6 +5617,12 @@
       "requiere": []
     },
     {
+      "__nota": "Un arreglo común se abre con el click con que la persona elige el modo, sin otro cuadro; lo delicado, pasar el tope, una maqueta que aprobar y el segundo arreglo de la misma elección siguen pidiendo su firma; con ese arreglo abierto, los frenos de editar, de la consola y de guardar lo tratan como delegado; el pedido dice cuántas firmas no pidió el modo. Con el freno y el guion reales en una casa de prueba. Un minuto y medio.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-click-opens-lane.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Abre con cualquier modo elegido para el arreglo, que queda escrito en el carril y lo conserva aunque se saque el registro; elegir otro cambia los caminos abiertos, a todos o a ninguno; con un solo modo activo abre con ése; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
