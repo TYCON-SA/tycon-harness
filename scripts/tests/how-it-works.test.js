@@ -1991,13 +1991,11 @@ test('T16 HowItWorks_AccionesExtra @story-9.18 @ac-16 — «Antes:» y «Despué
   assert.strictEqual(mal.name, 'acme-pagos/avisar', 'el nombre de una acción mal escrita no se muestra: sale su referencia');
   assert.ok(lineaDe(pagina(conModos(malEscrita)), 'plan', 'revision-liviana').includes(esc(TX().t('es', 'modos.motivo.invalid', { detalle: mal.why.detail }))), 'su motivo, en la página');
   assert.deepStrictEqual(antesDelPlan(perfilCon2([{ id: 'otra', name: 'Otra', run: ['a'] }])).why, { key: 'missing' }, 'el paquete está y la acción no');
-  // un modo con acciones en un paso que no hace no se usa, y la página dice por qué
+  // un modo con acciones en un paso que no hace vale y se ofrece: quedan puestas para cuando el paso se prenda
   const apagado = { ...MODO_LIVIANO, steps: { ...MODO_LIVIANO.steps, plan: { on: false, actions: { before: [{ action: 'acme-pagos/avisar' }], after: [] } }, 'plan-review': { on: false } } };
   const conApagado = conModos(perfilModos({ modos: { ...MODOS_ORG, 'revision-liviana': apagado } }));
-  const rechazo = 'modo «revision-liviana» no se usa: steps.plan.actions: el paso está apagado: no lleva acciones extra';
-  assert.ok(conApagado.modos.problems.includes(rechazo), conApagado.modos.problems.join(' · '));
-  assert.ok(!conApagado.modos.list.some((x) => x.id === 'revision-liviana'), 'el modo no está entre los que se ofrecen');
-  assert.ok(pagina(conApagado).includes(esc(rechazo)), 'el motivo, en la página');
+  assert.ok(!conApagado.modos.problems.some((x) => x.includes('revision-liviana')), conApagado.modos.problems.join(' · '));
+  assert.ok(conApagado.modos.list.some((x) => x.id === 'revision-liviana'), 'el modo está entre los que se ofrecen');
   assert.ok(!lineaDe(pagina(conModos(perfilModos())), 'plan', 'revision-liviana').includes(T('modos.noCorren')), 'en un paso que hace, corren');
   // cada motivo posible tiene su texto, en los dos idiomas: ninguno sale crudo en la página
   for (const key of ['missing', 'broken', 'repeated', 'invalid', 'inactive']) for (const idioma of ['es', 'en']) assert.ok(TX().TEXTOS[`modos.motivo.${key}`] && TX().TEXTOS[`modos.motivo.${key}`][idioma], `modos.motivo.${key} en ${idioma}`);
