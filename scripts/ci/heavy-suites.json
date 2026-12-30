@@ -469,6 +469,13 @@
         "scripts/tests/harness-release-links.test.sh"
       ]
     },
+    "modes-launch-update.test.sh": {
+      "why": "Suite del laboratorio del instalador: corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado y la decisión del dueño para la clase entera, 2026-10-08). Instala una versión de antes de los modos de trabajo y la actualiza, con dos perfiles (historia 9.24). Entró a main sin peso y sin nombrar el grupo: la frenó la guardia de T32 en el nocturno del 2026-12-30.",
+      "group": "installer",
+      "patterns": [
+        "scripts/tests/modes-launch-update.test.sh"
+      ]
+    },
     "windows-guided-lab.p1.test.js": {
       "why": "Una de las dos partes de windows-guided-lab.test.js (partida el 2026-12-07, T-633, porque entera pasaba su tope): suite del laboratorio del instalador, del grupo installer. El criterio y la decisión del dueño son los de la suite entera: corre en la rama sólo cuando el cambio toca el instalador o lo que la suite sigue.",
       "group": "installer",
