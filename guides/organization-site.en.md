@@ -995,6 +995,11 @@ the comments stay as they are. Without the file, the request creates it. Whoever
 `SITE_PRODUCTS_WRITE_TOKEN` (below); without that secret, the section shows what is declared and the file as it would
 be, to copy it and open the request by hand.
 
+From the day the work modes are turned on in any group of repos, the request adds one more file: the record of your
+organization's default mode, without a person. The text of the request says so. If the site cannot write it, it opens
+the request anyway and tells you it goes without its work mode. In a repo whose `.gitignore` ignores the record's folder
+(`.tycon/work-mode-choices/`), the request goes without that file.
+
 ![Repos](sitio-de-la-organizacion/capturas/configuracion-repos.png)
 
 ### Your technology

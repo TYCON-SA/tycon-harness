@@ -658,7 +658,8 @@ Claude Code session on the pull request's branch: `node <harness>/scripts/lib/wo
 data comes from, it offers only the modes with reviewers. From Codex, the person signs it in their own terminal with
 the harness's `work-mode` signature. The file left behind is committed and pushed to the branch. The pull
 requests the nightly jobs open carry their record without a person (`work-mode-choice.js record-process`, from
-`open-pr-per-finding.sh`).
+`open-pr-per-finding.sh`). So do the ones the site opens from "The configuration of each repo" (`repo-proposal.js`),
+from the day the modes are turned on in any group of repos.
 
 ### What it does not protect (the mode)
 

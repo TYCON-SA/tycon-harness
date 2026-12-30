@@ -6605,7 +6605,7 @@
       ]
     },
     {
-      "__nota": "story 2.29: la propuesta por rama y pedido desde el clon del sitio — una rama team-config/<id>-<sello> desde la punta de main, un commit con un solo archivo armado con los comandos de bajo nivel de git (el árbol de trabajo y el índice del clon quedan intactos: git status limpio y HEAD en main), la credencial sólo en una cabecera, el pedido por la API REST de Azure DevOps o de GitHub con «pedido por …»; nunca un empuje a main, un merge ni auto-completar; sin política de revisión en main, «Proponer» apagado; con un pedido abierto sobre el archivo, el enlace y nada nuevo; y una falla a mitad dicha en llano. Repo git local por HTTP y APIs falsas en el proceso; sin red.",
+      "__nota": "story 2.29: la propuesta por rama y pedido desde el clon del sitio — una rama team-config/<id>-<sello> desde la punta de main, un commit con un solo archivo armado con los comandos de bajo nivel de git (el árbol de trabajo y el índice del clon quedan intactos: git status limpio y HEAD en main), la credencial sólo en una cabecera, el pedido por la API REST de Azure DevOps o de GitHub con «pedido por …»; nunca un empuje a main, un merge ni auto-completar; sin política de revisión en main, «Proponer» apagado; con un pedido abierto sobre el archivo, el enlace y nada nuevo; y una falla a mitad dicha en llano. A un repo donde corre el control del modo de trabajo, el pedido suma el registro del predeterminado y su renglón: el portón de verdad, con la fecha puesta, ve ese modo y no encuentra nada que frenar; en uno que ignora esa carpeta no lo suma. Repo git local por HTTP y APIs falsas en el proceso; sin red.",
       "raiz": "arnes",
       "ruta": "tests/repo-proposal.test.js",
       "requiere": []
