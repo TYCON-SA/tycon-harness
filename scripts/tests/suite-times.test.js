@@ -192,9 +192,10 @@ test('T3 Registro_Tope200_RenglonIlegible_Candado — se queda con 200, cuenta l
   const script = `const st=require(${JSON.stringify(LIB)});for(let i=0;i<50;i++){const r=st.append(st.entryOf({origen:'gate',repo:process.argv[1],workers:1,nucleos:1,carga:0,wallMs:i,suites:[{s:'x'.repeat(2000),ms:i,exit:0}]}),${JSON.stringify(g)},{max:60});if(!r.ok){console.error(r.reason);process.exit(1)}}`;
   const a = spawn(process.execPath, ['-e', script, 'A']);
   const b = spawn(process.execPath, ['-e', script, 'B']);
-  const done = (p) => new Promise((res) => p.on('close', res));
-  return Promise.all([done(a), done(b)]).then(([ca, cb]) => {
-    assert.equal(ca, 0); assert.equal(cb, 0);
+  // con lo que dijo: un «1 == 0» no dice si fue el candado, el archivo o una caída del proceso
+  const done = (p) => new Promise((res) => { let said = ''; p.stderr.on('data', (d) => { said += d; }); p.on('close', (code) => res({ code, said })); });
+  return Promise.all([done(a), done(b)]).then((ends) => {
+    for (const { code, said } of ends) assert.equal(code, 0, `un proceso no pudo anotar y salió con ${code}: ${said.trim().split('\n')[0] || 'no dijo nada'}`);
     all = lines(g);
     assert.equal(all.length, 60, 'renglones enteros, ninguno perdido dentro del tope ni mezclado');
 
@@ -212,6 +213,74 @@ test('T3 Registro_Tope200_RenglonIlegible_Candado — se queda con 200, cuenta l
     assert.equal(lines(h).length, 1);
     fs.rmSync(`${h}.lock`);
   });
+});
+
+test('T3b Registro_WindowsTieneElArchivoTomado_EsperaYSiNoLoSueltaLoDice (T-2551) — en los tres pasos', (t) => {
+  // 🔴 mutación: esperar sólo «ya existe» al tomar el candado, cambiar el archivo de un solo intento, dejar puesto el
+  //    candado que no se pudo soltar a la primera, reintentar sin tope, o esperar también en Mac y Linux.
+  const st = lib();
+  const dir = tmp('suite-times-held-');
+  const run = (i) => st.entryOf({ origen: 'gate', repo: 'r', workers: 1, nucleos: 1, carga: 0, wallMs: i, suites: [{ s: 'a', ms: i, exit: 0 }], ts: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString() });
+  /** Hace que ese paso conteste `code` las primeras `times` veces sobre `target`, y cuenta los intentos. */
+  const holding = (method, target, code, times, body) => {
+    const real = fs[method];
+    const seen = { tries: 0 };
+    const m = t.mock.method(fs, method, (...args) => {
+      if (args[0] !== target) return real(...args);
+      seen.tries += 1;
+      if (seen.tries <= times) throw Object.assign(new Error(`${code}: tomado`), { code });
+      return real(...args);
+    });
+    try { seen.result = body(); } finally { m.mock.restore(); }
+    return seen;
+  };
+  const steps = [
+    ['tomar el candado', 'openSync', (f) => `${f}.lock`, /no pude tomar el candado de .* \(CODE\)/],
+    ['cambiar el archivo', 'renameSync', (f) => `${f}.${process.pid}.tmp`, /no pude escribir .* \(CODE\)/],
+    ['soltar el candado', 'rmSync', (f) => `${f}.lock`, null],
+  ];
+  let n = 0;
+  for (const [step, method, targetOf, says] of steps) {
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      const what = `${step}, ${code}`;
+      // las tres primeras veces está tomado: anota igual y no deja el candado
+      const f = path.join(dir, `${n += 1}.jsonl`);
+      const soon = holding(method, targetOf(f), code, 3, () => st.append(run(1), f, { waitMs: 5000, platform: 'win32' }));
+      assert.equal(soon.result.ok, true, `${what}: ${soon.result.reason}`);
+      assert.equal(soon.tries, 4, `${what}: reintenta hasta que se suelta`);
+      assert.equal(lines(f).length, 1, what);
+      assert.equal(fs.existsSync(`${f}.lock`), false, `${what}: el candado queda suelto`);
+
+      // tomado para siempre: espera el tope, lo dice y no toca lo que había. Sin poder soltar el candado, ya anotó
+      const t0 = Date.now();
+      const never = holding(method, targetOf(f), code, Infinity, () => st.append(run(2), f, { waitMs: 200, platform: 'win32' }));
+      assert.ok(Date.now() - t0 >= 200, `${what}: espera el tope`);
+      assert.ok(never.tries > 1 && never.tries < 50, `${what}: reintenta con pausa, ${never.tries} intentos`);
+      assert.equal(never.result.ok, says === null, what);
+      if (says) assert.match(never.result.reason, new RegExp(says.source.replace('CODE', code)), what);
+      assert.equal(lines(f).length, says ? 1 : 2, `${what}: lo que había sigue`);
+      assert.equal(fs.existsSync(`${f}.lock`), says === null, `${what}: el candado`);
+
+      // en Mac y Linux es un permiso que falta: se dice en el acto
+      if (!says) continue;
+      const other = holding(method, targetOf(f), code, Infinity, () => st.append(run(3), f, { waitMs: 5000, platform: 'linux' }));
+      assert.equal(other.tries, 1, `${what}: fuera de Windows, un solo intento`);
+      assert.equal(other.result.ok, false, what);
+    }
+  }
+
+  // un candado que no se deja mirar, o uno abandonado que no se deja sacar (la carpeta sin permiso): espera el tope con
+  // pausa y lo dice. A los mil intentos la falla se va, para que sin la pausa esto dé rojo y no quede girando
+  for (const [what, method, code, platform, ageS] of [['mirar el candado', 'statSync', 'EPERM', 'win32', 0], ['sacar el abandonado', 'rmSync', 'EACCES', 'linux', 90]]) {
+    const f = path.join(dir, `${n += 1}.jsonl`);
+    fs.writeFileSync(`${f}.lock`, '');
+    const at = Date.now() / 1000 - ageS;
+    fs.utimesSync(`${f}.lock`, at, at);
+    const r = holding(method, `${f}.lock`, code, 1000, () => st.append(run(4), f, { waitMs: 200, platform }));
+    assert.ok(r.tries > 0 && r.tries < 50, `${what}: reintenta con pausa, ${r.tries} intentos`);
+    assert.equal(r.result.ok, false, what);
+    assert.match(r.result.reason, /tiene el candado/, what);
+  }
 });
 
 /** Una raíz de juguete con la copia de las portables y dos portables. */

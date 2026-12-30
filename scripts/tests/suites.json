@@ -3322,6 +3322,24 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera pasó su tope de 1800 s en Windows). Qué mide, en la nota de la parte 1.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p4.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
@@ -5476,6 +5494,19 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: actualizar desde una versión de antes de los modos de trabajo, con los modos ya prendidos, no deja ningún gancho ni aviso doble, y con un modo elegido las vueltas y el nivel de los revisores son los del modo, no los de las opciones viejas de la organización. Instala con git de verdad en un laboratorio, con el perfil mínimo y con el completo. Pide la historia completa del repo: sin ella dice que no midió. Unos 5 minutos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-update.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/setup/**",
+        "scripts/lib/**",
+        "scripts/hooks/**",
+        "scripts/tests/lib/**",
+        "skills/tycon-pipeline/scripts/**"
+      ]
+    },
+    {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-rules.test.js",
@@ -5556,7 +5587,7 @@
     {
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p1.test.js",
       "requiere": []
     },
     {

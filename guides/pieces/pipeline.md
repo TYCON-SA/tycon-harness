@@ -122,7 +122,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Para leer de un solo lugar los pasos y los controles de cada modo, y que nunca falten los modos.
 
-**Quién la usa:** `work-mode-choice.js`, apagado; la ejecución (`run-mode.js`), sólo con un registro aceptado; y «Corrió con», que anota los modos activos.
+**Quién la usa:** `work-mode-choice.js`; la ejecución (`run-mode.js`), sólo con un registro aceptado; y «Corrió con», que anota los modos activos.
 
 **Dónde se prueba:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
 
@@ -180,7 +180,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
 
-**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** las tres fechas están en `null`, y nadie ve nada. Cambiar una es cambiar su renglón.
+**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** un grupo con su fecha en `null`; la prevista sólo anuncia. Cambiar una es cambiar su renglón.
 
 **Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
 
@@ -210,7 +210,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/run-mode.js — la corrida hace los pasos de su modo
 
-**Qué es:** Los pasos, los topes y las casillas de adentro de cada paso (`checkOn`) de una ejecución con historia, según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** Los pasos, los topes y las casillas de adentro de cada paso (`checkOn`) de una ejecución con historia, según el modo que eligió el dev. Lee el registro aceptado de la rama y deja `workMode` en el marcador para los frenos. Un cambio que toca datos o no se puede medir trae de vuelta a los revisores. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que a un Cambio chico no lo frene un paso que su modo no tiene, sin que el agente cambie el modo ni apague una casilla con una bandera.
 
@@ -222,7 +222,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/lane-test-gate.js — las pruebas del camino corto con un modo
 
-**Qué es:** En un camino corto abierto con un modo, `marker.js adhoc test` sin comando corre el portón de pruebas sobre lo tocado, con la base del camino corto, y anota en él qué líneas cambiadas pasaron por una prueba. Lo que traiga la sesión en su entorno (una base, un alcance, otra salida) no le llega al portón. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** En un camino corto abierto con un modo, `marker.js adhoc test` sin comando corre el portón de pruebas sobre lo tocado, con la base del camino corto, y anota en él qué líneas cambiadas pasaron por una prueba. Lo que traiga la sesión en su entorno (una base, un alcance, otra salida) no le llega al portón. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que en un cambio sin historia las pruebas no las elija la sesión, y quede escrito si alguna pasa por lo que cambió.
 
@@ -232,7 +232,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/adhoc-touched-tests.js — qué hace el guardado si las pruebas no pasan por lo tocado
 
-**Qué es:** Lee lo que anotó `adhoc test` y dice si hay archivos tocados sin pruebas que pasen por sus líneas, o sin medir. Lo que hace el freno de guardar con eso se decide acá, en un solo renglón: anotarlo y guardar, o no guardar. De entrada, anotar. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** Lee lo que anotó `adhoc test` y dice si hay archivos tocados sin pruebas que pasen por sus líneas, o sin medir. Lo que hace el freno de guardar con eso se decide acá, en un solo renglón: anotarlo y guardar, o no guardar. De entrada, anotar. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que la decisión del dueño sobre anotar o frenar viva en un solo lugar y cambie sin tocar el freno.
 
@@ -252,7 +252,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
 
-**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que elegir un modo con revisores valga lo mismo con historia o sin ella.
 
@@ -262,7 +262,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
 
-**Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la salida de los modos (9.24).**
+**Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que cada modo cueste lo que vale y el pedido diga con qué se lanzó cada paso, sin inventar el esfuerzo de la sesión.
 
@@ -276,7 +276,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** Corre las acciones que el modo pide antes o después de un paso prendido, siempre de un paquete instalado. Falla si sale distinto de 0, no termina, no está disponible o cambia archivos del repo. Con «frena si falla», la ejecución espera; la firma del plan ya guardada vale.
 
-**Por qué existe:** Para que una organización sume sus pasos propios a la corrida sin tocar el arnés, desde un paquete revisado. Apagada hasta la salida de los modos (9.24): sin un modo elegido, no corre nada.
+**Por qué existe:** Para que una organización sume sus pasos propios a la ejecución sin tocar el arnés, desde un paquete revisado. Apagada hasta la fecha del grupo del repo: sin un modo elegido, no corre nada.
 
 **Quién la usa:** `pipeline.js start`, `marker.js complete-step` y `extra-actions retry`, el freno de edición y el renglón del pedido.
 
