@@ -114,6 +114,14 @@ test('los agentes de exploración libre NO son revisores', () => {
   assert.deepEqual(r.reviewers.map((x) => x.agent), ['tycon-plugin-security-basics']);
 });
 
+test('el ayudante que hace un paso (tycon-step-helper) NO es un revisor en ninguna de las listas @story-9.13', () => {
+  const r = R.build({ lines: [linea('tycon-step-helper'), linea('tycon-plugin-security-basics')], story: '9.4', sessionId: 's1' });
+  assert.deepEqual(r.reviewers.map((x) => x.agent), ['tycon-plugin-security-basics'], 'el registro de quién revisó');
+  assert.equal(require('../lib/round-seen.js').esRevisor('tycon-step-helper'), false, 'la vuelta de revisores');
+  const fuentes = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'nightly', 'dashboard', 'sources.json'), 'utf8'));
+  assert.ok(fuentes.prune.not_reviewers.includes('tycon-step-helper'), 'el tablero de la noche');
+});
+
 test('sólo cuentan los spawns POSTERIORES al arranque de la ronda de revisión', () => {
   const lines = [
     linea('tycon-story-validator'),                       // paso 1: antes de la ronda
