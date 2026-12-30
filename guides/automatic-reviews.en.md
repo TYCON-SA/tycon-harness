@@ -63,14 +63,21 @@ large. The results:
 In some teams a person looks at every change before it is published, somewhere the harness does not see. For them the
 click on the plan comes before there is anything to look at. With `plan_review.delicate_approval: review` in
 `team-repos.json`, the plan of a delicate story is approved by its review, if it said «approved», and the closing check
-does not send it back to a person.
+does not send it back to a person. Nor does it if the harness could not tell whether the story is delicate.
 
-- **Turn it on only if someone looks at the change before it is published.** The harness does not check that: without that
-  person, a delicate change reaches the end with nobody having seen it.
-- **Built-in, it is off** (`person`): the owner approves, as the table above says. The same happens if anything in
-  `plan_review` is misspelled, and the reason says what.
-- **It covers what was measured and came out delicate.** If the harness could not tell, or could not read the plan, the
-  owner approves.
+- **Turn it on only where Claude cannot reach a database other people use.** It covers everything delicate, tables too.
+  Where Claude works in the cloud, it is for projects with no database connected, or with a disposable one for that
+  request. A project with a database connected, or a person's own machine, has to wait until running a migration against a
+  shared database asks for a click. The harness does not check that: whoever writes this configuration does, and in the
+  cloud that is the program that sends each request.
+- **Turn it on only if someone looks at the change before it is published.** The harness does not check that either:
+  without that person, a delicate change reaches the end with nobody having seen it. For them, on saving it measures the
+  whole change and records what it touches, in words: the last `delicate-to-look-at` line of `gates.log`, field `toca`
+  (empty, nothing delicate). If that line is missing, what it touches is not known: whoever shows it says so, and does
+  not take it for an ordinary change.
+- **Built-in, it is off** (`person`): the owner approves, as the table above says.
+- **Two things still stop it, and the message says which:** a story or a plan that cannot be read, because there is
+  nothing to approve; and something misspelled in `plan_review`, because then the setting is not on.
 - **It changes nothing else.** A rejected plan still does not pass, `plan_review.routine_approval: person` overrides it,
   the reviewers and the deep review run just the same, and the brakes on production and on deleting stay as they are.
 - **It only applies to a change with no work mode.** It is a bridge: it goes away once a checkbox in each mode decides this.
