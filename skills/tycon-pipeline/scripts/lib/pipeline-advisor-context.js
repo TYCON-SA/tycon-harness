@@ -995,6 +995,42 @@ function movidaDesde(desde, marcador, storyId, repoAbs, { soloRevisores = false 
   return parsed.slice(desdeIdx).some((d) => d && esRevisor(d.advisor) && catalogo.has(d.advisor) && Date.parse(d.ts) > desde);
 }
 
+// ¿La vuelta extra `n`, ya autorizada, no lanzó a ningún revisor? Lo dice el registro de la ejecución entera: la pudo pedir
+// una sesión anterior. Tiene que estar el pedido de esa vuelta y ningún revisor después; sin el pedido, o sin poder leer el
+// registro, no se sabe, y la vuelta cuenta.
+function extraSinRevisores(n, marcador, storyId) {
+  const rr = require('./review-rounds.js');
+  const sid = sessionIdFileKey();
+  const autorizada = rr.extras({ stateDir: stateDirOf(os.homedir()), story: storyId, ...rr.deLaCorrida(marcador, sid) }).filter((e) => e.iter === n).pop();
+  const desde = Date.parse(autorizada && autorizada.ts);
+  if (!Number.isFinite(desde)) return false;
+  const ej = require('./advisor-round.js').lineasDeLaEjecucion({ marker: marcador, sid, dir: RUNS_DIR });
+  if (ej.problemas.length) return false;
+  const { esRevisor } = require('./late-snapshot.js');
+  const catalogo = revisoresDelCatalogo();
+  const despues = ej.lineas.filter((d) => !(Date.parse(d.ts) < desde));
+  return despues.some((d) => d.event === 'step5-start' && String(d.story) === String(storyId))
+    && !despues.some((d) => esRevisor(d.advisor) && catalogo.has(d.advisor));
+}
+
+// El orden: la segunda vuelta de revisores espera el resultado de la revisión a fondo si ya se sabe que corre (la lanzaron,
+// o lo dijo el portón), y se arregla todo junto. Null si no hay nada que esperar, o el mensaje llano de qué falta. Con el
+// lanzamiento temprano apagado, la revisión sale en su paso y no se espera hasta que la lancen. Un modo de trabajo sin ese
+// paso no la espera: `next` tampoco la pide.
+function esperaALaRevisionAFondo(marcador) {
+  const delModo = marcador && marcador.workMode && marcador.workMode.pasos;
+  if (Array.isArray(delModo) && !delModo.includes('adversarial-pass')) return null;
+  const v = require('./adversarial-verdict.js').veredictoPaseAdversarial(marcador);
+  const porton = (marcador && marcador.adversarialGate) || {};
+  if (v.veredicto === 'paso' || (v.motivo === 'no-atendido' && !(porton.run === true && porton.early_launch !== false))) return null;
+  const [falta, que] = v.motivo === 'no-atendido' ? ['todavía no se lanzó', '`pipeline.js next` dice cómo lanzarla, o si hay que esperar el turno']
+    : v.motivo === 'pase-no-medido' ? ['no revisó todo', 'Relanzala: `pipeline.js next` dice cómo']
+      : v.campo ? [`no pude leer su registro (${v.campo} del marcador)`, 'Relanzala (step-08-adversarial-pass.md)']
+        : ['falta su resultado', 'Cuando termine, anotalo con `marker.js mark-adversarial-result`'];
+  return `🛑 La segunda vuelta de revisores espera a la revisión a fondo: corre en esta ejecución y ${falta}. Lo que encuentre se arregla junto con lo de la primera vuelta, y la segunda mira todo de una vez.\n`
+    + `   ${que}. Esperar no gasta la vuelta ni pide firma; mientras tanto, arreglá lo que ya sabés. Si no va a correr, hace falta su salteo (step-08-adversarial-pass.md).\n`;
+}
+
 // El freno de la tercera vuelta de `smart-reloop` y `advisors`: null si puede seguir, o el mensaje llano de por qué no.
 // Si sigue, anota la vuelta servida en la carpeta de la corrida (rethink/served.json). La corrida se busca como en el
 // resto del pipeline (`resolveRunDir`); sin story o sin carpeta no hay nota posible. Ante la duda, frena.
@@ -1096,14 +1132,20 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   // que se sirvió se lanzó algún revisor (una vuelta lanzada a medias). Por debajo del tope, un archivo cambiado sin ningún
   // revisor lanzado no la hace nueva: nadie revisó nada todavía, y el pedido de otra vez cubre el cambio. En la última
   // vuelta que el tope permite sí la hace nueva: ahí repetirla con arreglos en el medio sería otra vuelta sin firma, y un
-  // revisor lanzado fuera del registro no se vería. Sin el marcador de esta corrida no hay fotos que mirar (las de otra
-  // historia no cuentan): ahí cada pedido es una vuelta nueva, para que repetir no esquive la nota.
+  // revisor lanzado fuera del registro no se vería. Una vuelta extra ya autorizada que no lanzó a ningún revisor sigue
+  // siendo la misma aunque el código haya cambiado: no se vuelve a autorizar lo que nadie miró. Sin el marcador de esta
+  // corrida no hay fotos que mirar (las de otra historia no cuentan): ahí cada pedido es una vuelta nueva, para que
+  // repetir no esquive la nota.
   const rr = require('./review-rounds.js');
   const servidaEn = espejo.last === ultima && espejo.ts ? espejo.ts : (runDir ? horaDe(rt.servedPath(runDir)) : null);
   // sin poder leer el tope, del lado seguro: como en la última vuelta permitida
   const enElTope = (() => { try { return ultima >= rr.tope({ repo: repoAbs, marker: marcador }).value; } catch (_e) { return true; } })();
-  const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima) || movidaDesde(servidaEn, marcador, storyId, repoAbs, { soloRevisores: !enElTope }));
+  const ultimaLanzada = ultima > 0 && (!deEstaCorrida || rr.lanzada(marcador, ultima)
+    || (movidaDesde(servidaEn, marcador, storyId, repoAbs, { soloRevisores: !enElTope }) && !extraSinRevisores(ultima, marcador, storyId)));
   const iter = ultima > 0 ? Math.max(pedida, ultimaLanzada ? ultima + 1 : ultima) : pedida;
+  // la segunda es la que sigue a una sola vuelta hecha: una ejecución que ya pidió la suya no cambia de orden en el medio
+  const espera = deEstaCorrida && iter > 1 && !sinCodigo && Math.max(ultima, delMarcador - 1) === 1 ? esperaALaRevisionAFondo(marcador) : null;
+  if (espera) return espera;
   // El tope de vueltas: más allá, sólo una vuelta extra que autorizó una persona.
   const bloqueoDelTope = topeDeVueltas({ args, iter, rr, marcador, runDir, repoAbs, storyId, vueltaChica, sinCodigo, baseIter, vueltaDeMain });
   if (bloqueoDelTope) return bloqueoDelTope;

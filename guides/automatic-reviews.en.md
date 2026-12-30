@@ -127,6 +127,10 @@ The session itself launches it; the coordinator only gives the turn. A small but
 for a reason other than size, counts as large. What always won still wins: the signed skip record, the repo's or the
 organization's `always`, the flags that force it and the shared surface. A documentation-only run has no deep review.
 
+The first round of reviewers does not wait for it. The second one does wait for its result, when it is already known to
+run: what it finds is fixed together with the first round's findings. A run that already asked for its second round goes on
+as it was.
+
 ## Matrix 3: what runs the review (both)
 
 | Option (`review_runner.order`) | What runs | Where it is declared |

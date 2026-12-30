@@ -216,7 +216,8 @@ se toca sólo si hay uno manual:
 
 **Los seguimientos, primero.** Si la historia trae abiertos en `## Review Follow-ups (Advisors)`, en «(AI)» o en «Senior
 Developer Review (AI)», los resuelve antes que las tareas. Al resolver uno lo tilda y lo anota en `Completion Notes List`
-y `Change Log`.
+y `Change Log`. La excepción: un aviso (`[WARNING]`) de «(Advisors)» con `sensitive=no` se anotó para no arreglarlo
+ahora, y se deja como está, salvo que `pipeline.js followups-status` diga que frena.
 
 **Las tareas.** Las ejecuta en orden, con las pruebas primero, sin pausar hasta terminarlas o hasta un motivo para frenar.
 No agrega nada que no esté en una tarea.

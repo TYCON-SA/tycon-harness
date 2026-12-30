@@ -356,3 +356,187 @@ test('CapHoles_LaunchPhoto_SlowSaveNotCut (T-457)', () => {
   assert.doesNotMatch(r.stderr, /no pude guardar la foto/, `un guardado de 30 s se cortó: ${r.stderr}`);
   assert.ok(Number.isFinite(vistos[0]) && vistos[0] <= 600000, `sigue habiendo un tope contra un cuelgue: ${vistos[0]}`);
 });
+
+// ── 5. El orden: la segunda vuelta espera a la revisión a fondo ─────────────────────────────────────────────────────
+
+const PORTON = { run: true, early_launch: true, files: ['src/a.js'] };
+const LANZADO = { runId: 'wf_1', sessionId: SID, launchedAt: HACE(300) };
+const RESULTADO = (extra = {}) => ({ tipo: '5b', veredicto: 'no-listo', confirmados: 6, runId: 'wf_1', ts: HACE(60), ...extra });
+const pedir = (lab, iter, cmd = 'smart-reloop', envExtra = {}) => lab.pipeline([cmd, '--iter', String(iter), '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js'], envExtra);
+const servidasDe = (lab) => JSON.parse(fs.readFileSync(lab.served, 'utf8')).served;
+const firmas = (lab) => lab.gates().filter((g) => /^extra-round/.test(g.name));
+const conPorton = (extra = {}, opciones = { fotos: [1], servidas: [1] }) => {
+  const lab = laboratorio(opciones);
+  lab.marcador((m) => { m.adversarialGate = PORTON; Object.assign(m, extra); });
+  return lab;
+};
+/** La vuelta 2 espera: sale 3, nombra la revisión a fondo, y no gasta la vuelta ni pide una firma. */
+const espera = (lab, r, dice) => {
+  assert.equal(r.status, 3, `la segunda vuelta salió sin esperar: ${r.stdout.slice(0, 200)}`);
+  assert.match(r.stderr, /revisión a fondo/);
+  assert.match(r.stderr, dice);
+  assert.deepEqual(servidasDe(lab), [1], 'la vuelta que espera no queda servida');
+  assert.equal(firmas(lab).length, 0, 'esperar no gasta una vuelta extra');
+};
+
+test('RoundOrder_SecondRoundNotLaunchedYet_Waits (T21)', () => {
+  const lab = conPorton();
+  espera(lab, pedir(lab, 2), /todavía no se lanzó/);
+});
+
+test('RoundOrder_SecondRoundWhileRunning_Waits (T22)', () => {
+  const lab = conPorton({ adversarial: LANZADO });
+  espera(lab, pedir(lab, 2), /falta su resultado/);
+  // lanzada sin que el portón dejara su veredicto: también se sabe que corre
+  const sinPorton = conPorton({ adversarialGate: null, adversarial: LANZADO });
+  espera(sinPorton, pedir(sinPorton, 2), /falta su resultado/);
+});
+
+test('RoundOrder_SecondRoundUnmeasured_WaitsAndSaysRelaunch (T23)', () => {
+  const lab = conPorton({ adversarial: LANZADO, adversarialPasses: [RESULTADO({ veredicto: 'no-medido' })] });
+  espera(lab, pedir(lab, 2), /relanz/i);
+  // relanzada después de quedar sin medir: lo que hay es de antes, y falta el resultado nuevo
+  const otra = conPorton({ adversarial: { ...LANZADO, runId: 'wf_2', launchedAt: HACE(30) }, adversarialPasses: [RESULTADO({ veredicto: 'no-medido' })] });
+  espera(otra, pedir(otra, 2), /falta su resultado/);
+});
+
+test('RoundOrder_UnreadableRecord_WaitsAndSaysWhich (T34)', () => {
+  const lab = conPorton({ adversarial: LANZADO, adversarialPasses: 'roto' });
+  espera(lab, pedir(lab, 2), /no pude leer su registro \(adversarialPasses del marcador\)/);
+});
+
+test('RoundOrder_SecondRoundByAdvisors_WaitsToo (T24)', () => {
+  const lab = conPorton({ adversarial: LANZADO });
+  espera(lab, pedir(lab, 2, 'advisors'), /falta su resultado/);
+});
+
+test('RoundOrder_NothingToWaitFor_Served (T25)', () => {
+  const casos = {
+    'con resultado': { adversarial: LANZADO, adversarialPasses: [RESULTADO()] },
+    'salteada con constancia': { adversarialSkip: { ts: HACE(60), motivo: 'modo suspendido' } },
+    'el portón dijo que no corre': { adversarialGate: { ...PORTON, run: false } },
+    'lanzamiento temprano apagado': { adversarialGate: { ...PORTON, early_launch: false } },
+    'sin veredicto del portón': { adversarialGate: null },
+    'el modo de trabajo no trae la revisión a fondo': { workMode: { pasos: ['start', 'implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] } },
+  };
+  for (const [nombre, marca] of Object.entries(casos)) {
+    const r = pedir(conPorton(marca), 2);
+    assert.equal(r.status, 0, `${nombre}: ${r.stderr}`);
+  }
+});
+
+test('RoundOrder_FirstRound_NeverWaits (T26)', () => {
+  const r = pedir(conPorton({ adversarial: LANZADO }, { fotos: [], servidas: [] }), 1, 'advisors');
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('RoundOrder_RunAlreadyPastSecondRound_KeepsOldOrder (T27)', () => {
+  // también si una de las dos cuentas quedó corta: la segunda ya se pidió
+  for (const cuentas of [{ fotos: [1, 2], servidas: [1, 2] }, { fotos: [1, 2], servidas: [1] }, { fotos: [1], servidas: [1, 2] }]) {
+    const r = pedir(conPorton({ adversarial: LANZADO }, cuentas), 3);
+    assert.equal(r.status, 0, `${JSON.stringify(cuentas)}: ${r.stderr}`);
+  }
+});
+
+// ── 6. La cuenta: una vuelta extra que no lanzó a nadie no se gasta ─────────────────────────────────────────────────
+
+/** La vuelta 4, extra y autorizada, servida hace diez minutos, con un archivo cambiado después; `lanzado`: su revisor. */
+const conExtraVacia = ({ via = 'click', registro = true, lanzado = null, sesion = SID } = {}) => {
+  const lab = laboratorio({ servidas: [1, 2, 3, 4] });
+  fs.writeFileSync(path.join(lab.run, 'rethink', 'iter-4.json'), fs.readFileSync(path.join(lab.run, 'rethink', 'iter-3.json'), 'utf8').replace('"iter":3', '"iter":4'));
+  fs.appendFileSync(path.join(lab.state, 'gates.log'), `${JSON.stringify({ ts: HACE(601), story: '9.8', iter: 4, name: 'extra-round', status: 'ok', quien: 'persona', via, destino: sesion })}\n`);
+  const renglones = [
+    { ts: HACE(900), event: 'step5-start', expected: ['tycon-plugin-security-basics'], iter: 3, story: '9.8', repo: lab.repo },
+    { ts: HACE(890), advisor: 'tycon-plugin-security-basics', repo: lab.repo, story: '9.8' },
+    { ts: HACE(600), event: 'step5-start', expected: ['tycon-plugin-security-basics'], iter: 4, story: '9.8', repo: lab.repo },
+    ...(lanzado ? [{ ts: HACE(300), advisor: lanzado, repo: lab.repo, story: '9.8' }] : []),
+  ];
+  if (registro) {
+    fs.mkdirSync(path.join(lab.state, 'advisor-runs'), { recursive: true });
+    fs.appendFileSync(path.join(lab.state, 'advisor-runs', `${sesion}.jsonl`), renglones.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  }
+  lab.marcador((m) => {
+    m.filesTouchedAt = { [path.join(lab.repo, 'src', 'a.js')]: { hash: 'x', ts: Date.now() - 60000 } };
+    if (sesion !== SID) m.adoptedFrom = sesion;
+  });
+  return lab;
+};
+
+test('EmptyExtraRound_AfterEdit_StillSame (T28)', () => {
+  for (const via of ['click', 'primera-sin-firma']) {
+    const lab = conExtraVacia({ via });
+    const r = pedir(lab, 4);
+    assert.equal(r.status, 0, `${via}: ${r.stderr}`);
+    assert.deepEqual(servidasDe(lab), [1, 2, 3, 4], 'sigue siendo la vuelta 4');
+    assert.equal(firmas(lab).length, 1, 'no se autoriza otra');
+  }
+});
+
+test('EmptyExtraRound_OneReviewerLaunched_CountsAsNew (T29)', () => {
+  const r = pedir(conExtraVacia({ lanzado: 'tycon-plugin-security-basics' }), 4);
+  assert.equal(r.status, 3, r.stdout.slice(0, 200));
+  assert.match(r.stderr, /vuelta 5/);
+  // un agente que no es revisor no gasta la vuelta
+  const otro = pedir(conExtraVacia({ lanzado: 'web-fetch' }), 4);
+  assert.equal(otro.status, 0, otro.stderr);
+});
+
+test('EmptyExtraRound_NoLaunchRecord_CountsAsNew (T30)', () => {
+  // sin el registro no se sabe si salió alguno: cuenta
+  const cuenta = (lab, caso) => {
+    const r = pedir(lab, 4);
+    assert.equal(r.status, 3, `${caso}: ${r.stdout.slice(0, 200)}`);
+    assert.match(r.stderr, /vuelta 5/, caso);
+  };
+  cuenta(conExtraVacia({ registro: false }), 'sin registro');
+  const viejo = conExtraVacia({ registro: false });
+  viejo.registro([{ ts: HACE(900), event: 'step5-start', expected: ['tycon-plugin-security-basics'], iter: 3, story: '9.8', repo: viejo.repo }]);
+  cuenta(viejo, 'el registro no trae el pedido de esta vuelta');
+  const ilegible = conExtraVacia({ registro: false, sesion: 'test-vieja' });
+  fs.mkdirSync(path.join(ilegible.state, 'advisor-runs', 'test-vieja.jsonl'), { recursive: true });
+  ilegible.registro([{ ts: HACE(600), event: 'step5-start', expected: ['tycon-plugin-security-basics'], iter: 4, story: '9.8', repo: ilegible.repo }]);
+  cuenta(ilegible, 'el registro de la otra sesión no se lee');
+});
+
+test('EmptyExtraRound_AskedByAnotherSessionOfTheRun_StillSame (T32)', () => {
+  // la pidió una sesión y la retoma otra, que adoptó la ejecución: el registro del pedido quedó en la primera
+  const lab = conExtraVacia({ via: 'primera-sin-firma', sesion: 'test-vieja' });
+  const r = pedir(lab, 4);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(firmas(lab).length, 1, 'no se autoriza otra');
+  const conUno = pedir(conExtraVacia({ sesion: 'test-vieja', lanzado: 'tycon-plugin-security-basics' }), 4);
+  assert.equal(conUno.status, 3, 'el revisor que lanzó la primera sesión cuenta');
+});
+
+test('EmptyExtraRound_AskedAgainThenLaunched_IsSpent (T35)', () => {
+  // con los ganchos de verdad: se pide de nuevo la que quedó vacía, sale un revisor, y la próxima ya es otra vuelta
+  const lab = conExtraVacia();
+  assert.equal(pedir(lab, 4).status, 0);
+  const lanzado = lab.hook('tycon-plugin-security-basics');
+  assert.equal(lanzado.status, 0, lanzado.stderr);
+  const otra = pedir(lab, 4);
+  assert.equal(otra.status, 3, `un revisor lanzado y la vuelta se repite sin firma: ${otra.stdout.slice(0, 200)}`);
+  assert.match(otra.stderr, /vuelta 5/);
+  assert.equal(firmas(lab).length, 1);
+});
+
+// ── 7. La historia que las pidió ────────────────────────────────────────────────────────────────────────────────────
+
+// La misma secuencia de una historia de riesgo alto: primera vuelta, los avisos se arreglan, se pide la segunda con la
+// revisión a fondo todavía sin salir, y la revisión encuentra 49 fallas. Con las vueltas antes que la revisión fueron
+// seis, dos de ellas con firma; con la segunda después del resultado son tres y ninguna
+test('RoundOrder_RealSequence_ThreeRoundsNoSignature (T31)', () => {
+  const lab = conPorton();
+  espera(lab, pedir(lab, 2), /todavía no se lanzó/);
+  lab.marcador((m) => { m.adversarial = LANZADO; });
+  espera(lab, pedir(lab, 2), /falta su resultado/);
+  lab.marcador((m) => { m.adversarialPasses = [RESULTADO({ confirmados: 49 })]; });
+  const segunda = pedir(lab, 2);
+  assert.equal(segunda.status, 0, segunda.stderr);
+  // un arreglo de lo que encontró la segunda pide la tercera: la última, dentro del tope
+  lab.marcador((m) => { m.iterations[2] = { ts: HACE(20), files: {} }; });
+  const tercera = pedir(lab, 3);
+  assert.equal(tercera.status, 0, tercera.stderr);
+  assert.deepEqual(servidasDe(lab), [1, 2, 3]);
+  assert.equal(firmas(lab).length, 0, 'ninguna vuelta extra: ninguna firma');
+});

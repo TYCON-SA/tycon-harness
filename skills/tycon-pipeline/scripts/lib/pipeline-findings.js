@@ -34,6 +34,7 @@ function normalizeFinding(f) {
     // resolved = cerrado. 'fixed' (arreglado) y 'refuted' (investigado y descartado por falso)
     // van [x]; waived/deferred/open quedan [ ]. Un refuted como [ ] sería deuda fantasma en la story.
     resolved: f.resolved === true || disposition === 'fixed' || disposition === 'refuted',
+    sensitive: typeof f.sensitive === 'boolean' ? f.sensitive : null,
   };
 }
 function followupKey(f) {
@@ -41,11 +42,13 @@ function followupKey(f) {
 }
 function renderFollowupItem(nf, checked) {
   const loc = nf.file ? `\`${nf.file}${nf.line ? ':' + nf.line : ''}\`` : '(sin archivo)';
-  return `- [${checked ? 'x' : ' '}] **[${nf.severity}]** ${nf.ruleId} — ${loc} — ${nf.summary} <!-- fkey:${nf.ruleId}|${nf.file || '?'} -->`;
+  // todo aviso lleva su marca, también cuando no se sabe
+  const marca = nf.severity === 'WARNING' ? ` <!-- sensitive=${nf.sensitive === null ? 'unknown' : (nf.sensitive ? 'yes' : 'no')} -->` : '';
+  return `- [${checked ? 'x' : ' '}] **[${nf.severity}]** ${nf.ruleId} — ${loc} — ${nf.summary}${marca} <!-- fkey:${nf.ruleId}|${nf.file || '?'} -->`;
 }
 // El texto de un item ya escrito (lo que sigue a la ubicación), para distinguir dos hallazgos de la misma regla y archivo.
 function followupSummary(raw) {
-  const m = String(raw).match(/^- \[[ xX]\]\s\*\*\[[^\]]*\]\*\*\s.*? — .*? — (.*?)\s*<!--\s*fkey:/);
+  const m = String(raw).match(/^- \[[ xX]\]\s\*\*\[[^\]]*\]\*\*\s.*? — .*? — (.*?)\s*(?:<!--\s*sensitive=\w+\s*-->\s*)?<!--\s*fkey:/);
   return m ? m[1].trim() : '';
 }
 // La cerca de un bloque, con la regla de Markdown (T-903): abre con tres o más comillas invertidas sin otra después o con
@@ -84,22 +87,41 @@ function parseFollowupsSection(content) {
   }
   return { hIdx, end, items };
 }
+// ¿Frena al retomar la historia? Un aviso (WARNING) anotado no, si quien lo anotó dijo que no es de seguridad, de quién ve
+// qué dato ni de producción (`sensitive: false`). Ante la duda, frena: sin esa marca, con un texto o una ruta que la imita
+// (el renglón lleva dos comentarios justos, la marca y la clave), o con una regla que frena, ella o la crítica de su tema
+// (review-rounds.js `clase`, con los `prefijos` de la organización; sin poder leerlos, también frena). Un crítico sin
+// tildar, eximido o no, frena siempre.
+function frenaAlRetomar(item, prefijos) {
+  if (item.checked) return false;
+  if (prefijos.problems.length || item.raw.split('<!--').length !== 3 || !/^- \[ \]\s\*\*\[WARNING\]\*\*\s.*<!--\s*sensitive=no\s*-->\s*<!--\s*fkey:/.test(item.raw)) return true;
+  const { clase } = require('./review-rounds.js');
+  const regla = item.key.split('|')[0];
+  return [regla, regla.replace(/-W(?=\d)/i, '-C')].some((r) => clase(r, { prefijos }) !== null);
+}
 function computeFollowupsStatus(args) {
   const storyPath = args.story;
   if (!storyPath || !exists(storyPath)) return { error: `--story inválido o no existe: ${storyPath}` };
   const parsed = parseFollowupsSection(readText(storyPath));
   if (!parsed) return { has_section: false, total: 0, open: 0, resolved: 0, items: [] };
-  const open = parsed.items.filter((i) => !i.checked);
+  const prefijos = require('./review-rounds.js').prefijos();
+  const items = parsed.items.map((i) => ({ key: i.key, checked: i.checked, blocks: frenaAlRetomar(i, prefijos) }));
+  const open = items.filter((i) => !i.checked);
+  const blocking = open.filter((i) => i.blocks).length;
+  const noted = open.length - blocking;
+  const anotados = noted ? `${noted} aviso(s) anotado(s) en una vuelta anterior no frena(n): decilos en una línea y seguí, sin preguntar ni arreglarlos.` : '';
   return {
     has_section: true,
     total: parsed.items.length,
     open: open.length,
     resolved: parsed.items.length - open.length,
-    items: parsed.items.map((i) => ({ key: i.key, checked: i.checked })),
-    note: open.length
-      ? `⚠️ ${open.length} review follow-up(s) ABIERTO(s) en la story — resolverlos (o waivearlos con el user) ANTES de re-cerrar. `
-        + 'Priorizarlos sobre tasks nuevas (regla bmad-dev-story Step 3).'
-      : 'Todos los review follow-ups de la story están resueltos.',
+    blocking,
+    noted,
+    items,
+    note: blocking
+      ? `⚠️ ${blocking} review follow-up(s) ABIERTO(s) que frena(n) (los de \`blocks: true\`) — resolverlos (o waivearlos con el user) ANTES de programar algo nuevo.${anotados && ` ${anotados}`}`
+        + (prefijos.problems.length ? ` No pude leer qué temas frena la organización (${prefijos.problems.join('; ')}): por eso frenan también los avisos anotados.` : '')
+      : anotados || 'Todos los review follow-ups de la story están resueltos.',
   };
 }
 // ── Los helpers mecánicos del cierre de una story ────
@@ -365,7 +387,7 @@ function writeFollowups(args) {
   if (!merged.length && !parsed) {
     return { wrote: false, note: 'Sin findings y sin sección previa — no se escribió nada.' };
   }
-  const banner = '<!-- tycon-pipeline: generado por el paso de hallazgos. Cada item = finding advisor no resuelto (CRITICAL waived o WARNING). Al resolver el finding en el código, marcá [x]. El Arranque y «Validar la historia» detectan los abiertos al retomar (pipeline.js followups-status). -->';
+  const banner = '<!-- tycon-pipeline: generado por el paso de hallazgos. Cada item = finding advisor no resuelto (CRITICAL waived o WARNING). Al resolver el finding en el código, marcá [x]. El Arranque y «Validar la historia» detectan los abiertos al retomar (pipeline.js followups-status): un aviso con «sensitive=no» se dice y no frena; lo demás, sí. -->';
   const sectionLines = [FOLLOWUPS_HEADING, '', banner, '', ...merged, ''];
   const lines = content.split(/\r?\n/);
   // el fin de renglón de la historia: pasarla de CRLF a LF la cambiaba entera (T-858)
@@ -563,6 +585,8 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     ...(firmante.tramo ? { tramo: firmante.tramo } : {}),
     ...(prueba ? { test: prueba } : {}),
     ...(refutation ? { refutation } : {}),
+    // ¿un aviso habla de seguridad, de quién ve qué dato o de producción? Lo dice quien lo anota (frenaAlRetomar)
+    ...(severity === 'WARNING' && typeof raw.sensitive === 'boolean' ? { sensitive: raw.sensitive } : {}),
     // lo que quedó abierto al llegar al tope de vueltas: deuda visible (lib/review-rounds.js)
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'tope' ? { deuda: 'tope' } : {}),
     // lo que una vuelta de arreglo encontró fuera de sus líneas (lib/fix-scope.js): seguimiento, no otra vuelta
@@ -917,6 +941,11 @@ function writeFindings(args) {
     for (const a of rcLib.avisosDeVeredicto(cruce.lines || [])) normWarnings.push(a);
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
   }
+  const sinMarca = records.filter((f) => f.severity === 'WARNING' && !['fixed', 'refuted'].includes(f.disposition) && f.sensitive === undefined);
+  if (sinMarca.length) {
+    normWarnings.push(`${sinMarca.length} aviso(s) sin arreglar no dice(n) si habla(n) de seguridad, de quién ve qué dato o de producción (\`"sensitive": true\` o \`false\`): `
+      + `sin eso, frena(n) al retomar la historia — ${sinMarca.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
+  }
   const outPath = path.join(runDir, 'findings.json');
   const texto = JSON.stringify(records, null, 2) + '\n';
   // la huella del texto, en el registro que el agente no escribe: el freno del commit cuenta sólo el findings.json que la
@@ -1175,7 +1204,7 @@ function cmdReadabilityBrief(cmd, args) {
 
 // ── Review Follow-ups persistidos en la story ────────
 // write-followups: el paso de hallazgos escribe los findings no resueltos como sección checkbox.
-// followups-status: el Arranque y «Validar la historia» detectan los abiertos al retomar.
+// followups-status: el Arranque y «Validar la historia» detectan los abiertos al retomar. Exit 3 sólo si alguno frena.
 function cmdWriteFollowups(cmd, args) {
   const result = writeFollowups(args);
   return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
@@ -1239,7 +1268,7 @@ function cmdQaReadability(cmd, args) {
 
 function cmdFollowupsStatus(cmd, args) {
   const result = computeFollowupsStatus(args);
-  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : (result.open > 0 ? 3 : 0));
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : (result.blocking > 0 ? 3 : 0));
 }
 
 module.exports = { cmdWriteFollowups, cmdWriteFindings, cmdVerifyFinding, cmdRecordRefutation, cmdFindingsStatus, cmdFollowupsStatus, cmdDeferralsOpen, cmdDodCheckerNeeded, cmdQaReadability, cmdReadabilityBrief, projectRunToStoryRepo, aprobacionesEnElRepoDeLaStory, writeFollowups, computeFollowupsStatus, parseFollowupsSection, followupKey, writeFindings, computeFindingsStatus, normalizeFindingRecord, computeDodCheckerNeeded, computeDeferralsOpen };

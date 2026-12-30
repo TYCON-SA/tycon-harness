@@ -600,6 +600,12 @@ Que los textos lleven la vuelta chica, o ninguna, lo decide el dueño: es una l�
 
 Una prueba o un texto no piden otra vuelta: lo decide `lib/reloop-code.js`. Una prueba es lo que `isTestPath` (`lib/atdd-order.js`) reconoce en la ruta desde la raíz de su repo (la carpeta con `.git` más cercana): `*.test.ts`, `*.spec.ts`, `test_*.py`, `*Tests.cs`, el código dentro de una carpeta de pruebas. Un texto es lo que no es código (un `.md`, un `.json`). Un guion de medición o de evidencia, en una carpeta `tasks/medicion-<x>/` o `tasks/evidencia-<x>/` de la raíz del repo, tampoco: no es código del producto, salvo que el producto use su carpeta (la nombra código que no es una prueba ni otro guion de medición, o un `package.json`), y entonces sí pide. Un archivo sin raíz de repo cuenta como código: ante la duda, se revisa. Con un arreglo de código y uno de prueba, la vuelta mira el de código. El re-loop reducido (`smart-reloop`) usa la misma regla: un delta de sólo pruebas no repite revisores. Una vuelta sin código se cierra sola, también pasado el tope: sin revisores, sin firma y sin nota de repensar. Tampoco se cierra sola con algo que cuenta siempre aunque no sea código (`cuentaSiempre` de `lib/reloop-code.js`): una instrucción para un agente (skills, agents, steps, guides, un CLAUDE.md o AGENTS.md; una prueba que vive en una de esas carpetas, como `src/hooks/useX.test.ts`, sigue siendo una prueba), una imagen que compara una prueba visual, lo sensible. «Preparar el pull request» usa el mismo lector y, de lo que el re-loop no revisa, perdona sólo lo que no se ejecuta: una prueba del proyecto, una imagen suelta, y la guía, el informe o una imagen de la historia en su carpeta qa, fuera de una carpeta que la app sirve o compila. Lo demás (una nota suelta, la configuración, el estado del sprint, la historia) sigue sus reglas de papeleo.
 
+**La segunda vuelta espera a la revisión a fondo.** Si ya se sabe que corre (el portón lo dijo, o ya se lanzó),
+`smart-reloop` y `advisors` no devuelven el set de la vuelta 2 hasta que su resultado esté anotado: salen con 3 y dicen
+qué falta (lanzarla, esperar su resultado o relanzarla). Lo que encuentre se arregla junto con lo de la vuelta 1, y la
+vuelta 2 mira todo de una vez. Mientras tanto se arregla lo que ya se sabe; esperar no gasta la vuelta ni pide firma. La
+vuelta 1 sale siempre sin esperar. Con el lanzamiento temprano apagado, la vuelta 2 espera sólo si ya se lanzó.
+
 La decisión queda escrita en el marcador (`otraVuelta`: la vuelta, los archivos y desde cuándo) en cada cambio y cada cierre de paso, y el cartel la lee: dice «falta revisar lo cambiado después de los revisores (vuelta N, M archivos)» y cuenta los minutos desde el primer cambio sin revisar.
 
 **Objetivo**: cerrar el loop posterior a «Hallazgos» — si la decisión del usuario (o el auto-flow)
@@ -632,8 +638,9 @@ waiveados explícitamente por el user (con razón registrada — `had_override: 
 organización lo cambia en el sitio, en Configuración; el repo, en `.tycon/advisors.yaml` commiteado; no hay ajuste por
 máquina: un `review-max-rounds.json` viejo se ignora y se dice una vez). Una vuelta es un número de
 iteración que llegó a lanzar revisores: pedir dos veces el set de la misma vuelta, sin lanzarla, no suma, y una vuelta
-sin revisores que lanzar (la vuelta sin código, que se cierra sola) tampoco. Más allá del
-tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
+sin revisores que lanzar (la vuelta sin código, que se cierra sola) tampoco. Una vuelta extra ya autorizada que no
+lanzó a ningún revisor se vuelve a pedir con el mismo número, sin otra firma, aunque el código haya cambiado; con un solo
+revisor lanzado, ya cuenta. Más allá del tope, `smart-reloop` no devuelve el set y dice qué quedó abierto:
 - **un crítico de seguridad o de datos** (reglas SEC, TENANT, AUTH, NEXTSEC, SIGNALR-C, MIGRATION, DRIZZLE, y las que
   sume la organización; también si lo confirmó el pase adversarial): lo decide una persona. Mostrale el resumen y,
   sin preguntarle antes, corré solo lo que recomendás: una vuelta más (`smart-reloop … --extra-round --approved-by
