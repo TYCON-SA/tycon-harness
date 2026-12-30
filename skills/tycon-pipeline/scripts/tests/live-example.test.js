@@ -25,7 +25,7 @@ const path = require('path');
 
 const TOOL = path.join(__dirname, '..', 'lib', 'live-example.js');
 const LE = require(TOOL);
-const NO_CHROME = !require('../../../../scripts/lib/machine-chrome.js').find() && 'en esta máquina no está Google Chrome';
+const NO_CHROME = !require('../../../../scripts/lib/machine-chrome.js').find() && 'en esta máquina no hay un Google Chrome que se pueda usar';
 const REAL = { skip: NO_CHROME, timeout: 240000 };
 
 const DATES = { GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
@@ -154,7 +154,7 @@ test('T3 LiveExample_InventedPeople — los encargos con personas de la lista, s
 test('T4 LiveExample_StrangerInTheSample_RealData — en los datos inventados, quien no es de la lista frena el ejemplo', () => {
   const repo = project({ before: { 'encargos.html': ORDERS } });
   const people = [{ cliente: 'Rosa' }, { cliente: 'rosa' }, { nombre: 'rosa', telefono: '11 5555-0101' }, { pedido: 'para Rosa' }, { cliente: 'Ana', telefono: '11 4321-9876' }, { nota: 'escribile a alguien@example.com' },
-    { cliente: 'Luis Fernández' }, { titular: 'rosa' }, { Rosa: 'dos panes' }, { nota: '2026-05-01T Rosa' }, { nota: 'dni 12.345.678' }];
+    { cliente: 'Luis Fernández' }, { titular: 'rosa' }, { Rosa: 'dos panes' }, { nota: '2026-05-01T Rosa' }, { nota: 'dni 12.345.678' }, { clientes: ['rosa'] }];
   for (const order of people) {
     const r = run('make', repo, ['--page', 'encargos.html', ...sample([order])]);
     assert.deepStrictEqual([r.code, r.data.reason, r.data.examples], [0, 'real-data', []], JSON.stringify(order));
@@ -166,12 +166,17 @@ test('T10 LiveExample_Doubt — qué se toma por alguien de verdad, y qué no', 
   const side = (...texts) => ({ exists: true, cut: false, blocks: texts.length ? [{ heading: '', texts }] : [] });
   const doubt = (texts, known, apart) => LE.doubt({ before: side(), after: side(...texts) }, known, apart);
   for (const texts of [['Carlos Pérez'], ['Carlos', 'Pérez'], ['Pérez, Juan'], ['PÉREZ JUAN'], ['Luis Fernández'], ['Ana Luis Fernández'], ['Panadería San José'],
-    ['llamá al 11 4321-9876'], ['2024-01-15 1155551234'], ['a@example.com'], ['DNI 12.345.678']]) assert.strictEqual(doubt(texts), true, texts.join(' | '));
-  for (const texts of [['Medialuna', '$ 800'], ['Ana', '11 5555-0101', 'una docena de facturas'], ['Ana', 'Luis'], ['Nuestros Precios'], ['La Espiga'], ['PRECIOS DE HOY'],
+    ['llamá al 11 4321-9876'], ['2024-01-15 1155551234'], ['a@example.com'], ['DNI 12.345.678'],
+    ['tel 011 12-34-5678'], ['Juan Del Valle'], ['Carlos De Los Santos']]) assert.strictEqual(doubt(texts), true, texts.join(' | '));
+  for (const texts of [['Medialuna', '$ 800'], ['Ana', '11 5555-0101', 'una docena de facturas'], ['Ana', 'Luis'], ['Nuestros Precios'], ['La Espiga'], ['PRECIOS DE HOY'], ['LISTA DE PRECIOS'],
     ['30-12-2026 15:30'], ['desde el 2026-12-30 10 20'], ['$ 1.250.000']]) assert.strictEqual(doubt(texts), false, texts.join(' | '));
   assert.strictEqual(doubt(['Panadería San José'], ['Panadería San José']), false, 'el nombre del negocio, si ya se veía');
   assert.strictEqual(doubt(['Cliente', 'Pedido'], [], ['Cliente', 'Pedido']), false, 'dos columnas no son un nombre');
   assert.strictEqual(doubt(['Juan Pérez'], [], ['Juan Pérez', 'J']), true, 'una columna o un botón con un nombre, sí');
+  // en los datos: un nombre adentro de una lista o de otro campo, y lo que no es un nombre
+  for (const [data, who] of [[{ clientes: ['juan', 'Ana'] }, ['juan']], [{ cliente: { alias: 'juan' } }, ['juan']], [{ client: { name: 'juan' } }, ['juan']], [{ clients: [{ id: 1, label: 'juan' }] }, ['juan']],
+    [{ clientes: [{ nota: 'para Rosa' }] }, ['para Rosa']], [{ nombre: 'juan', telefono: '1' }, ['juan']], [[{ nombre: 'medialuna', precio: 700 }], []],
+    [{ clientes: [{ nombre: 'Ana', telefono: '11 5555-0101', pedido: 'una docena', para: '2026-12-31T10:00:00Z' }] }, []], [{ cliente: '' }, []]]) assert.deepStrictEqual(LE.peopleIn(JSON.stringify(data)), who, JSON.stringify(data));
   const same = side('Carlos Pérez');
   assert.strictEqual(LE.doubt({ before: same, after: same }), false, 'lo que está igual ya se ve hoy');
 });

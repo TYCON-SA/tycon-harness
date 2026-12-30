@@ -647,11 +647,11 @@ node <skill>/scripts/lib/live-example.js make --story <spec.md> --repo <repo del
   código. Las personas son Ana, Luis, Marta, Pedro, Julia y Diego, con los teléfonos `11 5555-0101` a `11 5555-0106`, en
   ese orden; el resto de los textos va en minúscula.
 - **Si no se pudo**, el archivo dice `not-made` y el motivo: `not-a-page` (no es una página del código), `no-browser` (no
-  hay Chrome), `timeout`, `failed` (se abre vacía, hay que compilarla, o pide algo que no está en el código) o `real-data` (puede
+  hay Chrome, o es Windows), `timeout`, `failed` (se abre vacía, hay que compilarla, o pide algo que no está en el código) o `real-data` (puede
   haber alguien de verdad). Se dice así y se sigue: no se inventa un ejemplo ni se escribe el archivo a mano.
 - **Límites.** Ante la duda no hay ejemplo: alcanza con un teléfono, un correo, un documento o dos palabras seguidas con
-  mayúscula en lo que cambió, como «Torta Rogel». Lo que no reconoce es un nombre solo, escrito a mano en la página. No lee imágenes, ni un texto puesto desde la
-  hoja de estilo, ni un marco. Una pantalla que hay que compilar, que pide un ingreso o que necesita un servicio no se
+  mayúscula en lo que cambió, como «Torta Rogel». Lo que no reconoce es un nombre solo, escrito a mano en la página. No lee imágenes, ni la ayuda gris de un campo,
+  ni un texto puesto desde la hoja de estilo, ni un marco. Una pantalla que hay que compilar, que pide un ingreso o que necesita un servicio no se
   puede armar así.
 
 ### Parte 4 — Persistir evidencia

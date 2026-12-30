@@ -29,29 +29,30 @@ const ORIGIN = 'https://page.invalid';
 const PEOPLE = ['Ana', 'Luis', 'Marta', 'Pedro', 'Julia', 'Diego'].map((name, i) => ({ name, phone: `11 5555-010${i + 1}` }));
 const MAX = { blocks: 200, text: 200 };
 const TYPES = { html: 'text/html', htm: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml' };
-
 class NotMade extends Error { constructor(reason, detail) { super(detail); this.reason = reason; } }
-
 const invented = (name) => PEOPLE.some((p) => p.name === name);
 const digits = (t) => t.replace(/\D/g, '');
 /** Los teléfonos, correos y documentos de un texto que no son de las personas inventadas. */
 function contactsIn(text) {
-  const phones = text.replace(/\d{4}-\d\d-\d\d(T[\d:.]+Z?)?|\d\d?-\d\d?-\d{4}/g, ' ').match(/\+?\d(?:[\s()-]*\d){7,}/g) || [];
+  const phones = text.replace(/\d{4}-\d\d-\d\d(T[\d:.]+Z?)?|\b(?:0?[1-9]|[12]\d|3[01])-(?:0?[1-9]|1[0-2])-(?:19|20)\d\d\b/g, ' ').match(/\+?\d(?:[\s()-]*\d){7,}/g) || [];
   return [...phones.filter((x) => !PEOPLE.some((p) => digits(p.phone) === digits(x))), ...(text.match(/[\w.+-]+@[\w-]+\.[\w.-]+|\b(?:DNI|CUI[TL]|CBU|CVU)\W*\d/gi) || [])];
 }
-// dos palabras seguidas con mayúscula («Pérez, Juan»), como un nombre y un apellido. Con un artículo o parecido, no
+// dos palabras seguidas con mayúscula, como un nombre y un apellido («Pérez, Juan», «Juan Del Valle»). Con un artículo, no
 const LINK_WORD = /^(?:el|la|los|las|una?|un[oa]s|nuestr[oa]s?|tus?|sus?|mis?|más|tod[oa]s?|del?|al|con|sin|para|por)$/i;
-const fullNameIn = (text) => [...text.matchAll(/(?<!\p{L})(?=(\p{Lu}\p{L}+)[\s,]+(\p{Lu}\p{L}+))/gu)]
+const fullNameIn = (text) => [...text.matchAll(/(?<!\p{L})(?=(\p{Lu}\p{L}+)[\s,]+(?:(?:De|Del|La|Las|Los)\s+)*(\p{Lu}\p{L}+))/gu)]
   .some(([, a, b]) => !LINK_WORD.test(a) && !LINK_WORD.test(b) && !(invented(a) && invented(b)));
-/** Las personas que nombra un JSON y no son inventadas: sus campos de cliente, o el nombre que va con un teléfono o un correo. */
+const DATE = /^\d{4}-\d\d-\d\d(T[\d:.]+Z?)?$/;
+const PERSON = /client|customer|person|contact|apellido|surname|titular|owner|user|usuario|guest|huesped|pa[ct]ient|alumn|student|^soci[oa]s?$|member|^(first|last|full)(_?name)?$/i;
+/** Las personas que nombra un JSON y no son inventadas: el campo de una persona, lo que tiene adentro, o un nombre con su teléfono. */
 function peopleIn(json) {
   const names = [];
-  JSON.parse(json, function look(key, value) {
-    const person = /client|customer|person|contact|apellido|surname|titular|owner|user|usuario|guest|huesped|pa[ct]ient|alumn|student|^soci[oa]s?$|member|^(first|last|full)(_?name)?$/i.test(key)
-      || (/^(nombre|name)$/i.test(key) && /tel|phone|cel|mail/i.test(Object.keys(this).join(' ')));
-    if (person && typeof value === 'string' && !invented(value)) names.push(value);
-    return value;
-  });
+  const look = (value, key, inside, beside) => {
+    const person = PERSON.test(key) || (/^(nombre|name)$/i.test(key) && /tel|phone|cel|mail/i.test(beside));
+    const named = inside && (/^\d+$|nombre|name|alias|label/i.test(key) || /\p{Lu}/u.test(value));
+    if (typeof value === 'string' && value && !invented(value) && !DATE.test(value) && (person || named)) names.push(value);
+    if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) look(v, k, inside || person, Object.keys(value).join(' '));
+  };
+  look(JSON.parse(json), '', false, '');
   return names;
 }
 /** Los datos inventados de `--sample`: `{ path, body, people }`. */
@@ -61,7 +62,7 @@ function readSample(arg) {
   const texts = [];
   JSON.parse(body, (key, value) => {
     if (/^\p{Lu}/u.test(key)) texts.push(key);
-    if (typeof value === 'string' && !/^\d{4}-\d\d-\d\d(T[\d:.]+Z?)?$/.test(value)) texts.push(value);
+    if (typeof value === 'string' && !DATE.test(value)) texts.push(value);
     return value;
   });
   const strange = [...texts.join(' · ').match(/\p{Lu}\p{L}*/gu) || [], ...peopleIn(body)].filter((w) => !invented(w)).concat(contactsIn(body));
@@ -134,9 +135,8 @@ async function readPage(max) {
 /** Lo que se ve en `page` con los archivos de `tree`: `{ side, own, apart }`; `own`, su título, y `apart`, los textos sueltos: columnas, botones, menú. */
 async function look({ browser, repo, tree, page, sample }) {
   const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  const missing = [];
+  const [missing, real] = [[], []];
   const scripts = []; // de afuera: hacen falta sólo si sin ellos la página da error
-  let real = [];
   const read = (rel) => (sample && rel === sample.path ? Buffer.from(sample.body) : ft.contenidoDelSello(repo, tree, rel).buf);
   await tab.route('**/*', (route) => {
     const url = new URL(route.request().url());
@@ -150,7 +150,7 @@ async function look({ browser, repo, tree, page, sample }) {
     // «/estilo.css» de una página que vive en una carpeta: esa carpeta puede ser la raíz de su sitio
     const body = route.request().method() === 'GET' ? read(rel) || read(path.posix.join(path.posix.dirname(page), rel)) : undefined;
     if (!body && (isData || kind === 'script')) missing.push(rel);
-    if (body && isData) try { real = real.concat(peopleIn(body.toString('utf8'))); } catch { /* no es JSON: lo mira `doubt`, en lo que se ve */ }
+    if (body && isData) try { real.push(...peopleIn(body.toString('utf8'))); } catch { /* no es JSON: lo mira `doubt`, en lo que se ve */ }
     return route.fulfill(body ? { status: 200, contentType: `${TYPES[path.extname(rel).slice(1).toLowerCase()] || 'application/octet-stream'}${isUtf8(body) ? '; charset=utf-8' : ''}`, body } : { status: 404, contentType: 'text/plain', body: '' });
   });
   await tab.goto(`${ORIGIN}/${page.split('/').map(encodeURIComponent).join('/')}`);
@@ -177,7 +177,7 @@ async function example({ repo, base, tree, pages, sampleArg, max = require('./co
   const has = (side, page) => !!ft.entradaEnElArbol(repo, sides[side], page);
   const strange = pages.find((p) => !/\.html?$/i.test(p) || (!has('before', p) && !has('after', p)));
   if (!pages.length || strange) throw new NotMade('not-a-page', `${strange || 'nada'} no es una página .html del código`);
-  if (!chrome) throw new NotMade('no-browser', 'en esta máquina no está Google Chrome');
+  if (!chrome) throw new NotMade('no-browser', 'en esta máquina no hay un Google Chrome que se pueda usar (en Windows todavía no se usa)');
   const end = Date.now() + max.totalMs;
   const home = String(ft.contenidoDelSello(repo, base, 'index.html').buf || '');
   const examples = [];
@@ -254,5 +254,5 @@ async function main([cmd, ...argv]) {
   console.log(`live-example: ${made.status}${made.reason ? ` (${made.reason})${why}` : ''} → ${file}`);
 }
 
-module.exports = { PEOPLE, doubt, example, table };
+module.exports = { doubt, example, peopleIn };
 if (require.main === module) main(process.argv.slice(2)).catch((e) => { console.error(`live-example.js: ${e.message}`); process.exitCode = 2; });
