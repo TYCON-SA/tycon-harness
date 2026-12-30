@@ -217,7 +217,7 @@ compara lo construido contra ella.
 3. **Mirarla antes de mostrarla**: `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js shots <ruta>`
    la abre sin mostrar una ventana, a 1440 y a 390 px, con el Playwright fijado del arnés
    (`scripts/lib/pinned-playwright.js`) o, si no está, con el Google Chrome de la máquina
-   (`scripts/lib/machine-chrome.js`), que no baja nada. Guarda una captura de cada ancho al lado de la maqueta (`<clave>-mockup-1440.png`, `<clave>-mockup-390.png`) y
+   (`scripts/lib/machine-chrome.js`, en macOS y en Linux), que no baja nada. Guarda una captura de cada ancho al lado de la maqueta (`<clave>-mockup-1440.png`, `<clave>-mockup-390.png`) y
    un informe (`<clave>-mockup-review.json`). Busca textos que se pisan, una página más ancha que la ventana y palabras
    partidas. Con un hallazgo sale 1: se arregla el modelo y se vuelve a mirar. «Aprobar el plan» no cierra sin el
    informe de esa misma maqueta y sin hallazgos. Sin ninguno de los dos sale 2 y lo dice: el fijado se instala con

@@ -6,7 +6,7 @@
 // en cada sesión no está, y la maqueta no se podía mirar aunque la máquina trajera un Chrome.
 //
 // Lo que no se puede perder:
-//   · encuentra Chrome en su lugar de siempre en Linux, macOS y Windows, y sin Chrome dice null (T1, T2);
+//   · encuentra Chrome en su lugar de siempre en Linux y macOS; sin Chrome, o en Windows, dice null (T1, T2);
 //   · abre una página, la lee y la captura entera, con un perfil nuevo que se borra al cerrar (T3);
 //   · la página no sale a la red, tampoco a la de la propia máquina, por ningún camino (T4);
 //   · una página que no termina nunca, o un Chrome que no arranca, dan un error con su motivo: no cuelgan (T5, T6).
@@ -41,16 +41,14 @@ test('T1 MachineChrome_Find_EachPlatform — lo encuentra donde lo deja su insta
   const only = (place) => (p) => p === place;
   const linux = '/usr/bin/google-chrome';
   const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  const windows = 'C:\\Users\\Prueba\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe';
-  assert.strictEqual(MC.find({ platform: 'linux', env: {}, exists: only(linux) }), linux);
-  assert.strictEqual(MC.find({ platform: 'darwin', env: {}, exists: only(mac) }), mac);
-  const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\Prueba\\AppData\\Local' };
-  assert.strictEqual(MC.find({ platform: 'win32', env, exists: only(windows) }), windows);
-  assert.strictEqual(MC.find({ platform: 'win32', env, exists: () => true }), 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+  assert.strictEqual(MC.find({ platform: 'linux', exists: only(linux) }), linux);
+  assert.strictEqual(MC.find({ platform: 'darwin', exists: only(mac) }), mac);
+  // 🔴 Falla con: la maqueta que en Windows espera un minuto a un Chrome que no contesta
+  assert.strictEqual(MC.find({ platform: 'win32', exists: () => true }), null);
 });
 
 test('T2 MachineChrome_NotInstalled_Null — sin Chrome no hay con qué abrir, y no se inventa uno', () => {
-  for (const platform of ['linux', 'darwin', 'win32']) assert.strictEqual(MC.find({ platform, env: {}, exists: () => false }), null);
+  for (const platform of ['linux', 'darwin', 'win32']) assert.strictEqual(MC.find({ platform, exists: () => false }), null);
   assert.strictEqual(MC.load({ bin: null }), null);
 });
 
@@ -149,21 +147,6 @@ test('T5 MachineChrome_NeverEnds_Timeout — una página que no termina se corta
   // lo dice el perfil borrado, que con un proceso vivo no se deja borrar
   const alive = spawnSync('pgrep', ['-f', `user-data-dir=${os.tmpdir()}`], { encoding: 'utf8', timeout: 10000 });
   if (!alive.error) assert.strictEqual(alive.stdout.trim(), '', 'quedó algo corriendo');
-});
-
-// 🔴 Falla con: en una máquina de Windows recién hecha, la primera vez que se abre Chrome no contesta nunca y las
-// siguientes sí. Acá lo hace un guion que la primera vez se queda quieto
-test('T8 MachineChrome_FirstTimeHangs_OpensAgain — si no contesta al abrirse, se lo corta y se abre otra vez', { ...REAL, skip: NO_CHROME || (process.platform === 'win32' && 'un guion no se lanza como programa') }, async () => {
-  const before = profiles();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'primera-'));
-  const bin = path.join(dir, 'chrome');
-  fs.writeFileSync(bin, `#!/bin/sh\nif [ ! -f '${dir}/ya' ]; then touch '${dir}/ya'; exec sleep 300; fi\nexec '${MC.find()}' "$@"\n`, { mode: 0o755 });
-  const browser = await MC.load({ bin }).chromium.launch({ timeout: 16000 });
-  try {
-    const p = await browser.newPage(VIEW);
-    assert.strictEqual(await p.evaluate(() => 1 + 1), 2);
-  } finally { await browser.close(); }
-  assert.deepStrictEqual(profiles(), before, 'tampoco queda el perfil del que se cortó');
 });
 
 test('T6 MachineChrome_DoesNotStart_SaysWhy — un programa que no es Chrome, que no está o que contesta cualquier cosa da error en vez de esperar', { timeout: 60000 }, async () => {
