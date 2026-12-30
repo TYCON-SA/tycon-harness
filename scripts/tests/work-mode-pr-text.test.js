@@ -116,6 +116,198 @@ test('PrText_RevisionAFondoSumadaYSalteada_DiceQueNoCorrio', () => {
   assert.doesNotMatch(added()[0], /no corrió/, 'la que corrió después manda');
 });
 
+const LENSES = 'mirada: suposición falsa, mirada: demasiado complicado';
+const REVIEWED = 'Qué miró la revisión del plan: ';
+const UNMEASURED = `no medido en esta máquina; el modo pide ${LENSES}`;
+/**
+ * Una rama con «Funcionalidad nueva» y su `gates.log`: `approval` y `review` escriben los renglones que dejan
+ * marker-complete-step.js y plan-review.js (el de la revisión no lleva ni el repo ni la rama), a tantos minutos de la
+ * elección del modo; `said`, lo que dice el pedido de la revisión del plan.
+ */
+function reviewedBranch(nombre = 'Funcionalidad nueva') {
+  const E = MR.entorno();
+  const record = chosen(E, nombre);
+  const file = path.join(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(E.casa), 'gates.log');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const at = (min) => new Date(Date.parse(record.en) + min * 60000).toISOString();
+  const log = (o) => fs.appendFileSync(file, `${JSON.stringify(o)}\n`);
+  const approval = (min, o = {}) => log({ ts: at(min), sessionId: 's-1', name: 'plan-approval', status: 'ok', story: '9.9', aprobador: 'persona', fuente: 'modo', repo: E.dir, rama: 'wt/a', tanda: null, ...o });
+  const review = (min, { started = 1, ...o } = {}) => log({ ts: at(min), name: 'plan-review', status: 'ok', sesion: 's-1', destino: 's-1', story: '9.9', veredicto: 'aprobado', corrida: { storyId: '9.9', startedAt: at(started) }, ...o });
+  const launch = (min, { started = 1 } = {}) => log({ ts: at(min), name: 'plan-review-launch', status: 'ok', sesion: 's-1', destino: 's-1', story: '9.9', corrida: { storyId: '9.9', startedAt: at(started) } });
+  // la apertura de la corrida se anota segundos después de su inicio (open-runs.js)
+  const open = (min) => log({ ts: at(min + 0.05), sessionId: 's-1', name: 'run-open', sesion: 's-1', story: '9.9', repo: E.dir });
+  const said = () => WMC.prLine({ repo: E.dir, casa: E.casa }).lines.filter((l) => l.startsWith('Qué miró la revisión del plan')).map((l) => l.replace(REVIEWED, ''));
+  return { ...E, record, file, approval, review, launch, open, said };
+}
+
+// 🔴 Falla con: una revisión lanzada y nunca anotada de la que se dice que no corrió, o la revisión de la corrida anterior de
+// la misma historia contada como la de la reabierta.
+test('PrText_LaRevisionDelPlan_LanzadaSinAnotar_YCorridaReabierta @story-9.10 @ac-25', () => {
+  const launched = reviewedBranch();
+  launched.open(1);
+  launched.launch(4);
+  launched.approval(6);
+  assert.deepEqual(launched.said(), ['no terminó, quedó sin veredicto'], 'lanzada, sin resultado anotado');
+  const whole = reviewedBranch();
+  whole.open(1);
+  whole.launch(4);
+  whole.review(5);
+  whole.approval(6);
+  assert.deepEqual(whole.said(), [LENSES], 'lanzada y anotada, en la corrida que se abrió segundos después de empezar');
+
+  // otra apertura de la misma historia, en la misma sesión: puede ser otra corrida o la misma retomada
+  whole.open(30);
+  whole.approval(40);
+  assert.deepEqual(whole.said(), [UNMEASURED], 'no se sabe si la revisión es de la corrida reabierta');
+  whole.launch(41, { started: 30 });
+  whole.review(42, { started: 30, veredicto: 'sin-veredicto' });
+  whole.approval(43);
+  assert.deepEqual(whole.said(), ['no terminó, quedó sin veredicto'], 'la revisión de la corrida nueva manda sobre la de la anterior');
+  whole.review(44, { started: 30 });
+  whole.approval(45);
+  assert.deepEqual(whole.said(), [LENSES]);
+});
+
+// 🔴 Falla con: el pedido que nombra las miradas del modo aunque la revisión del plan no haya corrido.
+test('PrText_LaRevisionDelPlan_DiceSiCorrio @story-9.10 @ac-25', () => {
+  const ran = reviewedBranch();
+  ran.review(5);
+  ran.approval(6);
+  assert.deepEqual(ran.said(), [LENSES], 'corrió: el texto de siempre');
+  const rejected = reviewedBranch();
+  rejected.review(5, { veredicto: 'rechazado' });
+  rejected.review(6, { veredicto: 'sin-veredicto' });
+  rejected.approval(7);
+  assert.deepEqual(rejected.said(), [LENSES], 'rechazar también es haber mirado, aunque la vuelta siguiente no termine');
+
+  const not = reviewedBranch();
+  not.approval(6);
+  assert.deepEqual(not.said(), ['nada, la revisión no corrió']);
+  const unfinished = reviewedBranch();
+  unfinished.review(5, { veredicto: 'sin-veredicto' });
+  unfinished.approval(6);
+  assert.deepEqual(unfinished.said(), ['no terminó, quedó sin veredicto']);
+
+  const none = reviewedBranch();
+  assert.deepEqual(none.said(), [UNMEASURED], 'sin registro de la máquina, como en la CI');
+  none.approval(6, { rama: 'wt/otra' });
+  assert.deepEqual(none.said(), [UNMEASURED], 'la aprobación de otra rama no cuenta');
+  assert.deepEqual(reviewedBranch('Mejora').said(), [], 'un modo que no revisa el plan, sin el renglón');
+});
+
+// 🔴 Falla con: la revisión de otra historia o de otra corrida contada como la de este plan, o un «no corrió» dicho sin saberlo.
+test('PrText_LaRevisionDelPlan_SoloLaDeEsaCorrida @story-9.10 @ac-25', () => {
+  const other = reviewedBranch();
+  other.review(5, { story: '9.8' });
+  other.review(-9000, { started: -9001, destino: 's-9', sesion: 's-9' });
+  other.approval(6);
+  assert.deepEqual(other.said(), ['nada, la revisión no corrió'], 'otra historia, y una vieja con el mismo número en otra sesión');
+  // la corrida pudo cambiar de sesión después de la revisión
+  const moved = reviewedBranch();
+  moved.review(5, { destino: 's-0', sesion: 's-0' });
+  moved.approval(6);
+  assert.deepEqual(moved.said(), [UNMEASURED]);
+  // la revisión aprobó el plan: corrió, aunque falte su renglón
+  const approved = reviewedBranch();
+  approved.approval(6, { aprobador: 'revision' });
+  assert.deepEqual(approved.said(), [LENSES]);
+  // la persona aprobó sin esperar y la revisión terminó después: es de la misma corrida
+  const late = reviewedBranch();
+  late.approval(6, { fuente: 'persona-sin-esperar' });
+  late.review(8);
+  assert.deepEqual(late.said(), [LENSES]);
+});
+
+// 🔴 Falla con: la revisión de una tanda contada en la otra, o las miradas del modo de ahora dichas de una revisión que corrió
+// con el de antes.
+test('PrText_LaRevisionDelPlan_PorTandaYConElModoDeEntonces @story-9.10 @ac-25', () => {
+  const E = reviewedBranch();
+  const zone = process.env.TZ;
+  for (const tanda of ['A', 'B']) MR.elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: 'Funcionalidad nueva', tanda });
+  assert.equal(process.env.TZ, zone);
+  E.review(5, { started: 4 });
+  E.approval(6, { tanda: 'A' });
+  E.approval(20, { tanda: 'B' });
+  const { lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+  const of = (tanda) => lines[lines.findIndex((l) => l.startsWith(`Modo de trabajo, tanda ${tanda}:`)) + lines.slice(lines.findIndex((l) => l.startsWith(`Modo de trabajo, tanda ${tanda}:`))).findIndex((l) => l.startsWith(REVIEWED))];
+  assert.equal(of('A'), `${REVIEWED}${LENSES}`);
+  assert.equal(of('B'), `${REVIEWED}nada, la revisión no corrió`);
+
+  // el modo se eligió después de la revisión: no se sabe qué miró
+  const before = reviewedBranch();
+  before.review(-2, { started: -3 });
+  before.approval(6);
+  assert.deepEqual(before.said(), [UNMEASURED]);
+
+  // la rama pasó, después de la revisión, a un modo propio que mira todo: lo que corrió es lo del modo de entonces
+  const changed = reviewedBranch();
+  changed.review(0.5, { started: 0.2 });
+  const own = MR.elegir({ casa: changed.casa, dir: changed.dir, tree: MR.perfil({ propio: { name: 'Propio' } }), nombre: 'Propio' });
+  assert.equal(own.copia.steps['plan-review'].checks.ac_sin_cubrir, true, 'el modo nuevo tiene otras miradas');
+  changed.approval(6);
+  assert.deepEqual(changed.said(), [LENSES]);
+
+  // dos historias en la misma rama: cada una con lo suyo
+  const two = reviewedBranch();
+  two.review(5);
+  two.approval(6);
+  two.approval(7, { story: '9.8' });
+  assert.deepEqual(two.said(), [`Qué miró la revisión del plan (historia 9.9): ${LENSES}`, 'Qué miró la revisión del plan (historia 9.8): nada, la revisión no corrió']);
+});
+
+// 🔴 Falla con: «nada» de una revisión que una regla le sumó a un modo que no la tenía, y «no corrió» o «no terminó» cuando el
+// registro tiene un renglón cortado o una fecha que no se puede leer: podía ser el de la revisión.
+test('PrText_LaRevisionDelPlan_LoQueNoSePuedeLeer_EsNoMedido @story-9.10 @ac-25', () => {
+  const added = reviewedBranch('Mejora');
+  assert.notEqual(added.record.copia.steps['plan-review'].on, true, 'el modo no revisa el plan');
+  added.review(0.5, { started: 0.2 });
+  chosen(added, 'Funcionalidad nueva');
+  added.approval(6);
+  assert.deepEqual(added.said(), [UNMEASURED], 'la sumó una regla: qué miró no lo dice el modo');
+
+  const cut = reviewedBranch();
+  const broken = () => fs.appendFileSync(cut.file, '{"name":"plan-rev\n');
+  cut.approval(-60, { story: '9.7', rama: 'wt/otra' });
+  broken();
+  cut.approval(-50, { story: '9.7', rama: 'wt/otra' });
+  cut.approval(6);
+  assert.deepEqual(cut.said(), ['nada, la revisión no corrió'], 'un renglón cortado de antes de elegir el modo no cuenta');
+  broken();
+  assert.deepEqual(cut.said(), [UNMEASURED], 'el último renglón, cortado');
+  cut.launch(5);
+  assert.deepEqual(cut.said(), [UNMEASURED], 'podía ser el veredicto');
+  cut.review(7);
+  assert.deepEqual(cut.said(), [LENSES], 'con el veredicto a la vista, no hay duda');
+
+  for (const [what, write] of [
+    ['la aprobación', (E) => E.approval(6, { ts: 'ayer' })],
+    ['el inicio de la corrida', (E) => { E.review(5, { corrida: { storyId: '9.9', startedAt: 'ayer' } }); E.approval(6); }],
+    ['la revisión', (E) => { E.review(5, { ts: 'ayer', corrida: undefined }); E.approval(6); }],
+    ['la apertura', (E) => { E.review(5); fs.appendFileSync(E.file, `${JSON.stringify({ ts: 'ayer', name: 'run-open', sesion: 's-1', story: '9.9' })}\n`); E.approval(6); }],
+  ]) {
+    const E = reviewedBranch();
+    write(E);
+    assert.deepEqual(E.said(), [UNMEASURED], `una fecha ilegible en ${what}`);
+  }
+});
+
+// 🔴 Falla con: el portón que compara el renglón de las miradas, o un pedido abierto con el texto de antes que deja de pasar.
+test('PrText_LaRevisionDelPlan_ElPortonNoLaLee_YElTextoViejoPasa @story-9.10 @ac-25', () => {
+  const E = reviewedBranch();
+  E.approval(6);
+  const { lines } = WMC.prLine({ repo: E.dir, casa: E.casa });
+  assert.ok(lines.includes(`${REVIEWED}nada, la revisión no corrió`), lines.join('\n'));
+  MR.git(E.dir, 'add', '-A');
+  MR.git(E.dir, 'commit', '-q', '-m', 'el registro');
+  const body = path.join(E.casa, 'cuerpo.md');
+  const gate = (text) => { fs.writeFileSync(body, text); return WMG.revisarModo({ repo: E.dir, base: 'main', fase: 'freno', prBody: body }); };
+  const now = gate(lines.join('\n'));
+  assert.equal(now.modo.linea, 'igual', JSON.stringify(now.hallazgos));
+  const withReviewed = (text) => lines.map((l) => (l.startsWith(REVIEWED) ? text : l)).filter((l) => l !== null).join('\n');
+  assert.deepEqual(gate(withReviewed(`${REVIEWED}${LENSES}`)), now, 'un pedido abierto con el texto de antes sigue pasando');
+  for (const text of [`${REVIEWED}cualquier cosa`, null]) assert.deepEqual(gate(withReviewed(text)), now, `el portón decide igual: ${text}`);
+});
+
 test('PrText_DosModosEnLaRama_NombraLosDos_YElPortonNoPideMenos', () => {
   const E = MR.entorno();
   const first = chosen(E, 'Mejora');
