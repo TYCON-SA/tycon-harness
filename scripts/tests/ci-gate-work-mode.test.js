@@ -376,6 +376,31 @@ test('T6 WorkModeGate_RegistroCambiado @story-9.6 @ac-3', () => {
   const r2 = repo({ base: enCarpeta(viejo) });
   r2.commit({ [`${CARPETA}/${viejo.nombre}`]: null });
   assert.ok(reglas(correr(r2, { modeGate: 'freno' })).includes('modo-registro-cambiado'), 'borrarlo también');
+  // la pasada de las constancias, que corre en todo pedido, lo mira igual: en freno frena, en aviso avisa
+  const sola = (x, fecha) => consola(x, fecha, ['--only-signed-records', '--json']);
+  const [frenada, avisada] = [sola(r2, EN_FRENO), sola(r2, EN_AVISO)];
+  assert.deepEqual([frenada.code, reglas(frenada.j), reglas(frenada.j, 'avisos')], [1, ['modo-registro-cambiado'], []], frenada.salida);
+  assert.deepEqual([avisada.code, reglas(avisada.j), reglas(avisada.j, 'avisos')], [0, [], ['modo-registro-cambiado']], avisada.salida);
+  // sin `--json`, como la corre la CI, el aviso se lee y no frena
+  const leida = consola(r2, EN_AVISO, ['--only-signed-records']);
+  assert.equal(leida.code, 0, leida.salida);
+  assert.match(leida.salida, /AVISO — los registros del modo de trabajo que la base ya tiene/);
+  // sin poder leerlos, frena: no es lo mismo que no haber tocado ninguno
+  const sinBase = consola(r2, EN_FRENO, ['--only-signed-records', '--json'], ['--base', 'no-existe']);
+  assert.equal(sinBase.code, 1, sinBase.salida);
+  assert.ok(reglas(sinBase.j).includes('modo-sin-registro'), sinBase.salida);
+  // el comando para copiar va sólo con un nombre simple, que uno raro podría colar otra orden en alguna consola, y sólo si
+  // alguna rama del remoto tiene el archivo
+  const raros = ["x';calc;'.json", 'a&calc&.json', 'a b.json', '$(calc).json', 'a`calc`.json', '\u2019;calc.json'];
+  const r4 = repo({ base: Object.fromEntries(['simple.json', ...raros].map((n) => [`${CARPETA}/${n}`, '{}\n'])) });
+  const mensaje = (nombre) => WMG().registrosTocados(r4.dir, { error: null, cambiados: [`${CARPETA}/${nombre}`], borrados: [`${CARPETA}/${nombre}`] })[0].mensaje;
+  assert.ok(mensaje('simple.json').includes(`corré \`git checkout origin/main -- ${CARPETA}/simple.json\``), mensaje('simple.json'));
+  for (const raro of raros) {
+    assert.doesNotMatch(mensaje(raro), /git checkout/, raro);
+    assert.match(mensaje(raro), /traelo de `origin\/main` \(su nombre tiene caracteres/, raro);
+  }
+  assert.doesNotMatch(mensaje('en-ninguna.json'), /git checkout/);
+  assert.match(mensaje('en-ninguna.json'), /traelo de la rama destino del pedido/);
   // la constancia de la corrida (`historias/`, la reescribe run-mode.js) y otro archivo de la carpeta no son registros:
   // reescribirlos o borrarlos no frena
   const constancia = `${CARPETA}/historias/abc.json`;
@@ -383,6 +408,8 @@ test('T6 WorkModeGate_RegistroCambiado @story-9.6 @ac-3', () => {
   r3.commit({ [constancia]: '{"pasos":2}\n', [`${CARPETA}/LEEME.md`]: null, 'src/a.js': 'x\n' });
   const res3 = correr(r3, { modeGate: 'freno' });
   assert.ok(!reglas(res3).includes('modo-registro-cambiado'), JSON.stringify(res3.hallazgos));
+  const deOtros = sola(r3, EN_FRENO);
+  assert.deepEqual([deOtros.code, reglas(deOtros.j)], [0, []], deOtros.salida);
 });
 
 test('T7 SignedRecords_CarpetaDelModo_EnElCatalogo @story-9.6 @ac-4', (t) => {
@@ -500,6 +527,51 @@ test('T10 CiGateWorkMode_LineaDelPedido @story-9.6 @ac-7', () => {
   const conPrioridad = { ...reg.registro, copia: { ...reg.registro.copia, priority: true } };
   assert.match(WMC.renglonDe(conPrioridad), /^Modo de trabajo: [^·]+ \(con prioridad\) · /);
   assert.doesNotMatch(WMC.renglonDe(reg.registro), /con prioridad/);
+});
+
+// lo que habla de los modos sin afirmar uno, y lo que afirma uno o puede estar afirmándolo
+const SIN_AFIRMAR = ['Modo de trabajo: sin registro', '  Modo de trabajo: sin registro  ', 'Modo de trabajo prendido en los repos del arnés desde el 30/12.', 'Modo de trabajo'];
+const AFIRMAN = ['Modo de trabajo: Urgencia · eligió Dev (click) · 2026-12-30 10:00 UTC', 'Modo de trabajo: Urgencia', 'Modo de trabajo, tanda b: Mejora',
+  'Modo de trabajo Urgencia', 'Modo de trabajo elegido por la persona, cambio chico', 'Modo de trabajo Modo Propio', 'Modo de trabajo elegido: uno propio',
+  'Modo de trabajo propio · eligió Dev', 'Modo de trabajo — propio', 'Modo de trabajo: sin registro, lo eligió Dev', 'Modo de trabajo urgent',
+  'Modo de trabajo small-change, eligió Dev (click)', 'Modo de trabajo elegido\uFF1A rápido'];
+
+test('CiGateWorkMode_PedidoSinRegistro_SoloFrenaElRenglonQueAfirmaUnModo', () => {
+  const estado = (l) => WMG().compararLinea(`Arregla una cosa.\n${l}\n`, [], [], { sinRegistro: true }).estado;
+  for (const l of SIN_AFIRMAR) assert.equal(estado(l), 'sin-linea', l);
+  for (const l of AFIRMAN) assert.equal(estado(l), 'distinta', l);
+  // en el portón: el que no afirma nada pasa, y no tapa a los que sí
+  const r = repo();
+  r.commit({ 'src/a.js': 'x\n' });
+  const cuerpo = path.join(tmp('wmg-cuerpo-'), 'cuerpo.md');
+  const con = (lineas) => { fs.writeFileSync(cuerpo, `Arregla una cosa.\n${lineas.join('\n')}\n`); return correr(r, { modeGate: 'freno', prBody: cuerpo }); };
+  assert.deepEqual(reglas(con(SIN_AFIRMAR)), []);
+  assert.deepEqual(reglas(con([...SIN_AFIRMAR, ...AFIRMAN])), AFIRMAN.map(() => 'modo-linea-distinta'));
+  // el renglón que pasa es el que da `pr-line` en un repo sin registro
+  assert.deepEqual(WMC.prLine({ repo: r.dir, casa: tmp('wmg-casa-') }), { code: 1, lines: [SIN_AFIRMAR[0]] });
+});
+
+test('CiGateWorkMode_PedidoConRegistro_TodoRenglonSeComparaComoSiempre', () => {
+  const r = repo();
+  const reg = registroDeClick({ respuesta: 'Mejora' });
+  r.commit(enCarpeta(reg));
+  const cuerpo = path.join(tmp('wmg-cuerpo-'), 'cuerpo.md');
+  const suyo = WMC.renglonDe(reg.registro);
+  const todos = [...SIN_AFIRMAR, ...AFIRMAN];
+  for (const l of todos) {
+    assert.equal(WMG().compararLinea(l, [suyo]).estado, 'distinta', l);
+    assert.equal(WMG().compararLinea(`${suyo}\n${l}`, [suyo]).estado, 'distinta', `al lado del suyo: ${l}`);
+  }
+  fs.writeFileSync(cuerpo, [suyo, ...todos].join('\n'));
+  assert.deepEqual(reglas(correr(r, { modeGate: 'freno', prBody: cuerpo })), todos.map(() => 'modo-linea-distinta'));
+  // uno que no vale también es traer un registro
+  const malo = repo();
+  malo.commit(enCarpeta(comoArchivo({ version: 1 })));
+  fs.writeFileSync(cuerpo, todos.join('\n'));
+  assert.deepEqual(reglas(correr(malo, { modeGate: 'freno', prBody: cuerpo })).filter((x) => x === 'modo-linea-distinta'), todos.map(() => 'modo-linea-distinta'));
+  // y sin poder leerlos no se sabe si trae alguno
+  const sinLeer = WMG().revisarModo({ repo: r.dir, base: 'no-existe', staged: false, fase: 'freno', prBody: cuerpo });
+  assert.deepEqual(sinLeer.hallazgos.map((h) => h.regla), ['modo-sin-registro', ...todos.map(() => 'modo-linea-distinta')]);
 });
 
 test('T11 CiGateWorkMode_SinCuerpo_NoComparado @story-9.6 @ac-8', () => {
