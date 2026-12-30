@@ -627,6 +627,48 @@ for impl in sh ps1; do
   preparar40 anterior sana; correr40 "$impl"
   grep -q 'la de ahora' "$OWN40/harness/scripts/setup/harness.js" && ! grep -q "$AVISO40" "$BASE/t40.out" && ok "T40 · $impl: sana: no toca nada ni avisa" || bad "T40 · $impl: tocó una sana"
 done
+
+# ─── T41 · Respaldo_ElCandadoTraeElNumeroDeWindows ───────────────────────────────────────────────────────────────────
+# El candado lo escribe node con el número que le dio Windows, y el bash de Git ve los suyos. Con un `uname` y un `ps` de
+# mentira se mide igual en cualquier máquina; en Windows, además, con un proceso de verdad abierto por fuera de la consola
+# (uno de la consola figura en las dos listas y no mide nada).
+BIN41="$BASE/bin41"; TABLA41="$BASE/table41"; mkdir -p "$BIN41"
+printf '#!/bin/sh\n[ "${1:-}" = -s ] && { echo MINGW64_NT-10.0-26100; exit 0; }\nexec "%s" "$@"\n' "$(command -v uname)" > "$BIN41/uname"
+printf '#!/bin/sh\n[ "${1:-}" = -W ] && exec cat "%s"\nexit 1\n' "$TABLA41" > "$BIN41/ps"; chmod +x "$BIN41/uname" "$BIN41/ps"
+FALSO41="$(bash_path "$BIN41"):$PATH"
+caso41() { # caso41 <PATH> <número del candado> <quieto|pone> <qué mide>   (VIEJO41=1: el candado, de hace años)
+  preparar40 anterior falta; mkdir -p "$HDIR/harness.lock"; printf '%s\n%s\nx\n' "$2" "$(node -p 'require("os").hostname()')" > "$HDIR/harness.lock/pid"
+  [ -z "${VIEJO41:-}" ] || touch -t 202001010000 "$HDIR/harness.lock"
+  PATH="$1" TYCON_NO_AUTOINSTALL=1 bash "$HDIR/bootstrap-fallback.sh" > "$BASE/t40.out" 2>&1
+  local hizo=otra-cosa
+  if [ ! -e "$OWN40/harness" ] && [ -d "$OWN40/previous" ] && state_field notice | grep -q 'hay un cambio de versión en curso: no toco nada'; then hizo=quieto
+  elif grep -q 'la anterior' "$OWN40/harness/scripts/setup/harness.js" 2>/dev/null && [ ! -e "$OWN40/previous" ]; then hizo=pone; fi
+  [ "$hizo" = "$3" ] && ok "T41 · $4: $3" || bad "T41 · $4: esperaba $3 y fue $hizo: $(ls "$OWN40" | tr '\n' ' ') aviso: $(state_field notice | head -c 200)"
+}
+# los números de los vivos pasan el máximo de Mac y de Linux: ahí no los tiene nadie
+{ printf '      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND\n'
+  printf '%9s       1    1012   99999990  cons0     197609 05:10:11 /usr/bin/bash\n' "$$"
+  printf 'S    1040    1012    1040   99999991  cons0     197609 05:10:12 /usr/bin/sleep\n'
+  printf '    70228       0       0   99999992  ?              0 05:00:00 C:\\Program Files\\nodejs\\node.exe\n'
+  printf '    70229       0       0   99999994  ?              0 05:00:00 C:\\tools\\WINPID\\node.exe\n'; } > "$TABLA41"
+caso41 "$FALSO41" 99999994 quieto "tabla de mentira, un programa cuya ruta dice WINPID como el encabezado"
+caso41 "$FALSO41" 9999999 pone "tabla de mentira, un número que es el principio de otro"
+caso41 "$FALSO41" 99999992 quieto "tabla de mentira, el número de un node de Windows vivo"
+caso41 "$FALSO41" 99999991 quieto "tabla de mentira, un renglón que empieza con el estado del proceso"
+caso41 "$FALSO41" "$$" pone "tabla de mentira, un número que es de la consola y no de Windows"
+caso41 "$FALSO41" 99999993 pone "tabla de mentira, un número que no tiene nadie"
+rm -f "$TABLA41"
+caso41 "$FALSO41" 99999993 quieto "sin poder leer la tabla, el candado cuenta como vivo"
+VIEJO41=1 caso41 "$FALSO41" 99999993 pone "sin poder leer la tabla, un candado de más de 2 horas"
+caso41 "$PATH" 99999993 pone "con los programas de esta máquina, un número que no tiene nadie"
+if [ -n "$WIN" ]; then
+  FUERA41="$(powershell.exe -NoProfile -Command "(Start-Process -PassThru -WindowStyle Hidden ping.exe -ArgumentList '-n 180 127.0.0.1').Id" </dev/null | tr -d ' \r\n')"
+  case "$FUERA41" in ''|*[!0-9]*) bad "T41 · no pude abrir un proceso por fuera de la consola: «${FUERA41}»" ;; *)
+    caso41 "$PATH" "$FUERA41" quieto "en Windows, un proceso vivo abierto desde PowerShell"
+    powershell.exe -NoProfile -Command "Stop-Process -Force -Id ${FUERA41}; Wait-Process -Id ${FUERA41} -ErrorAction SilentlyContinue" </dev/null >/dev/null 2>&1
+    caso41 "$PATH" "$FUERA41" pone "en Windows, ese mismo proceso ya terminado" ;; esac
+else echo "⏭ harness-bootstrap: NO MEDIDO — T41 con un proceso de Windows de verdad: sólo en Windows"
+fi
 rm -rf "$OWN40/harness" "$OWN40/previous" "$OWN40/trash" "$OWN40/swap.json" "$HDIR/harness.lock"; cp "$STATE40" "$STATE"
 
 # ─── cierre ───────────────────────────────────────────────────────────────────────────────────────────────────────────
