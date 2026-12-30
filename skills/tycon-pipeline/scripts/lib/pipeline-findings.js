@@ -558,7 +558,7 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     // 🔴 sale rojo si se pierde el `iter` que trae el hallazgo: sin él `repeatedFindings` no sabe qué volvió. Gana la
     // anotación del firmante («… (iter 2)»); si no hay, el campo `iter` del propio hallazgo.
     ...(firmante.iter !== undefined ? { iter: firmante.iter } : (Number.isInteger(raw.iter) && raw.iter >= 1 ? { iter: raw.iter } : {})),
-    ...(firmante.model ? { model: firmante.model } : {}),
+    ...(firmante.model ? { model: MODELOS.publicName(firmante.model) } : {}),
     ...(firmante.nota ? { nota: firmante.nota } : {}),
     ...(firmante.tramo ? { tramo: firmante.tramo } : {}),
     ...(prueba ? { test: prueba } : {}),

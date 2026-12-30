@@ -228,6 +228,7 @@ function renglonesDeLaFirma(firma, filePath) {
 function blockMessage(r, { filePath, via, byName = false, firma = null } = {}) {
   const rel = path.basename(String(filePath || ''));
   if (/-sin-revision$/.test(r.kind)) return mensajeSinRevision(r, { filePath, via, firma });
+  if (/-request-missing\b/.test(r.kind)) return requestMissingMessage({ filePath, via, fromSubagent: /-subagent\b/.test(r.kind) });
   const promote = /^draft-promote/.test(r.kind);
   const terminal = promote && /terminal/.test(r.reason || '');
   const what = promote
@@ -282,6 +283,24 @@ function mensajeSinRevision(r, { filePath, via, firma }) {
     ...renglonesDeLaFirma(firma, filePath),
     '       y, con su «Sí», repetí esta escritura con Edit o Write. La firma vale una vez y queda anotada.',
     firma && firma.motivo ? `       (No hay firma: ${firma.motivo}.)` : '',
+  ].filter((l) => l !== '').join('\n');
+}
+
+/** El cartel cuando el pedido que se juzga no apareció en la conversación: no se sabe si el validador corrió. */
+function requestMissingMessage({ filePath, via, fromSubagent = false }) {
+  return [
+    `🔴 NO PUDE COMPROBAR LA VALIDACIÓN — escritura DENEGADA: "${path.basename(String(filePath || ''))}" no cambió.`,
+    via ? `   (vía ${via})` : '',
+    ...(fromSubagent ? [
+      '   Lo pidió un subagente, y su pedido no queda en la conversación principal: no se ve si el validador de historias',
+      '   (tycon-story-validator) corrió antes. No quiere decir que falte validar.',
+      '   Qué hacer AHORA: no lo repitas desde el subagente. Este cambio lo hace la conversación principal.',
+    ] : [
+      '   Este pedido todavía no está escrito en la conversación, y sin él no se ve si el validador de historias',
+      '   (tycon-story-validator) corrió antes. No quiere decir que falte validar.',
+      '   Qué hacer AHORA: repetí el mismo cambio. No hace falta correr de nuevo el validador ni pedir una firma.',
+      '   Si lo repetís y vuelve a salir, avisale a la persona: es una falla del arnés, no de la historia.',
+    ]),
   ].filter((l) => l !== '').join('\n');
 }
 

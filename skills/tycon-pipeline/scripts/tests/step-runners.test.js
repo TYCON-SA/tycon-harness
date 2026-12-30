@@ -116,7 +116,9 @@ test('T1 StepRunners_SinModo_ComoHoy @story-9.13 @ac-1', async () => {
 const fila = (rows, paso) => rows.find((x) => x.paso === paso);
 
 test('T2 StepRunners_RunnersFor_TablaPorHerramienta @story-9.13 @ac-2', () => {
-  const nf = MR.fabrica('new-feature');
+  // de fábrica no delega ninguno: el plan y programar los hace la sesión
+  for (const m of WM.FACTORY_MODES) assert.ok(!SR.runnersFor(m, { tool: 'claude' }).some((x) => x.quien === 'ayudante'), m.id);
+  const nf = { ...MR.fabrica('new-feature'), delegate: true };
   const c = SR.runnersFor(nf, { tool: 'claude' });
   const ordenModo = WM.MODE_STEPS.map((s) => s.id);
   assert.deepEqual(c.map((x) => x.paso), ordenModo, 'Funcionalidad nueva: los once pasos en el orden de MODE_STEPS');
@@ -132,7 +134,7 @@ test('T2 StepRunners_RunnersFor_TablaPorHerramienta @story-9.13 @ac-2', () => {
     assert.equal(f.esfuerzo, nf.steps[p].effort, p);
     assert.equal(f.disponible, true, p);
   }
-  // Funcionalidad nueva delega: el plan y programar los hace un ayudante; probar en vivo, la sesión
+  // con la casilla prendida: el plan y programar los hace un ayudante; probar en vivo, la sesión
   for (const p of ['plan', 'implement']) assert.deepEqual(fila(c, p), { paso: p, nombre: WM.MODE_STEPS.find((s) => s.id === p).name, quien: 'ayudante', nivel: 'balanced', esfuerzo: 'medium', disponible: true });
   assert.deepEqual(fila(c, 'live-check'), { paso: 'live-check', nombre: 'Probar en vivo', quien: 'sesion', texto: 'lo fija el dev en su sesión' });
 
