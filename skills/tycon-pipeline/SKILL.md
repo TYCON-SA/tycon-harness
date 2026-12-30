@@ -87,10 +87,11 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
   (+ `--own p --in <rutas>`, `--deferred d --reason`), k+p+d=N. El pase se cierra con constancia
   (`mark-adversarial-result` / `mark-adversarial-skipped`), nunca a mano; `prepare-commit` frena si el
   pase se lanzó y falta su resultado.
-- **B.ii**: «Hallazgos» SOLO pausa si hay CRITICAL; warnings-only auto-fluyen al commit listados en el
-  reporte y en el commit. Waivers: `auto_waive` en `.tycon/advisors.yaml`; `warnings_pause: true` lo apaga.
+- **B.ii**: «Hallazgos» SOLO pausa si hay CRITICAL. Un WARNING se anota en la historia y se sigue, sin tocar código;
+  se arregla ya sólo si es de seguridad, de quién ve qué dato o de producción. `auto_waive` en
+  `.tycon/advisors.yaml`; `warnings_pause: true` lo apaga.
 - **C.i**: al validar la story, warnings de formato whitelisted (VAL-W1, VAL-W2, VAL-W9) auto-continúan anotados;
-  cualquier otro WARNING pausa: (a) arreglar, (b) continuar, (c) cancelar.
+  cualquier otro WARNING de la story pausa: (a) arreglar, (b) continuar, (c) cancelar.
 - **D.i — re-loop post-fix (HARD)**: todo fix de código después de «Hallazgos» obliga a re-correr «Revisores»
   sobre el diff actualizado antes del commit, hasta que no haya fixes nuevos o los CRITICAL estén waived.
   - **D.i.1**: nada se recorta por inferencia; el único recorte válido es mecánico:
@@ -105,8 +106,8 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
     cada `Agent()`, salvo que el delta toque specs (`first_round`, anunciarlo) o `--cost-tier deep`.
   - **D.i.2 — cerrá la CLASE**: un finding de clase (mismo hazard, varios sitios) se cierra en TODOS los
     sitios en un batch antes del re-loop; si el reporte trae un solo sitio, pedir el barrido.
-  - **D.i.3 — gating**: re-loop por CRITICAL o WARNING dentro del diff; un WARNING ínfimo FUERA del diff
-    (nota en engram y en la spec) y lo que el revisor marca preexistente van a seguimiento, no a re-loop.
+  - **D.i.3 — gating**: re-loop por CRITICAL o un WARNING que B.ii manda arreglar ya. Los demás y lo que
+    el revisor marca preexistente van a seguimiento, no a re-loop.
   - **D.i.4 — tercera vuelta**: sin su nota (`marker.js rethink --iter N`) no hay set.
 - **E.i — no-skip-by-inference (HARD)**: ningún paso se saltea por inferencia conversacional ("no lo
   mencionó", "arrancá rápido"). Sólo por la skip-condition documentada en el paso y

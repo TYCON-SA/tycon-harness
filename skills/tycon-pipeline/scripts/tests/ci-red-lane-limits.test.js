@@ -499,3 +499,63 @@ test('CiRedLane_CiDelCaminoCortoDelArnes_SoloAlCuidador (T18) — T-2200', async
   assert.deepStrictEqual(renglones.map((x) => [x.session, x.aviso]), [['s1', 'cuidador'], ['s2', undefined]]);
   assert.deepStrictEqual(Object.keys(renglones[1]), ['ts', 'session', 'name', 'story', 'origen', 'estado', 'pedidos'], 'el renglón de siempre');
 });
+
+// ── lo que falla al abrir y al cerrar ────────────────────────────────────────────────────────────────────────────────
+
+const { llave } = require('./lib/mode-run.js');
+/** El entorno de `sid` con los modos apagados o prendidos: la fecha la pone la prueba. */
+const conLosModos = (t, m, sid, prendida) => ({ ...entorno(m, sid), ...llave({ dir: tmp(t, 'ci-topes-modos-'), prendida }) });
+
+// 🔴 Falla con: escribir el marcador antes que el registro del pedido: un arreglo que no llegó a abrir no contaría, y el
+//    tope de 2 dejaría pasar un intento de más.
+test('CiRedLane_MarcadorSinEscribir_ElIntentoCuenta (T19) @story-9.2 @ac-5', (t) => {
+  for (const prendida of [false, true]) {
+    const m = mundo(t);
+    // escribir el marcador del carril falla y lo demás se escribe como siempre, sin depender de los permisos del sistema
+    const falla = path.join(tmp(t, 'ci-topes-falla-'), 'sin-marcador.js');
+    fs.writeFileSync(falla, [
+      "'use strict';",
+      "const fs = require('fs');",
+      "const path = require('path');",
+      'const real = fs.writeFileSync;',
+      'fs.writeFileSync = (f, ...r) => {',
+      "  const esElMarcador = typeof f === 'string' && path.basename(path.dirname(f)) === 'adhoc' && path.basename(f).startsWith('s1.json');",
+      "  if (esElMarcador) throw Object.assign(new Error('EIO: el marcador no se escribe'), { code: 'EIO' });",
+      '  return real(f, ...r);',
+      '};',
+      '',
+    ].join('\n'));
+    const pedir = (env) => spawnSync(process.execPath, [MARKER, 'adhoc', 'set', '--ci-red', String(m.numero), '--check', 'Manifest check', '--reason', 'arregla el manifiesto del pedido', '--data', 'sin-cambio', '--file', 'plugin.json'],
+      { cwd: m.repo, encoding: 'utf8', env: conVentana(env) });
+    const env = conLosModos(t, m, 's1', prendida);
+    const uno = pedir({ ...env, NODE_OPTIONS: `${env.NODE_OPTIONS} --require "${falla.replace(/\\/g, '/')}"` });
+    assert.notStrictEqual(uno.status, 0, uno.stderr);
+    assert.match(uno.stderr, /EIO: el marcador no se escribe/);
+    assert.strictEqual(carril(m), null, 'no abrió');
+    assert.deepStrictEqual(registro(m).registro.aperturas.map((a) => [a.commit, a.archivos]), [[m.commit, ['plugin.json']]], 'el intento quedó contado');
+    // con el marcador de vuelta abre el segundo, y el tercero ya pasa el tope: el que falló contó
+    const dos = pedir(env);
+    assert.strictEqual(dos.status, 0, dos.stderr);
+    assert.match(String(abrir(m, ['plugin.json']).problema), /llegó al tope de 2 arreglos de la CI en este pedido \(#17\)/);
+  }
+});
+
+// 🔴 Falla con: un cierre que sale en rojo porque no pudo lanzar la espera, o que lo calla y deja creer que alguien mira la
+//    CI del pedido.
+test('AdhocClear_SinPoderLanzarLaEspera_CierraYLoDice (T20) @story-9.2 @ac-8', (t) => {
+  for (const prendida of [false, true]) {
+    const m = mundo(t);
+    caminoComun(m, 's7');
+    // donde va la carpeta de las esperas hay un archivo: `lanzarDeFondo` no puede escribir la lista
+    const esperas = path.join(m.state, 'pr-build-wait');
+    fs.rmSync(esperas, { recursive: true });
+    fs.writeFileSync(esperas, 'no es una carpeta');
+    const clear = spawnSync(process.execPath, [MARKER, 'adhoc', 'clear'], { cwd: m.repo, encoding: 'utf8', env: conLosModos(t, m, 's7', prendida) });
+    assert.strictEqual(clear.status, 0, clear.stderr);
+    assert.match(clear.stdout, /adhoc: cleared/);
+    assert.match(clear.stderr, /no pude lanzar la espera de la CI de esta rama \(E[A-Z]+: .*\); su pedido no está listo hasta ver su CI en verde/);
+    assert.doesNotMatch(clear.stderr, /lancé de fondo/);
+    assert.strictEqual(carril(m, 's7'), null, 'el camino corto quedó cerrado');
+    assert.ok(!renglones(m, 'gates.log').some((x) => x.name === 'pr-build-wait' && x.status === 'launched'), 'anotó una espera que no lanzó');
+  }
+});
