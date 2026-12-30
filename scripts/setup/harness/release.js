@@ -2471,6 +2471,8 @@ function auditTree(ctx, tree) {
 
 const FETCH_WINDOW_MS = { auto: 10 * 60 * 1000, ask: 6 * 60 * 60 * 1000 };
 const FETCH_RETRY_MS = 10 * 60 * 1000;
+/** Cómo terminó la vuelta atrás sola, para el aviso: la copia fija de una versión bajada se repone reinstalando la que quedó. */
+const backOutcome = (H, number, copyError, back = { ok: true }) => H.rollbackOutcome({ ok: back.ok, lines: [back.reason] }, number, copyError, `harness.js install --version ${VO.isOrdered(number) ? number : 'latest'}`);
 
 /**
  * El arranque de una instalación release, YA con el candado tomado y el estado leído (lo llama cmdStartup): repara un
@@ -2534,7 +2536,10 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     } else {
       log(`startup: harness/ es ${onDisk.version} (${sha7(onDisk.commit)}) y el estado decía ${src0.version} (${sha7(src0.commit)}): el respaldo volvió atrás; se registra`);
       state.failed = { commit: src0.version, sources: { harness: src0.commit }, at: nowIso(), log: S.paths(ctx.home).log, reason: 'fallback' };
-      notice = `la versión ${state.failed.commit} no arrancaba y el respaldo volvió a ${onDisk.version}; esa versión no se reintenta sola (cuando cambie la punta, o con ${H.releaseApplyHint}) — harness.js doctor lo detalla`;
+      // el respaldo sólo mueve las carpetas: la copia fija y su lista son las de la versión que se cayó
+      const copyError = H.restoreFixedCopy(ctx, own.harness, state, onDisk.version);
+      if (copyError) { state.failed.fixed_copy = copyError; log(`startup: no pude reponer la copia fija tras la vuelta atrás (${copyError})`); }
+      notice = `la versión ${state.failed.commit} no arrancaba y el respaldo ${copyError ? backOutcome(H, onDisk.version, copyError) : `volvió a ${onDisk.version}`}; esa versión no se reintenta sola (cuando cambie la punta, o con ${H.releaseApplyHint}) — harness.js doctor lo detalla`;
     }
     Object.assign(src0, { ref: onDisk.ref || src0.ref, commit: onDisk.commit, tree: onDisk.tree, version: onDisk.version });
     state.version.number = onDisk.version;
@@ -2564,7 +2569,10 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
       // la capa del equipo del estado pasa a ser la del árbol que quedó
       if (back.ok && require('./team.js').syncStateWithTree(state, own.harness)) log('startup: la capa del equipo del estado pasó a ser la del árbol que quedó');
       state.failed = { commit: f.commit, sources: f.sources, at: nowIso(), log: S.paths(ctx.home).log, reason: 'health' };
-      notice = `la versión ${f.commit} no quedó sana (${h.failures[0]}): ${back.ok ? `volvió sola a ${state.version.number}` : `NO pudo volver sola (${back.reason}): harness.js rollback`}`;
+      // la copia fija puede ser ya la de la versión que falló (un corte tras refrescarla): vuelve con el árbol, como en un clon
+      const copyError = back.ok ? H.restoreFixedCopy(ctx, own.harness, state, state.version.number) : null;
+      if (copyError) state.failed.fixed_copy = copyError;
+      notice = `la versión ${f.commit} no quedó sana (${h.failures[0]}): ${backOutcome(H, state.version.number, copyError, back)}`;
       line = notice;
       log(`startup: salud pendiente: ${notice}`);
     }
@@ -2693,7 +2701,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   if (cl.oldHeld && cl.oldHeld.length) { const t = oldHeldText(cl.oldHeld); line = line ? `${line} · ${t}` : t; log(`startup: ${t}`); }
   if (!notice && state.hold) notice = H.holdText(state);
   if (!notice && state.failed && state.failed.stage === 'install') notice = `la instalación quedó a medias (${state.failed.reason === 'applier' ? 'el aplicador falló' : 'la comprobación de salud no pasó'}, ${state.failed.at || '—'}): harness.js install --version latest otra vez la retoma — harness.js doctor lo detalla`;
-  if (!notice && state.failed) notice = `la versión ${state.failed.commit} no quedó sana (${state.failed.reason || 'salud'}, ${state.failed.at || '—'}) y volvió sola a ${state.version && state.version.number}; no se reintenta sola hasta que cambie la punta (o ${H.releaseApplyHint}) — harness.js doctor lo detalla`;
+  if (!notice && state.failed) notice = `la versión ${state.failed.commit} no quedó sana (${state.failed.reason || 'salud'}, ${state.failed.at || '—'}) y ${backOutcome(H, state.version && state.version.number, state.failed.fixed_copy)}; no se reintenta sola hasta que cambie la punta (o ${H.releaseApplyHint}) — harness.js doctor lo detalla`;
   if (!notice && keepFromLastLook && !fetched && policy.enabled) notice = state.notice;
   // el aviso de la capa del equipo se suma, no reemplaza
   if (teamNotice && !(notice || '').includes(teamNotice)) notice = notice ? `${notice} · ${teamNotice}` : teamNotice;
