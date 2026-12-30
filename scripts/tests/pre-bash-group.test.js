@@ -936,28 +936,38 @@ process.stderr.write('SIGUIO-DESPUES-DEL-CORTE\\n'); process.exit(0);`);
 // El tope de lo que un hilo lanza y espera, en sus tres formas: lo que no vence pasa igual, el plazo propio más corto manda,
 // y lo cortado por el tope no contesta nada.
 // 🔴 mutación: tapar una sola de las tres → «siguió» con las otras dos.
-test('T33 CapLaunches_LasTresFormas_RespetanLoSuyoYNoSiguen @fix-T-2441', async () => {
+test('T33 CapLaunches_LasTresFormas_RespetanLoSuyoYNoSiguen @fix-T-2441', async (t) => {
   const { Worker } = require('worker_threads');
-  const correr = (deadlineMs, cuerpo, esperaMs) => new Promise((ok) => {
+  // en Windows, cortar un `execSync` corta su cmd.exe y no el programa que ese cmd.exe lanzó: ése se corta por su número,
+  // antes de que `lab` borre la carpeta donde lo anotó
+  let pids = null;
+  t.after(() => { for (const p of fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split(' ').filter(Boolean) : []) try { process.kill(Number(p), 'SIGKILL'); } catch { /* ya no está */ } });
+  pids = path.join(lab(t).base, 'pids').split(path.sep).join('/');
+  // se para al hilo a los `esperaMs`, o apenas contesta si es lo único que se espera de él (`alContestar`)
+  const correr = (deadlineMs, cuerpo, esperaMs, alContestar = false) => new Promise((ok) => {
     const hilo = new Worker(`const { parentPort } = require('worker_threads');
 const cp = require('child_process');
 require(${JSON.stringify(GROUP)}).capLaunches(Date.now() + ${deadlineMs});
 const node = process.execPath;
 ${cuerpo}`, { eval: true });
     const dijo = [];
-    hilo.on('message', (m) => dijo.push(m));
+    const parar = () => { clearTimeout(reloj); hilo.terminate().then(() => ok(dijo)); };
+    const reloj = setTimeout(parar, esperaMs);
+    hilo.on('message', (m) => { dijo.push(m); if (alContestar) parar(); });
     hilo.on('error', (e) => dijo.push(`error: ${e.message}`));
-    setTimeout(() => hilo.terminate().then(() => ok(dijo)), esperaMs);
   });
   const dormir = "'setInterval(() => {}, 1000)'";
-  const [normal, propio, ...cortados] = await Promise.all([
-    correr(60000, `const o = { encoding: 'utf8', input: 'hola', windowsHide: true };
+  // Primero y solo. En Windows, un programa que lanza un hilo hereda también las tuberías que otro hilo tenga abiertas en
+  // ese instante: el que sobrevive al corte del `execSync` se quedaba con la salida del eco, y este hilo la esperaba hasta
+  // su tope de 60 s
+  const normal = await correr(60000, `const o = { encoding: 'utf8', input: 'hola', windowsHide: true };
 const eco = ['-e', 'process.stdin.pipe(process.stdout)'];
-parentPort.postMessage([cp.spawnSync(node, eco, o).stdout, cp.execFileSync(node, eco, o), cp.execSync('echo hola', { encoding: 'utf8', windowsHide: true }).trim(), String(cp.execSync('echo hola')).trim(), cp.spawnSync(node, ['--version'], undefined).status]);`, 9000),
+parentPort.postMessage([cp.spawnSync(node, eco, o).stdout, cp.execFileSync(node, eco, o), cp.execSync('echo hola', { encoding: 'utf8', windowsHide: true }).trim(), String(cp.execSync('echo hola')).trim(), cp.spawnSync(node, ['--version'], undefined).status]);`, 9000, true);
+  const [propio, ...cortados] = await Promise.all([
     correr(60000, `const r = cp.spawnSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true });
 let tiro = null; try { cp.execFileSync(node, ['-e', ${dormir}], { timeout: 200, windowsHide: true }); } catch (e) { tiro = e.code; }
 parentPort.postMessage([r.error.code, tiro]);`, 9000),
-    ...['cp.spawnSync(node, X)', 'cp.execFileSync(node, X)', `cp.execSync(${JSON.stringify(`"${process.execPath}" -e "setInterval(() => {}, 1000)"`)})`].map((llamada) =>
+    ...['cp.spawnSync(node, X)', 'cp.execFileSync(node, X)', `cp.execSync(${JSON.stringify(`"${process.execPath}" -e "require('fs').appendFileSync('${pids}', process.pid + ' '); setInterval(() => {}, 1000)"`)})`].map((llamada) =>
       correr(500, `const X = ['-e', ${dormir}]; parentPort.postMessage('antes'); try { ${llamada}; } catch { /* sigue */ } parentPort.postMessage('siguió');`, 5000)),
   ]);
   assert.deepStrictEqual(normal, [['hola', 'hola', 'hola', 'hola', 0]], 'lo que no vence, igual que sin el tope');
