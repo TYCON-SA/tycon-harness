@@ -1144,8 +1144,8 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, sinRevisore
     || (movidaDesde(servidaEn, marcador, storyId, repoAbs, { soloRevisores: !enElTope }) && !extraSinRevisores(ultima, marcador, storyId)));
   const iter = ultima > 0 ? Math.max(pedida, ultimaLanzada ? ultima + 1 : ultima) : pedida;
   // la segunda es la que sigue a una sola vuelta hecha, y espera si lanza revisores: una que no lanza a nadie dice qué
-  // sigue abierto sin esperar, y no cuenta como hecha aunque se haya servido
-  const hechas = Math.max(ultimaLanzada ? ultima : ultima - 1, delMarcador - 1);
+  // sigue abierto sin esperar, y servida así no cuenta como la segunda. La primera cuenta aunque no conste su lanzamiento
+  const hechas = Math.max(ultimaLanzada || ultima === 1 ? ultima : ultima - 1, delMarcador - 1);
   const espera = deEstaCorrida && iter > 1 && !sinRevisores && hechas === 1 ? esperaALaRevisionAFondo(marcador) : null;
   if (espera) return espera;
   // El tope de vueltas: más allá, sólo una vuelta extra que autorizó una persona.
