@@ -744,10 +744,11 @@ test('T14 Resumen_AceptadasNoSeRepiten', () => {
 //    portón de carril ganaron los suyos, y otra cuando las categorías que se cuentan aparte ganaron los suyos (M6), y otra
 //    cuando las escotillas de la matriz, la revisión de la historia y pruebas primero apagado ganaron los suyos, y otra
 //    cuando la salida del freno del stash ajeno ganó el suyo, y otra cuando el aviso antes de la fecha de corte y el
-//    umbral de cobertura bajado en la máquina ganaron los suyos.
+//    umbral de cobertura bajado en la máquina ganaron los suyos, y otra cuando «pase adversarial» pasó a «revisión a
+//    fondo» (Nombres_RevisionAFondo).
 test('T15 Nombres_MudanzaSinCambiarTexto', () => {
   const crypto = require('crypto');
-  assert.strictEqual(crypto.createHash('sha1').update(JSON.stringify(NOMBRES.NOMBRES_CAUSA)).digest('hex'), 'dc7a2e7a1376c280c7ac78840842b0ba9865b53f');
+  assert.strictEqual(crypto.createHash('sha1').update(JSON.stringify(NOMBRES.NOMBRES_CAUSA)).digest('hex'), '6d9115a0d54b8797b3d404608f414e8d3300ea13');
   assert.strictEqual(DS.NOMBRES_CAUSA, NOMBRES.NOMBRES_CAUSA, 'el resumen usa la misma tabla');
   assert.strictEqual(NOMBRES.nombreDe('ejecuciones', { regla: 'RR-HOOK', categoria: 'Stop/tiempo' }), 'aviso automático que se pasó de tiempo');
   assert.strictEqual(NOMBRES.nombreDe('ejecuciones', { regla: 'RR-ESCAPE', categoria: 'ZZDESCONOCIDA' }), 'otro freno salteado');
@@ -2015,9 +2016,24 @@ test('T101 Nombres_VarianteYStories_ConNombrePropio', () => {
   assert.strictEqual(n('story-skill-bypass'), 'freno de stories salteado');
   assert.strictEqual(n('STORY_SKILL_BYPASS'), 'freno de stories salteado');
   assert.strictEqual(n('GIT_NO_VERIFY/otra'), 'commit sin controles');
-  assert.strictEqual(n('TYCON_NO_DEEP_REVIEW/x'), 'pase adversarial salteado');
+  assert.strictEqual(n('TYCON_NO_DEEP_REVIEW/x'), 'revisión a fondo salteada');
   assert.strictEqual(n('ZZDESCONOCIDA/x'), 'otro freno salteado');
   assert.strictEqual(NOMBRES.nombreDe('ejecuciones', { regla: 'RR-CIERRE', categoria: 'derivada/otra' }), 'cerrada con pendientes');
+});
+
+// Nombres_RevisionAFondo
+// 🔴 Falla con: un nombre o un motivo que la noche escribe con «pase adversarial», o el resumen de la mañana que no
+// reconoce el nombre viejo que trae una noche ya guardada (su sección entera salía «?»).
+test('Nombres_RevisionAFondo — la tabla escribe «revisión a fondo» y el nombre de antes se sigue reconociendo', () => {
+  const escribe = [...NOMBRES.CODIGOS_CAUSA.map(NOMBRES.nombreDelCodigo), ...Object.values(NOMBRES.APARTE)];
+  assert.deepStrictEqual(escribe.filter((x) => /adversarial|\bpase\b/i.test(x)), []);
+  assert.strictEqual(escribe.filter((x) => /revisión a fondo/.test(x)).length, 5);
+  for (const viejo of ['pase adversarial salteado', 'pase adversarial relanzado', 'pase adversarial relanzado, sin esquivar nada']) {
+    assert.ok(DS.renglonEjValido(`· ${viejo}: 1`), viejo);
+    assert.ok(DS.renglonVolvioValido(`↩️ volvió en ejecuciones: ${viejo} — avisado en el pedido 12`), viejo);
+    assert.ok(DS.renglonCerradoValido(`🔒 pedido cerrado con la falla viva en ejecuciones: ${viejo} — avisado en el pedido 12`), viejo);
+  }
+  assert.ok(!DS.renglonEjValido('· pase adversarial inventado: 1'), 'sólo los que la tabla escribió');
 });
 
 // VistaComun_AnalisisHechosYTareas

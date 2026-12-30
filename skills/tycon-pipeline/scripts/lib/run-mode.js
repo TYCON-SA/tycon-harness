@@ -52,7 +52,8 @@ const IDS = S.STEPS.map((s) => s.id);
 const isFlag = (id) => Boolean(S.byId(id) && S.byId(id).flag);
 const STAMP_DIR = path.join('.tycon', 'work-mode-choices', 'historias');
 const STAMP_VERSION = 1;
-// `sumados`, sólo si hay: los pasos que se le sumaron a la corrida y el modo no trae. Los lee el portón (work-mode-gate.js)
+// `sumados`, sólo si hay: los pasos que se le sumaron a la corrida y el modo no trae. Los lee el portón (work-mode-gate.js).
+// `base`, si se sabe: el commit desde donde midió la primera corrida de la historia en la rama (`runBase`)
 const STAMP_KEYS = Object.freeze(['version', 'historia', 'tanda', 'cambio', 'modo', 'nombre', 'huella_modo', 'pasos', 'registro', 'en']);
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const ordered = (ids) => IDS.filter((id) => ids.includes(id));
@@ -285,7 +286,7 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
     }
     if (corrida && vale && roto) queda(vale.modo, `no pude leer ${path.basename(roto.archivo)}`);
     if (vale && vale !== deLaRama[deLaRama.length - 1]) queda(vale.modo, 'llegó uno que no eligió una persona y pide menos');
-    if (vale && todos.some((x) => !aceptados.includes(x) && x.cambio === rama && Date.parse(x.en) > Date.parse(vale.en))) queda(vale.modo, 'el de un arreglo de la misma rama pide menos, y no es el de la historia');
+    if (vale && todos.some((x) => !aceptados.includes(x) && x.cambio === rama && Date.parse(x.en) > Date.parse(vale.en))) queda(vale.modo, 'el de un arreglo de la misma rama no pide más, y no es el de la historia');
     return vale;
   } catch (e) {
     if (corrida) { queda(corrida.id, String((e && e.message) || e).split('\n')[0]); return SIGUE; }
@@ -296,15 +297,15 @@ function writtenRecord({ repo, tanda = null, casa, log = gatesLog, corrida = nul
 
 /**
  * De los registros de la rama, los que valen para `historia`: los que se eligieron con ella, el que ya lleva la corrida, y de
- * los demás, los de antes y los que piden al menos lo mismo. Si ninguno es de ella, un modo sin historia es de un arreglo o de
- * otra, y no cuenta. Salvo para la que `arranca` en una rama que empezó sin historia: sigue con el que ya eligió la persona, si
- * es lo único que hay.
+ * los demás, los de antes y los que piden más: uno con los mismos pasos puede tener otra prioridad y otros topes. Si ninguno
+ * es de ella, un modo sin historia es de un arreglo o de otra, y no cuenta. Salvo para la que `arranca` en una rama que
+ * empezó sin historia: sigue con el que ya eligió la persona, si es lo único que hay.
  */
 function paraLaHistoria(todos, { historia, corrida, arranca }) {
   const valen = todos.filter((x) => !(noHistoria(x.copia) && (x.como === 'sin-persona' || (x.historia && x.historia !== historia))));
   const suyos = valen.filter((x) => x.historia === historia || (corrida && x.en === corrida.en && x.huella_modo === corrida.huella_modo));
   const [suyo] = WMC().vigentesDe(suyos);
-  if (suyo) return valen.filter((x) => suyos.includes(x) || Date.parse(x.en) < Date.parse(suyo.en) || WMC().sube(suyo.copia, x.copia));
+  if (suyo) return valen.filter((x) => suyos.includes(x) || Date.parse(x.en) < Date.parse(suyo.en) || WMC().pideMas(suyo.copia, x.copia));
   const conHistoria = valen.filter((x) => !noHistoria(x.copia));
   return conHistoria.length || !arranca ? conHistoria : valen;
 }
@@ -338,7 +339,17 @@ function sync(marker, o = {}) {
     return { marker: out, entraron, salieron: [] };
   }
   const wm = reg === SIGUE ? { ...antes } : workModeOf(reg, { log });
-  const nucleo = antes ? [...new Set([...(Array.isArray(antes.nucleo) ? antes.nucleo : []), ...stampedAdds(marker)])] : [];
+  // una corrida nueva de la misma historia en la misma rama sigue con lo que ya se le sumó, y con la base de la primera
+  const previa = antes ? null : previousStamp({ repo: marker.repoPath, storyPath: marker.storyPath, tanda });
+  // un modo que aparece con la corrida empezada (su registro no se podía leer al arrancar) saca pasos: también ahí cuenta lo
+  // que la rama ya traía. La base se cambia en el marcador de quien llama, que es el que se guarda
+  if (!antes && (marker.stepsCompleted || []).length && marker.baseSha) {
+    const say = (t) => { log({ name: 'run-base', status: 'warning', ...donde, motivo: t }); console.error(t); };
+    marker.baseSha = out.baseSha = runBase({ repo: marker.repoPath, storyPath: marker.storyPath, tanda, head: marker.baseSha, say });
+  }
+  const nucleo = antes || previa ? [...new Set([...(antes && Array.isArray(antes.nucleo) ? antes.nucleo : []), ...stampedAdds(marker)])] : [];
+  const base = antes ? antes.base : (previa && isBefore(marker.repoPath, previa.base, marker.baseSha) ? previa.base : marker.baseSha);
+  if (base) wm.base = base;
   if (nucleo.length) { wm.nucleo = nucleo; wm.pasos = ordered([...wm.pasos, ...nucleo]); }
   // lo que sumaron las reglas (rule-check.js) se conserva con el modo nuevo, como el núcleo
   if (antes && Array.isArray(antes.delNucleo) && antes.delNucleo.length) wm.delNucleo = antes.delNucleo;
@@ -499,10 +510,10 @@ function stampPath({ storyPath, tanda = null } = {}) {
   return { repo, rel, file };
 }
 
-function stampOf(lugar, reg, { nucleo } = {}) {
+function stampOf(lugar, reg, { nucleo, base } = {}) {
   return { version: STAMP_VERSION, historia: lugar.rel, tanda: reg.tanda == null ? null : String(reg.tanda), cambio: reg.cambio,
     modo: reg.modo, nombre: reg.nombre, huella_modo: reg.huella_modo, pasos: stepsFor(WMC().withFullCopy(reg).copia), registro: reg, en: reg.en,
-    ...(Array.isArray(nucleo) && nucleo.length ? { sumados: ordered(nucleo) } : {}) };
+    ...(Array.isArray(nucleo) && nucleo.length ? { sumados: ordered(nucleo) } : {}), ...(base ? { base } : {}) };
 }
 
 function writeStamp(marker, reg, { log = gatesLog } = {}) {
@@ -549,6 +560,95 @@ function stampAdded(marker, { log = gatesLog } = {}) {
   return marker;
 }
 
+/** La constancia que otra corrida de la historia dejó en esta misma rama, o null: la de otra rama no juzga a ésta. */
+function previousStamp({ repo, storyPath, tanda = null, say = () => {} }) {
+  const lugar = stampPath({ storyPath, tanda });
+  try {
+    const c = JSON.parse(fs.readFileSync(lugar.file, 'utf8'));
+    return c && c.cambio && c.cambio === branchOf(repo) ? c : null;
+  } catch (e) { // sin constancia legible, la corrida empieza como la primera
+    if (!e || e.code !== 'ENOENT') say(`BASE: no pude leer la constancia de la corrida anterior: ${WMC().una((e && e.message) || e, 200)}. No sé qué base ni qué pasos sumados traía`);
+    return null;
+  }
+}
+
+/** ¿`a` es un commit de este repo, `b` o uno anterior? */
+const isBefore = (repo, a, b) => [a, b].every((x) => /^[0-9a-f]{40,64}$/.test(String(x))) && git(repo, ['merge-base', '--is-ancestor', a, b]) !== null;
+
+const QUERY_MS = 3000;
+/**
+ * Desde dónde mide una corrida nueva con modo de trabajo. Lo que está guardado en la rama y nadie revisó también es del
+ * cambio: con la base en HEAD, ni las reglas lo ven ni los revisores lo reciben. Es el más viejo de dos commits:
+ *   · la base de la primera corrida de la historia en esta rama, que guarda su constancia, sin lo que trajo main después;
+ *   · desde donde mide el camino corto (adhoc-base.js): la rama de integración más cercana, o lo ya revisado en esta máquina.
+ * En `dev`, lo de otros ya empujado cuenta sólo si entró después de la primera corrida. Lo que no se puede medir se dice y
+ * no frena: queda `head`, la base de siempre. `say` recibe los renglones para la persona. `consultar` pregunta a la
+ * plataforma si otra rama tiene pedido abierto: una sola vez y con tope, para no demorar el arranque.
+ */
+function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = null, consultar = null }) {
+  const previa = previousStamp({ repo, storyPath, tanda, say });
+  const bases = [head];
+  if (previa && previa.base) {
+    if (isBefore(repo, previa.base, head)) {
+      let sinMain = null;
+      try { sinMain = require('./stale-base.js').reanclar(repo, previa.base).base; } catch (_) { sinMain = null; } // sin re-anclar mide de más
+      bases.push(sinMain || previa.base);
+    }
+    else say('BASE: la que anotó la primera corrida de la historia no sirve en esta rama: no la uso');
+  }
+  try {
+    let preguntas = 0;
+    const pedidoAbierto = (q) => {
+      preguntas += 1;
+      // una consulta por rama: con varias en el mismo commit, se pregunta por la primera
+      return preguntas > 1 ? null : (consultar || require(path.join(ROOT, 'scripts', 'lib', 'pr-open-tip.js')).puntaDePedidoAbierto)({ ...q, ramas: q.ramas.slice(0, 1), timeoutMs: QUERY_MS });
+    };
+    const medida = (o) => {
+      const m = (medir || require('./adhoc-base.js').medirLoPropio)({}, { repos: [rootOf(repo) || repo], pedidoAbierto, ...o });
+      const [x] = Object.values(m.porRepo);
+      if (x && x.base.de === 'sin-base') throw new Error('falta la rama principal del remoto');
+      if (!x) throw new Error(m.fallas[0] || 'el repo no se midió');
+      return x.base.sha;
+    };
+    // contra la punta de ahora, que con la corrida empezada ya no es `head`
+    const punta = (git(repo, ['rev-parse', 'HEAD']) || head).trim();
+    let desde = medida();
+    if (!isBefore(repo, desde, punta)) {
+      desde = medida({ estado: path.join(__dirname, 'sin-lo-revisado') }); // una carpeta que no existe: mide sin contar lo ya revisado
+      if (!isBefore(repo, desde, punta)) throw new Error('lo ya revisado se juntó con main en un commit que no es de la rama');
+      say('BASE: lo ya revisado quedó junto con lo que se trajo de la rama principal y no se puede separar: se revisa otra vez');
+    }
+    // sin nada propio del otro lado de `desde`, la de la primera corrida no agrega más que lo que se trajo de otros
+    const propios = (...no) => git(repo, ['rev-list', '--count', '--first-parent', punta, ...no.map((x) => `^${x}`)]);
+    if (bases.length > 1 && propios(bases[1]) !== null && propios(bases[1]) === propios(bases[1], desde)) bases.pop();
+    bases.push(desde);
+  } catch (e) {
+    const motivo = WMC().una(String((e && e.message) || e).split('\n')[0].replace(/^camino corto: /, ''), 300);
+    say(`BASE: no pude medir lo que la rama ya traía (${motivo}): la corrida mide desde ${bases.length > 1 ? 'su primera corrida' : 'donde arranca'}`);
+  }
+  // el punto en común de dos commits de la misma línea es el más viejo de los dos
+  const base = bases.reduce((a, b) => {
+    const comun = git(repo, ['merge-base', a, b]);
+    if (comun === null) say(`BASE: git no pudo comparar ${a.slice(0, 9)} con ${b.slice(0, 9)}: mide desde el segundo, que puede no ser el más viejo`);
+    return (comun || b).trim();
+  });
+  if (base === head) return head;
+  const propia = path.relative(rootOf(storyPath) || repo, real(storyPath)).split(path.sep).join('/');
+  const cambio = git(repo, ['diff', '--name-only', '--no-renames', '-z', base, head]);
+  const comoSeRevisan = 'también se revisan, y nadie los suma solo: al lanzar los revisores, nombralos en `--files`';
+  const lista = `git diff --name-only ${base} ${head}`;
+  if (cambio === null) {
+    say(`BASE: la rama ya traía archivos de antes de esta corrida, y no pude listarlos (\`${lista}\`): ${comoSeRevisan}`);
+    return base;
+  }
+  const traia = cambio.split('\0')
+    .filter((f) => f && f !== propia && !f.startsWith('.tycon/work-mode-choices/') && !require('./adhoc-list.js').esPapeleo(f)
+      && !(path.basename(f) === '.gitignore' && WMC().onlyFromStart(repo, base, f, true))); // los renglones que agrega el arranque
+  if (!traia.length) return head;
+  say(`BASE: la rama ya traía ${traia.length} archivo(s) de antes de esta corrida (${traia.slice(0, 5).map((f) => WMC().una(f, 120)).join(', ')}${traia.length > 5 ? `… la lista entera: \`${lista}\`` : ''}): ${comoSeRevisan}. Si suman un paso, se hace como cualquier otro, sin otra firma`);
+  return base;
+}
+
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function stampedSteps({ storyPath, tanda = null } = {}) {
@@ -560,7 +660,7 @@ function stampedSteps({ storyPath, tanda = null } = {}) {
   }
   const no = (motivo) => ({ ok: false, motivo, archivo: lugar.file });
   if (!c || typeof c !== 'object' || Array.isArray(c)) return no('la constancia no es un objeto');
-  const claves = Object.keys(c).filter((k) => k !== 'sumados');
+  const claves = Object.keys(c).filter((k) => k !== 'sumados' && k !== 'base');
   if (claves.length !== STAMP_KEYS.length || !STAMP_KEYS.every((k) => claves.includes(k))) return no('las claves no son las de la constancia');
   if (c.version !== STAMP_VERSION) return no('la versión no es la de la constancia');
   if (c.historia !== lugar.rel) return no('la constancia es de otra historia');
@@ -660,6 +760,6 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
-  buscarEnCorrida, addCore, nucleo, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
+  buscarEnCorrida, addCore, nucleo, runBase, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
   controlSteps, stepName, paraLaHistoria,
 };

@@ -25,6 +25,8 @@
 #
 # 🔴 HOME falso siempre: el hook lee ~/.claude (snapshots, índice, registros).
 # Correr: bash scripts/tests/prod-access-guard.test.sh
+# En la CI corre en cuatro partes (prod-access-guard.p<k>.test.sh, lib/suite-parts.sh): entera, en Windows, llegaba a su
+# tope de 600 s. Un caso nuevo va adentro de un bloque; lo que usa más de una parte, afuera.
 set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$AQUI/scripts/hooks/prod-access-guard.js"
@@ -35,6 +37,8 @@ GUIA="$AQUI/guides/production-with-permission.md"
 # make_link (en Windows, el `ln -s` del bash de Git copia) y native_path
 . "$AQUI/scripts/tests/lib/make-link.sh"
 . "$AQUI/scripts/tests/lib/windows-env.sh"   # on_windows
+. "$AQUI/scripts/tests/lib/suite-parts.sh"
+suite_parts 4
 # la carpeta de la prueba, en la forma que lee node: para node, el `/tmp` de Windows es otra
 TMP="$(native_path "$(mktemp -d)")"; trap 'rm -rf "$TMP"' EXIT
 # la carpeta de trabajo del evento es la temporal. En Windows, la que ve node: el corredor le da a cada suite la suya, y
@@ -48,8 +52,8 @@ if on_windows; then CWD_DEL_EVENTO="$(native_path "$(node -p 'require("os").tmpd
 export TYCON_PROD_ROOT="$TMP/raiz-de-prueba"
 mkdir -p "$TYCON_PROD_ROOT"
 fallos=0; pasaron=0
-ok(){ echo "✅ prod-guard: $1"; pasaron=$((pasaron+1)); }
-no(){ echo "❌ prod-guard: $1"; fallos=$((fallos+1)); }
+ok(){ suite_check; echo "✅ prod-guard: $1"; pasaron=$((pasaron+1)); }
+no(){ suite_check; echo "❌ prod-guard: $1"; fallos=$((fallos+1)); }
 # Los casos que en Windows no corren: son casos de la puerta, que no se instala en Windows. Van por nombre, uno por uno:
 # un caso nuevo de la puerta corre también ahí. En Mac y Linux corren todos.
 CASOS_DE_LA_PUERTA='T30h · sin snapshot, bash de login limpio pasa
@@ -141,6 +145,22 @@ if [ ! -f "$HOOK" ] || [ ! -f "$INDICE" ]; then
   echo "— prod-guard: $pasaron ok, $fallos fallos —"; exit 1
 fi
 
+# ── lo que usa más de una parte ───────────────────────────────────────────────────────────────
+PUERTA="/opt/tycon/bin/tycon-prod-sql"
+# Los nombres protegidos se arman por concatenación: el freno vivo frena un comando que los lleva enteros. «P» es la raíz
+# del pipeline del HOME falso.
+NI="production""-index.json"; NM="production""-memory.json"; CAT="production"".json"
+P='~/.claude/.tycon-pipeline'
+CUERPO_SQL="sqlcmd -S $PROD -Q \"select 1\""
+regla_de_la_ultima(){ tail -n 1 "$CASA/.claude/.tycon-pipeline/frenos.jsonl" 2>/dev/null | sed -n 's/.*"regla":"\([^"]*\)".*/\1/p'; }
+# Frena con la regla de lo indecidible, sin ensuciar hook-errors.log: «no lo pude mirar» no es una falla del freno.
+frena_indecidible(){ local etiqueta="$1" cmd="$2"; shift 2
+  local rc; rc="$(corre "$cmd" "$@")"
+  if [ "$rc" = 2 ] && grep -q "no sabe leer como el shell" "$TMP/err" && [ "$(regla_de_la_ultima)" = "nombre-indecidible" ]; then ok "$etiqueta"
+  else no "$etiqueta (rc=$rc regla=$(regla_de_la_ultima)) — err: $(grep -m1 Motivo "$TMP/err")"; fi
+}
+
+if suite_part 1; then   # ── parte 1 de 4: de T12 a T118 ──
 # ── T12 · el índice: sólo repos clonados bajo la raíz, y acotado ──────────────────────────────
 # Sin esto, leer de cualquier carpeta (o sin acotar) deja entrar un catálogo sembrado en node_modules
 # y tarda ~17 s; y un repo de FUERA de la raíz haría conocido un host que esta máquina no debería conocer.
@@ -497,7 +517,6 @@ mundo
 # snapshot; sin snapshot, el shell de login en vivo (eso lo prueba T30). Acá se siembra uno limpio
 # para poder juzgar SÓLO la forma del comando.
 snapshot "" ""
-PUERTA="/opt/tycon/bin/tycon-prod-sql"
 pasa  "T6a · la forma canónica pasa" "$PUERTA $PROD 'select 1'"
 pasa  "T6b · canónica con --max-rows" "$PUERTA $PROD 'select 1' --max-rows 50"
 # T-1129 · la copia del clon honra la raíz de prueba aunque la máquina tenga el freno instalado: con una puerta cuya
@@ -581,7 +600,9 @@ frena "T118c TuberiaAbiertaAlFinal_ConBarraYAmpersand_Frena" "printf '%s\\n' $NP
 frena "T117ae For_PrintfVPegado_Frena" "for f in a $NP; do printf -vPATH '%s' /tmp/x; cat y; done"
 frena "T117af For_PrintfXvPegado_Frena" "for f in a $NP; do printf -xvPATH '%s' /tmp/x; cat y; done"
 pasa  "T117ag For_UnaVariableDeCuatroLetras_Pasa" "for item in a $NP; do grep -c \"\$item\" scripts/x; done"
+fi
 
+if suite_part 2; then   # ── parte 2 de 4: de T16 a los casos de revisión, y más abajo 6.1.1 y T27 ──
 # ── T16 · secuestro de la puerta ──────────────────────────────────────────────────────────────
 # Sin esto, no revisar el shell deja que una función `tycon-prod-sql` en el .zshrc se quede con la
 # sentencia; y marcar cualquier alias que CONTENGA la palabra → falso positivo que apaga el control.
@@ -787,12 +808,8 @@ else no "T17i · sin la otra lectura salió rc=$rc (esperaba 2 con el consejo de
 
 # ── el freno lee los nombres como el shell (T17-T26) ─────────────────
 # Caso que lo motiva: `rm -f …/production-{index,memory}.json` tiene que frenar. La tabla entera de formas vive en
-# prod-guard-shell-forms.test.sh; acá van las pruebas con nombre, una por forma. Los nombres protegidos se arman por
-# concatenación: el freno vivo frena un comando que los lleva enteros. «<P>» es la raíz del pipeline del HOME falso y «$R» un repo con su catálogo.
-NI="production""-index.json"; NM="production""-memory.json"; CAT="production"".json"
-P='~/.claude/.tycon-pipeline'
+# prod-guard-shell-forms.test.sh; acá van las pruebas con nombre, una por forma. «$R» es un repo con su catálogo.
 mundo; R="$REPOS/backend-acme"
-regla_de_la_ultima(){ tail -n 1 "$CASA/.claude/.tycon-pipeline/frenos.jsonl" 2>/dev/null | sed -n 's/.*"regla":"\([^"]*\)".*/\1/p'; }
 
 # T17 · mayúsculas: el disco de macOS no distingue y el shell toca el mismo archivo.
 frena "8.14 T17a CaseInsensitive_ProtectedName_Blocks (Production-Index)" "rm -f $P/Production-Index.json"
@@ -1048,12 +1065,6 @@ frena "8.14 SubstitutionDoesNotGlueSegments (cd tras X=\$(…) y rm con comodín
 pasa  "8.14 QuotedSubstitutionWithQuotes_IsOneWord (echo con \$(ls -d \"…/.tycon\"))" "X=\$(pwd); git fetch -q origin && echo \"t=\$(ls -d \"\$D/.tycon\" 2>/dev/null && echo ok)\""
 
 # ── casos de revisión ─────────────────────────────────────────────────
-# Frena con la regla de lo indecidible, sin ensuciar hook-errors.log: «no lo pude mirar» no es una falla del freno.
-frena_indecidible(){ local etiqueta="$1" cmd="$2"; shift 2
-  local rc; rc="$(corre "$cmd" "$@")"
-  if [ "$rc" = 2 ] && grep -q "no sabe leer como el shell" "$TMP/err" && [ "$(regla_de_la_ultima)" = "nombre-indecidible" ]; then ok "$etiqueta"
-  else no "$etiqueta (rc=$rc regla=$(regla_de_la_ultima)) — err: $(grep -m1 Motivo "$TMP/err")"; fi
-}
 mundo
 LAB="$TMP/lab-find"; rm -rf "$LAB"
 mkdir -p "$LAB/few/a" "$LAB/few/b" "$LAB/few/c/.tycon" "$LAB/locked/repo/.tycon" "$LAB/x" "$LAB/huge"
@@ -1153,7 +1164,9 @@ frena "ForLoopWords_GoToTheVariable (la variable copiada a otra)" "for f in $P/$
 frena "8.14 MakeDirectory_Glued_SetsFolder (make -C<dir>)" "make -C$R/.tycon $CAT"
 frena "8.14 MakeDirectory_Long_SetsFolder (make --directory=<dir>)" "make --directory=$R/.tycon $CAT"
 pasa  "8.14 MakeDirectory_Glued_SetsFolder (control /tmp)" "make -C/tmp $CAT"
+fi
 
+if suite_part 3; then   # ── parte 3 de 4: los casos del pase adversarial, y más abajo de 6.6 al final ──
 # ── casos del pase adversarial ──────────────────────────────────────────────
 # Uno por clase con su número; los «control» son guardas de lo que tiene que seguir igual.
 mundo; R="$REPOS/backend-acme"; PIPE_CWD="$CASA/.claude/.tycon-pipeline"
@@ -1396,7 +1409,9 @@ EOF"
 pasa  "ProgramaPorEntrada_ConMenosC_LaEntradaEsDato_Pasa" "python3 -c 'import sys; print(sys.stdin.read())' <<'EOF'
 el $NI
 EOF"
+fi
 
+if suite_part 2; then   # ── sigue la parte 2 ──
 # ── 6.1.1 · el contenido de un archivo que el comando escribe y no ejecuta no se juzga ─────────
 # El cuerpo que sólo se guarda en un archivo no se lee buscando servidores ni el Llavero: `const server = …` en código
 # cumple la cadena de conexión `Server=` y, sin esto, frena. Lo que se ejecuta sigue frenando.
@@ -1437,7 +1452,6 @@ if [ -z "$t10_falta" ]; then ok "6.1.1 T10 Guide_DeclaresFileContentIsNotJudged"
 else no "6.1.1 T10 Guide_DeclaresFileContentIsNotJudged — no lo dice:$t10_falta"; fi
 # Caminos por los que el contenido escrito se ejecuta en el mismo comando: por la entrada, por un envoltorio, por una
 # sustitución, tras un `cd` o desde un archivo de arranque. Todos frenan.
-CUERPO_SQL="sqlcmd -S $PROD -Q \"select 1\""
 frena "6.1.1 T11 EscriboYCorroPorEntrada_Frena (bash < x)" "cat > /tmp/x.sh <<'EOF'
 $CUERPO_SQL
 EOF
@@ -1585,7 +1599,9 @@ case "$t27" in
   OK*) ok "8.14 T27 BasesCriterion_Unchanged (${t27#OK })" ;;
   *)   no "8.14 T27 BasesCriterion_Unchanged — ${t27#NO }" ;;
 esac
+fi
 
+if suite_part 4; then   # ── parte 4 de 4: los agujeros y los frenos falsos (G1, T-1122) ──
 # ── Agujeros y frenos falsos del freno de producción ─────────────────────────────────────────────────────────────────────────────
 # Cada caso que pasa a frenar trae al lado uno parecido e inofensivo que sigue pasando.
 mundo
@@ -2050,7 +2066,9 @@ frena "T-1122 FindLiteralConBarraFinal_Frena" "find ~/.tycon/state/ -name 'produ
 frena "T-1122 FindDeTyconConBarraFinal_Frena" "find ~/.tycon/ -name 'production-memory.json' -delete"
 frena "T-1069 FindDesdeElIndiceDeletreado_Frena" "find ~/.tycon/state/[p]roduction-index.json -delete"
 pasa  "T-1122 FindDesdeLosArchivosDelEstado_OtroNombre_Pasa" "find ~/.tycon/state/* -name 'session-*.json' -delete"
+fi
 
+if suite_part 3; then   # ── sigue la parte 3 ──
 # ── 6.6 · el cuadro muestra la consulta: el archivo ya no pasa, la consulta en línea tiene tope ─────────────────────────
 # El cuadro de aprobación muestra el comando y nada más: lo que el freno escribe aparece después.
 # Por eso `--file` se frena, con el comando en línea listo cuando se puede armar, y la consulta en línea tiene un tope de
@@ -2478,6 +2496,8 @@ if ! grep -q "subagente" "$TMP/err"; then ok "T-puerta-39 Freno_SubagenteNoUsaLa
 else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · la principal recibió el mensaje de subagente: $(head -c 200 "$TMP/err")"; fi
 if grep -rqs '"puerta-subagente"' "$CASA"; then ok "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · el bloqueo queda anotado con su regla"
 else no "T-puerta-39 Freno_SubagenteNoUsaLaPuerta · no encontré la regla puerta-subagente en el registro de decisiones"; fi
+fi
+suite_parts_end
 
 [ "$salteados" -eq 0 ] || echo "⏭ prod-guard: $salteados casos de la puerta salteados en Windows, cada uno con su motivo arriba"
 echo "— prod-guard: $pasaron ok, $fallos fallos —"

@@ -62,9 +62,10 @@ function armar(t, { marcador = true, modelo = 'claude-opus-5-5', otroRepo = fals
   return { base, home, repo, estado };
 }
 
-function correrFreno({ repo, home }, command) {
+function correrFreno({ repo, home }, command, { nube = false } = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_CLOSURE_RECORD: 'off', TYCON_ADVISORS_GATE: 'off' };
-  delete env.TYCON_HOME; delete env.NODE_TEST_CONTEXT; delete env.GIT_INDEX_FILE; delete env.ANTHROPIC_MODEL;
+  delete env.TYCON_HOME; delete env.NODE_TEST_CONTEXT; delete env.GIT_INDEX_FILE; delete env.ANTHROPIC_MODEL; delete env.CLAUDE_CODE_REMOTE;
+  if (nube) env.CLAUDE_CODE_REMOTE = 'true';
   const r = spawnSync(process.execPath, [HOOK], {
     cwd: repo, env, encoding: 'utf8',
     input: JSON.stringify({ session_id: SID, cwd: repo, tool_name: 'Bash', tool_input: { command } }),
@@ -72,9 +73,10 @@ function correrFreno({ repo, home }, command) {
   return { code: r.status, err: r.stderr || '' };
 }
 
-function correrAdd({ repo, home }, archivo, { extra = [], cwd = repo } = {}) {
+function correrAdd({ repo, home }, archivo, { extra = [], cwd = repo, nube = false } = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: SID };
-  delete env.TYCON_HOME; delete env.CODEX_SESSION_ID; delete env.ANTHROPIC_MODEL;
+  delete env.TYCON_HOME; delete env.CODEX_SESSION_ID; delete env.ANTHROPIC_MODEL; delete env.CLAUDE_CODE_REMOTE;
+  if (nube) env.CLAUDE_CODE_REMOTE = 'true';
   return spawnSync(process.execPath, [LIB, 'add', archivo, ...extra], { cwd, env, encoding: 'utf8' });
 }
 
@@ -159,6 +161,52 @@ test('T8 Freno_ConLineasDelComando_Pasa: el archivo con las líneas que agregó 
   const r = correrFreno(j, `git commit -F "${msg}"`);
   assert.doesNotMatch(r.err, /rastro/);
   assert.equal(r.code, 0, r.err);
+});
+
+// 🔴 Falla con: el commit de la nube que nombra el modelo, que ahí está prohibido, o que el freno exige con su nombre
+test('T14 Nube_ElCommitLlevaElNivelYNoElModelo: el comando no lo escribe, saca el que venía, y el freno no lo pide', (t) => {
+  const j = armar(t);
+  const msg = path.join(j.base, 'msg.txt');
+  fs.writeFileSync(msg, 'feat: algo\n\ncuerpo\n\nHarness-Model: claude-opus-5-5\n');
+  assert.equal(correrAdd(j, msg, { nube: true }).status, 0);
+  const texto = fs.readFileSync(msg, 'utf8');
+  assert.match(texto, /\n\nHarness-Story: 9\.9\nHarness-Run: 9-9-20261205120000\nHarness-Model-Level: strong\n$/);
+  assert.doesNotMatch(texto, /opus/i);
+  const r = correrFreno(j, `git commit -F "${msg}"`, { nube: true });
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(r.err, /rastro|opus/i);
+  // la historia y la ejecución se siguen pidiendo, y el freno tampoco nombra el modelo
+  const sin = correrFreno(j, 'git commit -m "feat: algo"', { nube: true });
+  assert.equal(sin.code, 2, sin.err);
+  assert.match(sin.err, /Harness-Story: 9\.9/);
+  assert.doesNotMatch(sin.err, /opus/i);
+});
+
+// 🔴 Falla con: un commit que no se puede guardar porque le falta sólo el nombre del modelo
+test('T15 Freno_SinElModelo_AvisaYSigue: lo que falta es sólo Harness-Model; con otro valor, frena como siempre', (t) => {
+  const j = armar(t);
+  const cola = 'Harness-Story: 9.9\nHarness-Run: 9-9-20261205120000\nHarness-Model-Level: strong';
+  const v = (mensaje) => CT.verdictForCommit({ words: ['-m', mensaje], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado });
+  const falta = v(`feat: algo\n\n${cola}`);
+  assert.equal(falta.block, null, falta.block);
+  assert.match(falta.warn || '', /Harness-Model: claude-opus-5-5/);
+  assert.equal((falta.warn || '').split('\n').length, 1, 'un renglón');
+  const otro = v(`feat: algo\n\n${cola}\nHarness-Model: claude-haiku-5-5`);
+  assert.match(otro.block || '', /Harness-Model: claude-opus-5-5/, 'una línea falsa es peor que ninguna');
+  // otro modelo escrito de una forma que git igual lee, o fuera de la cola: no es «falta»
+  for (const forma of [`${cola}\nHarness-Model : claude-haiku-5-5`, `${cola}\n  harness-model: claude-haiku-5-5`, `Harness-Model: claude-haiku-5-5\n\n${cola}`]) {
+    assert.match(v(`feat: algo\n\n${forma}`).block || '', /Harness-Model: claude-opus-5-5/, forma);
+  }
+  // un mensaje que no se pudo leer puede traer cualquier cosa: con las otras tres en `--trailer`, frena
+  const ilegible = CT.verdictForCommit({ words: ['-F', '-', ...cola.split('\n').flatMap((l) => ['--trailer', l])], dir: j.repo, sessionId: SID, env: {}, stateDir: j.estado });
+  assert.match(ilegible.block || '', /no puedo leer el mensaje/);
+  // sin otra línea además del modelo, frena y las nombra todas
+  const sinNivel = v('feat: algo\n\nHarness-Story: 9.9\nHarness-Run: 9-9-20261205120000');
+  assert.match(sinNivel.block || '', /Harness-Model-Level: strong · Harness-Model: claude-opus-5-5/);
+  // el gancho de verdad: avisa y el commit sigue
+  const r = correrFreno(j, `git commit -m "feat: algo" -m "${cola}"`);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.err, /rastro: .*Harness-Model: claude-opus-5-5/);
 });
 
 test('T9 Freno_SinEjecucionOtroRepo_NiFrenaNiAgrega: una línea falsa es peor que ninguna', (t) => {
