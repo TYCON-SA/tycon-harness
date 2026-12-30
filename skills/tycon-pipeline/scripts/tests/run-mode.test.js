@@ -1884,6 +1884,12 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     }
   };
   igualesConYSinRegistro();
+  // la primera pasada corre sin la fecha de los modos y la segunda con la fecha cumplida, y las dos midieron cada caso: dos
+  // «no medido» iguales no dicen nada. Que la fecha llega a los comandos lo muestra modes-launch-phases.test.js
+  await t.test('ProductLab_Salida_MismoRecorrido @story-9.24 @ac-14', () => {
+    const unmeasured = [...out.casos, ...out.conModo].filter((c) => c.estado === 'no-medido').map((c) => `${c.id}: ${c.motivo}`);
+    assert.deepEqual(unmeasured, []);
+  });
   // la misma corrida del laboratorio (son minutos): los casos no arrancan una corrida, así que muestra que el registro de
   // «Funcionalidad nueva» no cambia ningún caso; lo que hacen sus casillas se mira en el marcador que deja su copia
   await t.test('T2 ProductLab_FuncionalidadNueva_ConCasillas @story-9.8 @ac-2', () => {
