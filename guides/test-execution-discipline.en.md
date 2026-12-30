@@ -153,6 +153,19 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
   timing log, so a long one is not picked again. A red does not block yet: it is recorded in shadow mode (`node scripts/lib/shadow-mode.js report`), and the owner decides. A test without its
   line in `suites.json` or a script without the Node floor guard is blocked already at commit time.
 
+- **A red with `node --test <file>`: first repeat it with the runner.** With the work modes turned on for the products, a
+  suite run on its own gives reds that CI does not: `undeclared-changes` gives 19 of 27 on its own and 27 of 27 with the
+  runner. It is not a code failure: the runner builds each suite a test home where the person is away, and on its own
+  that home is missing. If it is also red with the runner, it is a real one. The path goes as
+  `scripts/tests/suites.json` names it:
+
+  ```bash
+  TYCON_PORTABLE_ONLY=tycon-pipeline/scripts/tests/undeclared-changes.test.js bash scripts/tests/portable-suites.test.sh
+  ```
+
+  The few that ask something of the machine do not run that way: the runner says «no es una portable declarada» (not a
+  declared portable suite), the same as with a misspelled path.
+
 - **To save a short path, the tests of what you touched.** `marker.js adhoc test -- node scripts/tools/test-changed.js
   --lane` runs, from the pull request's list, only the touched suites and the ones that name a touched code file. What
   you touched is what changed since the last green short-path run in that copy of the repo, not the whole branch (what

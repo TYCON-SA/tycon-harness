@@ -155,7 +155,7 @@ puede checkoutear esa branch → usar el modo normal.
   auto-removido si no cambió nada.
 - Tool `Workflow`: `agent(prompt, { isolation: 'worktree' })` — **caro** (~200-500ms de
   setup + disco por agente): usarlo SOLO cuando ≥2 agentes **mutan archivos** en paralelo
-  (migraciones masivas, codemods por lote). No aplica a los revisores ni al pase adversarial del pipeline: los
+  (migraciones masivas, codemods por lote). No aplica a los revisores ni a la revisión a fondo del pipeline: los
   hunters compilan y corren probes pero no editan el repo.
 
 ---
@@ -228,6 +228,18 @@ viven ahí. `scripts/hooks/temp-sweep.js`, una vez por día al arrancar, borra l
 que nadie tocó en `maintenance.temp_days` días (2 si el perfil no dice otra cosa). Si adentro hay un clon con cambios
 sin commitear, commits sin subir o una rama sin remoto, la deja y la nombra. Si no puede leer las sesiones, no borra
 ninguna. Ver qué haría: `node <arnés>/scripts/hooks/temp-sweep.js --force --dry-run`.
+
+**Las copias que dejó una sesión de fondo.** Una sesión de fondo tiene además su carpeta `tmp` en
+`~/.claude/jobs/<id>/`, en Mac, Linux y Windows, y Claude Code no la vacía hasta que se borra la sesión. Las copias del
+repo que arma ahí pesan más de 100 MB cada una. El mismo barrido saca de ellas, dos días después de que la sesión terminó,
+los archivos que ya están guardados en un servidor: los compara uno por uno con el historial de la rama principal que
+bajaron los clones de la máquina. Lo que no está en ningún servidor queda en su lugar, igual que las notas, los parches y
+un `.git` con commits sin subir, y el aviso del arranque lo nombra. Un `.tar` se borra sólo si todo lo de adentro está en
+un servidor.
+
+- Ver qué sacaría, sin borrar nada: `node <arnés>/scripts/hooks/temp-sweep.js --copies`.
+- Rearmar una copia recortada: los comandos están en su nota, `COPIA-RECORTADA.md`.
+- Un arreglo que quedó en una copia no se pierde, pero ahí nadie lo ve: commitealo en tu rama antes de terminar.
 
 ---
 

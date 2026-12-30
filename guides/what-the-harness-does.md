@@ -208,7 +208,7 @@ al terminar, ves que quedó con sólo mirar el resultado y sus pruebas, sin una 
 
 | | Riesgo normal | Riesgo alto |
 |---|---|---|
-| **Camino rápido** | Lo abre la sesión coordinadora, con la lista de archivos, y te avisa. Hasta 5 archivos por defecto; lo configura cada organización | Lo abrís vos. Si toca lo grave, corren los revisores que aplican y el pase adversarial. Hasta 8 archivos por defecto; lo configura cada organización |
+| **Camino rápido** | Lo abre la sesión coordinadora, con la lista de archivos, y te avisa. Hasta 5 archivos por defecto; lo configura cada organización | Lo abrís vos. Si toca lo grave, corren los revisores que aplican y la revisión a fondo. Hasta 8 archivos por defecto; lo configura cada organización |
 | **Historia** | El plan lo aprueba la sesión coordinadora, sólo si la revisión automática del plan dio «aprobado» | El plan lo aprobás vos |
 
 Sin sesión coordinadora, porque trabajás solo o tu equipo no la usa, lo de la sesión coordinadora lo aprobás vos. El plan
@@ -216,15 +216,15 @@ nunca se aprueba solo.
 
 **3. Abrir el pull request.** Es un click en el cuadro de opciones o un «Aprobado» escrito, en los dos caminos. El
 agente commitea y empuja su rama solo; la persona aprueba el pull request, y cada empuje a una rama compartida, con la
-evidencia de la ejecución adelante (las pruebas, los revisores, el pase y los hallazgos). Si tu pestaña pide permisos, el
+evidencia de la ejecución adelante (las pruebas, los revisores, la revisión a fondo y los hallazgos). Si tu pestaña pide permisos, el
 sí va en la ventana de permiso. No hay firma ni comando. El pull request no sale sin preparar, ni con código que cambió
 después de prepararlo.
 
-**4. La revisión.** En una historia corren los revisores que elige un script según lo que toca el cambio, y el pase
-adversarial. El pase también corre en las partes chicas de una historia grande. No corre en una historia chica de
+**4. La revisión.** En una historia corren los revisores que elige un script según lo que toca el cambio, y la revisión
+a fondo. Ésta también corre en las partes chicas de una historia grande. No corre en una historia chica de
 riesgo bajo, de hasta 6 archivos, ni en un cambio que es sólo documentación o pruebas. En un camino rápido también
 hay pruebas: se escribe la prueba antes del código y se corren antes de guardar, porque para saber si quedó bien
-alcanza con mirar el resultado y sus pruebas. No hay revisores ni pase, salvo en lo grave: producción (su freno, su
+alcanza con mirar el resultado y sus pruebas. No hay revisores ni revisión a fondo, salvo en lo grave: producción (su freno, su
 configuración, una migración, un pipeline con paso a producción), las rutas de secretos y permisos, y
 las firmas del dueño (la lista de firmas, su ventana, las aprobaciones delegadas, la constancia y los ganchos que las
 cobran, entre ellos el freno de mano y lo que decide qué saltea la cola o la CI), el portón y el instalador. Lo que
@@ -387,7 +387,7 @@ Implementar            → con portón de build
 Correr las pruebas
 Revisores              → en paralelo; el set se computa mecánicamente según qué tocó el diff
                          (si hubo arreglos, vuelven a correr: «Revisores, otra vuelta»)
-Pase adversarial       → un segundo grupo intenta romper lo que el primero aprobó;
+Revisión a fondo       → un segundo grupo intenta romper lo que el primero aprobó;
                          la prueba con la que lo rompió entra a la suite como regresión
 ⏸ Hallazgos            → reporte consolidado; un hallazgo crítico lo decide una persona
 Probar en vivo         → portón de "listo" de verdad: ¿esto ANDA, o sólo compila?

@@ -206,12 +206,14 @@
 /scripts/lib/live-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/loose-logs.js @TYCON-SA/harness-owners
 /scripts/lib/mac-temp-file.sh @TYCON-SA/harness-owners
+/scripts/lib/machine-chrome.js @TYCON-SA/harness-owners
 /scripts/lib/machine-id.js @TYCON-SA/harness-owners
 /scripts/lib/maintainers-sync.js @TYCON-SA/harness-owners
 /scripts/lib/manifest-engram.js @TYCON-SA/harness-owners
 /scripts/lib/merge-metrics.js @TYCON-SA/harness-owners
 /scripts/lib/meter-backup.sh @TYCON-SA/harness-owners
 /scripts/lib/model-nickname.js @TYCON-SA/harness-owners
+/scripts/lib/modes-launch.js @TYCON-SA/harness-owners
 /scripts/lib/night-data.js @TYCON-SA/harness-owners
 /scripts/lib/nightly-call.js @TYCON-SA/harness-owners
 /scripts/lib/nightly-model.js @TYCON-SA/harness-owners
@@ -461,6 +463,7 @@
 /scripts/site/deploy/update-site.js @TYCON-SA/harness-owners
 /scripts/site/language.js @TYCON-SA/harness-owners
 /scripts/site/latest-release.js @TYCON-SA/harness-owners
+/scripts/site/mode-changes.js @TYCON-SA/harness-owners
 /scripts/site/oidc.js @TYCON-SA/harness-owners
 /scripts/site/operations-copy.js @TYCON-SA/harness-owners
 /scripts/site/session.js @TYCON-SA/harness-owners
@@ -472,6 +475,7 @@
 /scripts/site/tabs/findings.js @TYCON-SA/harness-owners
 /scripts/site/tabs/how-it-works.js @TYCON-SA/harness-owners
 /scripts/site/tabs/runs.js @TYCON-SA/harness-owners
+/scripts/site/tabs/work-modes-page.js @TYCON-SA/harness-owners
 /scripts/site/tabs/workdays.js @TYCON-SA/harness-owners
 /scripts/site/texts.js @TYCON-SA/harness-owners
 /scripts/site/views.js @TYCON-SA/harness-owners
@@ -642,6 +646,7 @@
 /skills/tycon-pipeline/scripts/lib/layer-probe.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-honesty.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-visible.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/live-example.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/main-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/manual-checks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/marker-adhoc.js @TYCON-SA/harness-owners
@@ -656,6 +661,7 @@
 /skills/tycon-pipeline/scripts/lib/marker-steps.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/match-glob.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/mockup-shots.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/mode-owed.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/models.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/mutation-gate.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/mutation-mutants-cs.js @TYCON-SA/harness-owners
@@ -768,6 +774,7 @@
 /skills/tycon-pipeline/scripts/lib/story-skill-gate.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-trail.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/story-transition.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/storyless-plan.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/suite-freshness.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/suite-times.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/test-deps.js @TYCON-SA/harness-owners

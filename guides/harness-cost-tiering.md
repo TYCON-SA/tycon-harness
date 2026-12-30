@@ -168,7 +168,7 @@ El `model:` de cada `agents/*.md`, el `MODEL` de `adversarial-verify.workflow.js
 |---|---|---|
 | Revisores (todos / uno por uno) | equilibrado (y `tycon-spec-first-checker` en potente; un revisor de la capa, el `model:` de su `.md`) | `reviewers` / `reviewer: { "<revisor>": … }` |
 | Vueltas siguientes de revisores (un tope) | equilibrado | `reviewers_reloop` |
-| Pase adversarial (común / story pesada) | equilibrado / potente | `adversarial.model` / `adversarial.heavy` |
+| Revisión a fondo (común / story pesada) | equilibrado / potente | `adversarial.model` / `adversarial.heavy` |
 | El revisor de historias, antes de programar (una pasada, sólo en historias de riesgo normal) | equilibrado | `adversarial.story` — antes de declararla, subir `requires.harness` del perfil a la versión que la trae: el lector anterior rechaza el archivo entero |
 | Ayudantes sueltos de búsqueda (SPAWN-1) | económico | `helpers` |
 | Sugerencia de la sesión (liviana / común / pesada) | equilibrado / potente / potente (el arnés no sugiere el máximo solo: la organización lo elige en `session.heavy`) | `session.low` / `session.normal` / `session.heavy` |
@@ -198,18 +198,18 @@ perfil a la versión que trae este lector: una máquina con el lector anterior r
 
 ## El nivel y el esfuerzo de cada paso del modo de trabajo
 
-> Apagada hasta la salida de los modos (9.24): sin un modo registrado para la rama, todo lo de arriba sigue igual y
-> ningún lanzamiento lleva esfuerzo.
+> Apagada hasta la fecha del grupo del repo (`modes-launch.js`): sin un modo registrado para la rama, todo lo de arriba
+> sigue igual y ningún lanzamiento lleva esfuerzo.
 
 Cada paso de un modo de trabajo trae un nivel (`economy` a `max`) y un esfuerzo (`low` a `max`). En una ejecución
 con modo, cada agente que lanza el arnés pide los de su paso (`skills/tycon-pipeline/scripts/lib/step-runners.js`):
 
 | Paso | Quién lo hace | Nivel y esfuerzo |
 |---|---|---|
-| Arranque, correr las pruebas, guardar | la máquina | no usa modelo |
+| Arranque, Correr las pruebas, Preparar el pull request | la máquina | no usa modelo |
 | Aprobar el plan | una persona, o la revisión automática | sin selector |
-| Revisar la historia, revisar el plan, revisores, revisión a fondo | agentes del arnés | los del paso |
-| Armar el plan, programar, probar en vivo | la sesión del dev | lo fija el dev en su sesión |
+| Validar la historia, Revisar el plan, Revisores, Revisión a fondo | agentes del arnés | los del paso |
+| Armar el plan, Implementar, Probar en vivo | la sesión del dev | lo fija el dev en su sesión |
 
 - **El orden**: el pedido de la ejecución (`marker.js set-models`, las banderas de siempre) gana; después la excepción
   del revisor (`models.reviewer[<revisor>]` de la organización, y el revisor de alcance en potente); después el nivel
@@ -220,9 +220,9 @@ con modo, cada agente que lanza el arnés pide los de su paso (`skills/tycon-pip
   <trabajo>=max` o `--deep-review-fable`. Los dos se avisan una vez por ejecución.
 - **El techo de esfuerzo**: `models.effort_ceiling` (`low`, `medium` o `high`), sólo con `mandatory_ceiling: true`. Baja
   el esfuerzo y avisa, como el techo de nivel.
-- **Por herramienta**: en Claude Code van `model` y `effort` en cada `Agent` y en cada `agent()` del pase. En Codex,
+- **Por herramienta**: en Claude Code van `model` y `effort` en cada `Agent` y en cada `agent()` de la revisión a fondo. En Codex,
   sólo los revisores (los lanza `reviewers-run`): `-m <equivalencia>` y `-c model_reasoning_effort=<x>`, con `max` como
-  `xhigh`; el validador, el revisor de la historia y el pase quedan «no disponible en Codex». En Cursor, ninguno.
+  `xhigh`; el validador, el revisor de la historia y la revisión a fondo quedan «no disponible en Codex». En Cursor, ninguno.
 - **Lo que queda escrito**: cada lanzamiento con modo deja un renglón en `models-launched.jsonl` de la carpeta de la
   ejecución, y el gancho de los `Agent` anota el `effort` que se lanzó de verdad. El renglón del pedido
   (`work-mode-choice.js pr-line`) dice «Modelo y esfuerzo:» por paso, con lo lanzado; nunca «corrió con» en un paso que
@@ -231,7 +231,7 @@ con modo, cada agente que lanza el arnés pide los de su paso (`skills/tycon-pip
 **Lo que no protege:**
 - `marker.js set-effort max` lo escribe la sesión cuando el dev lo pide, con la misma confianza que `set-models`: el
   arnés no comprueba que el pedido fue del dev.
-- En Codex, lo que lanza el modelo (validador, revisor de la historia, pase) corre con el modelo del despliegue.
+- En Codex, lo que lanza el modelo (validador, revisor de la historia, revisión a fondo) corre con el modelo del despliegue.
 - Cursor se reconoce sólo si la máquina lo declara como proveedor de modelos (`models.provider: cursor` en su
   configuración); sin eso, la ejecución se trata como de Claude Code.
 - La revisión del plan que se lanza con `workflow-lite.js` (sin la herramienta Workflow) no pasa el esfuerzo a su corredor.
@@ -263,7 +263,7 @@ Qué cambia en una liviana:
 | Implementar | las tandas de la story van juntas, en una sola corrida |
 | Pruebas | `test-gate.sh` corre sólo las suites que leen algún archivo tocado; las demás quedan «diferidas por corrida liviana», con la lista |
 | Revisores | todos en el modelo barato; los de completitud corren igual |
-| Pase adversarial | no corre (el portón dice «corrida liviana») |
+| Revisión a fondo | no corre (el portón dice «corrida liviana») |
 | Cierre | no se pide la validación pesada del repo, salvo que el dev la nombre (`marker.js set-flag heavyValidationRequested true`) |
 
 Siguen igual: validar la story, aprobar el plan, los revisores de completitud y la prueba de la guía.
@@ -273,7 +273,7 @@ Siguen igual: validar la story, aprobar el plan, los revisores de completitud y 
 tocaron. Sin ninguna, un número fijo (45 min la liviana, 180 la completa), dicho como «estimado sin historia».
 
 **Forzar a mano**: `marker.js set-size liviana|completa --reason "<por qué>"`. Sin motivo no se escribe. Forzar a
-liviana una story que declara código apaga el pase adversarial a sabiendas: queda en `bypass.log`
+liviana una story que declara código apaga la revisión a fondo a sabiendas: queda en `bypass.log`
 (`SIZE_FORCED_LIGHT_WITH_CODE`).
 
 ## Cortar la sesión en los puntos de control (`pipeline.cut_session`)
@@ -282,7 +282,7 @@ La mayor parte del costo de una ejecución larga es releer la conversación en c
 «Hallazgos» la ejecución espera a una persona, y esa espera puede durar horas. Con `pipeline.cut_session` en `on`,
 `next` ofrece cortar ahí (`marker.js cut`): la persona escribe `/clear` y la sesión nueva arranca con un aviso que dice
 qué ejecución adoptar y qué releer, con las condiciones del pedido y las órdenes del dueño. El corte nunca se ofrece
-con algo en vuelo (un revisor sin informe, el pase adversarial sin resultado, la revisión del plan pedida o en curso, un
+con algo en vuelo (un revisor sin informe, la revisión a fondo sin resultado, la revisión del plan pedida o en curso, un
 turno de tarea pesada de la sesión).
 
 Sin valor vale `off`: la ejecución sigue en la misma sesión, como siempre. Se prende en el perfil del equipo (pestaña

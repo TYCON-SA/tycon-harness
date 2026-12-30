@@ -176,11 +176,15 @@ function evaluate({ absPath, content, edit, nameHint = false, sessionId, via, ev
   let recordNote = null;
   if (verdict.action === 'block' && !isCodex) {
     let rec = null;
+    // el pedido de un subagente se escribe en su propia conversación, no en la de la sesión: esperarlo no sirve
+    const fromSubagent = !!(event && event.agent_id);
     try {
-      rec = require('./validator-record.js').constancia({ sesion: (event && event.session_id) || sessionId, ruta: abs, repoRoot: repo.repoRoot, pedido: event && event.tool_use_id });
+      rec = require('./validator-record.js').constancia({ sesion: (event && event.session_id) || sessionId, ruta: abs, repoRoot: repo.repoRoot, pedido: event && event.tool_use_id, ...(fromSubagent ? { waitMs: 0 } : {}) });
     } catch (e) { recordNote = `no pude leer la constancia del validador (${e.message})`; }
     if (rec && rec.hay) verdict = gate.computeStorySkillGate({ ...args, record: true });
     else if (rec && !rec.legible) recordNote = `no pude leer la conversación (${rec.motivo})`;
+    // sin el pedido en la conversación no se sabe si el validador corrió: frena igual, y el cartel dice cómo seguir
+    if (rec && rec.requestMissing) verdict = { ...verdict, kind: `${verdict.kind}-request-missing${fromSubagent ? '-subagent' : ''}` };
   }
 
   // Veredicto por NOMBRE (sin contenido legible): se distingue en el log —para poder medir cuánto

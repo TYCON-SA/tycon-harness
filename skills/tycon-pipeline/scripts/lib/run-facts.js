@@ -106,10 +106,12 @@ function has(marker, paso) {
  * también en el camino corto. `cuida`: cómo entra en un modo inventado por la organización que no la escribe: prendida,
  * salvo una casilla que afloje; en un modo con el id de uno de fábrica entra como en ése (work-modes.js `completeMode`).
  * `lens`: la mirada de la revisión del plan que prende (`PLAN_LENSES` de review-policy.js). `onlyData`: el modo la guarda y
- * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva).
+ * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva). `integration`:
+ * prende una integración, no un control: no cuenta para subir o bajar de modo ni se dice como un control que falta.
+ * `withoutStory`: la integración que entra prendida también en un modo sin historia; las demás, ahí, entran apagadas.
  */
 const MODE_CHECKS = Object.freeze([
-  { id: 'story_review', name: 'revisión adversarial de la historia', step: 'validate-story', needsStory: true, cuida: true },
+  { id: 'story_review', name: 'segunda revisión de la historia', step: 'validate-story', needsStory: true, cuida: true },
   { id: 'ac_sin_cubrir', name: 'mirada: criterio sin cubrir', step: 'plan-review', lens: 'ac-sin-cubrir', cuida: true },
   { id: 'suposicion_falsa', name: 'mirada: suposición falsa', step: 'plan-review', lens: 'suposicion-falsa', cuida: true },
   { id: 'riesgo_sin_defensa', name: 'mirada: riesgo sin defensa', step: 'plan-review', lens: 'riesgo-sin-defensa', cuida: true },
@@ -120,13 +122,18 @@ const MODE_CHECKS = Object.freeze([
   { id: 'by_person', name: 'lo aprueba una persona', step: 'approve-plan', cuida: true },
   { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true, cuida: true },
   { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true, cuida: true },
-  { id: 'coverage_min', name: 'cobertura mínima que frena', step: 'run-tests', cuida: true },
+  { id: 'coverage_min', name: 'un mínimo de código probado', step: 'run-tests', cuida: true },
   { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true, cuida: true },
   { id: 'tester_guide', name: 'guía para el tester', step: 'live-check', needsStory: true, cuida: true },
   { id: 'manual_check', name: 'prueba a mano por una persona', step: 'live-check', needsStory: true, needsCheck: 'tester_guide', cuida: true },
   // las dos de «Guardar el cambio» no piden historia: un modo sin historia también guarda, y también le llega un rojo
   { id: 'ci_fix', name: 'arreglar la verificación sola', step: 'prepare-commit', cuida: true },
   { id: 'final_summary', name: 'resumen con lo difícil de deshacer', step: 'prepare-commit', cuida: true },
+  // si una de estas cuatro falla, el trabajo sigue y se cierra igual; lo que apaga la máquina sigue apagado
+  { id: 'time_tracking', name: 'abrir el registro de horas', step: 'start', integration: true, withoutStory: true, cuida: true },
+  { id: 'card_active', name: 'pasar la tarjeta a activa', step: 'start', integration: true, cuida: true },
+  { id: 'close_notice', name: 'avisar el cierre', step: 'prepare-commit', integration: true, cuida: true },
+  { id: 'status_comment', name: 'comentario con el estado en el pull request', step: 'prepare-commit', integration: true, cuida: true },
 ].map(Object.freeze));
 
 const checkDef = (id) => MODE_CHECKS.find((c) => c.id === id);

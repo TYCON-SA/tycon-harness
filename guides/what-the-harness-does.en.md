@@ -208,7 +208,7 @@ when it is finished, you see that it came out right just by looking at the resul
 
 | | Normal risk | High risk |
 |---|---|---|
-| **Fast path** | The coordinator session opens it, with the list of files, and lets you know. Up to 5 files by default; each organization configures it | You open it. If it touches the serious things, the reviewers that apply and the adversarial pass run. Up to 8 files by default; each organization configures it |
+| **Fast path** | The coordinator session opens it, with the list of files, and lets you know. Up to 5 files by default; each organization configures it | You open it. If it touches the serious things, the reviewers that apply and the deep review run. Up to 8 files by default; each organization configures it |
 | **Story** | The coordinator session approves the plan, only if the automatic plan review said «aprobado» (approved) | You approve the plan |
 
 Without a coordinator session, because you work alone or your team does not use it, what the coordinator session does is approved by you. The plan
@@ -216,15 +216,15 @@ is never approved by itself.
 
 **3. Opening the pull request.** It is a click in the option box or a written «Aprobado» (approved), on both paths. The
 agent commits and pushes its branch by itself; the person approves the pull request, and each push to a shared branch, with the
-evidence of the run in front of them (the tests, the reviewers, the pass and the findings). If your tab asks for permissions, the
+evidence of the run in front of them (the tests, the reviewers, the deep review and the findings). If your tab asks for permissions, the
 yes goes in the permission window. There is no signature or command. The pull request does not go out without being prepared, nor with code that changed
 after preparing it.
 
-**4. The review.** In a story, the reviewers a script picks according to what the change touches run, and the adversarial
-pass. The pass also runs on the small parts of a big story. It does not run on a small low-risk story
+**4. The review.** In a story, the reviewers a script picks according to what the change touches run, and the deep
+review. The deep review also runs on the small parts of a big story. It does not run on a small low-risk story
 of up to 6 files, nor on a change that is only documentation or tests. On a fast path there are also
 tests: the test is written before the code and they run before saving, because to know whether it came out right
-looking at the result and its tests is enough. There are no reviewers or pass, except for the serious things: production (its
+looking at the result and its tests is enough. There are no reviewers or deep review, except for the serious things: production (its
 brake, its configuration, a migration, a pipeline with a production step), the secret and permission
 paths, and the owner's signatures (the list of signatures, their window, the delegated approvals, the owner's record
 and the hooks that ask for them, among them the safety guard and what decides what skips the queue or the CI), the CI
@@ -387,7 +387,7 @@ Implementar            → con portón de build
 Correr las pruebas
 Revisores              → en paralelo; el set se computa mecánicamente según qué tocó el diff
                          (si hubo arreglos, vuelven a correr: «Revisores, otra vuelta»)
-Pase adversarial       → un segundo grupo intenta romper lo que el primero aprobó;
+Revisión a fondo       → un segundo grupo intenta romper lo que el primero aprobó;
                          la prueba con la que lo rompió entra a la suite como regresión
 ⏸ Hallazgos            → reporte consolidado; un hallazgo crítico lo decide una persona
 Probar en vivo         → portón de "listo" de verdad: ¿esto ANDA, o sólo compila?
@@ -401,7 +401,7 @@ are the ACs verifiable? · **Armar el plan** (build the plan) — the session wr
 plan** (approve the plan) — you, or the coordinator session at normal risk · **Implementar** (implement) — with a build
 gate · **Correr las pruebas** (run the tests) · **Revisores** (reviewers) — in parallel; the set is computed mechanically
 from what the diff touched (if there were fixes, they run again: «Revisores, otra vuelta», reviewers, another round) ·
-**Pase adversarial** (adversarial pass) — a second group tries to break what the first approved; the test it broke it with
+**Revisión a fondo** (deep review) — a second group tries to break what the first approved; the test it broke it with
 enters the suite as a regression · **⏸ Hallazgos** (findings) — consolidated report; a person decides a critical finding ·
 **Probar en vivo** (live check) — the real "done" gate: does this WORK, or does it only compile? · **Preparar el pull
 request** (prepare the pull request) — takes the snapshot; commit and push without asking, the pull request with your yes

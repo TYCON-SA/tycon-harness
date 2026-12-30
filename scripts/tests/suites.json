@@ -3159,6 +3159,12 @@
       "requiere": []
     },
     {
+      "__nota": "Cómo se ve una página antes de un cambio y cómo se ve ahora (lib/live-example.js): la forma del archivo que lee otro programa, los números de las dos versiones, sólo lo que se ve, las personas inventadas, la duda por alguien de verdad, y el motivo de lo que no se pudo armar. Proyectos de juguete con su origin desnudo, sin red. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/live-example.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.167 (T12-T16, T24-T28, T31, T34): los candidatos, el freno de «Preparar el pull request», la exención firmada y la cobertura por declaración. Repos de juguete, la firma por la ventana de prueba, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/compare-previous-gate.test.js",
@@ -3314,6 +3320,24 @@
       "__nota": "Parte 6 de 6 de tycon-pipeline/scripts/tests/adhoc-list.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera tarda hasta 1541 s en Windows). story 8.174, tanda A2: la lista de archivos del camino rápido — se declara y se valida antes de la firma, el motivo que no se delega, uno delegado por repo, fuera de la lista frena en el portón y al guardar, por la ruta real.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-list.p6.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera pasó su tope de 1800 s en Windows). Qué mide, en la nota de la parte 1.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p4.test.js",
       "requiere": []
     },
     {
@@ -3539,8 +3563,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-access-guard.test.sh (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh): el índice, las formas de nombrar un servidor y la forma canónica de la puerta.",
       "raiz": "arnes",
-      "ruta": "tests/prod-access-guard.test.sh",
+      "ruta": "tests/prod-access-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-access-guard.test.sh: el secuestro de la puerta, las fallas propias del freno, los nombres como los lee el shell y el contenido que sólo se escribe a un archivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-access-guard.test.sh: los casos del pase adversarial, el cuadro que muestra la consulta, los lectores que corren otro programa, lo que dice la guía y la puerta de fondo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-access-guard.test.sh: los agujeros y los frenos falsos, cada uno con su par inofensivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p4.test.sh",
       "requiere": []
     },
     {
@@ -5453,6 +5496,43 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: las fechas son la única llave de los modos de trabajo: la entrada y el portón de la CI deciden por el grupo del repo, ninguna variable cambia la fecha ni el grupo, y un pedido sin modo elegido no se frena por eso. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: lo que no cambia con la fecha de los modos de trabajo: abrir un trabajo y la matriz de un producto de prueba, el freno de producción y el de lo que no se deshace, los revisores de lo que cambia quién ve qué dato o borra datos, y la CI. Cada uno antes de la fecha, en los días de aviso y con la fecha cumplida. Unos 40 s.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-phases.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-pr-text.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: una corrida o un camino corto abierto antes de la fecha de los modos no pierde lo hecho ni termina pidiendo menos, y sacar la fecha no traba lo que quedó a medio hacer. Unos 30 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/modes-launch-open-runs.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.24: actualizar desde una versión de antes de los modos de trabajo, con los modos ya prendidos, no deja ningún gancho ni aviso doble, y con un modo elegido las vueltas y el nivel de los revisores son los del modo, no los de las opciones viejas de la organización. Instala con git de verdad en un laboratorio, con el perfil mínimo y con el completo. Pide la historia completa del repo: sin ella dice que no midió. Unos 5 minutos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-update.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/setup/**",
+        "scripts/lib/**",
+        "scripts/hooks/**",
+        "scripts/tests/lib/**",
+        "skills/tycon-pipeline/scripts/**"
+      ]
+    },
+    {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-rules.test.js",
@@ -5533,7 +5613,7 @@
     {
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p1.test.js",
       "requiere": []
     },
     {
@@ -5543,15 +5623,57 @@
       "requiere": []
     },
     {
-      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Un modo con historia no abre; uno sin historia queda escrito en el carril y lo conserva aunque se saque el registro; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
+      "__nota": "Los mismos modos de trabajo con o sin historia: una persona hace una historia con cualquier modo y llega a done y pasa el portón; nadie más la baja; lo delicado suma sus controles; la historia se juzga y arranca con el modo que se eligió para ella, no con el de un arreglo de la misma rama; el cambio que empezó sin historia no vuelve a preguntar. Unos 3 min.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/same-modes-with-or-without-story.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Historia 9.7, tanda b: el camino corto con el modo de trabajo. Abre con cualquier modo elegido para el arreglo, que queda escrito en el carril y lo conserva aunque se saque el registro; elegir otro cambia los caminos abiertos, a todos o a ninguno; con un solo modo activo abre con ése; adhoc test sin comando corre el portón (reemplazado por un archivo cargado antes del guion) y anota lo tocado; la decisión (tycon-pipeline/scripts/lib/adhoc-touched-tests.js) anota o frena; sin registro, todo como hoy. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-mode-adhoc.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js): en un modo que trae «Aprobar el plan», el camino corto no deja escribir código hasta que una persona lo aprueba; sin modo, el freno decide como antes; la delegación no aprueba; el plan que cambia vuelve a frenar; el registro del modo ilegible frena a la vista; se miden dependencias y concurrencia. Unos 10 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/storyless-plan.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Probar en vivo un cambio sin historia (tycon-pipeline/scripts/lane-live-check.js): la constancia queda en el carril atada a su código y deja de valer si cambia; no cuentan una corrida roja, una que no midió, una que sólo corre pruebas ni una que simula el servidor; sin firma o sin lo que tiene que pasar, no corre. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/lane-live-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "En un camino corto, guardar pide lo que trae su modo (tycon-pipeline/scripts/lib/mode-owed.js): los revisores, la revisión a fondo y la prueba en vivo, con su constancia y sobre lo que se guarda; lo de riesgo alto, igual que siempre; la suspensión del perfil no los apaga; lo que sin historia no corre se nombra y no frena; advisors y deep-review-gate con --adhoc dan el nivel del modo. Unos 40 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-owed.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La corrida abierta lleva un modo sin plan y el portón de la CI pide igual su aprobación (al modo no lo eligió una persona, u otra parte de la historia sí lleva plan): el cierre (tycon-pipeline/scripts/lib/pipeline-findings.js porQueElPortonPideElPlan) frena por lo mismo, dice por qué, y las salidas que nombra andan. Con los guiones reales en una casa de prueba, entre uno y dos minutos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/close-and-gate-plan.test.js",
       "requiere": []
     },
     {
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las integraciones según el modo de trabajo: las horas, la tarjeta, el aviso de cierre y el comentario del pedido corren igual sin modo y con un modo de fábrica con historia, y ninguna con sus casillas apagadas (tycon-pipeline/scripts/lib/run-facts.js, pipeline-next.js, marker-lifecycle.js, status-comment-writer.js). Ejecuciones de verdad en una casa de prueba. Cerca de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/integrations-by-mode.test.js",
       "requiere": []
     },
     {
@@ -6346,6 +6468,12 @@
       "__nota": "story 9.16: la página «Modos de trabajo» del sitio, cada modo dibujado con los datos del lector de «Cómo trabaja»: los pasos de MODE_STEPS en orden con los nombres de las pantallas, lo apagado y los candados, las vueltas con su tope, lo que suman las reglas, la ficha de cada paso (sin lo que sólo se guarda, sin «delega»), los datos del modo, el estado del perfil como Configuración, el modo roto y la sección ilegible, la misma función de dibujo en el servidor y en el navegador, los dos idiomas; sólo para quien mantiene y apagada con los modos. Levanta el servidor del sitio con sesiones reales del emisor local; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-work-modes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.16: cambiar un modo de trabajo desde el sitio. Lo que arrastra cada paso y cada casilla, por qué algo no se puede tocar, lo que se escribe en team-repos.json (sólo lo tocado, con los comentarios, los modos rotos y lo que esta versión no conoce) y que leerlo de nuevo da lo que se veía; las palabras de «Revisar», con lo que se pierde; el envío por Configuración con dos personas a la vez, siempre un modo con Revisores y un dev afuera; y el guion corrido sobre un documento de mentira. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-changes.test.js",
       "requiere": []
     },
     {
@@ -7460,7 +7588,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.16, tanda C (T32, T33, T35 a T37, T40): los perfiles de instalación — el aplicador REAL en minimal (sólo los seis hooks de minimal, ningún freno, sin los dos ajustes, sin hooks de git, cero tareas de fondo de full; un node intermediario las anota sin correrlas) y el control en full; sin valor igual a full; la configuración rota deja lo del perfil como está; la variable manda en los dos sentidos; harness.js install --profile (la clave después de la conformidad, el plan por perfil, la variable que contradice sale 2); el cambio de perfil full → minimal → full con removePieces y su copia, también por archivo en el próximo startup; los inválidos; y el perfil del equipo contra el aplicador de antes de la tanda (la punta de la B, 6f1f6dec: necesita la historia entera). Usa una terminal de juguete (python3 + pty).",
+      "__nota": "story 8.16, tanda C (T32, T33, T35 a T37): los perfiles de instalación — el aplicador REAL en minimal (sólo los seis hooks de minimal, ningún freno, sin los dos ajustes, sin hooks de git, cero tareas de fondo de full; un node intermediario las anota sin correrlas) y el control en full; sin valor igual a full; la configuración rota deja lo del perfil como está; la variable manda en los dos sentidos; harness.js install --profile (la clave después de la conformidad, el plan por perfil, la variable que contradice sale 2); el cambio de perfil full → minimal → full con removePieces y su copia, también por archivo en el próximo startup; los inválidos; y la instalación con el perfil del equipo (si el árbol no lo trae, sale de la historia; en la copia pública no se mide). Usa una terminal de juguete (python3 + pty).",
       "raiz": "arnes",
       "ruta": "tests/harness-profile.test.sh",
       "requiere": []
@@ -7773,6 +7901,12 @@
       "requiere": []
     },
     {
+      "__nota": "El Google Chrome que ya está en la máquina, manejado sin bajar nada (scripts/lib/machine-chrome.js): dónde lo busca en cada sistema, que abre, lee y captura con un perfil que se borra, que la página no sale a la red por ningún camino, y que una página que no termina o un Chrome que no arranca dan su motivo. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "arnes",
+      "ruta": "tests/machine-chrome.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.38: una prueba nueva no depende de un sha ni de una hora que cambian. Las pruebas que crean commits fijan GIT_AUTHOR_DATE y GIT_COMMITTER_DATE y apagan el mantenimiento automático de git; las que leen el reloj inyectan la fecha o lo declaran con «stable-data: <motivo>». Las que ya existían están en fixtures/stable-test-data-baseline.json (y, en el repo del equipo, en …baseline.team.json), una lista que sólo puede achicarse. Mira las pruebas de scripts/ y skills/; viaja.",
       "raiz": "arnes",
       "ruta": "tests/stable-test-data.test.js",
@@ -8074,6 +8208,12 @@
       "__nota": "scripts/hooks/temp-sweep.js, el barrido diario de las carpetas temporales viejas. Sobre una carpeta de prueba dentro de una carpeta temporal de verdad: borra la carpeta y el archivo viejos con sufijo al azar; deja el nombre que escribe una persona (palabra, fecha, versión) y los de otras aplicaciones; deja lo que cambió dentro del plazo (también por fecha de cambio), lo que tiene un socket, la carpeta de trabajo de un proceso vivo y la que tiene un archivo abierto (con un Node de verdad lanzado ahí), lo de otro usuario, los enlaces, la entrada que otro alcanza con una carpeta donde otro escribe y la que tiene una carpeta ilegible que se deja atravesar; no mira una raíz donde cualquiera escribe sin sticky ni una ruta fuera de las carpetas temporales; sin la lista de procesos vivos no borra; lo que no se deja borrar se nombra; el camino de Windows (cambio de nombre y vuelta) se ejercita en cualquier plataforma; con el tope agotado cuenta pendientes. El gancho como proceso, con un HOME de prueba por caso: dice su línea, sella el día y calla al segundo arranque, --force pasa de nuevo, un sello futuro cuenta como vencido, cortado por el tope vuelve en una hora, los dos interruptores no tocan nada, los valores que no valen se dicen, y suelto (sin la librería del sello) no barre y lo dice. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/temp-sweep.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/session-copies.js y su lugar en scripts/hooks/temp-sweep.js: de las copias de prueba de una sesión de fondo terminada se borra sólo lo que está en un servidor. En una casa de prueba, con sesiones de mentira y un clon con un remoto inventado: un archivo que no está en ningún servidor sobrevive siempre (sin clones, con el clon viejo o roto, con git que no contesta, con un remoto que es una carpeta, con una rama de trabajo, con un remoto fingido); el estado de la sesión, el plazo y los procesos vivos; los parches; el .git con algo propio, caso por caso; los .tar; la nota que rearma la copia, también cortada en cada punto; sin la marca de borrar sólo lista. El gancho como proceso: no espera, lo hace de fondo, lo dice una vez y con menos de 10 GB libres vuelve a la hora. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/session-copies.test.js",
       "requiere": []
     },
     {

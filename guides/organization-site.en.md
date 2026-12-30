@@ -496,7 +496,7 @@ done by hand in the profile repo.
 **What to do:** if a piece is unclear or something is missing, "Suggest an improvement". If a pack of your organization
 says it cannot be used, it is fixed by hand in the profile repo: until then the harness does not load it either.
 
-**Work modes (off until the day work modes ship).** With work modes on, the tab adds a selector with your organization's
+**Work modes.** With work modes on, the tab adds a selector with your organization's
 active modes, the default first; without the profile repo, the four factory modes. A mode with a problem is not offered,
 and the problem is shown above the selector. When you pick a mode, without reloading the page:
 
@@ -509,8 +509,8 @@ and the problem is shown above the selector. When you pick a mode, without reloa
 - Below the steps, **It can step up if…**: each rule of your organization that adds a control the mode does not have,
   and whether it is required or can be skipped with a signature. If the rules cannot be read, it says so with the reason.
 
-Modes, actions and rules come from the same readers the harness runs on: the tab does not edit them. With work modes
-off, the tab is the same as always.
+Modes, actions and rules come from the same readers the harness runs on: the tab does not edit them (modes are changed on
+their own page, below). With work modes off, the tab is the same as always.
 
 **Work modes, each mode drawn.** With work modes on, above the selector there is a link to a separate page
 (`/como-trabaja/modos`), also only for maintainers. At the top, the active modes, with the default marked; the archived
@@ -525,12 +525,34 @@ ones, apart and folded. In the middle, the chosen mode as a column of cards, one
 
 Touching a card shows its details on the side: what it does, who runs it, its loops, its level and effort where it uses
 them, what it checks inside and its extra actions, as text. With no card open, the side shows the mode's data: whether it
-has a story, whether it goes first in the queue, how many steps it runs, which ones it leaves out and which ones it adds
-if it touches something sensitive. At the bottom, what a person decides in any mode.
+goes first in the queue, how many steps it runs, which ones it leaves out and which ones it adds if it touches something
+sensitive. At the bottom, what a person decides in any mode.
 
-It is view only: there is nothing to change. A broken mode is listed at the top with its reason, and it is fixed by hand
-in the profile repo. Without the profile repo, the page says the same as Configuration and draws the four factory modes.
-With work modes off, the page says they are off.
+A broken mode is listed at the top with its reason, and it is fixed by hand in the profile repo. Without the profile
+repo, the page says the same as Configuration and draws the four factory modes. With work modes off, the page says they
+are off.
+
+**Changing a mode.** With "Edit", each card gets a switch to turn that step on or off, and the details let you change
+what it checks inside, how many times it loops back, the model and the effort. In the mode's data you change the name,
+what it is good for (what the dev reads when picking it) and whether it goes first in the queue. Several modes can be
+changed together.
+
+- Turning a step off also turns off whatever needs it, and the bar at the bottom says so. Turning it back on restores it.
+- What cannot be touched is grayed out and says why: a step that needs another one, or a model above the organization
+  limit. Steps with a lock have no switch.
+- "Approve the plan" lets you pick a person or the automatic review. Production, deleting data and who sees what always
+  go to a person.
+- A plan nobody would look at cannot be sent, and the bar says what is missing. There must always be one mode with
+  "Reviewers": the last one cannot be turned off.
+- "Fix the verification on its own" is shown and saved, but it does not work yet.
+
+"Review" says in words what changes. Whatever removes a control goes first and apart, with what is lost. "Send" opens a
+pull request in the profile repo, or applies it by itself if the organization chose so, with the same path and the same
+permissions as Configuration. Only what you changed is saved: the rest of the mode keeps improving with the harness.
+
+If someone else changed something different while you were editing, the site joins both changes and asks you to confirm
+again. If you both changed the same thing, it shows the two versions and you pick which one stays. With a pull request
+already open on the same file it does not open another one: it gives you the link.
 
 <!-- maintainers-only -->
 ### Hours and tokens
@@ -1080,7 +1102,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   lives in `team-profile.json`, in the profile repo. A maintainer reviews it.
 
 - **Which model each pipeline job uses**: the model of the reviewers, the
-  adversarial pass, the helpers and the session, as a level, in one table per group with each job's default next to it;
+  deep review, the helpers and the session, as a level, in one table per group with each job's default next to it;
   «the default» keeps the one the installed version comes with. There are four levels, written in the file as
   `economy`, `balanced`, `strong` and `max`. Each provider translates them to its own models,
   and a small line next to each selector says which: «Anthropic: sonnet · OpenAI: gpt-5.6-luna · Ollama: the dev’s · Cursor: the dev’s». A configuration saved with
@@ -1138,7 +1160,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
 - **The short path limits**: how many implementation files a quick fix without a story can change. Two fields: what
   opens without a person, the coordinator by delegation or a tab without permissions (1 to 6; empty means 5), and how far
   the regular signature goes (1 to 12; empty means 8): more needs the person's separate click. Raising the first leaves
-  more files without reviewers or the adversarial pass when the risk is normal; raising the second removes the separate
+  more files without reviewers or the deep review when the risk is normal; raising the second removes the separate
   click on larger fixes. Sensitive files, high risk and the notice to the person do not change, and the first cannot
   exceed the second. An empty field removes the key from the profile. **This section never applies by itself**, even if
   the organization has «The changes of a site maintainer» turned on: it opens the request and a person other than the one who
@@ -1187,9 +1209,13 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
 
 ### Merge rules
 
+- **Work modes**: the link to the page where they are seen and changed (`/como-trabaja/modos`, under "How it works").
+  There are no fields here: only whether it can be changed, or why not. It lives in `team-repos.json` → `work_modes`, in
+  the profile repo.
+
 - **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
   wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
-  a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
+  a notice that says which run to resume. It is never offered with a reviewer, the deep review or the plan review
   in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
   lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
   criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
@@ -1233,7 +1259,7 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   configuration of every machine as broken, not just this switch; the site does not let you propose it. It lives in
   `team-profile.json` → `switches`, in the profile repo.
 
-- **Adversarial pass**: when the pass that runs a story's code to hunt for defects runs. Automatic (the
+- **Adversarial pass** (the deep review): when the review that runs a story's code to hunt for defects runs. Automatic (the
   default): by risk, and always when the story touches one of the repo's brakes, security or data. Always: on every
   story. There is no option to turn it off: skipping it is signed by the owner on each story. A repo that asks for
   automatic in its `.tycon/advisors.yaml` (`deep_review: auto`) wins over «always». It lives in `team-repos.json` →

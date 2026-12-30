@@ -572,13 +572,13 @@ fi
 # Una máquina mudada (`relocate`) que vuelve al código de ANTES del lugar nuevo —el commit fijado, que sólo conoce el
 # nombre viejo— sigue andando: los dos nombres resuelven al árbol y no aparece un hook repetido. Ese código viejo agrega
 # su línea de CLAUDE.md (no conoce la del lugar); al volver al código nuevo, `install` deja una sola. La versión vieja se
-# pone en el árbol del laboratorio tal como la deja una vuelta atrás a ella (el programa y la biblioteca del enlace de
-# ese commit). Sin ese commit en el clon (un CI superficial): «no medido», no verde.
+# pone en el árbol del laboratorio tal como la deja una vuelta atrás a ella (el programa y la biblioteca de ese commit). Sin ese commit en el clon (un CI superficial): «no medido», no verde.
 T28_FIXED=ea450ae0
 if ! git -C "$RAIZ" cat-file -e "${T28_FIXED}^{commit}" 2>/dev/null; then
   echo "  ⏭ T28 NO MEDIDO — el commit fijado ${T28_FIXED} (anterior a la story 8.19) no está en este clon"
+elif ! harness_lab_create "$BASE/lab28" >/dev/null; then
+  mal "T28 no pude armar el laboratorio"   # sin él, lo de abajo escribiría y correría fuera del laboratorio
 else
-  harness_lab_create "$BASE/lab28" >/dev/null
   harness install --yes >/dev/null 2>&1 || mal "T28 install previo falló"
   T28_PN="$(node -p "require('$RAIZ/scripts/setup/harness/place.js').PLACE_NAME")"
   T28_LN="$(node -p "require('$RAIZ/scripts/setup/harness/place.js').LEGACY_PLACE_NAME")"
@@ -594,9 +594,10 @@ else
   harness relocate >/dev/null 2>&1; RC=$?
   T28_HOOKS="$(harness_lab_settings_commands | wc -l | tr -d ' ')"
   [ "$RC" = 0 ] && [ "$(t28_lines)" = 1 ] && grep -qxF "$T28_LINE" "$CLAUDE_MD_PATH" && ok "T28 la máquina mudada: relocate 0 y una línea, la del lugar" || mal "T28 relocate rc $RC: $(cat "$CLAUDE_MD_PATH")"
-  # el código viejo (el commit fijado), en el árbol
-  for f in $(git -C "$RAIZ" ls-tree --name-only "$T28_FIXED" scripts/setup/harness/) scripts/setup/harness.js scripts/lib/canonical-path.js; do
-    git -C "$RAIZ" show "$T28_FIXED:$f" > "$LAB_TREE/$f"
+  # el código viejo (el commit fijado), en el árbol: el programa con TODA su biblioteca. Con la de hoy, el viejo llama a
+  # funciones que ya no existen, y ninguna vuelta atrás deja esa mezcla
+  for f in $(git -C "$RAIZ" ls-tree -r --name-only "$T28_FIXED" scripts/setup/harness/ scripts/lib/) scripts/setup/harness.js; do
+    mkdir -p "$LAB_TREE/${f%/*}" && git -C "$RAIZ" show "$T28_FIXED:$f" > "$LAB_TREE/$f"
   done
   # el install de ese commit no conoce --yes (no mostraba un plan): se corre sin terminal
   harness install </dev/null >/dev/null 2>&1; RC=$?
@@ -605,8 +606,8 @@ else
     && ok "T28 con el código de antes de la story: arranca, los dos nombres resuelven al árbol, la misma cuenta de hooks y ninguno repetido" \
     || mal "T28 código viejo: install rc $RC, los dos=$(t28_both), repetidos=$(t28_repeated), hooks $(harness_lab_settings_commands | wc -l | tr -d ' ') (antes $T28_HOOKS)"
   echo "  · T28 el código viejo dejó $(t28_lines) línea(s) de arranque del arnés en CLAUDE.md"
-  # de vuelta al código nuevo
-  harness_lab_git "$LAB_TREE" checkout -q -- scripts/setup scripts/lib
+  # de vuelta al código nuevo, sin los archivos que sólo traía el viejo
+  harness_lab_git "$LAB_TREE" checkout -q -- scripts/setup scripts/lib; harness_lab_git "$LAB_TREE" clean -fdq -- scripts/setup scripts/lib
   harness install --yes >/dev/null 2>&1; RC=$?
   [ "$RC" = 0 ] && [ "$(t28_lines)" = 1 ] && grep -qxF "$T28_LINE" "$CLAUDE_MD_PATH" && [ "$(t28_both)" = true ] && [ "$(t28_repeated)" = 0 ] \
     && ok "T28 de vuelta al código nuevo: una sola línea (la del lugar), los dos nombres resuelven, ningún hook repetido" \

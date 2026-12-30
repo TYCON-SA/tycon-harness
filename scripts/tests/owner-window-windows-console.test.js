@@ -256,6 +256,7 @@ test('T10 ReconocerConsola_FormaDesconocida_Niega @story-10.35 @ac-10', (t) => {
     const v = ow.verificar({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '3'], pid: 400, arbol, casa, ahora: AHORA, plataforma: 'win32', gitBash: () => ({ path: W_BIN }) });
     assert.strictEqual(v.ok, false);
     assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
+    assert.match(v.motivo, /\((?:Claude Code \d|no pude leer qué versión).*sí vale un click en el cuadro de opciones/, 'en Windows también nombra la versión y la vía que sí vale');
     assert.match(hookErrors(casa), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
     assert.doesNotMatch(hookErrors(casa), /mark-tested|CLAUDE_NUEVO/, 'sin la línea de comando');
     // una consola Bash de Git sin las marcas de la herramienta no es una forma nueva: el motivo de siempre, sin anotar
@@ -443,4 +444,53 @@ test('T11c ReconocerConsola_VueltaConUnaLetraCambiada_NoPasa @ficha-T-2098', (t)
   const conFoto = lineaDelEjemplo(forma('mac-builtin'), casa, cmd).replace(' && \\builtin setopt', ` && ${VUELTA}\\builtin setopt`);
   assert.ok(conFoto.includes(VUELTA));
   assert.strictEqual(R.reconocerConsola(conFoto, { casa }), null);
+});
+
+// T12 ReconocerConsola_BashDesdeLa2_1_337
+// Las líneas enteras de bash medidas en Linux, en Linux con la marca de la nube y en Windows. Con la forma vieja de la
+// tabla, la ventana de permiso no firmaba en Linux ni el «aprobado» escrito en Windows.
+// 🔴 Falla con: una tabla sin alguno de los tramos nuevos, o que los acepte con otra cosa adentro, antes o después.
+test('T12 ReconocerConsola_BashDesdeLa2_1_337', () => {
+  const LINUX = '/home/dev';
+  const guardia = `${escRe(`${LINUX}/.claude`)}/rm-guard/`;
+  const cmd = "node marker.js adhoc set '{\"reason\":\"x\"}'";
+  const lee = (l, sistema, casa) => { const r = R.reconocerConsola(l, { casa, sistema, guardia }); return r && r.comando; };
+  const RM = '{ { \\builtin test -x <casa>/.claude/rm-guard/0123456789abcdef/rm && PATH="/bin:${PATH-}" <casa>/.claude/rm-guard/0123456789abcdef/rm -f >/dev/null && \\builtin test -x /bin/sh && \\builtin export PATH=<casa>/.claude/rm-guard/0123456789abcdef"${PATH:+:$PATH}" && \\builtin shopt -s checkhash; } 2>/dev/null || :; } && '.split('<casa>').join(LINUX);
+  const ld = lineaDelEjemplo(forma('linux-ld-library-path'), LINUX, cmd);
+  const comun = ld.replace("&& eval 'node", `&& ${RM}eval 'node`);
+  assert.notStrictEqual(comun, ld, 'la línea de Linux lleva además el bloque que protege rm');
+  const bun = lineaDelEjemplo(forma('linux-nube'), LINUX, cmd).split('|| true && ')[1].split('\\builtin shopt')[0];
+  const nube = comun.replace('|| true && \\builtin shopt', `|| true && ${bun}\\builtin shopt`);
+  assert.ok(nube.includes('BUN_OPTIONS'), 'la de la nube lleva el export de Bun');
+  for (const l of [comun, nube]) {
+    assert.strictEqual(lee(l, 'mac', LINUX), cmd);
+    assert.strictEqual(lee(l, 'mac', '/home/otra'), null, 'la foto de otra casa');
+    assert.strictEqual(lee(l.replace('__cc_lib_kept=;', '__cc_lib_kepT=;'), 'mac', LINUX), null, 'el bloque con una letra cambiada');
+    assert.strictEqual(lee(l.replace("&& eval 'node", "&& touch x && eval 'node"), 'mac', LINUX), null, 'un comando antes del eval');
+    assert.strictEqual(lee(`${l}; touch x`, 'mac', LINUX), null, 'algo después del final');
+    assert.strictEqual(lee(l.replace(' failglob', ' failglob dotglob'), 'mac', LINUX), null, 'otra opción de bash detrás de failglob');
+    assert.strictEqual(lee(l.replace(' failglob', ' failglob failglob'), 'mac', LINUX), null, 'failglob repetido');
+  }
+  assert.strictEqual(lee(nube.replace('BUN_OPTIONS="', 'BUN_OPTIONS="./x.js '), 'mac', LINUX), null, 'el export con otra cosa');
+
+  const nueva = lineaDelEjemplo(forma('windows-2.1.351'), CASA, cmd);
+  for (const id of ['windows-cierre', 'windows-failglob', 'windows-2.1.351']) assert.strictEqual(lee(lineaDelEjemplo(forma(id), CASA, cmd), 'windows', CASA), cmd, id);
+  // la primera forma de Windows con el cierre nuevo: todavía sin failglob ni _cc_keep
+  assert.strictEqual(lee(lineaDelEjemplo(forma('windows-cierre'), CASA, cmd).replace(' failglob', ''), 'windows', CASA), cmd);
+  for (const [que, l] of Object.entries({
+    'el final a otra carpeta': nueva.replace(/(pwd -P >\| )\S+-cwd/, '$1/c/otra/claude-6f73-cwd'),
+    'los dos finales distintos': nueva.replace(/(pwd -P >\| \S+claude-)[0-9a-f]+/, '$1aaaa'),
+    '_cc_keep a otra carpeta': nueva.replace(/_cc_keep=\S+/, '_cc_keep=/c/otra'),
+    '_cc_keep con otra cosa': nueva.replace(/_cc_keep=(\S+)/, '_cc_keep=$1;touch'),
+    'otra opción de bash detrás de failglob': nueva.replace(' failglob', ' failglob dotglob'),
+    'failglob repetido': nueva.replace(' failglob', ' failglob failglob'),
+    'un comando adentro de las llaves': nueva.replace('{ eval', '{ touch x; eval'),
+    'algo después del final': `${nueva}; touch x`,
+  })) {
+    assert.notStrictEqual(l, nueva, que);
+    assert.strictEqual(lee(l, 'windows', CASA), null, que);
+  }
+  // la cadena entera de Windows, con los tres niveles medidos
+  const { m, yo } = cadena([[W_BIN, nueva], [W_USR, nueva], [W_USR, nueva]]);
+  assert.strictEqual(ow.consolaDeWindows(m, yo, CASA).comando, cmd);
 });

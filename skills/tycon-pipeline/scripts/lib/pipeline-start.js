@@ -124,14 +124,15 @@ function computeSpecStaleness(fm, hoyMs) {
 }
 
 /**
- * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), detrás de su `LIVE`: apagado no hace nada
- * y devuelve null. Prendido, `{ linea, r }`: la línea para las acciones (el modo registrado, o el cuadro que hay que
- * mostrar) y la respuesta de `atEntry`, que decide si la corrida arranca (lib/run-mode.js `modoAlArrancar`).
+ * El modo de trabajo al arrancar (scripts/lib/work-mode-choice.js `atEntry`), desde la fecha del grupo del repo
+ * (modes-launch.js): apagado no hace nada y devuelve null. Prendido, `{ linea, r }`: la línea para las acciones (el modo
+ * registrado, o el cuadro que hay que mostrar) y la respuesta de `atEntry`, que decide si la corrida arranca
+ * (lib/run-mode.js `modoAlArrancar`).
  */
 function eleccionDelModo(o) {
   let WMC;
   try { WMC = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')); } catch (_) { return null; }
-  const r = WMC.atEntry({ live: WMC.LIVE, ...o });
+  const r = WMC.atEntry(o);
   if (!r) return null;
   if (r.ok) return { r, linea: `MODO: registrado «${r.registro.nombre}» (${path.basename(r.archivo)})${r.motivo_ficha ? ` — ${r.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}${r.aviso ? ` — ${r.aviso}` : ''}` };
   return { r, linea: `MODO: ${r.motivo}${r.cuadro && r.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: r.cuadro.questions })}` : ''}` };
@@ -712,8 +713,9 @@ function computeStart(args) {
   if (faltasNoMedidas.length) actions.push(`Falta antes de arrancar: no pude mirar ${faltasNoMedidas.join(' ni ')}; no es «está todo»`);
 
   // El modo de trabajo de esta corrida (y de su tanda), ANTES de escribir el marcador: con el cuadro del modo sin
-  // contestar, o con un modo sin historia, la corrida no arranca (lib/run-mode.js `modoAlArrancar`). La elección está
-  // apagada hasta la salida de los modos (el LIVE de work-mode-choice.js); sin registro, nada cambia.
+  // contestar, o con un modo sin historia que no eligió una persona, la corrida no arranca (lib/run-mode.js
+  // `modoAlArrancar`). El vigente es el de esta historia, no el de un arreglo de la misma rama. La elección está apagada
+  // hasta la salida de los modos (modes-launch.js); sin registro, nada cambia.
   let modo = null;
   let modoVigente = null;
   if (!pauses.length) {
@@ -721,7 +723,7 @@ function computeStart(args) {
     const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId });
     modo = elegida ? elegida.linea : null;
     const RMODE = require('./run-mode.js');
-    modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda });
+    modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda, historia: String(storyId), arranca: !propioDeEstaStory });
     const pausa = RMODE.modoAlArrancar({ eleccion: elegida ? elegida.r : null, vigente: modoVigente });
     if (pausa) pauses.push({ id: pausa.id, detail: pausa.detail, ...(pausa.cuadro ? { cuadro: pausa.cuadro } : {}) });
     // va ya, y no al final: si el arranque frena más abajo, la línea sale igual. Con el cuadro, lo dice la pausa
@@ -807,7 +809,10 @@ function computeStart(args) {
         const r = runGit(repo, ['rev-parse', 'HEAD'], { maxBuffer: 1024 * 1024 });
         // No frena el arranque (test-gate cae a HEAD y lo dice), pero no se calla.
         if (!r.ok) actions.push(`⚠️ BASE DE COBERTURA: no pude leer el commit de partida (${r.err.split('\n')[0]}); test-gate medirá contra HEAD`);
-        return r.ok && r.out ? r.out : null;
+        if (!r.ok || !r.out) return null;
+        // con modo, también lo que la rama ya traía sin revisar
+        return !modoVigente || propioDeEstaStory ? r.out
+          : require('./run-mode.js').runBase({ repo, storyPath, tanda: tanda && tanda.nombre, head: r.out, say: (t) => actions.push(t) });
       })(),
       stepsPending: esquema.stepsPending,
       // las vueltas de revisores son de esta ejecución: una ejecución anterior de la misma sesión no las hereda

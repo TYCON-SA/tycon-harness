@@ -20,9 +20,9 @@ const COMODIN = /[*?]/;
 // adversarial-verdict.js), que vale lo mismo que la vigente (T-2136)
 const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes(-anteriores\/[^/]+)?\/.+)$/i;
 const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
-// el registro del modo de trabajo de la rama (scripts/lib/work-mode-choice.js): lo escribe sólo el arnés, y el segundo
-// arreglo de la rama no tiene que nombrarlo
-const MODO_DE_LA_RAMA = /^\.tycon\/work-mode-choices\/[^/]+\.json$/;
+// el registro del modo de trabajo de la rama: lo escribe sólo el arnés, y el segundo arreglo de la rama no tiene que
+// nombrarlo. Es la misma regla con que lo mira el cierre de una historia
+const esModoDeLaRama = (rel) => require('./save-ok.js').MODO_DE_LA_RAMA.test(rel);
 
 // las barras dadas vuelta, sin normalizar: las rutas relativas de la lista y de las constancias se rechazan si traen `..` o
 // tramos que la forma nativa colapsaría (`a/../b`). Para comparar rutas, la regla común (`R`)
@@ -887,7 +887,7 @@ function textoDelRiesgo(riesgo, { cwd = process.cwd() } = {}) {
 }
 
 /** ¿`rel` (relativa a su repo) es evidencia del pipeline, un trozo de memoria o el registro del modo? Pasan sin nombrarlos. */
-function esPapeleo(rel) { return EVIDENCIA.test(rel) || MEMORIA.test(rel) || MODO_DE_LA_RAMA.test(rel); }
+function esPapeleo(rel) { return EVIDENCIA.test(rel) || MEMORIA.test(rel) || esModoDeLaRama(rel); }
 
 // el papeleo de lo que está en la lista: la constancia del cambio de un control (la escribe sólo el guion firmado; el
 // portón niega editarla a mano) y el renglón de suites.json de una prueba nueva

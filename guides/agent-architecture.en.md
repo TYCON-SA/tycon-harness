@@ -60,7 +60,7 @@ What authority its output has:
 | Severity | Semantics | Behavior |
 |---|---|---|
 | `CRITICAL` | Hard violation of security / correctness / invariants | **Blocks the merge**. Overriding requires a justifying comment in the PR + approval from another dev |
-| `WARNING` | An important rule that can have legitimate exceptions | Advisory. Reported in the consolidated report, a human decides |
+| `WARNING` | An important rule that can have legitimate exceptions | Does not block: it is noted in the story and the run goes on, without touching code. It is fixed right away only if it is about security, who can see which data, or production |
 | `INFO` | Useful information, telemetry, suggestions | Does not interrupt. Consumed on request or in retros |
 
 **The block is at the merge, not at the local commit.** Devs can commit freely. The CRITICAL applies when the PR tries
@@ -506,13 +506,13 @@ Every dev new to the team must:
 
 ---
 
-## The adversarial pass — observed evidence of which layer finds what (2026-08-27)
+## The deep review — observed evidence of which layer finds what (2026-08-27)
 
-Four runs in three repos where the reproduce-or-refute adversarial pass (the `tycon-pipeline`'s «Pase adversarial»
+Four runs in three repos where the reproduce-or-refute deep review (the `tycon-pipeline`'s «Revisión a fondo»
 step: hunters that EXECUTE the code + skeptics that refute) found behavior bugs that the full set of single-pass
 advisors, in one or more iterations, did not see:
 
-| Where | What the adversarial pass found | What the single-pass advisors found |
+| Where | What the deep review found | What the single-pass advisors found |
 |---|---|---|
 | a .NET backend | 4 correctness bugs | 0 CRITICAL |
 | one of the team's repos | a real bug | shape/traceability |
@@ -520,14 +520,14 @@ advisors, in one or more iterations, did not see:
 | the same backend, another run | a 3 h shift from `ToUniversalTime()` over `Kind=Unspecified`, reproduced against the real DB | 21 invocations in 3 iterations: only shape/traceability |
 
 **How to read this (and how NOT to).** It is observed evidence with a known selection bias — runs are recorded when the
-adversarial pass finds something; the ones that find nothing leave no equivalent trace. It does NOT say "the single-pass
-advisors are superfluous": they find the shape, traceability and spec debt the adversarial pass does not look for. Nor
+deep review finds something; the ones that find nothing leave no equivalent trace. It does NOT say "the single-pass
+advisors are superfluous": they find the shape, traceability and spec debt the deep review does not look for. Nor
 does it make it universally mandatory: when it runs is decided by the `deep-review-gate` gate (risk-class +
 `deep_review_always_paths`), which was already recalibrated with these same cases. What it DOES say: if a run is going to
-cut layers for cost, the adversarial pass is the last one worth cutting — the practical difference between both layers
+cut layers for cost, the deep review is the last one worth cutting — the practical difference between both layers
 is that one READS the diff and the other EXECUTES the code, and the four bugs of the table were only visible by
 executing.
 
-The adversarial pass is not declared the "primary layer" with a "100% vs 0% ratio": that formulation does not hold
+The deep review is not declared the "primary layer" with a "100% vs 0% ratio": that formulation does not hold
 because of the selection bias, and because that metric requires human judgment (classifying a "behavior bug") in a
 deterministic dashboard.

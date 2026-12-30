@@ -29,7 +29,7 @@ productos, y en cualquier máquina, sin lista de máquinas.
 - **Las listas se cambian sólo en el perfil del equipo**, con un pedido a ese repo. Una organización que quiere devolverle
   una firma a la persona la saca de `approvals.delegated_signing` o la pone en `approvals.owner_only`.
 - **A una persona le quedan**: el cambio de controles (`control-change`), lo irreversible y producción (todo el nivel 3,
-  con la emergencia), apagar un freno o saltear las pruebas o el pase (todo `approvals.owner_only`: `TYCON_NEW_NAMES`,
+  con la emergencia), apagar un freno o saltear las pruebas o la revisión a fondo (todo `approvals.owner_only`: `TYCON_NEW_NAMES`,
   `TYCON_TEST_GATE`, `DOD_BYPASS`, `adversarial-skip`, `no-deep-review` y los demás), y nombrar o retirar a la coordinadora.
   Ninguna de esas sale sola aunque un perfil la liste.
 - **Eximir un hallazgo crítico (`critical-waiver`) tampoco sale sola**, aunque el perfil la liste: un crítico lo decide
@@ -126,7 +126,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 --request <número>` (el número lo da el cartel del freno) o `--commit`, en la terminal de la persona
 (guides/safety-guard.md, «Saltear el freno»). `escape:TYCON_SAFETY_OFF`, `escape:TYCON_PROD_LINT` y
 `escape:TYCON_NO_DEEP_REVIEW` ya no están en las tablas: no apagaban nada (el freno anota la variable y la deja sin
-efecto) y nada las pedía. La salida de los dos frenos es la emergencia, y saltear el pase lo firma `adversarial-skip`.
+efecto) y nada las pedía. La salida de los dos frenos es la emergencia, y saltear la revisión a fondo lo firma `adversarial-skip`.
 Quedan en la lista de firmas retiradas: un perfil del equipo que las nombra en `approvals.owner_only` se sigue leyendo,
 sin ellas y con un aviso.
 
@@ -137,7 +137,7 @@ perdida una ejecución** (`lost-run` y su forma `lost-run:particion`) y **volver
 el perfil no las nombre en `approvals.delegated_signing`. Sin coordinadora, las firma la persona que trabaja, con su click. Volver al modo autónomo la coordinadora lo hace hasta 2 veces por historia, y también por sesión
 (aunque la sesión cambie de historia): la tercera espera a una persona, para que el tope de vueltas siga frenando.
 Una sesión nueva que abre la misma historia con otro número y otra ruta arranca su cuenta de cero, pero también su
-corrida, con los controles y el pase. Lo que deja de firmar el dueño no vuelve a él.
+corrida, con los controles y la revisión a fondo. Lo que deja de firmar el dueño no vuelve a él.
 
 **El camino corto de riesgo bajo** (`adhoc-lane`) también lo firma la coordinadora designada sin que el perfil lo nombre,
 sólo si es de riesgo bajo: pruebas, documentación o guiones del arnés, sin producción, sin cambio de datos, sin frenos ni
@@ -150,7 +150,7 @@ coordinadora lo abre por delegación aunque sea de riesgo alto: producción, qui
 instalador (decisión 98 del dueño). No sale aviso por los canales: queda el renglón `ADHOC_NOTICE_LOGGED` en
 `adhoc.log`, con la regla y el archivo, que cuenta el parte diario, y la coordinadora se lo nombra al dueño en el chat.
 Sin el renglón escrito, no se abre. Abierto así, la sesión escribe y guarda lo sensible que nombra su lista, con la misma
-medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y el pase que pide; la entrada a
+medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y la revisión a fondo que pide; la entrada a
 main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
 producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
 programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una
@@ -216,9 +216,9 @@ Mientras la fecha no pasó (cuenta el día entero), en esos repos:
 
 - la coordinadora designada firma por delegación cualquier firma, de cualquier nivel, también lo de `approvals.owner_only`.
   Siguen las otras llaves: la máquina en `approvals.delegated_machines`, la designación confirmada, y pedida para otra sesión;
-- el pase adversarial no corre (`guides/automatic-reviews.md`, «Matriz 2»).
-- un pase que se lanza igual (un Workflow, un agente adversarial o el del pipeline) no pide turno ni reserva: espera sólo
-  si la memoria libre está debajo del piso del pase;
+- la revisión a fondo no corre (`guides/automatic-reviews.md`, «Matriz 2»).
+- una que se lanza igual (un Workflow, un agente adversarial o la del pipeline) no pide turno ni reserva: espera sólo
+  si la memoria libre está debajo de su piso;
 - en la máquina no frenan el turno pesado para correr pruebas ni el paso «Preparar el pull request» antes de empujar, con
   su matriz de cierre y el banco que ella pide. Lo que queda es la CI del pedido y el click del dueño para mezclar. Cada
   freno que deja pasar lo dice en una línea y lo anota; `node scripts/lib/suspension.js report` arma el informe para
@@ -339,10 +339,8 @@ firmar, y en la columna tu situación:
 - **La emergencia** (`emergency`) es la única salida para pasar por encima del freno de seguridad: la persona la firma en
   su terminal con `harness.js sign emergency`, con su motivo (cómo, en el párrafo de arriba). La terminal muestra qué se
   firma y pregunta «¿Firmás? (s/n)»: firma con `s`, `si` o `sí`, y cualquier otra respuesta es «no». En Windows se abre una
-  ventana nueva y ahí se escriben tres palabras al azar. El agente no la puede correr. También se firma con un click: la
-  sesión pide el cuadro con `node owner-decisions.js request emergency -- emergency --reason "<por qué>" --request
-  <número>` (o `--commit`), y la pregunta empieza con «EMERGENCIA», qué suspende y por cuánto. Permite lo mismo que en
-  la terminal, y vale sólo el click de la persona, nunca la delegación.
+  ventana nueva y ahí se escriben tres palabras al azar. El agente no la puede correr. No tiene cuadro: no se
+  firma con un click, ni por delegación.
 - En los repos del arnés, el dueño ocupa el lugar del dev (ver «Quién aprueba»).
 - «En la ventana» vale para Claude Code. Codex no tiene ventana de permiso, y el click y el «aprobado» no valen ahí: en
   Codex todo se firma en la terminal (`guides/safety-guard.md`, y abajo, «En Codex»).
@@ -557,7 +555,8 @@ el cuadro, nunca un permiso. No depende del modelo: el agente no tiene que acord
 con una versión de Claude Code que mantiene el comando cambiado aunque otros ganchos miren el mismo, por la consola Bash, con el comando de la firma solo (sin `&&`, `;`, tuberías ni
 variables) y cuando es lo único que lo niega. Con cualquier otra cosa niega como siempre, con el mismo cuadro. El agente
 también puede pedirlo antes, con `show -- <el comando, sin node ni la ruta del guion>` (por ejemplo
-`show -- adhoc set '{…}'`).
+`show -- adhoc set '{…}'`). Si la máquina está tan cargada que el freno no termina de mirar, `show` lo dice, sale 2 y el
+agente repite el comando: nunca contesta que el cuadro no hace falta.
 
 **Si tu click no se pudo comprobar, el cuadro sale otra vez, no la terminal.** Una vez ofrecida, la terminal se sigue
 usando aunque el click ande, así que el freno no la ofrece en ese caso. El agente te muestra el mismo cuadro y te dice
@@ -616,7 +615,7 @@ forma de la terminal va después, como último recurso. Un escape que
 ningún guion comprueba va sólo por la terminal, también desde Bash de Git; el cambio de controles pedido con el guion de
 bash se niega con su comando de node, que sí firma desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
-firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
+firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el de la revisión a fondo y el de «pruebas
 primero») y cerrar una ejecución con un control en rojo son la excepción: la coordinadora muestra su cuadro, y con tu
 click la sesión que lo pidió repite el comando.
 
@@ -752,7 +751,7 @@ vuelve a pedir la firma del dueño.
 
 Antes de este catálogo, `approvals.delegated_signing` aceptaba once de estos nombres, y los sigue aceptando;
 `compare-waiver` se sumó con la comparación con main (historia 8.167). Cada uno vale por las firmas de su fila. `off` no es un grupo: quiere decir «ninguna». `adversarial-skip` es válido, pero no
-delega nada: saltear el pase lo firma sólo el dueño.
+delega nada: saltear la revisión a fondo lo firma sólo el dueño.
 
 `escape-phrases` no trae `escape:force-manual` ni `escape:trust-ran`: esas dos se piden con su propio guion, también
 para otra sesión, y se delegan sólo nombrándolas. `approvals.owner_only` no acepta grupos: cada firma que el dueño se
@@ -781,7 +780,7 @@ sin objeto: un perfil que ya delega `lost-run` no la delega sin pedirla por su i
 ## La llave del dev: aflojar un control del repo
 
 Un repo puede aflojar algunos controles con un renglón de su configuración: los frenos de editar código o escribir
-historias sin la herramienta (`pipeline.story_gate`, `pipeline.story_skill_gate`), el pase adversarial para todo el repo
+historias sin la herramienta (`pipeline.story_gate`, `pipeline.story_skill_gate`), la revisión a fondo para todo el repo
 (`deep_review: auto`), las excepciones de las pruebas de navegador y de los revisores (`business_endpoint_excludes`,
 `auto_waive`) y los avisos al guardar (`.tycon/atdd-gate` o `.tycon/story-evidence-gate` en `off`).
 
@@ -790,7 +789,7 @@ historias sin la herramienta (`pipeline.story_gate`, `pipeline.story_skill_gate`
 - **Por ahora, lo escrito por la consola no pide el click; el pedido lo muestra.**
 - **A mano no pide nada.** El dev lo escribe en su editor cuando quiere: es su potestad.
 - **El pedido lo dice siempre.** Cada renglón que afloja sale en el resumen del pedido, con quién lo decidió: «lo decidió
-  el dev con su click» (o «con su firma», con la vía, donde no hay click) o «escrito fuera del asistente». Si apaga algo que la organización pide siempre (el pase con
+  el dev con su click» (o «con su firma», con la vía, donde no hay click) o «escrito fuera del asistente». Si apaga algo que la organización pide siempre (la revisión a fondo con
   `deep_review.default: always`), también lo dice. No frena el pedido.
 - **Volver a prender no pide nada.** Sacar el renglón, o sacar algo que el repo sumaba, no pide firma; el pedido lo
   nombra igual.
@@ -911,7 +910,7 @@ el arnés no lo distingue de un ok del dueño. Por eso a la lista de delegadas s
 revisores no va: pasado el tope, la firma el dueño.
 
 Tocar un freno es sólo del dueño: aprobar un cambio de los controles, los escapes que apagan un freno (salvo los dos de
-abajo), eximir pruebas o un crítico, aceptar un criterio imposible de probar y saltear el pase adversarial.
+abajo), eximir pruebas o un crítico, aceptar un criterio imposible de probar y saltear la revisión a fondo.
 
 **Mergear salteando la CI (`merge-bypass`) nunca se delega.** La pide el freno de la sesión (regla GIT-C5) cuando un
 comando saltea la cola y la CI de main o afloja las políticas de la rama: `gh pr merge --admin`, un merge o un cambio de
@@ -1075,8 +1074,8 @@ plan queda atado a la lista de la parte, la que quedó al aprobar: editar códig
 mide el diff entero; si sale delicado, «Aprobar el plan» vuelve al dueño y el código queda en la rama. Si la revisión
 aprobó el plan antes de anotar la tanda, anotarla con el plan igual no lo reabre cuando la parte declara `files:`: el
 plan queda atado a esa lista, la que la historia declaraba al anotarla (después no se amplía); sin `files:` declarado,
-o con el plan cambiado, «Aprobar el plan» vuelve a pendiente. El pase
-adversarial, su modelo y la revisión de la historia siguen por la historia entera. Una historia cuyas partes no
+o con el plan cambiado, «Aprobar el plan» vuelve a pendiente. La revisión
+a fondo, su modelo y la revisión de la historia siguen por la historia entera. Una historia cuyas partes no
 declaran `files:` ni le atan ningún archivo a la tanda se sigue midiendo entera: la ganancia llega cuando las historias
 dicen de qué parte es cada archivo (`story-format.md` §1.1, «La parte que vale»).
 
@@ -1110,7 +1109,7 @@ agente sin preguntar; se deshacen, y lo que no se deshace ya tiene su firma de c
 coordinadora da por delegación con los controles de siempre (ejecución limpia, nada sensible, aviso entregado). Si el
 perfil no dice con certeza quién firma el commit, la ventana pregunta.
 
-Saltear «pruebas primero» en una ejecución (`atdd-skip`) lo firma el dueño, como saltear el pase adversarial: el agente
+Saltear «pruebas primero» en una ejecución (`atdd-skip`) lo firma el dueño, como saltear la revisión a fondo: el agente
 lo pide con `complete-step implement --no-atdd` o `set-flag atddBypass`, el pedido anota la muestra, y el dueño firma
 `marker.js sign-atdd-skip --story <S> --reason <R>` en la ventana o con un click en el cuadro. Vale para la ejecución entera y se
 pide sólo cuando el freno frena.
@@ -1127,7 +1126,7 @@ frenos) y quedan en `gates.log`. Antes de todo pull request que se crea o se mer
 compartida (`main`, `master`, `dev`, `release/*`, o una rama que no se sabe), el gancho le pregunta a la persona en la
 ventana de permiso de siempre, con la evidencia de la ejecución; con el sí, sale. En una ejecución, antes de preguntar
 frena si el paso «Preparar el pull request» no cerró o si el código cambió desde su foto. La tanda ágil es la excepción
-(T-1871): con la ejecución vieja de la historia sin «Preparar» y sin nada en rojo (ni pruebas sin turno, ni el pase sin
+(T-1871): con la ejecución vieja de la historia sin «Preparar» y sin nada en rojo (ni pruebas sin turno, ni la revisión a fondo sin
 cerrar, ni una decisión pendiente), y un camino corto firmado, lo que sale lo juzga el camino corto, sin cerrar la
 ejecución. Con un control en rojo frena como siempre, y cerrarla sigue siendo tu firma. Lo lee también escondido en `bash -c`, con `-C` o desde una variable. Los comandos de pedido son los que
 declaran los conectores de plataforma en `changeRequestCommands` de su `integration.json`, y además los de
@@ -1180,7 +1179,7 @@ una ejecución que la partición de su historia dejó sin objeto) sale sólo con
 herramienta que no dice el modo de la pestaña cuenta como una pestaña sin permisos.
 
 A la persona le llega el aviso por los canales de la sesión. Subir el tope de un arreglo rápido que ya existe sigue
-siendo una firma. Todo lo de nivel 2 y 3 también: eximir un crítico, saltear el pase, un criterio que no se prueba en
+siendo una firma. Todo lo de nivel 2 y 3 también: eximir un crítico, saltear la revisión a fondo, un criterio que no se prueba en
 vivo, cambiar un estado a mano, cerrar una ejecución perdida o como deuda, y cualquier cambio de control. Sin aprobación,
 eso se niega en la pestaña sin permisos, y la negativa dice cómo aprobarlo con un click o un «aprobado» (lo que no los
 acepta, en la terminal). Si la persona aprobó, la firma es suya y queda con esa vía, también en lo de rutina.

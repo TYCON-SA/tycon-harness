@@ -607,3 +607,37 @@ test('T4 SetBatch_DeLaRevision_PlanCambiadoOParteSinFiles_Reabre — @story-8.28
   assert.strictEqual(S.leer().planApproval, undefined);
   assert.ok(!S.gates().some((g) => g.name === 'plan-kept'));
 });
+
+// 🔴 Falla con: una regla de fábrica nueva sin su frase, o una frase que muestre la regla o el archivo.
+test('QueToca_CadaReglaEnPalabrasParaUnaPersona', () => {
+  const { QUE_TOCA, queToca } = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
+  assert.deepStrictEqual(Object.keys(QUE_TOCA).sort(), [...require('../../../../scripts/lib/work-rules.js').FACTORY_IDS].sort());
+  const frase = (id) => QUE_TOCA[id];
+  const repo = tmp('que-toca-');
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'Cola.cs'), 'lock (cola) { }\n');
+  const toca = (rule, reason, files = []) => queToca({ value: true, rule, reason }, { repo, files });
+  for (const [rule, reason, files, esperado] of [
+    ['porton-instalador-migracion', 'porton-instalador-migracion: database/0042.sql', ['database/0042.sql'], [frase('base-de-datos')]],
+    ['concurrencia', 'concurrencia: src/A.cs usa hilos, colas, candados o servicios de fondo (lock ()', ['src/A.cs'], [frase('concurrencia')]],
+    ['superficie-compartida', 'superficie-compartida: src/A.cs (src/**)', ['src/A.cs'], ['Una parte que el equipo pidió mirar siempre']],
+    ['no-pude-saber', 'no pude saber: falta ../otro', [], ['No se pudo comprobar si toca algo importante']],
+    ['una-regla-nueva', 'una-regla-nueva: src/A.cs', ['src/A.cs'], ['Una parte que conviene mirar antes de publicar']],
+    // el motivo trae sólo lo primero que encontró: la tabla se dice igual, también detrás de lo que declara la historia
+    ['rutas-sensibles', 'rutas-sensibles: src/auth/login.ts', ['src/auth/login.ts', 'database/0042.sql'], [frase('permisos'), frase('base-de-datos')]],
+    ['no-pude-saber', 'no pude saber: falta ../otro', ['database/0042.sql'], ['No se pudo comprobar si toca algo importante', frase('base-de-datos')]],
+    ['rutas-sensibles', 'rutas-sensibles: src/auth/login.ts', ['src/auth/login.ts', 'package.json', 'src/Cola.cs', 'README.md'],
+      [frase('permisos'), frase('dependencias'), frase('concurrencia')]],
+    // un solo archivo con dos motivos dice los dos
+    ['rutas-sensibles', 'rutas-sensibles: database/auth/0001_permisos.sql', ['database/auth/0001_permisos.sql'], [frase('permisos'), frase('base-de-datos')]],
+  ]) assert.deepStrictEqual(toca(rule, reason, files), esperado, `${rule}: ${files}`);
+  // lo que declara la historia tampoco queda callado detrás de un archivo
+  const story = path.join(repo, 'story-1.1-x.md');
+  fs.writeFileSync(story, '---\nstory: "1.1"\nsensible: plata\nfiles_to_modify:\n  - database/0042.sql\n---\n# x\n');
+  assert.deepStrictEqual(queToca({ value: true, rule: 'porton-instalador-migracion', reason: 'porton-instalador-migracion: database/0042.sql' }, { story, repo, files: ['database/0042.sql'] }),
+    [frase('base-de-datos'), frase('pagos')]);
+  // cientos de archivos: no puede trabar el guardado
+  const muchos = Array.from({ length: 600 }, (_, i) => `src/m${i % 20}/a${i}.ts`);
+  assert.deepStrictEqual(toca('rutas-sensibles', 'rutas-sensibles: src/auth/login.ts', ['src/auth/login.ts', ...muchos]), [frase('permisos')]);
+  for (const texto of Object.values(QUE_TOCA)) assert.doesNotMatch(texto, /[/_]|\.\w|regla/, texto);
+});

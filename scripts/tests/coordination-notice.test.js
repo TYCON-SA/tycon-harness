@@ -2779,7 +2779,7 @@ function openToy() {
   fs.mkdirSync(repos);
   const script = path.join(t.root, 'launcher.js');
   fs.writeFileSync(script, '');
-  t.openOpts = { ...t.opts, env: { TYCON_REPOS_ROOT: repos, CLAUDE_CODE_SESSION_ID: COORD }, cwd: t.root, launcher: { bin: process.execPath, prefix: [script] }, wmc: { ...WMC, LIVE: true } };
+  t.openOpts = { ...t.opts, env: { TYCON_REPOS_ROOT: repos, CLAUDE_CODE_SESSION_ID: COORD }, cwd: t.root, launcher: { bin: process.execPath, prefix: [script] }, wmc: { ...WMC, LIVE: true, openRefusal: () => null } };
   return t;
 }
 const tareaFile = (t, id) => path.join(stateDir(t.home), 'work-mode-choices', 'tareas', `${id}.json`);

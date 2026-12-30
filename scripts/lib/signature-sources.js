@@ -156,8 +156,18 @@ function revisionDelPlan(m, estado, destino) {
   }
 }
 
-function delPlan(palabras, m, { estado, destino } = {}) {
+function delPlan(palabras, m, { estado, destino, cwd = null } = {}) {
   const cita = valor(palabras, '--approved') || valor(palabras, '--mockup-approved');
+  // sin corrida, el plan de un cambio sin historia en un modo que lo trae: el mismo cuadro, con el plan del camino corto
+  if (!(m && m.storyId) && estado && destino) {
+    let sinHistoria;
+    try {
+      sinHistoria = require(path.join(path.dirname(PIPELINE), 'lib', 'storyless-plan.js')).partesDelCuadro({ estado, destino, cwd, cita });
+    } catch (e) {
+      return { error: `no pude leer el plan del cambio sin historia (${String((e && e.message) || e).split('\n')[0]}): no armo el cuadro` };
+    }
+    if (sinHistoria) return sinHistoria;
+  }
   const { ruta, texto, motivo, error } = planDe(m);
   // la carpeta que no se pudo calcular (no la que falta) no arma el cuadro: el plan puede estar, y el click del dueño se
   // perdía porque al repetir el comando el plan ya aparecía y la pregunta era otra (T-1769). El motivo va a quien pidió la
@@ -1532,7 +1542,7 @@ function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, dest
   if (firma === 'escape:global-git-config') return delCambioDeLaConfigGlobal(comando);
   if (firma === 'escape:TYCON_PRIVATE_PR_PUBLISH') return delPedidoPrivado(comando);
   if (!palabras) return null;
-  if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
+  if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino, cwd });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
   if (firma === 'manual-test') return deLaPruebaAMano(palabras, marcador);
   if (firma === 'critical-waiver') return delCritico(palabras, marcador);

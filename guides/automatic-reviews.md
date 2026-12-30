@@ -1,12 +1,18 @@
 # Las revisiones automáticas
 
-Antes de programar, un agente revisa el **plan** de la historia; después de programar, el **pase adversarial** ejecuta el
-código para buscarle defectos. Esta guía junta cuándo corre cada revisión, quién la lanza, con qué revisor, quién
+Antes de programar, un agente revisa el **plan** de la historia; después de programar, la **revisión a fondo** ejecuta
+el código para buscarle defectos. Esta guía junta cuándo corre cada revisión, quién la lanza, con qué revisor, quién
 aprueba, cuándo el dueño cuenta como ausente y cómo se configura. En inglés: [automatic-reviews.en.md](automatic-reviews.en.md).
 
 Todo se configura en el sitio de la organización, pestaña Configuración, «Cómo trabaja Claude» (secciones **Revisión del
-plan**, **Con qué corre la revisión**, **Pase adversarial** y **Vueltas de revisores**), y queda en `team-repos.json` del
+plan**, **Con qué corre la revisión**, **Revisión a fondo** y **Vueltas de revisores**), y queda en `team-repos.json` del
 repo del perfil. Un valor malo cae al de fábrica sólo en su clave, y se dice.
+
+**Primero manda el modo de trabajo** ([Los modos de trabajo](work-modes.md)): dice si el cambio lleva la revisión del plan
+y la revisión a fondo, y quién aprueba el plan; ahí tu organización puede pedir más: que lo apruebe siempre una persona
+(`plan_review.routine_approval: person`). Si el modo las trae, las matrices de abajo dicen cuándo corren. Si no las
+trae, no corren, salvo que el cambio toque algo delicado o no se pueda medir: ahí la revisión a fondo se suma igual y el
+plan lo aprueba una persona.
 
 ## Delicada o de rutina
 
@@ -51,22 +57,48 @@ Los resultados:
 | «sin veredicto» | Le llega al dueño con «no se pudo revisar: <motivo>». Si el plan o la historia cambiaron mientras corría, se reintenta una sola vez, con todos los cambios juntos. De la historia cuenta lo que define la construcción: su registro de después, «Ajustes después de la firma» y el `status` no la cambian; ante la duda, cuenta la historia entera |
 | Se eligió no revisar | Aprueba el dueño, y el cuadro dice «sin revisión» |
 
+### Dejar lo delicado a la revisión
+
+Hay equipos donde una persona mira cada cambio antes de publicarlo, en otro lugar que el arnés no ve. Para ellos el click
+del plan llega antes de que haya algo que mirar. Con `plan_review.delicate_approval: review` en `team-repos.json`, el plan
+de una historia delicada lo aprueba su revisión, si dio «aprobado», y el cierre no lo devuelve a una persona. Tampoco si
+el arnés no pudo saber si es delicada.
+
+- **Prendela sólo donde Claude no pueda llegar a una base que otros usan.** Vale para todo lo delicado, también las
+  tablas. Donde Claude trabaja en la nube, es para los proyectos sin una base conectada, o con una descartable de ese
+  pedido. Un proyecto con una base conectada, o la máquina de una persona, tiene que esperar a que correr una migración
+  contra una base compartida pida un click. El arnés no lo comprueba: lo cuida quien escribe esta configuración, que en
+  la nube es el programa que manda cada pedido.
+- **Prendela sólo si alguien mira el cambio antes de publicarlo.** El arnés tampoco lo comprueba: sin esa persona, un
+  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero y anota qué toca,
+  en palabras: el último renglón `delicate-to-look-at` de `gates.log`, campo `toca` (vacío, nada delicado). Si ese renglón
+  falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma por un cambio común.
+- **De fábrica está apagada** (`person`): lo aprueba el dueño, como dice la tabla de arriba.
+- **Dos cosas siguen frenando, y el mensaje dice cuál:** una historia o un plan que no se pueden leer, porque no hay qué
+  aprobar; y algo mal escrito en `plan_review`, porque ahí la clave no está prendida.
+- **No cambia lo demás.** Un plan rechazado sigue sin pasar, `plan_review.routine_approval: person` manda sobre ella, los
+  revisores y la revisión a fondo corren igual, y los frenos de producción y de borrado no se mueven.
+- **Vale sólo en un cambio sin modo de trabajo.** Es un puente: se retira cuando esto lo decida una casilla de cada modo.
+
 ### Con un modo de trabajo
 
-Con un modo de trabajo, quién aprueba el plan y qué lentes corren los dice el modo, no `plan_review.routine_approval` ni
-`plan_review.lenses`. Va a una persona, en este orden, si: el modo no tiene «Revisar el plan»; una regla pide que el plan
-lo apruebe una persona, o no se pudo medir; el modo tiene prendida «lo aprueba una persona»; o la máquina lo pide
+Con un modo de trabajo, quién aprueba el plan lo dice el modo, y la organización manda sobre él para pedir más: con
+`plan_review.routine_approval: person`, el plan lo aprueba siempre una persona, aunque el modo lo deje a la revisión. Al
+revés no: `review` no le saca el click a un modo que lo pide. El plan va a una persona, en este orden, si: una regla pide
+que lo apruebe una persona, o no se pudo medir; el modo no tiene «Revisar el plan»; el modo tiene prendida «lo aprueba
+una persona»; lo pide la organización, o no se pudo leer qué pide; o lo pide la máquina
 (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
 la base de datos o quién ve qué va siempre a una persona: ninguna casilla del modo ni una regla editada lo cambian. Las
-lentes son las casillas de «Revisar el plan» del modo. El tope de rechazos sigue el mismo orden que las vueltas de
-revisores: el repo, el modo, la organización y el de fábrica. Sin modo, todo como arriba, hasta el día de salida.
+lentes son las casillas de «Revisar el plan» del modo, no `plan_review.lenses`; ésas corren sólo si una regla le suma la
+revisión a un modo que no la trae. El tope de rechazos sigue el mismo orden que las vueltas de
+revisores: el repo, el modo, la organización y el de fábrica. Un cambio sin modo elegido sigue todo como arriba.
 
 ### Qué garantiza la revisión que lanza la propia sesión
 
 Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión aprueba un plan de rutina. Lo que garantiza:
 
 - **Corre como otro proceso y con sus lentes**: `marker.js plan-review` devuelve el comando del corredor
-  (`workflow-lite.js` con el guion del pase), con el revisor, el modelo y las lentes de la organización. No es la
+  (`workflow-lite.js` con el guion de la revisión a fondo), con el revisor, el modelo y las lentes de la organización. No es la
   sesión que escribió el plan la que lo juzga.
 - **El veredicto queda atado a la versión exacta del plan y de la historia**: la preparación guarda sus huellas; si el plan
   cambia mientras corre, queda «sin veredicto», y al aprobar se vuelven a calcular las dos. Un plan, una historia o una
@@ -105,7 +137,7 @@ volver a pedir el click para todos los planes (`plan_review.routine_approval: pe
 delegación: todas las sesiones corren con el mismo usuario del sistema, así que el arnés cierra el camino fácil (la
 carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de los registros.
 
-## Matriz 2: la revisión del código (el pase adversarial)
+## Matriz 2: la revisión del código (la revisión a fondo)
 
 | | Cambio chico (hasta `deep_review.small_max_files` archivos de código, de fábrica 6) | Cambio grande |
 |---|---|---|
@@ -115,11 +147,11 @@ carpeta protegida y el resultado sólo del corredor), no una falsificación coor
 La lanza la propia sesión; la coordinadora sólo da el turno. Un cambio chico pero denso, o uno de riesgo NORMAL por
 otro criterio que el tamaño, cuenta como grande. Lo de siempre sigue ganando: la constancia firmada de saltear, el
 `always` del repo o de la organización, las banderas que lo fuerzan y la superficie compartida. Una ejecución de sólo
-documentación no tiene pase.
+documentación no tiene revisión a fondo.
 
 **El modo suspendido** (`approvals.suspended_until` del perfil del equipo, `guides/owner-signatures.md`, «El modo
-suspendido»): hasta su fecha, en los repos que nombra, el pase no corre en ningún cambio, tampoco en lo delicado ni con el
-`always` del repo o de la organización. Sólo lo corre un pedido explícito de la ejecución (`--deep-review`). En los demás
+suspendido»): hasta su fecha, en los repos que nombra, la revisión a fondo no corre en ningún cambio, tampoco en lo delicado
+ni con el `always` del repo o de la organización. Sólo la corre un pedido explícito de la ejecución (`--deep-review`). En los demás
 repos la matriz sigue igual.
 
 ## Matriz 3: con qué corre la revisión (las dos)
@@ -183,6 +215,9 @@ demás queda abierto, y lo avisa; también si la base o el diff no se pueden lee
 como crítico y lo decide una persona al cerrar.
 
 ## Las opciones
+
+En un cambio con modo de trabajo, O4 en `person` manda sobre el modo; en `review`, decide el modo. O18 la dice el modo.
+O15 vale sólo si ni el repo ni el modo fijan las vueltas.
 
 | Opción | Qué hace | Clave | Valores | De fábrica | Cuándo cambiarla |
 |---|---|---|---|---|---|

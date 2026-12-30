@@ -33,6 +33,9 @@ const MAXIMOS = MR.modo('new-feature', 'prueba-maximos', 'Prueba máximos', {
   reviewers: { level: 'balanced', effort: 'max' }, 'adversarial-pass': { level: 'max', effort: 'max' }, 'validate-story': { level: 'balanced', effort: 'medium' },
 });
 
+/** Un entorno con los modos de trabajo apagados, sea cual sea el día (modes-launch.js): ahí se mide «sin modo, como hoy». */
+const conModosApagados = () => MR.entorno({ env: { NODE_OPTIONS: MR.cuentaDePrueba('', MR.llave({ dir: MR.tmp('sr-fechas-'), prendida: false }).NODE_OPTIONS).NODE_OPTIONS } });
+
 /** Todas las claves de un objeto, a cualquier profundidad. */
 function claves(o, out = new Set()) {
   if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { out.add(k); claves(v, out); }
@@ -61,7 +64,7 @@ async function opcionesDelFlujo(extra) {
 }
 
 test('T1 StepRunners_SinModo_ComoHoy @story-9.13 @ac-1', async () => {
-  const E = MR.entorno();
+  const E = conModosApagados();
   assert.equal(E.arrancar('s-t1').status, 0);
   assert.equal(E.leer('s-t1').workMode, undefined, 'sin registro no hay modo');
   const salidas = {
@@ -113,7 +116,9 @@ test('T1 StepRunners_SinModo_ComoHoy @story-9.13 @ac-1', async () => {
 const fila = (rows, paso) => rows.find((x) => x.paso === paso);
 
 test('T2 StepRunners_RunnersFor_TablaPorHerramienta @story-9.13 @ac-2', () => {
-  const nf = MR.fabrica('new-feature');
+  // de fábrica no delega ninguno: el plan y programar los hace la sesión
+  for (const m of WM.FACTORY_MODES) assert.ok(!SR.runnersFor(m, { tool: 'claude' }).some((x) => x.quien === 'ayudante'), m.id);
+  const nf = { ...MR.fabrica('new-feature'), delegate: true };
   const c = SR.runnersFor(nf, { tool: 'claude' });
   const ordenModo = WM.MODE_STEPS.map((s) => s.id);
   assert.deepEqual(c.map((x) => x.paso), ordenModo, 'Funcionalidad nueva: los once pasos en el orden de MODE_STEPS');
@@ -129,7 +134,7 @@ test('T2 StepRunners_RunnersFor_TablaPorHerramienta @story-9.13 @ac-2', () => {
     assert.equal(f.esfuerzo, nf.steps[p].effort, p);
     assert.equal(f.disponible, true, p);
   }
-  // Funcionalidad nueva delega: el plan y programar los hace un ayudante; probar en vivo, la sesión
+  // con la casilla prendida: el plan y programar los hace un ayudante; probar en vivo, la sesión
   for (const p of ['plan', 'implement']) assert.deepEqual(fila(c, p), { paso: p, nombre: WM.MODE_STEPS.find((s) => s.id === p).name, quien: 'ayudante', nivel: 'balanced', esfuerzo: 'medium', disponible: true });
   assert.deepEqual(fila(c, 'live-check'), { paso: 'live-check', nombre: 'Probar en vivo', quien: 'sesion', texto: 'lo fija el dev en su sesión' });
 
@@ -282,7 +287,7 @@ test('T9 Models_EsfuerzoMaximo_PideAlDev @story-9.13 @ac-9', () => {
   for (const r of a.j.all) assert.equal(a.j.reviewer_models[r].effort, 'high', r);
   const aviso = (a.j.models_warnings || []).find((w) => /esfuerzo máximo/.test(w));
   assert.ok(aviso, JSON.stringify(a.j.models_warnings));
-  assert.match(aviso, /Revisores automáticos/);
+  assert.match(aviso, /Revisores/);
   assert.match(aviso, /Revisión a fondo/);
   assert.match(aviso, /marker\.js set-effort max/);
   let g = gate(E, 's-t9');
@@ -381,7 +386,7 @@ test('T10 AdvisorRun_AnotaEsfuerzoYPaso @story-9.13 @ac-10', () => {
   assert.equal(raro.esfuerzo_desconocido, true);
   assert.ok(!/Aprobado/.test(JSON.stringify(raro)), JSON.stringify(raro));
   // sin modo: esfuerzo null, sin paso, sin archivo de lanzamientos
-  const S = MR.entorno();
+  const S = conModosApagados();
   assert.equal(S.arrancar('s-t10b').status, 0);
   spawnSync(process.execPath, [path.join(MR.SCRIPTS, 'on-advisor-run.js')], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: 's-t10b', cwd: S.dir, tool_input: { subagent_type: 'tycon-plugin-security-basics', prompt: 'revisá' } }), encoding: 'utf8', env: S.env('s-t10b'),
@@ -397,8 +402,7 @@ test('T13 StepRunners_PasoApagadoNoAparece @story-9.13 @ac-2 @ac-11', () => {
   const chico = SR.runnersFor(MR.fabrica('small-change'), { tool: 'claude' });
   assert.ok(!chico.some((x) => ['reviewers', 'adversarial-pass', 'validate-story', 'plan-review'].includes(x.paso)));
   const lines = SR.prBlock({ copia: MR.fabrica('small-change'), tool: 'claude', rows: [], hookLines: [] });
-  assert.ok(!lines.some((l) => /Revisores|Revisión a fondo/.test(l)), lines.join('\n'));
-  assert.ok(lines.some((l) => /Programar: lo fijó el dev en su sesión \(esfuerzo: no se sabe\)/.test(l)), lines.join('\n'));
+  assert.deepEqual(lines, [], 'sin ningún dato no sale el bloque');
 });
 
 test('T14 StepRunners_ListasSalenDeLaTabla_MismosValores @T-2235 @pasos-2: quién hace cada paso, qué lanza y cómo se sube salen de steps.json, con los valores de antes', () => {

@@ -50,6 +50,14 @@ test('Pasos_UnSoloNombreParaElDev — el paso, el modo, el cartel, el sitio y lo
   assert.deepEqual(shown, [], 'renglones que todavía muestran el nombre viejo');
 });
 
+test('Pasos_ElModoYLasPantallas_MismoNombre — cada paso se llama igual en los modos de trabajo y en las pantallas', () => {
+  // 🔴 rojo: el cuadro del modo dice «Programar» y el cartel, del mismo paso, dice «Implementar».
+  const { STEPS } = require(path.join(LIB, 'steps.js'));
+  const inModes = STEPS.filter((s) => s.mode);
+  assert.ok(inModes.length >= 10, `un modo tiene ${inModes.length} pasos: con tan pocos, esto no mide nada`);
+  assert.deepEqual(inModes.map((s) => [s.id, s.mode.name]), inModes.map((s) => [s.id, s.name]));
+});
+
 test('NombreViejo_EnLoGuardado_SeSigueReconociendo — un hallazgo firmado «pase adversarial» y la foto de otra versión', () => {
   // 🔴 rojo: al cambiar el nombre, el portón o la oficina dejan de entender lo que ya estaba guardado.
   const gate = require(path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'));

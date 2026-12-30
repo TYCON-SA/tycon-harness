@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { deepReviewConfig, fs, os, path, sessionIdFileKey, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
+const { deepReviewConfig, estadoPipeline, fs, os, path, sessionIdFileKey, sessionLogPath, stateDirOf } = require('./pipeline-shared.js');
 const { computeAdvisorSet, salidaGrande } = require('./pipeline-advisor-set.js');
 const { computeDeepReviewGate } = require('./pipeline-deep-review.js');
 const { conModelosDeLaCorrida } = require('./pipeline-models.js');
@@ -80,6 +80,8 @@ function cmdRevisoresDelCarril(cmd, args) {
   if (!repo) salir('el camino rápido todavía no anotó ningún archivo: no hay nada que revisar.');
   const files = [...new Set(repos.flatMap((r) => porRepo[r].map((rel) => path.join(r, rel))))];
   const escribir = (cambios) => io.writeAdhoc(dir, numero, { ...leerCarril(), ...cambios });
+  // lo que piden el modo de trabajo del carril y las reglas propias de la organización; sin modo, null y todo sale como siempre
+  const delModo = require('./mode-owed.js').debe(a, medida);
 
   // una vuelta de revisores por sesión a la vez: `check-count` cuenta lo lanzado por la sesión desde una hora, y dos
   // vueltas a la par de dos carriles se contarían mezcladas
@@ -108,6 +110,7 @@ function cmdRevisoresDelCarril(cmd, args) {
     // no corrió, se pide con deep-review-gate como siempre. Un salteo tampoco: su firma es de lo que vio (marker-adversarial.js)
     const conPase = !!pase && !carril.pase.salteado && (pase.vigente || !!pase.choques);
     const anotados = choques.map((c) => ({ repo: c.repo, f: c.f, renglones: c.renglones }));
+    if (delModo) conElNivelDelModo(set, vuelven, args, a);
     escribir({ revisoresEsperados: { expected: vuelven, desde: new Date().toISOString(), repo, ...base.constanciaDelCarril(carril), choque: { archivos: anotados, pase: conPase } } });
     const texto = base.choquesEnTexto(choques);
     salidaGrande(JSON.stringify({
@@ -125,6 +128,7 @@ function cmdRevisoresDelCarril(cmd, args) {
     set.repo = repo;
     set.adhoc = true;
     set.pruebas = pruebasDelCarril(leerCarril(), base, repos, medida);
+    if (delModo) conElNivelDelModo(set, set.all, args, a);
     // la huella de lo que van a ver los revisores: si cambia antes de contarlos, lo que miraron ya no es lo que se guarda
     // con su sello (adhoc-base.js `constanciaDelCarril`): traer main sin choque, un comentario o una prueba no la vencen.
     // Volver a pedir la lista para mirarla no reinicia la cuenta: con lo mismo pedido (la misma lista, el mismo repo, sin
@@ -194,13 +198,17 @@ function cmdRevisoresDelCarril(cmd, args) {
   // estricto (si en uno corre, corre). Sin historia, el tamaño (liviana: sólo documentación) se mide sobre esos
   // archivos, con el mismo clasificador; el portón lo mira donde siempre, después de la configuración y la superficie.
   const decisiones = [];
+  // la suspensión del perfil no apaga el pase que pide el modo
+  const pideElPase = !!delModo && delModo.pasos.includes('adversarial-pass');
+  const avisos = [];
   for (const r of repos) {
     const deEse = porRepo[r].map((rel) => path.join(r, rel));
     const tam = runSizeLib.classifyStory({
       files: porRepo[r], alwaysPaths: deepReviewAlwaysPaths(r), deepReviewCfg: deepReviewConfig(r), roots: [r],
     });
     const runSize = { size: tam.size, reason: `archivos del camino rápido: ${tam.reason}`, firmado: true };
-    const conModelos = conModelosDeLaCorrida({ ...args, repo: r, files: deEse, story: null, runSize });
+    const conModelos = conModelosDeLaCorrida({ ...args, repo: r, files: deEse, story: null, runSize }, { carril: a });
+    if (pideElPase) conModelos.suspension = { activa: false };
     // lo del carril se mide desde la base de su medida en ese repo (la misma que leen los frenos), aunque ya esté
     // commiteado. Sin base (lo anotado y el commit) no sirve, y se mide contra la bifurcación de coverage-base.
     let salida = null;
@@ -212,14 +220,33 @@ function cmdRevisoresDelCarril(cmd, args) {
     const res = computeDeepReviewGate({ ...conModelos, repo: r, files: deEse, filesDeclarado: true, delCarril: true, story: null, runSize, marcador });
     if (!res || res.run === null) salir(`${r}: ${(res && res.reason) || 'no pude decidir el pase'}`);
     decisiones.push({ repo: r, res });
+    avisos.push(...estadoPipeline.avisosDelPorton);
   }
   const { result, salteado } = veredictoDelCarril(decisiones);
   if (salteado) {
     const { huella, sello } = base.constanciaDelCarril(leerCarril());
     if (!base.huellaCompleta(huella)) salir('git no contestó al medir el carril: la huella quedó incompleta y no sirve de constancia. Reintentá.');
-    escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true, motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
+    escribir({ pase: { huella, ...(sello ? { sello } : {}), at: new Date().toISOString(), salteado: true,
+      // un salteo por la suspensión no cumple el pase que pide un modo (mode-owed.js)
+      ...(decisiones.some((d) => d.res.risk === 'suspendido') ? { suspendido: true } : {}), motivo: decisiones.map((d) => `${d.repo}: ${d.res.reason}`).join(' · ') } });
   }
+  if (delModo) sumarAvisos(result, avisos);
   return salidaGrande(`${JSON.stringify({ ...result, adhoc: true, files, por_repo: decisiones.map((d) => ({ repo: d.repo, run: d.res.run, decision: d.res.decision || null, reason: d.res.reason })) }, null, 2)}\n`, 0);
+}
+
+/**
+ * Suma a la salida de `advisors --adhoc` el nivel y el esfuerzo que el modo del carril da a cada revisor de `lista`. Sin
+ * poder leer la copia del modo no suma nada (el motivo ya salió por la salida de error) y se lanza como siempre.
+ */
+function conElNivelDelModo(set, lista, args, carril) {
+  const conModelos = conModelosDeLaCorrida(args, { carril });
+  if (!conModelos.modo) return;
+  sumarAvisos(set, require('./pipeline-advisor-context.js').aplicarModelosDeRevisores(set, lista, conModelos, set.all));
+}
+/** Los avisos de los modelos en la salida, sin repetir. No se anotan en ningún marcador: el carril no lleva esa cuenta. */
+function sumarAvisos(out, avisos) {
+  const textos = [...new Set((avisos || []).map((w) => w.message))];
+  if (textos.length) out.models_warnings = textos;
 }
 
 /**

@@ -180,11 +180,13 @@ function computeNext() {
   const fm = parseFrontmatterPipeline(story);
 
   // Las partes opcionales del Arranque: el aviso de trabajo, si la organización eligió una herramienta de horas
-  // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae.
+  // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae. Un modo de
+  // trabajo puede apagar cada una (`checkOn` da null sin modo: se piden).
   const timeTool = harnessTimeTool();
+  const modeAsks = (check) => require('./run-mode.js').checkOn(marker, check) !== false;
   const startParts = STEPS_TABLE.startPartsPending(marker, {
-    'time-tracking': timeTool === null || timeTool.chosen === true,
-    ado: !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
+    'time-tracking': (timeTool === null || timeTool.chosen === true) && modeAsks('time_tracking'),
+    ado: modeAsks('card_active') && !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
   });
   const warnings = STEPS_TABLE.startWarningLines(marker);
 
@@ -465,6 +467,8 @@ function cmdNext(cmd, args) {
       process.stderr.write(`next: no pude anotar TYCON_5B_EARLY=${process.env.TYCON_5B_EARLY} en la corrida (${detalle}) — vale sólo para este comando\n`);
     }
   }
+  // una corrida abierta sin modo, en un repo que ya los tiene: primero se elige
+  const sinModo = require('./run-mode.js').pideModo(readSessionMarker(), { sesion: resolveSessionId() });
   // el modo de trabajo de la corrida (lib/run-mode.js): el registro de la rama manda y el núcleo puede sumar revisores
   try {
     require('child_process').execFileSync(process.execPath, [path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), 'sync-mode'],
@@ -473,6 +477,10 @@ function cmdNext(cmd, args) {
     process.stderr.write(`next: no pude sincronizar el modo de trabajo de la corrida (${String((e && e.stderr) || (e && e.message) || '').trim().split('\n')[0]})\n`);
   }
   const result = computeNext();
+  if (sinModo && !result.error) {
+    result.pending_action = { kind: sinModo.id, message: sinModo.detail, ...(sinModo.cuadro ? { cuadro: sinModo.cuadro } : {}) };
+    result.note = `ANTES, el modo de trabajo: ${sinModo.detail}. ${result.note}`;
+  }
   // La revisión automática del plan que rechazó el plan de esta corrida (la más nueva, de cualquier sesión que la haya
   // lanzado): se muestra mientras el plan siga igual. Best-effort: leerla nunca rompe la consulta.
   try {
@@ -531,7 +539,7 @@ function cmdNext(cmd, args) {
   // anotado ni arrancar un paso completo. Las partes del arranque, el pase adversarial y la prueba en vivo también: su trabajo no puede
   // caer como «tiempo entre pasos». Best-effort: medir nunca puede romper la consulta.
   // el paso por su nombre de máquina (o el número de un marcador viejo): marker.js decide qué arranque anotar
-  if (!result.error && (STEPS_TABLE.byId(result.next_step) || /^(\d|0b|0c|5b|7c)$/.test(String(result.next_step || '')))) {
+  if (!result.error && !sinModo && (STEPS_TABLE.byId(result.next_step) || /^(\d|0b|0c|5b|7c)$/.test(String(result.next_step || '')))) {
     try {
       require('child_process').execFileSync(process.execPath, [path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), 'start-step', String(result.next_step)],
         { windowsHide: true, stdio: 'ignore', timeout: 10000 });

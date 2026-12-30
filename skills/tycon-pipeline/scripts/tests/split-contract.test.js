@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 
 /**
  * El contrato de marker.js partido por responsabilidad: cada subcomando da la misma salida, el mismo código y escribe los

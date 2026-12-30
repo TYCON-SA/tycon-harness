@@ -486,6 +486,13 @@ function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now(), env =
   } catch (_) { /* sin registro tampoco */ }
 }
 
+/** «Claude Code 2.1.358», o que no se sabe cuál. */
+function versionQueCorre(env = process.env) {
+  let v = null;
+  try { v = require('./claude-versions.js').runningVersion(env); } catch (_) { v = null; }
+  return v ? `Claude Code ${v}` : 'no pude leer qué versión de Claude Code';
+}
+
 const real = (ruta) => { try { return fs.realpathSync(ruta); } catch (_) { return null; } };
 
 /**
@@ -3092,7 +3099,8 @@ function decidir(opciones = {}) {
  * freno lo negaría con el cuadro en esta misma pestaña (`negativaSinVentana`, sin ser una sesión de fondo). Cualquier
  * otra respuesta, o una escritura que el freno habría hecho antes, es «corré el comando como siempre»: la respuesta es la
  * del freno, no una copia. El renglón de la lista y la marca del cuadro ya dado no se escriben: con la lista apagada o
- * sin coordinadora, el renglón no cambia la respuesta, y la marca cambia el texto de la negativa, no el cuadro.
+ * sin coordinadora, el renglón no cambia la respuesta, y la marca cambia el texto de la negativa, no el cuadro. Lo que no
+ * se pudo mirar lleva `falla`, y si el freno no terminó, también `retry`: se repite, porque no se sabe si daría el cuadro.
  */
 function cuadroSinEfectos(opciones = {}) {
   const { pedido, inyectado } = enDosObjetos(opciones);
@@ -3132,6 +3140,8 @@ function cuadroSinEfectos(opciones = {}) {
   }
   if (intentos.length) return no(`el freno escribiría antes del cuadro (${intentos[0]})`);
   if (error) return no(`no pude consultar al freno (${una(error.message, 200)})`, true);
+  // sin los procesos (la lectura vence con la máquina cargada) el freno niega antes de saber si daría el cuadro: se repite
+  if (r && r.motivo === 'procesos-ilegibles') return { ...no('tardó de más en leer los procesos de la máquina, o no los pudo leer', true), retry: true };
   if (!visto || visto.respuesta !== r || visto.deFondo || r.decision !== 'deny' || !r.cuadro || r.cuadro.error || !/mostrale AskUserQuestion/.test(String(r.texto || ''))) {
     return no('el freno no lo negaría con el cuadro en esta pestaña');
   }
@@ -3296,7 +3306,8 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   const s = firmaDe(firma);
   // `fuera`: el guion no corre dentro de la herramienta (una terminal, la CI): ahí la terminal es la vía y se dice. Dentro
   // de la herramienta no se le da a la sesión el comando de la terminal (T-453)
-  const no = (m, { fuera = false } = {}) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.${fuera ? ` O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` : ''}` });
+  // `forma`: la consola de esta versión no está en la tabla. Pedirla de nuevo por la misma vía da lo mismo; el click no la mira
+  const no = (m, { fuera = false, forma = false } = {}) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. ${forma ? 'Pedirla otra vez por la ventana, o con un «aprobado» escrito, da lo mismo hasta que se mida esa versión: sí vale un click en el cuadro de opciones.' : 'Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.'}${fuera ? ` O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` : ''}` });
   if (!s || s.kind !== 'guion') return no(`«${firma}» no es una firma de guion`);
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
@@ -3327,7 +3338,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     const c = consolaDeWindows(m, yo, casa);
     if (c.otraForma) {
       avisarConsolaDesconocida(casa, 'FAILED CLOSED', 'el click del dueño no valió', ahora);
-      return no(`${CONSOLA_CON_OTRA_FORMA} (quedó anotado para quien lo mantiene), así que este click no vale`);
+      return no(`${CONSOLA_CON_OTRA_FORMA} (${versionQueCorre()}; quedó anotado para quien lo mantiene)`, { forma: true });
     }
     if (c.motivo) return no(gitBash().path ? c.motivo : `${c.motivo}; ${SIN_GIT_BASH}`, { fuera: true });
     ({ comando, tool } = c);
@@ -3336,7 +3347,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     comando = consola ? desenvolver(consola.comando, casa) : null;
     if (comando === null && consola && consolaDesconocida(consola.comando, casa)) {
       avisarConsolaDesconocida(casa, 'FAILED CLOSED', 'el click del dueño no valió', ahora);
-      return no(`${CONSOLA_CON_OTRA_FORMA} (quedó anotado para quien lo mantiene), así que este click no vale`);
+      return no(`${CONSOLA_CON_OTRA_FORMA} (${versionQueCorre()}; quedó anotado para quien lo mantiene)`, { forma: true });
     }
     if (comando === null) return no('el guion no lo lanzó la consola de la herramienta', { fuera: true });
     tool = m.get(consola.ppid);
