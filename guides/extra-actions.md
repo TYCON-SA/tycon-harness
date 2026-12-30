@@ -61,8 +61,9 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 En cualquiera de los once pasos, de cualquier modo. También en los de control: Validar la historia, Revisar el plan,
 Correr las pruebas, Revisores, Revisión a fondo y Probar en vivo.
 
-En un paso que el modo tiene apagado, la acción queda puesta y no corre: corre el día que el paso se prende. Al arrancar
-se dice cuáles son, y quedan anotadas (`extra-action-ignored`).
+En un paso que el modo tiene apagado, la acción queda puesta y no corre: corre el día que el modo prende ese paso. Al
+arrancar se dice cuáles son, y quedan anotadas (`extra-action-ignored`). Tampoco corren si el paso vuelve sólo en ese
+trabajo, porque el cambio toca algo delicado.
 
 Cuándo corre cada una:
 
@@ -162,7 +163,7 @@ demás opciones ([work-modes.md](work-modes.md)):
 | Abrir el registro de horas | Arranque |
 | Pasar la tarjeta a activa | Arranque |
 | Avisar el cierre | Preparar el pull request |
-| Comentario con el estado en el pedido | Preparar el pull request |
+| Comentario con el estado en el pull request | Preparar el pull request |
 
 - El modo dice si corren. Con qué herramienta, plataforma o canal lo dice la organización, como siempre.
 - Lo que una máquina apaga sigue apagado ahí, aunque el modo lo prenda.

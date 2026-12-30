@@ -49,7 +49,7 @@ cierra igual. Por ahora corren sólo con historia, y vienen prendidas en «Funci
 - «Abrir el registro de horas» y «Pasar la tarjeta a activa», en «Arranque».
 - «Avisar el cierre»: el mensaje de que el trabajo terminó, por el canal de cada máquina. Prendida en «Funcionalidad
   nueva» y «Mejora».
-- «Comentario con el estado en el pedido»: el que se actualiza con cada paso. Prendida en «Funcionalidad nueva» y
+- «Comentario con el estado en el pull request»: el que se actualiza con cada paso. Prendida en «Funcionalidad nueva» y
   «Mejora».
 
 Ningún modo apaga esto:

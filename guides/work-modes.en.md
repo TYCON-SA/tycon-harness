@@ -52,8 +52,8 @@ For now they run only with a story, and they come on in «Funcionalidad nueva» 
   «Arranque».
 - «Avisar el cierre» (send a notice when it closes): the message that the work is done, through each machine's channel.
   It comes on in «Funcionalidad nueva» and «Mejora».
-- «Comentario con el estado en el pedido» (status comment on the pull request): the one updated on every step. It comes
-  on in «Funcionalidad nueva» and «Mejora».
+- «Comentario con el estado en el pull request» (status comment on the pull request): the one updated on every step. It
+  comes on in «Funcionalidad nueva» and «Mejora».
 
 No mode turns this off:
 

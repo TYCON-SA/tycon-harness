@@ -676,11 +676,14 @@ test('T18 WorkModes_LoQueElModoNoPuedeTener_EntraApagado @story-9.10 @ac-18', ()
   for (const s of ['validate-story', 'approve-plan', 'plan-review']) delete sinHistoria.steps[s];
   delete sinHistoria.steps['live-check'].checks.criteria_matrix;
   delete sinHistoria.steps['run-tests'].checks.mutation;
+  delete sinHistoria.steps.start.checks.time_tracking;
+  delete sinHistoria.steps['prepare-commit'].checks.close_notice;
   const c = WM.completeMode(sinHistoria, { key: 'propio' });
   assert.deepEqual(c.problems, []);
   assert.deepEqual(['validate-story', 'approve-plan', 'plan-review'].map((s) => c.mode.steps[s].on), [false, false, false], 'sin historia y sin plan');
   assert.equal(c.mode.steps['live-check'].checks.criteria_matrix, false, 'su paso está apagado');
   assert.equal(c.mode.steps['run-tests'].checks.mutation, false, 'necesita una historia');
+  assert.deepEqual([c.mode.steps.start.checks.time_tracking, c.mode.steps['prepare-commit'].checks.close_notice], [false, false], 'las integraciones, como en los de fábrica sin historia');
   const sinGuia = propio(); sinGuia.steps['live-check'].checks.tester_guide = false; delete sinGuia.steps['live-check'].checks.manual_check;
   assert.equal(WM.completeMode(sinGuia, { key: 'propio' }).mode.steps['live-check'].checks.manual_check, false, 'necesita la guía');
   // también con el nombre de uno de fábrica: «Mejora» sin plan no recibe «Aprobar el plan», que fábrica prende

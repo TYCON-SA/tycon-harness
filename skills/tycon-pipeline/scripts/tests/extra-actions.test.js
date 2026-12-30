@@ -796,11 +796,24 @@ test('T15 PasosDeControl_CorrenAntesYDespues @story-9.14 @ac-3 @ac-15', () => {
   const E = entorno();
   const sid = 's-t15';
   const claves = WM.CONTROL_STEPS.flatMap((p) => [`${p}.before`, `${p}.after`]);
-  // la última frena: «Probar en vivo» no queda hecho hasta que sale bien
-  const acciones = { ...Object.fromEntries(claves.map((k) => [k, [a('exit-zero')]])), 'live-check.after': [a('flag-file', true)] };
+  // las de los pasos que no cierra `complete-step` frenan: ninguno queda hecho hasta que la suya sale bien
+  const frenan = ['plan-review.after', 'adversarial-pass.before', 'adversarial-pass.after', 'live-check.after'];
+  const acciones = Object.fromEntries(claves.map((k) => [k, [frenan.includes(k) ? a('flag-file', true) : a('exit-zero')]]));
   elegir({ casa: E.casa, dir: E.dir, tree: perfil({ controles: conAcciones('new-feature', 'controles', 'Controles', acciones) }), nombre: 'Controles' });
   const correr = (args, extra) => E.correr('marker.js', args, sid, extra);
   const bien = (args, extra) => { const r = correr(args, extra); assert.equal(r.status, 0, `${args.slice(0, 2).join(' ')}: ${r.stderr}`); };
+  const bandera = path.join(E.casa, 'bandera');
+  /** Con su acción en falla el comando sale 5 y `hecho` sigue en falso; con la acción arreglada, `otra` (o el mismo) lo hace. */
+  const frenaYDespues = (args, hecho, { extra, otra = args } = {}) => {
+    const r = correr(args, extra);
+    assert.equal(r.status, 5, `${args[0]}: ${r.stderr}`);
+    assert.match(r.stderr, /accion-extra-freno: la acción extra flag file/);
+    assert.ok(!hecho(E.leer(sid)), `${args[0]}: no queda hecho`);
+    fs.writeFileSync(bandera, 'x');
+    bien(otra);
+    assert.ok(hecho(E.leer(sid)), `${args[0]}: ahora sí`);
+    fs.rmSync(bandera);
+  };
   const corrieron = (n, donde) => assert.deepEqual(E.log('gates.log').filter((x) => x.name === 'extra-action-ok').map((x) => `${x.paso}.${x.momento}`), claves.slice(0, n), donde);
   assert.equal(E.arrancar(sid).status, 0);
   corrieron(1, 'al cerrar el Arranque, las de antes de «Validar la historia»');
@@ -809,8 +822,10 @@ test('T15 PasosDeControl_CorrenAntesYDespues @story-9.14 @ac-3 @ac-15', () => {
   bien(['complete-step', 'plan']);
   corrieron(3, 'con el plan armado, las de antes de «Revisar el plan»');
   fs.writeFileSync(planDe(E, sid), '# Plan\n\n## Pasos\n\n1. Hacer algo.\n');
-  bien(['complete-step', 'approve-plan', '--approved', 'va'], conClick(E));
-  corrieron(4, 'al aprobar el plan, las de después de revisarlo');
+  assert.notEqual(correr(['complete-step', 'approve-plan']).status, 0, 'sin aprobación no cierra');
+  corrieron(3, 'y las de después de revisar el plan esperan');
+  frenaYDespues(['complete-step', 'approve-plan', '--approved', 'va'], (m) => m.stepsCompleted.includes('approve-plan'), { extra: conClick(E), otra: ['complete-step', 'approve-plan'] });
+  corrieron(4, 'al aprobar el plan, las de después de revisarlo, sin gastar otra firma');
   bien(['complete-step', 'implement']);
   corrieron(5, 'las de antes de «Correr las pruebas»');
   // los dos controles en verde, como los deja quien los corre
@@ -820,21 +835,15 @@ test('T15 PasosDeControl_CorrenAntesYDespues @story-9.14 @ac-3 @ac-15', () => {
   corrieron(7, 'las de después, y las de antes de «Revisores»');
   bien(['complete-step', 'reviewers']);
   corrieron(8, 'al cerrarlos, las de después');
-  bien(['freeze-adversarial']);
+  frenaYDespues(['freeze-adversarial'], (m) => m.adversarialFrozen);
   corrieron(9, 'antes de congelar lo que mira la «Revisión a fondo»');
-  bien(['mark-adversarial-result', '0', '--result', resultadoDelPase(E.leer(sid).runDir)]);
-  assert.equal(E.leer(sid).deepReviewDone, true, JSON.stringify(E.leer(sid).adversarialPasses));
+  frenaYDespues(['mark-adversarial-result', '0', '--result', resultadoDelPase(E.leer(sid).runDir)], (m) => m.deepReviewDone);
   corrieron(10, 'con su resultado, las de después');
   fs.writeFileSync(path.join(E.leer(sid).runDir, 'findings.json'), '[]\n');
   bien(['complete-step', 'findings']);
   corrieron(11, 'las de antes de «Probar en vivo»');
-  const paso = ['mark-dod-runtime-checked', JSON.stringify({ verdict: 'PASS' })];
-  assert.equal(correr(paso).status, 5, 'la de después frena');
-  assert.notEqual(E.leer(sid).dodRuntimeChecked, true, 'y no queda hecho');
-  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
-  bien(paso);
+  frenaYDespues(['mark-dod-runtime-checked', JSON.stringify({ verdict: 'PASS' })], (m) => m.dodRuntimeChecked);
   corrieron(12, 'una vez cada una, en orden');
-  assert.equal(E.leer(sid).dodRuntimeChecked, true);
   // una copia sin `actions` (anterior a las acciones): listas vacías, sin falla
   const vieja = fabrica('improvement');
   for (const s of Object.values(vieja.steps)) delete s.actions;
@@ -1306,13 +1315,16 @@ test('T33 MoveStart_Ilegible_GuardaCopia @story-9.14 @ac-33', () => {
 
 test('T34 CopiaConAccionEnPasoApagado_NoCorre @story-9.14 @ac-34', () => {
   // la acción de un paso apagado no entra en el resumen y no corre; al arrancar se dice, y queda anotada
-  const copia = conAcciones('improvement', 'apagado', 'Apagado', { 'approve-plan.after': [a('exit-zero', true)], 'plan.after': [a('exit-zero')] }, { 'approve-plan': { on: false } });
+  // «Revisar el plan» se hace adentro de «Aprobar el plan»: con ése apagado, las suyas tampoco corren
+  const copia = conAcciones('improvement', 'apagado', 'Apagado', { 'plan-review.before': [a('exit-one')], 'approve-plan.after': [a('exit-zero', true)], 'plan.after': [a('exit-zero')] },
+    { 'approve-plan': { on: false }, 'plan-review': { on: true } });
   assert.deepEqual(Object.keys(EA().momentsOf(copia)), ['plan.after']);
   const renglones = [];
   const { avisos } = EA().startBefore({ vigente: { copia, modo: 'apagado', nombre: 'Apagado' }, repo: '/r', clave: '9.9', rama: 'wt/a', log: (l) => renglones.push(l) });
+  const motivo = 'ese paso no se hace en este modo: queda puesta y no corre';
   assert.deepEqual(renglones.map((l) => [l.name, l.paso, l.momento, l.accion, l.motivo]),
-    [['extra-action-ignored', 'approve-plan', 'after', 'acciones-de-prueba/exit-zero', 'el paso está apagado en este modo: corre cuando se prenda']]);
-  assert.deepEqual(avisos, ['ℹ️  acción extra acciones-de-prueba/exit-zero (después de Aprobar el plan): el paso está apagado en este modo: corre cuando se prenda']);
+    [['extra-action-ignored', 'plan-review', 'before', 'acciones-de-prueba/exit-one', motivo], ['extra-action-ignored', 'approve-plan', 'after', 'acciones-de-prueba/exit-zero', motivo]]);
+  assert.deepEqual(avisos, [`ℹ️  acción extra acciones-de-prueba/exit-one (antes de Revisar el plan): ${motivo}`, `ℹ️  acción extra acciones-de-prueba/exit-zero (después de Aprobar el plan): ${motivo}`]);
 });
 
 test('T35 Tope_CortaUnaQueIgnoraSIGTERM @story-9.14 @ac-35', () => {

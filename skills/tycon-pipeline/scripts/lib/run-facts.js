@@ -132,7 +132,7 @@ const MODE_CHECKS = Object.freeze([
   { id: 'time_tracking', name: 'abrir el registro de horas', step: 'start', integration: true, cuida: true },
   { id: 'card_active', name: 'pasar la tarjeta a activa', step: 'start', integration: true, cuida: true },
   { id: 'close_notice', name: 'avisar el cierre', step: 'prepare-commit', integration: true, cuida: true },
-  { id: 'status_comment', name: 'comentario con el estado en el pedido', step: 'prepare-commit', integration: true, cuida: true },
+  { id: 'status_comment', name: 'comentario con el estado en el pull request', step: 'prepare-commit', integration: true, cuida: true },
 ].map(Object.freeze));
 
 const checkDef = (id) => MODE_CHECKS.find((c) => c.id === id);

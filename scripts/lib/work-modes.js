@@ -77,10 +77,7 @@ const modeStep = (id, m, runs) => Object.freeze({ id, name: m.name, runs, ...(m.
 const MODE_STEPS = Object.freeze(STEPS.flatMap((s) => [...(s.modePart ? [modeStep(s.modePart.id, s.modePart, [])] : []),
   ...(s.mode ? [modeStep(s.id, s.mode, [s.id, ...(s.mode.alsoRuns || [])])] : [])]));
 const STEP_IDS = Object.freeze(MODE_STEPS.map((s) => s.id));
-/**
- * Los pasos de control (`control` en los datos): los que revisan o prueban lo hecho. No llevan acciones extra antes ni
- * después: una acción ahí podría tocar lo que el control mide.
- */
+/** Los pasos de control (`control` en los datos): los que revisan o prueban lo hecho. */
 const CONTROL_STEPS = Object.freeze(STEPS.flatMap((s) => [s.modePart, s]).filter((s) => s && s.control).map((s) => s.id));
 /** Las acciones extra de un paso: los dos momentos, el tope por momento, las claves de un renglón y la forma del nombre. */
 const ACTION_MOMENTS = Object.freeze(['before', 'after']);
@@ -203,7 +200,8 @@ function completeMode(mode, { key } = {}) {
       if (isObject(step.checks)) {
         ignore(step.checks, MODE_CHECKS.map((c) => c.id), `${at}.checks.`);
         for (const c of MODE_CHECKS.filter((x) => x.step === s.id)) {
-          const canCheck = step.on === true && !noStory(c) && (!c.needsCheck || step.checks[c.needsCheck] === true);
+          // una integración entra apagada en un modo sin historia, como en los de fábrica
+          const canCheck = step.on === true && !noStory(c) && !(c.integration && out.story === 'none') && (!c.needsCheck || step.checks[c.needsCheck] === true);
           fill(step.checks, c.id, `${at}.checks.${c.id}`, canCheck && (factory ? factoryCheck(factory, c, isObject(out.steps['plan-review']) && out.steps['plan-review'].on === true) : c.cuida), list);
         }
       }

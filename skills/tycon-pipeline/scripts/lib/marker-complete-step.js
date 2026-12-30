@@ -460,7 +460,7 @@ function cierreAccionesDeAntes(c) {
       process.exit(5);
     }
   }
-  if (nuevo && !enElClick(c)) for (const id of ids) accionesAntesDeCerrar(marker, id, n);
+  if (nuevo && !enElClick(c)) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'before', 'pendientes', n);
 }
 
 /** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
@@ -575,7 +575,7 @@ function guardarLoFirmado(c) {
   const ac = (nuevo && marker.workMode && marker.workMode.acciones) || {};
   const EA = require('./extra-actions.js');
   const sigue = EA.nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
-  if (![...EA.momentsBeforeClosing('approve-plan').map((x) => x.join('.')), 'approve-plan.after', `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
+  if (![...EA.withPart('approve-plan').flatMap((p) => [`${p}.before`, `${p}.after`]), `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
   marker.planApproval.stepOpen = estaCorrida(marker);
   marker.lastTouch = nowIso();
   writeMarker(marker);
@@ -915,7 +915,7 @@ function cierreAprobarElPlan(c) {
     }
     if (conPersona(firmaPlan.via)) return guardarLoFirmado(c);
     // sin persona no hay click que cuidar: las de antes, que `enElClick` dejó para después, corren acá
-    if (c.nuevo && enElClick(c)) accionesAntesDeCerrar(marker, 'approve-plan', n);
+    if (c.nuevo && enElClick(c)) for (const id of require('./extra-actions.js').withPart('approve-plan')) accionesExtra(marker, id, 'before', 'pendientes', n);
   }
   return undefined;
 }
@@ -1937,7 +1937,7 @@ function cierreAccionesDeDespues(c) {
   const { marker, ids, nuevo, n } = c;
   // ── Las acciones extra de después de este paso, con sus propios controles ya pasados: corren antes de anotarlo hecho.
   // Al volver a cerrarlo corren sólo las que no salieron bien (lib/extra-actions.js)
-  if (nuevo) for (const id of ids) accionesExtra(marker, id, 'after', 'no-ok', n);
+  if (nuevo) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'after', 'no-ok', n);
 }
 
 /** El paso hecho: el marcador, las horas del paso, las acciones del que sigue y su renglón. */
@@ -1995,11 +1995,6 @@ function cmdCompleteStep(nRaw, flags) {
   for (const cierre of CIERRES_DEL_PASO) if (cierre(c) === PASO_SIN_CERRAR) return;
 }
 
-/** Las que el cierre de `paso` corre primero (extra-actions.js `momentsBeforeClosing`), si no corrieron o si frenan y fallaron. */
-function accionesAntesDeCerrar(marker, paso, n) {
-  for (const [id, momento] of require('./extra-actions.js').momentsBeforeClosing(paso)) accionesExtra(marker, id, momento, 'pendientes', n);
-}
-
 /**
  * Las acciones extra de un paso y un momento de la corrida (lib/extra-actions.js). Las fallas sin freno se avisan; una
  * «frena si falla» en falla sale con 5 y el paso sigue abierto (salvo `frena: false`, que sólo avisa). Sin modo, nada.
@@ -2031,7 +2026,7 @@ function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) 
   if (r.frenada && frena) {
     appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso, momento, accion: r.frenada.ref });
     console.error(`accion-extra-freno: ${EA.textoDelFreno(r.frenada, paso, momento)}`);
-    console.error('  Arreglá la acción y volvé a cerrar el paso (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
+    console.error('  Arreglá la acción y repetí este comando (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
     if (marker.planApproval && marker.planApproval.stepOpen === estaCorrida(marker)) console.error('  La aprobación del plan quedó guardada: cerrá el paso sin `--approved`; se vuelve a pedir sólo si cambia el plan o la maqueta.');
     process.exit(5);
   }

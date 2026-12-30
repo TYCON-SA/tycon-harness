@@ -2859,7 +2859,7 @@ const TEXTOS = {
   'editorModos.casilla.time_tracking': { es: 'Abrir el registro de horas', en: 'Start time tracking' },
   'editorModos.casilla.card_active': { es: 'Pasar la tarjeta a activa', en: 'Move the card to active' },
   'editorModos.casilla.close_notice': { es: 'Avisar el cierre', en: 'Send a notice when it closes' },
-  'editorModos.casilla.status_comment': { es: 'Comentario con el estado en el pedido', en: 'Status comment on the pull request' },
+  'editorModos.casilla.status_comment': { es: 'Comentario con el estado en el pull request', en: 'Status comment on the pull request' },
   'editorModos.casilla.ac_sin_cubrir': { es: 'Un criterio de la historia que el plan no cubre', en: 'A story criterion the plan does not cover' },
   'editorModos.casilla.suposicion_falsa': { es: 'Algo que el plan da por cierto y no lo es', en: 'Something the plan takes for granted that is not true' },
   'editorModos.casilla.riesgo_sin_defensa': { es: 'Un riesgo sin defensa', en: 'A risk with no safeguard' },

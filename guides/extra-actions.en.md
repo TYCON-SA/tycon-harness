@@ -61,8 +61,9 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 Any of the eleven steps, in any mode. That includes the control steps: Validate the story, Review the plan, Run the
 tests, Reviewers, Deep review and Live check.
 
-On a step the mode has turned off, the action stays in place and does not run: it runs once the step is turned on. The
-start of the run says which ones they are, and they are logged (`extra-action-ignored`).
+On a step the mode has turned off, the action stays in place and does not run: it runs once the mode turns that step on.
+The start of the run says which ones they are, and they are logged (`extra-action-ignored`). They do not run either when
+the step comes back only for that work, because the change touches something sensitive.
 
 When each one runs:
 
@@ -162,7 +163,7 @@ options ([work-modes.en.md](work-modes.en.md)):
 | «Abrir el registro de horas» (start time tracking) | Start |
 | «Pasar la tarjeta a activa» (move the card to active) | Start |
 | «Avisar el cierre» (send a notice when it closes) | Prepare the pull request |
-| «Comentario con el estado en el pedido» (status comment on the pull request) | Prepare the pull request |
+| «Comentario con el estado en el pull request» (status comment on the pull request) | Prepare the pull request |
 
 - The mode says whether they run. Which tool, platform or channel they use is set by the organization, as always.
 - What a machine turns off stays off on that machine, even if the mode turns it on.

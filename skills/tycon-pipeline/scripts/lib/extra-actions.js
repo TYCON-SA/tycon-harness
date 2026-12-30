@@ -62,7 +62,7 @@ const okVigente = (p, carpeta) => !!p && p.resultado === 'ok' && !!carpeta && p.
 function stepName(paso) { return RM.stepName(paso); }
 /** «antes de Programar», «después de Armar el plan». */
 const cuando = (paso, momento) => `${MOMENTO_TEXTO[momento] || momento} ${stepName(paso)}`;
-const APAGADO = 'el paso está apagado en este modo: corre cuando se prenda';
+const APAGADO = 'ese paso no se hace en este modo: queda puesta y no corre';
 const SIN_CARPETA = 'esta corrida no tiene carpeta de la ejecución: corré `pipeline.js start`, que se la pone';
 
 /** El paso que sigue en la corrida: el primero pendiente, sin contar el Arranque ni los de bandera; null si no queda ninguno. */
@@ -71,15 +71,13 @@ function nextStep(marker) {
   return ((marker && marker.stepsPending) || []).map(String).find((id) => id !== 'start' && !(byId(id) && byId(id).flag)) || null;
 }
 
-/** La parte que un modo prende adentro de un paso («Revisar el plan», en «Aprobar el plan»), en una lista. */
-const parteDe = (paso) => [(require('./steps.js').byId(paso) || {}).modePart].filter(Boolean).map((p) => p.id);
-/** Los momentos que el cierre de un paso corre primero: los de su parte y el de antes de él. */
-const momentsBeforeClosing = (paso) => [...parteDe(paso).flatMap((id) => MOMENTS.map((m) => [id, m])), [paso, 'before']];
+/** Un paso, y antes la parte que un modo prende adentro de él («Revisar el plan», en «Aprobar el plan»): se cierran juntos. */
+const withPart = (paso) => [(require('./steps.js').byId(paso) || {}).modePart, { id: paso }].filter(Boolean).map((p) => p.id);
 /** Los pasos que empiezan con el cierre recién anotado: el que sigue, con su parte, y «Probar en vivo», que ningún comando empieza. */
 function startingSteps(marker) {
   const sigue = nextStep(marker);
   const enVivo = sigue === 'prepare-commit' && marker.dodRuntimeChecked !== true;
-  return [...(enVivo ? ['live-check'] : []), ...(sigue ? [...parteDe(sigue), sigue] : [])];
+  return [...(enVivo ? ['live-check'] : []), ...(sigue ? withPart(sigue) : [])];
 }
 
 // --- la acción, en su paquete ------------------------------------------------------------------------------------------
@@ -153,14 +151,15 @@ function available(repo) {
 /**
  * Las acciones de la copia de un modo, por paso y momento: `{ '<paso>.<momento>': [{ action, stop_on_fail }] }`, sólo
  * los momentos con alguna. Una copia sin `actions` en un paso (escrita antes de las acciones) vale como listas vacías. Las
- * de un paso apagado no cuentan; `apagados: true` da sólo ésas.
+ * de un paso apagado, o de una parte cuyo paso está apagado, no cuentan; `apagados: true` da sólo ésas.
  */
 function momentsOf(copia, { apagados = false } = {}) {
   const out = {};
   const pasos = copia && copia.steps && typeof copia.steps === 'object' ? copia.steps : {};
+  const apagado = (paso) => Boolean(pasos[paso]) && pasos[paso].on === false;
   for (const [paso, st] of Object.entries(pasos)) {
     const acciones = st && st.actions && typeof st.actions === 'object' ? st.actions : null;
-    if (!acciones || (st.on === false) !== apagados) continue;
+    if (!acciones || Object.keys(pasos).some((p) => apagado(p) && withPart(p).includes(paso)) !== apagados) continue;
     for (const momento of MOMENTS) {
       const lista = Array.isArray(acciones[momento]) ? acciones[momento] : [];
       const filas = lista.filter((r) => r && typeof r.action === 'string').map((r) => ({ action: r.action, stop_on_fail: r.stop_on_fail === true }));
@@ -691,7 +690,7 @@ function main(argv) {
 }
 
 module.exports = {
-  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, momentsBeforeClosing, startingSteps, retry,
+  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, withPart, startingSteps, retry,
   beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
   ramaDe, programaDe,
 };
