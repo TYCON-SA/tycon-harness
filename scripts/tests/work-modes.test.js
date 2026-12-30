@@ -79,14 +79,14 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   assert.deepEqual(onSteps(sc), CORE);
   assert.deepEqual(rounds(sc), [3]);
   assert.deepEqual(tuning(sc), flat());
-  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary']);
+  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary', 'time_tracking'], 'sin historia, de las integraciones sólo las horas');
 
   const ur = factory('urgent');
   assert.deepEqual([ur.story, ur.delegate, ur.priority, ur.default], ['none', false, true, false]);
   assert.deepEqual(onSteps(ur), CORE);
   assert.deepEqual(rounds(ur), [1]);
   assert.deepEqual(tuning(ur), flat());
-  assert.deepEqual(onChecks(ur), ['ci_fix']);
+  assert.deepEqual(onChecks(ur), ['ci_fix', 'time_tracking']);
 });
 
 test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
@@ -683,7 +683,15 @@ test('T18 WorkModes_LoQueElModoNoPuedeTener_EntraApagado @story-9.10 @ac-18', ()
   assert.deepEqual(['validate-story', 'approve-plan', 'plan-review'].map((s) => c.mode.steps[s].on), [false, false, false], 'sin historia y sin plan');
   assert.equal(c.mode.steps['live-check'].checks.criteria_matrix, false, 'su paso está apagado');
   assert.equal(c.mode.steps['run-tests'].checks.mutation, false, 'necesita una historia');
-  assert.deepEqual([c.mode.steps.start.checks.time_tracking, c.mode.steps['prepare-commit'].checks.close_notice], [false, false], 'las integraciones, como en los de fábrica sin historia');
+  assert.deepEqual([c.mode.steps.start.checks.time_tracking, c.mode.steps['prepare-commit'].checks.close_notice], [true, false], 'las integraciones, como en los de fábrica sin historia: sólo las horas');
+  // lo mismo con el nombre de uno de fábrica; y lo que el modo apaga a propósito queda apagado
+  for (const id of ['small-change', 'urgent']) {
+    const m = factory(id);
+    delete m.steps.start.checks.time_tracking;
+    assert.equal(WM.completeMode(m, { key: id }).mode.steps.start.checks.time_tracking, true, id);
+    m.steps.start.checks.time_tracking = false;
+    assert.equal(WM.completeMode(m, { key: id }).mode.steps.start.checks.time_tracking, false, `${id}, apagada a propósito`);
+  }
   const sinGuia = propio(); sinGuia.steps['live-check'].checks.tester_guide = false; delete sinGuia.steps['live-check'].checks.manual_check;
   assert.equal(WM.completeMode(sinGuia, { key: 'propio' }).mode.steps['live-check'].checks.manual_check, false, 'necesita la guía');
   // también con el nombre de uno de fábrica: «Mejora» sin plan no recibe «Aprobar el plan», que fábrica prende

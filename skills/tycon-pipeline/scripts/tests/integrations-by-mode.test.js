@@ -3,8 +3,9 @@
 /**
  * integrations-by-mode.test.js — las horas, la tarjeta, el aviso de cierre y el comentario del pedido según el modo.
  *
- * Qué cuida: con un modo de fábrica con historia, una ejecución pide y avisa lo mismo que sin modo; con las cuatro
- * casillas apagadas, no pide ni avisa ninguna, y el pedido no las nombra como controles que falten. Son ejecuciones de
+ * Qué cuida: con un modo de fábrica con historia, una ejecución pide y avisa lo mismo que sin modo; con «Cambio chico» o
+ * «Urgencia», sólo abre las horas; con las cuatro casillas apagadas, no pide ni avisa ninguna, y el pedido no las nombra
+ * como controles que falten. Son ejecuciones de
  * verdad (lib/mode-run.js): el modo sale de su registro, y se mira lo que devuelve `pipeline.js next`, lo que recibe el
  * canal de avisos y si se lanzó el escritor del comentario.
  *
@@ -112,9 +113,21 @@ test('Apagadas_NoPidenNiAvisan: con las cuatro casillas apagadas no corre ningun
     { arranque: [], comentario: false, avisos: 0 });
 });
 
-test('Casillas_LasDeFabrica: prendidas en los modos con historia, apagadas en los otros dos @story-9.15 @ac-5', () => {
+// 🔴 Falla con: una historia hecha en uno de estos dos modos que no abre las horas, o que además mueve la tarjeta, avisa
+//    o comenta; y con las horas que se abren aunque la organización las haya apagado en ese modo.
+for (const [id, nombre] of [['small-change', 'Cambio chico'], ['urgent', 'Urgencia']]) {
+  test(`SoloLasHoras_${id}: ${nombre} abre las horas y nada más; apagadas a propósito, tampoco @story-9.15 @ac-5 @ac-7`, async (t) => {
+    assert.deepEqual(await recorrido(t, { modos: { [id]: L.fabrica(id) }, nombre }, `ibm-${id}`), { arranque: ['time-tracking'], comentario: false, avisos: 0 });
+    const sinHoras = L.fabrica(id);
+    sinHoras.steps.start.checks.time_tracking = false;
+    assert.deepEqual(await recorrido(t, { modos: { [id]: sinHoras }, nombre }, `ibm-${id}-sin`), { arranque: [], comentario: false, avisos: 0 });
+  });
+}
+
+test('Casillas_LasDeFabrica: las cuatro en los modos con historia, sólo las horas en los otros dos @story-9.15 @ac-5', () => {
   const deFabrica = Object.fromEntries(WM.FACTORY_MODES.map((m) => [m.id, casillas(m)]));
-  assert.deepEqual(deFabrica, { 'new-feature': todas(true), improvement: todas(true), 'small-change': todas(false), urgent: todas(false) });
+  const soloHoras = { ...todas(false), time_tracking: true };
+  assert.deepEqual(deFabrica, { 'new-feature': todas(true), improvement: todas(true), 'small-change': soloHoras, urgent: soloHoras });
   for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.completeMode(m, { key: m.id }).problems, [], m.id);
 });
 
