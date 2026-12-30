@@ -46,6 +46,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { spawnGit } = require('../lib/clean-git-env.js');
+const { isHeld, whileHeld } = require('../../skills/tycon-pipeline/scripts/lib/held-file.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
@@ -2953,11 +2954,14 @@ async function openLive(home = os.homedir()) {
   const readLock = () => { try { return JSON.parse(fs.readFileSync(lockFile, 'utf8')); } catch { return null; } };
   const urlOf = (l) => `http://127.0.0.1:${l.port}/?t=${l.token}`;
   const mutex = path.join(dir, 'server.starting');
-  for (let i = 0; ; i += 1) {
+  // un segundo más que lo que vale el candado de una apertura que murió: el que espera llega a sacarlo y tomarlo
+  const until = Date.now() + 16000;
+  for (;;) {
     try { fs.closeSync(fs.openSync(mutex, 'wx', 0o600)); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw new Error(`no puedo escribir el candado en ${dir} (${e.code})`);
-      try { if (Date.now() - fs.statSync(mutex).mtimeMs > 15000) fs.unlinkSync(mutex); } catch { /* lo sacó el otro */ }
-      if (i > 150) throw new Error('otra apertura de la oficina no terminó en 15 s');
+      const late = Date.now() > until;
+      if (e.code !== 'EEXIST' && (late || !isHeld(e))) throw new Error(`no puedo escribir el candado en ${dir} (${e.code})`);
+      try { if (Date.now() - fs.statSync(mutex).mtimeMs > 15000) { fs.unlinkSync(mutex); continue; } } catch { /* lo sacó el otro */ }
+      if (late) throw new Error('otra apertura de la oficina no terminó en 15 s');
       await sleep(100);
     }
   }
@@ -2988,7 +2992,7 @@ async function openLive(home = os.homedir()) {
     try { process.kill(child.pid, 'SIGTERM'); } catch { /* ya salió */ }
     throw new Error(`la oficina viva ${why}`);
   } finally {
-    try { fs.unlinkSync(mutex); } catch { /* ya no está */ }
+    try { whileHeld(() => fs.unlinkSync(mutex)); } catch { /* ya no está */ }
   }
 }
 

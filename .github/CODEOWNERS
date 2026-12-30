@@ -631,6 +631,7 @@
 /skills/tycon-pipeline/scripts/lib/git-stamp.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/harness-freshness.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/harness-path.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/held-file.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/home-command.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/how-it-works.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/inherited-cases.js @TYCON-SA/harness-owners

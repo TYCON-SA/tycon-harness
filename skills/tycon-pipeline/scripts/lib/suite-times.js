@@ -38,6 +38,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { stateDir } = require('./state-dir.js');
+const { forTests: HELD, isHeld, whileHeld } = require('./held-file.js');
 
 // git se carga al arrancar y no al usarlo: quien corta una corrida borra la copia del repo, y los tiempos se anotan después
 const CLEAN_GIT = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js');
@@ -155,19 +156,6 @@ function describeWorkers({ workers, why, varName, byFloor }, { nucleos, carga, f
   return `${workers} a la vez${por} (${nucleos} núcleos, ${c})${fake ? ' · máquina fingida por TYCON_FAKE_MACHINE' : ''}`;
 }
 
-// En Windows quiere decir «todavía no»; en Mac y Linux, que el permiso falta de verdad, y se dice en el acto
-const HELD_CODES = ['EPERM', 'EACCES', 'EBUSY'];
-const isHeld = (e, platform) => platform === 'win32' && HELD_CODES.includes(e.code);
-
-/** Corre `fn`. En Windows, con el archivo tomado, espera y reintenta hasta `waitMs`; después tira ese error. */
-function whileHeld(fn, { waitMs, platform }) {
-  const t0 = Date.now();
-  for (;;) {
-    try { return fn(); } catch (e) { if (!isHeld(e, platform) || Date.now() - t0 >= waitMs) throw e; }
-    sleep(50);
-  }
-}
-
 /** true si tomó el candado; false si a los `waitMs` lo tiene otro. Tira si no se puede crear. */
 function takeLock(lock, { waitMs, staleMs, platform }) {
   const t0 = Date.now();
@@ -188,7 +176,7 @@ function takeLock(lock, { waitMs, staleMs, platform }) {
 }
 
 /** Agrega un renglón al registro, bajo el candado, con el tope. { ok, reason?, file }. Nunca tira. */
-function append(entry, file, { max = MAX_RUNS, waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS, platform = process.platform } = {}) {
+function append(entry, file, { max = MAX_RUNS, waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS, platform = HELD.platform() } = {}) {
   const lock = `${file}.lock`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });

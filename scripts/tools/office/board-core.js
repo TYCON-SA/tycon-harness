@@ -71,6 +71,7 @@ const path = require('path');
 
 const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'));
 const LOCK = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js'));
+const { isHeld } = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'held-file.js'));
 const { mkdirExclusive } = LOCK;
 
 const ESTADOS = ['hecho', 'curso', 'firma', 'riesgo', 'entrando', 'sin-empezar', 'espera'];
@@ -281,13 +282,12 @@ function readJson(file, empty) {
 // En Windows, renombrar encima de un archivo que otro proceso tiene abierto (la oficina leyendo el tablero) falla un
 // momento con EPERM, EBUSY o EACCES aunque el permiso esté: se reintenta sólo eso, con la misma espera y el mismo tope
 // que el candado (lock.js, `mkdirExclusive`). Si sigue fallando, sale el error de siempre; fuera de Windows no se reintenta
-const OCUPADO = new Set(['EPERM', 'EBUSY', 'EACCES']);
 function renameRetrying(from, to) {
   const t = LOCK.forTests;
   const deadline = t.now() + LOCK.WIN_EPERM_RETRY_MS;
   for (;;) {
     try { fs.renameSync(from, to); return; } catch (e) {
-      if (!(e && OCUPADO.has(e.code) && t.platform() === 'win32' && t.now() < deadline)) throw e;
+      if (!(isHeld(e, t.platform()) && t.now() < deadline)) throw e;
       t.nap(20);
     }
   }

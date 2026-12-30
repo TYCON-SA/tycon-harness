@@ -23,8 +23,11 @@ const path = require('path');
 
 const cat = require('./signatures.js');
 const { casaDeLaCuenta } = require('./real-home.js');
+const { isHeld, whileHeld } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'held-file.js'));
 
 const stateDir = (casa) => require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js')).stateDir(casa);
+// una firma que no se agrega se pierde y hay que pedirla otra vez: con el archivo tomado en Windows, espera
+const agregar = (archivo, texto) => whileHeld(() => fs.appendFileSync(archivo, texto));
 
 const FILE = 'signatures.jsonl';
 // un renglón con `event` es un suceso (un escape), no una firma: ningún lector de firmas lo cuenta
@@ -96,7 +99,7 @@ function escribirFirma({ signature, via, signer, orderedBy, target, reason, sour
       ...(linea ? { ...versionDos(linea), gates_at: largoDe(path.join(path.dirname(p), 'gates.log')) } : {}),
     };
     fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.appendFileSync(p, `${JSON.stringify(renglon)}\n`);
+    agregar(p, `${JSON.stringify(renglon)}\n`);
     if (linea) anotarLargo(path.dirname(p));
     return { ok: true, path: p };
   } catch (e) {
@@ -333,7 +336,7 @@ function escribirEscape(estado, linea, { text, defer }) {
     if (Array.isArray(defer)) { defer.push(...pares); return { ok: true, errors }; }
     try { fs.mkdirSync(estado, { recursive: true }); } catch (_) { /* lo dice la escritura de cada uno */ }
     for (const [archivo, texto] of pares) {
-      try { fs.appendFileSync(archivo, texto, 'utf8'); } catch (e) { errors.push({ file: path.basename(archivo), code: (e && (e.code || e.message)) || String(e) }); }
+      try { agregar(archivo, texto); } catch (e) { errors.push({ file: path.basename(archivo), code: (e && (e.code || e.message)) || String(e) }); }
     }
   } catch (e) {
     errors.push({ file: ESCAPES_FILE, code: (e && (e.code || e.message)) || String(e) }, { file: FILE, code: (e && (e.code || e.message)) || String(e) });
@@ -437,6 +440,7 @@ const MARCA = 'signatures-converted.json';
 const VERSION_MARCA = 2;
 const CANDADO = 'signatures-converted.lock';
 const CANDADO_VIEJO_MS = 60 * 1000;
+const CANDADO_ESPERA_MS = 10 * 1000;
 // sin nada que convertir, la marca se mueve recién cuando lo releído pasa de esto: un lector no escribe en cada lectura
 const RELEER_MAX = 1024 * 1024;
 const tipoDe = (o) => Object.keys(SUCESOS).find((t) => SUCESOS[t].es(o)) || null;
@@ -488,9 +492,11 @@ const desdeLaMarca = (estado) => (st, cola) => {
 function conCandado(estado, fn) {
   const lock = path.join(estado, CANDADO);
   fs.mkdirSync(estado, { recursive: true });
-  for (let i = 0; ; i++) {
+  const hasta = Date.now() + CANDADO_ESPERA_MS;
+  for (;;) {
     try { fs.closeSync(fs.openSync(lock, 'wx')); break; } catch (e) {
-      if (!e || e.code !== 'EEXIST') throw e;
+      const tomado = isHeld(e);
+      if (!tomado && (!e || e.code !== 'EEXIST')) throw e;
       // un candado que quedó de un proceso que murió no frena para siempre. Se aparta con un nombre propio (renombrar lo
       // logra uno solo) y se mira de nuevo: si el apartado era uno recién tomado por otro, vuelve a su lugar
       try {
@@ -502,11 +508,11 @@ function conCandado(estado, fn) {
           continue;
         }
       } catch (_) { /* lo apartó otro */ }
-      if (i >= 200) throw Object.assign(new Error('otro proceso está convirtiendo los renglones viejos del registro'), { code: 'EBUSY' });
+      if (Date.now() >= hasta) throw tomado ? e : Object.assign(new Error('otro proceso está convirtiendo los renglones viejos del registro'), { code: 'EBUSY' });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
-  try { return fn(); } finally { try { fs.rmSync(lock, { force: true }); } catch (_) { /* lo saca el próximo, por viejo */ } }
+  try { return fn(); } finally { try { whileHeld(() => fs.rmSync(lock, { force: true })); } catch (_) { /* lo saca el próximo, por viejo */ } }
 }
 
 /**
@@ -556,7 +562,7 @@ function convertirAdentro(estado, { soloLeer = false } = {}) {
     nuevos.push(JSON.stringify({ ts: o && typeof o.ts === 'string' ? o.ts : null, event: tipo, [tipo]: o || {}, ...(roto ? { unreadable: true } : {}), gates_at: pos, migrated: true, gates_sha: sha, ...(o && SUCESOS[tipo].extra ? SUCESOS[tipo].extra(o) : {}) }));
   }
   if (soloLeer) return { convertidos: 0, hasta, nuevos };
-  if (nuevos.length) fs.appendFileSync(path.join(estado, FILE), `${nuevos.join('\n')}\n`);
+  if (nuevos.length) agregar(path.join(estado, FILE), `${nuevos.join('\n')}\n`);
   moverMarca(estado, st, hasta, cola);
   return { convertidos: nuevos.length, hasta };
 }
@@ -570,7 +576,7 @@ function escribirMarca(estado, donde) {
   const comun = Math.max(antes && antes.comun > 0 ? antes.comun : 0, largoDe(path.join(estado, FILE)));
   const tmp = path.join(estado, `${MARCA}.${process.pid}.tmp`);
   fs.writeFileSync(tmp, JSON.stringify({ v: VERSION_MARCA, ...donde, comun }));
-  fs.renameSync(tmp, path.join(estado, MARCA));
+  whileHeld(() => fs.renameSync(tmp, path.join(estado, MARCA)));
 }
 /** Después de escribir una firma: la marca anota el largo nuevo del común, sin moverse de donde estaba en gates.log. */
 function anotarLargo(estado) {
@@ -613,8 +619,8 @@ function appendSuceso(estado, tipo, linea, { defer = null } = {}) {
   return conCandado(estado, () => {
     const { hasta } = convertirAdentro(estado);
     const antes = largoDe(gates);
-    fs.appendFileSync(comun, renglon({ gates_at: antes }));
-    fs.appendFileSync(gates, enGates);
+    agregar(comun, renglon({ gates_at: antes }));
+    agregar(gates, enGates);
     // con todo lo de antes convertido, la marca pasa la copia recién escrita: borrar sólo el común deja sin el suceso, y
     // no se lee como un común que perdió renglones. Si otro escribió en el medio, la marca queda y se relee. Los dos
     // renglones ya quedaron: si la marca no se puede mover, el suceso vale igual y la próxima lectura relee

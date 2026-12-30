@@ -30,6 +30,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { whileHeld } = require('./held-file.js');
 
 const CANDADO_VENCE_MS = 60 * 1000;
 const ESPERA_MS = 2000;
@@ -79,7 +80,7 @@ function tomarCandado(stateDir, viejo, propio) {
   const contenido = JSON.stringify({ pid: process.pid, hora: new Date().toISOString(), de: viejo, a: propio });
   for (let intento = 0; intento < 2; intento += 1) {
     try {
-      fs.writeFileSync(f, contenido, { flag: 'wx' });
+      whileHeld(() => fs.writeFileSync(f, contenido, { flag: 'wx' }));
       return { ok: true };
     } catch (e) {
       if (!e || e.code !== 'EEXIST') return { ok: false, motivo: `no pude tomar el candado de la toma (${(e && e.code) || e})` };
@@ -105,7 +106,7 @@ function tomarCandado(stateDir, viejo, propio) {
 }
 
 function soltarCandado(stateDir, viejo) {
-  try { fs.unlinkSync(candadoDe(stateDir, viejo)); } catch (_) { /* no estaba */ }
+  try { whileHeld(() => fs.unlinkSync(candadoDe(stateDir, viejo))); } catch (_) { /* no estaba */ }
 }
 
 /** Las sesiones que llevaron el carril antes de la que lo lleva hoy, de la más vieja a la última. */

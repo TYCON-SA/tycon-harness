@@ -28,6 +28,7 @@ const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', '
 const { stateDir, claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { logPath } = require('./signature-log.js');
 const { openRegularFile } = require(path.join(SKILL_LIB, 'jsonl-lines.js'));
+const { isHeld, whileHeld } = require(path.join(SKILL_LIB, 'held-file.js'));
 
 // la escritura dura milisegundos: uno de más de medio minuto es de un proceso que murió
 const CANDADO_VENCE_MS = 30000;
@@ -70,7 +71,8 @@ function escribir(casa, lista) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(lista, null, 2)}\n`, { mode: 0o600 });
-  try { fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
+  // en Windows, con la lista abierta por quien la lee (cada freno, la oficina), cambiarla espera a que la suelten
+  try { whileHeld(() => fs.renameSync(tmp, file)); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ya no está */ } throw e; }
 }
 
 /**
@@ -83,14 +85,15 @@ function conCandado(casa, fn, { esperaMs = ESPERA_MS } = {}) {
   const hasta = Date.now() + esperaMs;
   for (;;) {
     try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      const tomado = isHeld(e);
+      if (!tomado && e.code !== 'EEXIST') throw e;
       // el freno no puede quedarse acá: el vencimiento se mira primero, también si otro saca el candado a cada vuelta
-      if (Date.now() >= hasta) throw new Error('otro proceso tiene el candado de la lista de firmas');
-      if (sacarSiVencio(lock)) continue;
+      if (Date.now() >= hasta) throw tomado ? e : new Error('otro proceso tiene el candado de la lista de firmas');
+      if (!tomado && sacarSiVencio(lock)) continue;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
-  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* ya no está */ } }
+  try { return fn(); } finally { try { whileHeld(() => fs.rmdirSync(lock)); } catch { /* ya no está */ } }
 }
 
 const vencio = (dir) => { try { return Date.now() - fs.statSync(dir).mtimeMs > CANDADO_VENCE_MS; } catch { return null; } };
@@ -103,6 +106,7 @@ function sacarSiVencio(lock) {
   if (!v) return false;
   const turno = `${lock}.sacando`;
   try { fs.mkdirSync(turno); } catch (e) {
+    if (isHeld(e)) return false;
     if (e.code !== 'EEXIST') throw e;
     if (vencio(turno)) { try { fs.rmdirSync(turno); } catch { /* otro lo sacó */ } }
     return false;

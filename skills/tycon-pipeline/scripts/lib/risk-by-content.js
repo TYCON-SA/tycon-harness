@@ -45,6 +45,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { whileHeld } = require('./held-file.js');
 
 // `sombra`: la decisión es de la lista y el modelo sólo se anota. `decide`: el modelo reemplaza a la lista. Pasar a
 // `decide` es un pedido de una línea, con la firma del dueño, después de la sombra.
@@ -736,7 +737,7 @@ function tomarCandado(estado, huella, espera) {
   const archivo = path.join(carpetaDe(estado), 'en-curso', `${huella}.lock`);
   fs.mkdirSync(path.dirname(archivo), { recursive: true });
   const propio = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
-  const crear = () => { try { fs.writeFileSync(archivo, propio, { flag: 'wx' }); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } };
+  const crear = () => { try { whileHeld(() => fs.writeFileSync(archivo, propio, { flag: 'wx' })); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } };
   const esViejo = (f) => { try { return Date.now() - fs.statSync(f).mtimeMs > espera + 60 * 1000; } catch (_) { return false; } };
   if (!crear()) {
     if (!esViejo(archivo)) return null;
@@ -747,7 +748,7 @@ function tomarCandado(estado, huella, espera) {
     if (!crear()) return null;
   }
   return () => {
-    try { if (fs.readFileSync(archivo, 'utf8') === propio) fs.rmSync(archivo, { force: true }); } catch (_) { /* ya no estaba */ }
+    try { whileHeld(() => { if (fs.readFileSync(archivo, 'utf8') === propio) fs.rmSync(archivo, { force: true }); }); } catch (_) { /* ya no estaba */ }
   };
 }
 
@@ -941,7 +942,7 @@ module.exports = {
   MODO, MODOS, VEREDICTOS, MODELO, TOPE_DEL_DIFF, ESPERA_DEL_JUEZ_MS, GUION_DEL_JUEZ,
   normalizarDiff, huellaDe, loQueDiceLaLista, leerGuardado, juzgar, juezPorElCorredor, diffDeGit, anotar, leerRegistro,
   report, textoDelInforme, seLanza, ponerJuezDePrueba, pedirJuicio, trabajar, riesgoConModo, riesgoConElModo, juicioAhora, archivoDelRegistro,
-  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO, ORIGENES, sombraEncendida, fueraDelDiff,
+  relativas, barrerJuez, ultimoRecurso, TOPE_DEL_REGISTRO, ORIGENES, sombraEncendida, fueraDelDiff, tomarCandado,
 };
 
 if (require.main === module) {

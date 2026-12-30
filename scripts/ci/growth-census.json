@@ -57,7 +57,7 @@
       "scripts/lib/skills-dir.js", "scripts/lib/team-repos.js", "scripts/lib/tycon-config.js",
       "scripts/setup/harness/tycon-home.js", "skills/tycon-pipeline/scripts/lib/git-stamp.js",
       "skills/tycon-pipeline/scripts/lib/harness-path.js", "skills/tycon-pipeline/scripts/lib/home-command.js",
-      "skills/tycon-pipeline/scripts/lib/jsonl-lines.js",
+      "skills/tycon-pipeline/scripts/lib/held-file.js", "skills/tycon-pipeline/scripts/lib/jsonl-lines.js",
       "skills/tycon-pipeline/scripts/lib/match-glob.js", "skills/tycon-pipeline/scripts/lib/node-floor.js",
       "skills/tycon-pipeline/scripts/lib/path-forms.js", "skills/tycon-pipeline/scripts/lib/path-resolver.js",
       "skills/tycon-pipeline/scripts/lib/path-shape.js", "skills/tycon-pipeline/scripts/lib/portable-tools.js",

@@ -29,6 +29,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
+const { whileHeld } = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'held-file.js'));
 const { BOARD_HEADERS, SITE_HEADER, bodyHash, boardSignedText, MAX_MESSAGE_BYTES, CHARLA_EVERY_MS, CHARLA_GAP_MS, CLOSE, MESSAGES, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, pick, fitPhoto, pickCharla, sessionName, pickAsignados, ASSIGNED_MAX } = require('./fields.js');
 
 const HEARTBEAT_MS = 60 * 1000;
@@ -155,7 +156,7 @@ function writeLinkState(sdir, state) {
   ensureOfficeDir(sdir);
   const tmp = `${stateFile(sdir)}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ state }), { mode: 0o600 });
-  fs.renameSync(tmp, stateFile(sdir));
+  whileHeld(() => fs.renameSync(tmp, stateFile(sdir)));
   notedBrokenState.delete(sdir);
 }
 
@@ -267,10 +268,12 @@ function boardRequest(site, body, headers, timeoutMs = 5000) {
   });
 }
 
+const drop = (file) => whileHeld(() => fs.rmSync(file, { force: true }));
+
 /** Toma un candado por crear un archivo. Uno de otro que murió a mitad vence solo. */
 function claim(file) {
   for (let i = 0; i < 2; i += 1) {
-    try { fs.closeSync(fs.openSync(file, 'wx', 0o600)); return true; } catch (e) {
+    try { fs.closeSync(whileHeld(() => fs.openSync(file, 'wx', 0o600))); return true; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       try { if (Date.now() - fs.statSync(file).mtimeMs <= STALE_CLAIM_MS) return false; fs.unlinkSync(file); } catch { /* lo sacó el otro */ }
     }
@@ -304,7 +307,7 @@ async function enrollIfNeeded({ site, sdir, name = os.hostname(), timeoutMs = EN
     writeLinkState(sdir, 'pedida');
     return enrollLine(key.fingerprint);
   } finally {
-    fs.rmSync(claimFile(sdir), { force: true });
+    drop(claimFile(sdir));
   }
 }
 
@@ -351,13 +354,13 @@ async function launchServer({ sdir, env = process.env, timeoutMs = 500 }) {
   try { lock = JSON.parse(fs.readFileSync(serverLockFile(sdir), 'utf8')); } catch { /* sin proceso */ }
   const owner = await lockOwner(lock, timeoutMs);
   if (owner === 'office') {
-    fs.rmSync(startingFile(sdir), { force: true });
+    drop(startingFile(sdir));
     return 'reused';
   }
   const out = fs.openSync(path.join(officeDir(sdir), 'server.log'), 'a', 0o600);
   try {
     const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, windowsHide: true, stdio: ['ignore', 'ignore', out], env: { ...env, TYCON_OFFICE_RELEASE_STARTING: '1' } });
-    child.on('error', () => { fs.rmSync(startingFile(sdir), { force: true }); });
+    child.on('error', () => { drop(startingFile(sdir)); });
     child.unref();
   } finally { fs.closeSync(out); }
   return owner === 'silent' ? 'busy' : 'started';
