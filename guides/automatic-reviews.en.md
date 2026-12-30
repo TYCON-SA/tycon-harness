@@ -8,6 +8,12 @@ Everything is configured on the organization site, Configuration tab, «How Clau
 **What runs the review**, **Adversarial pass**, which is the deep review, and **Reviewer rounds**), and it lives in `team-repos.json` of the
 profile repo. A bad value falls back to the built-in only in its key, and it is said.
 
+**The work mode rules first** ([Work modes](work-modes.en.md)): it says whether the change has the plan review and the deep
+review, and who approves the plan; there your organization can ask for more: that a person always approves it
+(`plan_review.routine_approval: person`). If the mode brings them, the matrices below say when they run. If it does not, they do
+not run, unless the change touches something delicate or cannot be measured: then the deep review is added anyway and a
+person approves the plan.
+
 ## Delicate or routine
 
 A story is **delicate** if `pipeline.js risk-class` marks it so: it touches security, data, brakes, signatures, the
@@ -54,13 +60,16 @@ large. The results:
 
 ### With a work mode
 
-With a work mode, who approves the plan and which lenses run are set by the mode, not by `plan_review.routine_approval`
-or `plan_review.lenses`. It goes to a person, in this order, if: the mode has no «Revisar el plan»; a rule asks for the
-plan to be approved by a person, or could not be measured; the mode has «lo aprueba una persona» on; or the machine asks
+With a work mode, the mode says who approves the plan, and the organization overrides it to ask for more: with
+`plan_review.routine_approval: person`, a person always approves the plan, even if the mode leaves it to the review. Not
+the other way round: `review` does not remove the click from a mode that asks for it. The plan goes to a person, in this
+order, if: a rule asks for a person to approve it, or could not be measured; the mode has no «Revisar el plan»; the mode
+has «lo aprueba una persona» on; the organization asks for it, or what it asks for could not be read; or the machine asks
 for it (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Otherwise the review's «approved» approves it. A change that touches
 production, the database or who sees what always goes to a person: no mode checkbox and no edited rule changes that. The
-lenses are the mode's «Revisar el plan» checkboxes. The rejection cap follows the same order as the reviewer rounds: the
-repo, the mode, the organization and the built-in value. Without a mode, everything as above, until release day.
+lenses are the mode's «Revisar el plan» checkboxes, not `plan_review.lenses`; those run only if a rule adds the review to a
+mode that does not bring it. The rejection cap follows the same order as the reviewer rounds: the
+repo, the mode, the organization and the built-in value. A change with no mode chosen follows everything as above.
 
 ### What the review the session launches itself guarantees
 
@@ -180,6 +189,9 @@ base. The rest stays open, and it says so; also when the base or the diff cannot
 recorded as a critical and a person decides it at the close.
 
 ## The options
+
+On a change with a work mode, O4 on `person` overrides the mode; on `review`, the mode decides. The mode sets O18. O15
+applies only if neither the repo nor the mode sets the rounds.
 
 | Option | What it does | Key | Values | Built-in | When to change it |
 |---|---|---|---|---|---|

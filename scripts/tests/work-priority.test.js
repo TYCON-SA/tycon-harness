@@ -24,6 +24,7 @@ const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
 const HOOK = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
 const SCRIPTS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
+const { modesOff } = require(path.join(SCRIPTS, 'tests', 'lib', 'mode-run.js'));
 const stateDir = (casa) => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
 const WP_PATH = path.join(ROOT, 'scripts', 'lib', 'work-priority.js');
 const WP = () => require(WP_PATH);
@@ -115,7 +116,8 @@ const tareas = (home) => path.join(stateDir(home), 'work-mode-choices', 'tareas'
 const CLAVES_FICHA = ['version', 'origen', 'cambio', 'tanda', 'sesion', 'modo', 'nombre', 'prioridad', 'en', 'registro', 'carpeta'];
 const CLAVES_TAREA = ['version', 'id', 'encargo', 'modo', 'nombre', 'prioridad', 'desde', 'coordinadora'];
 
-test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', () => {
+test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', (t) => {
+  modesOff(t);
   const home = casa({ vivas: ['ses-1'] });
   const wp = WP();
   const sin = wp.ofSession({ casa: home, sid: 'ses-1', now: AHORA });
@@ -137,11 +139,11 @@ test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', () => {
   // el orden sin ninguna con prioridad es el que ya tenían
   const xs = [{ sid: 'b' }, { sid: 'a' }, { sid: 'c' }];
   assert.deepEqual(wp.order(xs, () => null).map((x) => x.sid), ['b', 'a', 'c']);
-  // apagado de fábrica: `record` con el LIVE de verdad no escribe registro ni ficha
+  // sin fechas: `record` con el LIVE de verdad no escribe registro ni ficha
   const dir = repo();
   const r = WMC.record({ casa: home, repo: dir, tree: perfil(), sesion: 'ses-1', live: WMC.LIVE });
   assert.equal(r.ok, false);
-  assert.equal(WMC.LIVE, false, 'los modos siguen apagados: lo prende la 9.24');
+  assert.equal(WMC.LIVE, false, 'sin fechas, los modos están apagados');
   assert.equal(fichas(home).length, 0);
   // el renglón del pedido de un registro sin prioridad no cambia
   const home2 = casa({ vivas: ['ses-1'] });
