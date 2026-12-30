@@ -60,15 +60,17 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   const flat = (except = {}) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, except[s] || 'balanced/medium']));
   const integraciones = ['time_tracking', 'card_active', 'close_notice', 'status_comment'];
 
+  // ningún modo de fábrica delega hasta tener pruebas que lo aconsejen; prenderla es de quien elige sus modos
+  assert.deepEqual(WM.FACTORY_MODES.filter((m) => m.delegate).map((m) => m.id), [], 'de fábrica no delega ninguno @story-9.13');
   const nf = factory('new-feature');
-  assert.deepEqual([nf.story, nf.delegate, nf.priority, nf.default], ['full', true, false, true]);
+  assert.deepEqual([nf.story, nf.delegate, nf.priority, nf.default], ['full', false, false, true]);
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
   assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary', ...integraciones]);
 
   const im = factory('improvement');
-  assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
+  assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', false, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
@@ -95,14 +97,16 @@ test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
 });
 
 test('T4 WorkModes_Organizacion_ReemplazaYSuma @story-9.1 @ac-4', () => {
-  const nf = { ...factory('new-feature'), delegate: false };
-  const hotfix = { ...factory('urgent'), id: 'hotfix-nocturno', name: 'Hotfix nocturno', default: false };
+  // la casilla «delega» se prende en cualquier modo: uno de fábrica con historia y uno propio sin ella
+  const nf = { ...factory('new-feature'), delegate: true };
+  const hotfix = { ...factory('urgent'), id: 'hotfix-nocturno', name: 'Hotfix nocturno', default: false, delegate: true };
   const r = WM.readModes({ tree: withModes({ 'new-feature': nf, 'hotfix-nocturno': hotfix }) });
   assert.deepEqual(r.problems, []);
   assert.equal(r.active.length, 5);
   assert.deepEqual(ids(r.active), ['new-feature', 'improvement', 'small-change', 'urgent', 'hotfix-nocturno']);
   const got = (id) => r.active.find((m) => m.id === id);
-  assert.equal(got('new-feature').delegate, false);
+  assert.equal(got('new-feature').delegate, true);
+  assert.equal(got('hotfix-nocturno').delegate, true);
   assert.equal(got('new-feature').source, 'organization');
   assert.equal(got('hotfix-nocturno').source, 'organization');
   assert.equal(got('improvement').source, 'factory');

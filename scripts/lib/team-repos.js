@@ -66,6 +66,8 @@ if (require.main === module) try { require('./script-output.js').salidaEntera();
 //                                       de objetos; con otra forma no se usa. Cada regla la valida work-rules.js
 //     "work_rules_factory_baseline": [ <id>, … ]   opcional — los ids de fábrica que la organización ya vio: una de
 //                                       fábrica nueva que no está en la lista llega sugerida. Con otra forma no se usa
+//     "modes_in_cloud": <bool>,         opcional — prende los modos de trabajo en los productos en la nube de Claude, y sólo
+//                                       ahí (lib/modes-launch.js). Con otro valor no se usa: siguen apagados
 //     "weekly_review": {                opcional — la revisión de la semana (scripts/nightly/weekly-review/)
 //       "enabled"?: <bool>, "budget_usd"?: <número, más de 0 y hasta 100>, "max_chars"?: <entero, 10.000 a 2.000.000> }
 //                                       por defecto prendida, US$5 y 600.000; uno mal escrito cae al de por defecto
@@ -139,7 +141,7 @@ function repoShape(platform) {
   return FORMAS.get(platform);
 }
 const REQUIRED = ['public', 'profile', 'operations'];
-const OPTIONAL = ['maintainers', 'harness_copies', 'merge_suites', 'story_index', 'models', 'wait_notice', 'coverage', 'review', 'stack', 'weekly_review', 'estimates', 'context_notice', 'deep_review', 'plan_review', 'review_runner', 'control_profiles', 'shadow', 'work_modes', 'work_rules', 'work_rules_factory_baseline'];
+const OPTIONAL = ['maintainers', 'harness_copies', 'merge_suites', 'story_index', 'models', 'wait_notice', 'coverage', 'review', 'stack', 'weekly_review', 'estimates', 'context_notice', 'deep_review', 'plan_review', 'review_runner', 'control_profiles', 'shadow', 'work_modes', 'work_rules', 'work_rules_factory_baseline', 'modes_in_cloud'];
 // El umbral del aviso de contexto: tokens enteros de 100.000 a 900.000. Lo lee scripts/hooks/context-size-notice.js,
 // después de TYCON_CONTEXT_NOTICE_TOKENS de la máquina y antes de los 300.000 de fábrica.
 const CONTEXT_NOTICE_KEYS = ['tokens'];
@@ -1148,9 +1150,13 @@ function parse(text) {
   // dejan sin el archivo
   const sectionWorkRules = isObject(doc) && doc.work_rules !== undefined ? workRulesProblems(doc.work_rules) : [];
   const sectionWorkRulesBaseline = isObject(doc) && doc.work_rules_factory_baseline !== undefined ? workRulesBaselineProblems(doc.work_rules_factory_baseline) : [];
+  // y con `modes_in_cloud`: sin un sí o un no, los modos siguen apagados en la nube, no deja sin el archivo
+  const sectionCloud = isObject(doc) && ![undefined, true, false].includes(doc.modes_in_cloud)
+    ? [{ path: 'modes_in_cloud', message: `tiene que ser true o false (es ${JSON.stringify(doc.modes_in_cloud)})` }] : [];
   let data = problems.length ? null : doc;
-  if (data && (sectionWorkRules.length || sectionWorkRulesBaseline.length || sectionWorkModes.length ||sectionShadow.length || sectionModels.length || sectionWait.length || sectionCoverage.length || sectionReview.length || sectionStack.length || sectionWeekly.length || sectionEstimates.length || sectionContext.length || sectionDeep.length || sectionPlan.length || sectionRunner.length || sectionStoryIndex.length)) {
+  if (data && (sectionCloud.length || sectionWorkRules.length || sectionWorkRulesBaseline.length || sectionWorkModes.length ||sectionShadow.length || sectionModels.length || sectionWait.length || sectionCoverage.length || sectionReview.length || sectionStack.length || sectionWeekly.length || sectionEstimates.length || sectionContext.length || sectionDeep.length || sectionPlan.length || sectionRunner.length || sectionStoryIndex.length)) {
     data = { ...doc };
+    if (sectionCloud.length) delete data.modes_in_cloud;
     if (sectionStoryIndex.length) delete data.story_index;
     if (sectionShadow.length) delete data.shadow;
     if (sectionWorkModes.length) delete data.work_modes;
@@ -1190,6 +1196,7 @@ function parse(text) {
     ...(sectionWorkModes.length ? { work_modes: sectionWorkModes } : {}),
     ...(sectionWorkRules.length ? { work_rules: sectionWorkRules } : {}),
     ...(sectionWorkRulesBaseline.length ? { work_rules_factory_baseline: sectionWorkRulesBaseline } : {}),
+    ...(sectionCloud.length ? { modes_in_cloud: sectionCloud } : {}),
   };
   return { ok: problems.length === 0, data, problems, ...(Object.keys(sections).length ? { sectionProblems: sections } : {}) };
 }
