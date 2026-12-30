@@ -136,7 +136,7 @@ async function revisar({ mockupPath, pw, env = process.env, chrome = MACHINE_CHR
   try { html = fs.readFileSync(mockupPath, 'utf8'); } catch (e) { return { error: `no pude leer la maqueta ${mockupPath} (${e.code || e.message})` }; }
   const pinned = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'pinned-playwright.js'));
   const modulo = pw || pinned.load({ env }) || chrome;
-  if (!modulo) return { error: `no hay navegador para mirarla: ${pinned.locate({ env }).why}, y en esta máquina no está Google Chrome` };
+  if (!modulo) return { error: `no hay navegador para mirarla: ${pinned.locate({ env }).why}, ni un Google Chrome que se pueda usar (en Windows todavía no se usa)` };
   const { report, shots } = shotsPaths(mockupPath);
   let browser;
   const findings = [];

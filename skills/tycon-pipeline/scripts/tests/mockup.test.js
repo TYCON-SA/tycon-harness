@@ -1139,7 +1139,7 @@ test('T57 Shots_LoQueSeLeeBien_NoLoMarca: renglones partidos, invisibles, guion 
 test('T55 Shots_SinNavegador_NoDiceLimpio: sin ningún navegador lo dice y no escribe informe; lo que no se pudo mirar sale 2', async () => {
   const f = maquetaDe('sinpw', JSON.parse(JSON.stringify(require(MOCKUP).DEMO)));
   const sin = await SHOTS.revisar({ mockupPath: f, env: { TYCON_PLAYWRIGHT: path.join(TMP, 'no-existe') }, chrome: null });
-  assert.match(sin.error, /no hay navegador para mirarla: .*no-existe.*no está Google Chrome/);
+  assert.match(sin.error, /no hay navegador para mirarla: .*no-existe.*ni un Google Chrome que se pueda usar/);
   assert.ok(!('findings' in sin) && !fs.existsSync(SHOTS.shotsPaths(f).report), 'ni hallazgos ni informe');
   // un Chrome que está y no arranca: tampoco es «limpio»
   const roto = await SHOTS.revisar({ mockupPath: f, env: { TYCON_PLAYWRIGHT: path.join(TMP, 'no-existe') }, chrome: CHROME.load({ bin: process.execPath }) });
@@ -1165,7 +1165,7 @@ test('T66 Shots_ConElFijado_NoUsaElDeLaMaquina: con los dos, mira con el fijado'
 // se estrena en cada sesión
 // 🔴 Falla con: «no hay navegador para mirarla» en una máquina que trae su Chrome.
 const CHROME = require(path.join(SK, '..', '..', '..', 'scripts', 'lib', 'machine-chrome.js'));
-test('T65 Shots_SinPlaywright_ConElChromeDeLaMaquina: la mira igual, sin instalar nada, y encuentra lo que se lee mal', { skip: !CHROME.find() && 'en esta máquina no está Google Chrome', timeout: 120000 }, () => {
+test('T65 Shots_SinPlaywright_ConElChromeDeLaMaquina: la mira igual, sin instalar nada, y encuentra lo que se lee mal', { skip: !CHROME.find() && 'en esta máquina no hay un Google Chrome que se pueda usar', timeout: 120000 }, () => {
   const buena = maquetaDe('chrome', JSON.parse(JSON.stringify(require(MOCKUP).DEMO)));
   const r = run(['shots', buena], { env: { TYCON_PLAYWRIGHT: '' } });
   assert.strictEqual(r.rc, 0, r.all);
