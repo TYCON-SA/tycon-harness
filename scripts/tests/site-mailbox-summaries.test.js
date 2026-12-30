@@ -1,93 +1,80 @@
 'use strict';
-// MEDICIÓN TEMPORAL, no va a main: dos procesos que anotan a la vez en el registro de tiempos. Cuántos renglones no se
-// anotan y por qué, si alguno se pierde sin aviso, y si alcanza con esperar cuando Windows todavía no soltó el candado.
-// stable-data: el reloj sólo sincroniza a los dos y mide cuánto tardan
+// MEDICIÓN TEMPORAL, no va a main: con el disco cargado, qué contesta Windows en cada paso del registro de tiempos: al
+// tomar el candado, al mirarlo, al soltarlo y al cambiar el archivo por el nuevo.
+// stable-data: el reloj sólo mide cuánto dura cada parte
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
 const LIB = path.resolve(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'suite-times.js');
-const MINUTOS = Number(process.env.MEASURE_MINUTES || 12);
-const PARES = Number(process.env.MEASURE_PARALLEL || 2);
+const MIN = Number(process.env.MEASURE_MINUTES || 5) * 60000;
+const suma = (a, k) => { a[k] = (a[k] || 0) + 1; };
 
-function anotador([lib, archivo, quien, cuantos, cada, desde, largo]) {
-  const st = require(lib);
-  const out = [];
-  for (let i = 0; i < Number(cuantos); i++) {
-    while (Date.now() < Number(desde) + i * Number(cada)) { /* los dos, en el mismo instante */ }
-    const t0 = Date.now();
-    const r = st.append(st.entryOf({ origen: 'gate', repo: `${quien}-${i}`, workers: 1, nucleos: 1, carga: 0, wallMs: i, suites: [{ s: 'x'.repeat(Number(largo)), ms: i, exit: 0 }] }), archivo, { max: 100000 });
-    out.push({ i, ok: r.ok, motivo: r.ok ? null : r.reason.replace(/\S*[\\/]\S*/g, '<ruta>'), ms: Date.now() - t0 });
-  }
-  process.stdout.write(JSON.stringify(out));
-}
-
-const cambiar = (t, a, b) => { if (!t.includes(a)) throw new Error(`no está: ${a}`); return t.replace(a, b); };
-function copias() {
-  const hoy = fs.readFileSync(LIB, 'utf8');
-  const espera = cambiar(cambiar(hoy, "if (e.code !== 'EEXIST') throw e;", "if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;"),
-    '} catch (_) { continue; }', '} catch (_) { /* a medio soltar */ }');
-  const todo = cambiar(espera, 'fs.renameSync(tmp, file);', "for (let k = 0; ; k++) { try { fs.renameSync(tmp, file); break; } catch (e) { if (k >= 40 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; sleep(25); } }");
-  return Object.entries({ 'como está en main': hoy, 'espera el candado a medio soltar': espera, 'espera el candado y el cambio de nombre': todo }).map(([nombre, texto], k) => {
-    const f = path.join(path.dirname(LIB), `measure-suite-times-${k}.js`);
-    fs.writeFileSync(f, texto);
-    return { nombre, f };
-  });
-}
-
-const FORMAS = {
-  'dos por 50 seguidos': { cuantos: 50, cada: 0, largo: 2000, antes: 0 },
-  'dos a la vez cada tanto, registro real': { cuantos: 30, cada: 250, largo: 20000, antes: 150 },
+const PARTES = {
+  // lo mismo que lanza la prueba, con el motivo a la vista
+  append([g, quien]) {
+    const st = require(LIB);
+    const out = {};
+    for (let i = 0; i < 50; i++) { const r = st.append(st.entryOf({ origen: 'gate', repo: quien, workers: 1, nucleos: 1, carga: 0, wallMs: i, suites: [{ s: 'x'.repeat(2000), ms: i, exit: 0 }] }), g, { max: 60 }); suma(out, r.ok ? 'ok' : r.reason.replace(/\S*[\\/]\S*/g, '<ruta>')); }
+    return out;
+  },
+  // sólo el candado: tomarlo, mirarlo y soltarlo sin parar
+  lock([f]) {
+    const out = {};
+    for (const hasta = Date.now() + MIN; Date.now() < hasta;) {
+      let mio = false;
+      try { fs.closeSync(fs.openSync(f, 'wx')); mio = true; suma(out, 'tomar ok'); } catch (e) { suma(out, `tomar ${e.code}`); }
+      if (mio) { try { fs.rmSync(f, { force: true }); suma(out, 'soltar ok'); } catch (e) { suma(out, `soltar ${e.code}`); } } else { try { fs.statSync(f); suma(out, 'mirar ok'); } catch (e) { suma(out, `mirar ${e.code}`); } }
+    }
+    return out;
+  },
+  // sólo el cambio del archivo, con otro que lo lee
+  swap([f]) {
+    const out = {};
+    for (const hasta = Date.now() + MIN; Date.now() < hasta;) { const t = `${f}.${process.pid}.tmp`; try { fs.writeFileSync(t, 'x'.repeat(120000)); } catch (e) { suma(out, `escribir ${e.code}`); continue; } try { fs.renameSync(t, f); suma(out, 'cambiar ok'); } catch (e) { suma(out, `cambiar ${e.code}`); } }
+    return out;
+  },
+  read([f]) {
+    const out = {};
+    for (const hasta = Date.now() + MIN; Date.now() < hasta;) { try { fs.readFileSync(f); suma(out, 'leer ok'); } catch (e) { suma(out, `leer ${e.code}`); } }
+    return out;
+  },
+  // carga de disco como la de otras pruebas a la vez
+  noise([d, ms]) {
+    const out = {};
+    let i = 0;
+    for (const hasta = Date.now() + Number(ms); Date.now() < hasta;) { const c = path.join(d, `${process.pid}-${i++}`); fs.mkdirSync(c); for (let k = 0; k < 20; k++) fs.writeFileSync(path.join(c, `f${k}.js`), 'x'.repeat(4000)); fs.rmSync(c, { recursive: true, force: true, maxRetries: 5 }); }
+    return out;
+  },
 };
-
-async function par(lib, forma, base, k) {
-  const g = path.join(base, `reg-${k}.jsonl`);
-  if (forma.antes) fs.writeFileSync(g, `${Array.from({ length: forma.antes }, (_, i) => JSON.stringify({ v: 1, repo: `viejo-${i}`, suites: [{ s: 'x'.repeat(forma.largo), ms: 1, exit: 0 }] })).join('\n')}\n`);
-  const desde = Date.now() + 700;
-  const lanzar = (quien) => new Promise((ok) => {
-    const h = spawn(process.execPath, [__filename, lib, g, quien, forma.cuantos, forma.cada, desde, forma.largo], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    let t = '';
-    h.stdout.on('data', (d) => { t += d; });
-    h.on('close', (c) => { let r = null; try { r = JSON.parse(t); } catch { /* se cayó antes de contarlo */ } ok({ quien, c, r }); });
-  });
-  const dos = await Promise.all(['A', 'B'].map(lanzar));
-  const hay = new Set(fs.readFileSync(g, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).repo));
-  const viejos = Array.from({ length: forma.antes }, (_, i) => `viejo-${i}`).filter((x) => !hay.has(x)).length;
-  fs.rmSync(g, { force: true });
-  fs.rmSync(`${g}.lock`, { force: true });
-  return { dos, hay, viejos };
-}
+const lanzar = (parte, args) => new Promise((ok) => {
+  const h = spawn(process.execPath, [__filename, parte, ...args.map(String)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  let t = '';
+  h.stdout.on('data', (d) => { t += d; });
+  h.on('close', (c) => { let r = {}; try { r = JSON.parse(t); } catch { /* se cayó */ } if (c !== 0) suma(r, `salida ${c}`); ok(r); });
+});
+const juntar = (rs) => { const o = {}; for (const r of rs) for (const [k, v] of Object.entries(r)) o[k] = (o[k] || 0) + v; return JSON.stringify(o); };
 
 async function principal() {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'medir-registro-')));
-  const libs = copias();
-  const casos = Object.entries(FORMAS).flatMap(([n, forma]) => libs.map((l) => ({ nombre: `${n} · ${l.nombre}`, forma, lib: l.f, pares: 0, conFalla: 0, pedidos: 0, motivos: {}, sinAviso: 0, salidas: {}, peor: 0 })));
-  const hasta = Date.now() + MINUTOS * 60000;
-  let n = 0;
-  await Promise.all(Array.from({ length: PARES }, async () => {
-    while (Date.now() < hasta) {
-      const k = n++;
-      const c = casos[k % casos.length];
-      const { dos, hay, viejos } = await par(c.lib, c.forma, base, k);
-      let falla = viejos > 0;
-      c.sinAviso += viejos;
-      for (const p of dos) {
-        c.salidas[p.c] = (c.salidas[p.c] || 0) + 1;
-        for (const x of p.r || []) {
-          c.pedidos++;
-          c.peor = Math.max(c.peor, x.ms);
-          if (!x.ok) { falla = true; c.motivos[x.motivo] = (c.motivos[x.motivo] || 0) + 1; } else if (!hay.has(`${p.quien}-${x.i}`)) { falla = true; c.sinAviso++; }
-        }
-      }
-      c.pares++;
-      if (falla) c.conFalla++;
-    }
+  const ruido = Array.from({ length: 3 }, () => lanzar('noise', [base, MIN * 3.2]));
+  const hasta = Date.now() + MIN * 2;
+  const todo = [];
+  let pares = 0;
+  let mal = 0;
+  await Promise.all([0, 1, 2].map(async (k) => {
+    for (let n = 0; Date.now() < hasta; n++) { const g = path.join(base, `reg-${k}-${n}.jsonl`); const r = await Promise.all(['A', 'B'].map((q) => lanzar('append', [g, q]))); pares++; if (r.some((x) => Object.keys(x).some((m) => m !== 'ok'))) mal++; todo.push(...r); }
   }));
-  for (const l of libs) fs.rmSync(l.f, { force: true });
-  fs.rmSync(base, { recursive: true, force: true });
-  for (const c of casos) console.log(`✖ MEDIDA ${c.nombre}: ${c.conFalla} de ${c.pares} pares con falla; ${c.pedidos} renglones, no anotados ${JSON.stringify(c.motivos)}, perdidos sin aviso ${c.sinAviso}; salidas ${JSON.stringify(c.salidas)}; peor ${c.peor} ms`);
+  console.log(`✖ MEDIDA como la prueba, con el disco cargado: ${mal} de ${pares} pares con falla; ${juntar(todo)}`);
+  const f = path.join(base, 'archivo');
+  fs.writeFileSync(f, 'x');
+  const [l, s, r] = await Promise.all([Promise.all([1, 2, 3].map(() => lanzar('lock', [path.join(base, 'candado')]))), lanzar('swap', [f]), lanzar('read', [f])]);
+  console.log(`✖ MEDIDA sólo el candado, tres procesos: ${juntar(l)}`);
+  console.log(`✖ MEDIDA sólo el cambio del archivo, con uno que lo lee: ${juntar([s, r])}`);
+  await Promise.all(ruido);
+  fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 });
   process.exitCode = 1;
 }
 
-if (process.argv[2]) anotador(process.argv.slice(2)); else principal();
+if (process.argv[2]) process.stdout.write(JSON.stringify(PARTES[process.argv[2]](process.argv.slice(3)))); else principal();
