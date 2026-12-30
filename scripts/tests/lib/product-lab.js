@@ -982,11 +982,13 @@ function declararGrupo(c, { sinVuelta = null } = {}) {
   }
 }
 
-/** `adhoc set` desde el repo de historias, aprobado con el click del dueño (la ventana de las pruebas). */
-function pedirArreglo(c, allowedFiles) {
+/** `adhoc set` desde `cwd` (de fábrica, el repo de historias), aprobado con el click del dueño (la ventana de las pruebas). */
+function pedirArreglo(c, allowedFiles, { cwd, extra = {} } = {}) {
   const ventana = require(path.join(__dirname, 'window-passed.js')).conVentana({}, { via: 'click' });
+  const previas = extra.NODE_OPTIONS || `--require ${JSON.stringify(c.herramientas.guarda)}`;
   const r = lanzar(c, 'arreglo', ['adhoc', 'set', JSON.stringify({ reason: 'el pedido no guarda la sucursal', datos: 'sin-cambio', allowedFiles })], {
-    extra: { ...ventana, NODE_OPTIONS: `--require ${JSON.stringify(c.herramientas.guarda)} ${ventana.NODE_OPTIONS}`, CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO },
+    cwd,
+    extra: { ...extra, ...ventana, NODE_OPTIONS: `${previas} ${ventana.NODE_OPTIONS}`, CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO },
   });
   return { codigo: r.status, salida: sinCarpeta(c, `${r.stdout}${r.stderr}`) };
 }
@@ -1045,6 +1047,106 @@ const CASOS_DEL_ARREGLO = [
 ];
 CASOS.push(...CASOS_DEL_ARREGLO);
 
+// ---------------------------------------------------------------- el arreglo chico que cambia datos
+
+const DE_LAS_PRUEBAS = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib');
+const RAMA_DEL_CHICO = 'wt/sucursal';
+const COMPLETA_DATOS = 'UPDATE Pedidos SET Sucursal = 1 WHERE Sucursal IS NULL;\n';
+
+/** El click de una persona en el cuadro del modo, anotado como lo anota el gancho, y el registro que deja en la rama. */
+function elegirModo(c, repo, nombre) {
+  const deLib = (f) => require(path.join(RAIZ, 'scripts', 'lib', f));
+  const WMC = deLib('work-mode-choice.js');
+  const ahora = (T0 + 9000) * 1000;
+  // `tree`: una carpeta sin perfil del equipo da los modos de fábrica, tenga los que tenga la máquina
+  const o = { live: true, ahora, presencia: null, casa: c.cuenta, tree: c.cuenta, sesion: SESION_DEL_ARREGLO, cambio: RAMA_DEL_CHICO, tanda: null, historia: null, repo };
+  const { pregunta } = WMC.askFor(o);
+  const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: SESION_DEL_ARREGLO, tool_use_id: 'toolu_lab001', tool_response: { answers: { [pregunta]: nombre } } };
+  for (const r of require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js')).registrosDe(evento, { ahora: ahora - 30000 })) {
+    deLib('owner-approvals.js').anotar(c.cuenta, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
+  }
+  const r = WMC.record(o);
+  if (!r.ok) throw new NoMedido(`no pude registrar el modo ${nombre}: ${r.motivo}`);
+}
+
+/**
+ * El paquete de revisores del producto, con un detector de permisos en `.sql`: sin uno que mire esa tecnología, el
+ * control de datos frena antes que el de riesgo y pide el click de una persona.
+ */
+function paqueteDeSql(c) {
+  const dir = path.join(c.dir, 'paquetes');
+  escribir(dir, 'lab-sql/agents/lab-sql-reviewer.md', '---\nname: lab-sql-reviewer\n---\n# lab-sql-reviewer\n');
+  escribir(dir, 'lab-sql/pack.json', JSON.stringify({
+    name: 'lab-sql', description: 'mira los permisos en los .sql del laboratorio',
+    reviewers: [{ agent: 'lab-sql-reviewer', group: 'condicional', when: { files: '\\.sql$' }, surface: { paths: ['**/*.sql'] }, depth: 'lean', prefixes: ['LSQ'] }],
+    shortPathSignals: [{ id: 'permisos-sql', strength: 'strong', pattern: '\\b(GRANT|DENY|REVOKE)\\b', files: ['**/*.sql'], says: 'cambia un permiso de la base' }],
+  }));
+  return dir;
+}
+
+/** El juez de `arregloConSql`: mira que el camino corto lleve el modo elegido, y qué pide el freno al guardar. */
+function juzgarElSql({ archivo, modo, pide }, { pedido, prueba, guardar }) {
+  if (pedido.codigo !== 0) return falla(`el camino corto no abrió: ${pedido.salida.split('\n').slice(-2).join(' ')}`);
+  if (prueba.codigo !== 0) return falla(`la corrida de pruebas no quedó anotada: ${prueba.salida.split('\n').slice(-2).join(' ')}`);
+  const pasos = (pedido.salida.match(/"id": "small-change"[^[]*"pasos": \[([^\]]*)\]/) || [])[1];
+  if ((pasos !== undefined) !== Boolean(modo)) return falla(modo ? `el camino corto no lleva «${modo}»` : 'el camino corto lleva un modo que nadie eligió');
+  if (/reviewers|adversarial-pass/.test(pasos || '')) return falla(`«${modo}» trae los revisores o el pase: el caso no mide lo que pide la regla`);
+  const salio = `y salió ${guardar.codigo}: ${guardar.dijo.split('\n')[0]}`;
+  // el rastro del commit nombra el camino corto: el freno lo vio, y pasar no es no haber mirado
+  if (!pide) return guardar.codigo === 0 && /este commit es del camino rápido/.test(guardar.dijo) ? OK : falla(`esperaba que guarde sin pedir nada, ${salio}`);
+  if (guardar.codigo !== 2 || !/faltan los revisores y el pase/.test(guardar.dijo)) return falla(`esperaba que pida los revisores y el pase, ${salio}`);
+  return guardar.dijo.includes(`Los pide la regla «Base de datos», por Lab-Backend/${archivo}.`) ? OK : falla(`esperaba que nombre la regla y el archivo, ${salio}`);
+}
+
+/**
+ * Un camino corto entero en el backend, con un `.sql` que cambia datos: se abre, se escribe el archivo, se prueba y se
+ * intenta commitear. `modo`: el que eligió la persona, o null sin registro. `pide`: si guardar pide revisores y pase.
+ */
+const arregloConSql = (id, { archivo, modo = null, pide }) => ({
+  id, ac: 26,
+  prepara: (c) => {
+    const repo = c.repos['Lab-Backend'];
+    correrGit(c, repo, ['remote', 'set-head', 'origin', 'main']);
+    correrGit(c, repo, ['checkout', '-q', '-b', RAMA_DEL_CHICO]);
+    // la casa de la cuenta, aparte de la del caso: ahí busca el arnés el click del modo
+    c.cuenta = path.join(c.tmp, 'cuenta');
+    fs.mkdirSync(c.cuenta);
+    if (modo) elegirModo(c, repo, modo);
+    return { repo };
+  },
+  corre: (c, { repo }) => {
+    // la casa del caso no tiene el arnés instalado: se le dice cuál se mide y con qué paquetes
+    const deLaSesion = { CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO, TYCON_TEST_ACCOUNT_HOME: c.cuenta,
+      TYCON_GUIDES_DIR: c.harness, TYCON_PACKS_DIR: paqueteDeSql(c), TYCON_PACKS_DEFAULT: 'all',
+      NODE_OPTIONS: [c.herramientas.guarda, path.join(DE_LAS_PRUEBAS, 'account-home-stub.js')].map((f) => `--require ${JSON.stringify(f)}`).join(' ') };
+    const pedido = pedirArreglo(c, [archivo], { cwd: repo, extra: deLaSesion });
+    escribir(repo, archivo, COMPLETA_DATOS);
+    correrGit(c, repo, ['add', '--', archivo]);
+    const prueba = lanzar(c, 'arreglo', ['adhoc', 'test', '--', process.execPath, '-e', 'console.log("ℹ tests 1\\nℹ pass 1")'], { cwd: repo, extra: deLaSesion });
+    const guardar = lanzar(c, 'freno', [], {
+      cwd: repo, extra: deLaSesion,
+      input: JSON.stringify({ session_id: SESION_DEL_ARREGLO, cwd: repo, tool_name: 'Bash', tool_input: { command: 'git commit -m "fix(pedidos): completar la sucursal de los pedidos viejos"' } }),
+    });
+    const salida = (r) => sinCarpeta(c, `${r.stdout}${r.stderr}`);
+    // el archivo, desde el nombre de su repo y con `/`: en Windows git da la misma carpeta con otro nombre que el del caso
+    const dijo = salida(guardar).split('\\').join('/').replace(/, por .*\/(?=Lab-Backend\/)/, ', por ');
+    return { pedido, prueba: { codigo: prueba.status, salida: salida(prueba) }, guardar: { codigo: guardar.status, dijo } };
+  },
+  juzga: (x) => juzgarElSql({ archivo, modo, pide }, x),
+});
+
+const MIGRACION = 'database/migrations/0042-sucursal.sql';
+/**
+ * Van aparte de `CASOS`: cada uno dice con qué modo corre, y la segunda pasada les pondría otro. Los corre `solo`, por su
+ * id. Lo que se espera es lo que pide el camino corto sin modo: una migración pide los revisores y el pase; un `.sql`
+ * suelto, que nada instala ni despliega, no pide nada.
+ */
+const CASOS_CON_SU_MODO = [
+  arregloConSql('migracion-sin-modo', { archivo: MIGRACION, pide: true }),
+  arregloConSql('migracion-en-cambio-chico', { archivo: MIGRACION, modo: 'Cambio chico', pide: true }),
+  arregloConSql('sql-suelto-en-cambio-chico', { archivo: 'sql/completar-sucursal.sql', modo: 'Cambio chico', pide: false }),
+];
+
 // ---------------------------------------------------------------- correr
 
 function conCarpeta(tmp, prefijo, fn) {
@@ -1097,12 +1199,13 @@ function correrCaso(caso, c, { conModo = false } = {}) {
 }
 
 /**
- * Corre los casos contra una versión del arnés. `solo`: los ids; `casos`: otra lista; `topeMs`: el tope de cada comando;
- * `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos (la segunda pasada). `gitAnota`: git
- * anota sus llamadas y el caso las lee; siempre en Windows, y en los otros sistemas sólo si una prueba lo pide.
+ * Corre los casos contra una versión del arnés. `solo`: los ids, también los de `CASOS_CON_SU_MODO`; `casos`: otra lista;
+ * `topeMs`: el tope de cada comando; `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos
+ * (la segunda pasada). `gitAnota`: git anota sus llamadas y el caso las lee; siempre en Windows, y en los otros sistemas
+ * sólo si una prueba lo pide.
  */
 function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false, gitAnota = false } = {}) {
-  const lista = solo ? casos.filter((k) => solo.includes(k.id)) : casos;
+  const lista = solo ? [...casos, ...CASOS_CON_SU_MODO].filter((k) => solo.includes(k.id)) : casos;
   return conCarpeta(tmp, 'lab-producto-', (raiz) => {
     let base;
     try {
