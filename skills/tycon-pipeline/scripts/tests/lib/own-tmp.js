@@ -17,6 +17,8 @@
  * Sólo borra la que creó este archivo, en este equipo y con este usuario (el nombre lleva el equipo y el número de
  * proceso), si ese proceso ya no existe. Ante la duda (el número lo usa otro, no hay permiso para preguntar) queda, y la
  * levanta el barrido del arranque (scripts/hooks/temp-sweep.js; el nombre termina en el sufijo de mkdtemp).
+ * El nombre no lleva el del archivo de prueba: en Windows git no abre una ruta de más de 259 letras, y adentro de esta
+ * carpeta van repos enteros. El tope lo mide own-tmp.test.js.
  * Si algo no se deja borrar, lo dice por la salida de errores y el resultado de la prueba no cambia.
  *
  * Uso, primera línea después de 'use strict':
@@ -28,17 +30,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-function nombreDelArchivo() {
-  const main = require.main && require.main.filename;
-  const base = main ? path.basename(main).replace(/\.test\.(js|mjs|cjs)$/, '').replace(/\.(js|mjs|cjs)$/, '') : 'prueba';
-  return base.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40) || 'prueba';
-}
-
 // el número de proceso vale en un solo equipo, y en Linux en un solo espacio de procesos: dos contenedores pueden
 // compartir la carpeta temporal y hasta el nombre del equipo
 const espacio = () => { try { return fs.readlinkSync('/proc/self/ns/pid'); } catch (_) { return ''; } };
 const EQUIPO = crypto.createHash('sha256').update(os.hostname() + espacio()).digest('hex').slice(0, 6);
-const DE_ESTE_ARCHIVO = new RegExp(`^prueba-[A-Za-z0-9-]+-${EQUIPO}p(\\d+)-[A-Za-z0-9]{6}$`);
+// `prueba-<archivo>-` adelante es el nombre largo que puede haber dejado una versión anterior: se reconoce igual
+const DE_ESTE_ARCHIVO = new RegExp(`^(?:prueba-[A-Za-z0-9-]+-)?${EQUIPO}p(\\d+)-[A-Za-z0-9]{6}$`);
 
 function borrar(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch (e) {
@@ -61,7 +58,7 @@ function propia() {
   const raiz = os.tmpdir();
   let dir;
   try {
-    dir = fs.mkdtempSync(path.join(raiz, `prueba-${nombreDelArchivo()}-${EQUIPO}p${process.pid}-`));
+    dir = fs.mkdtempSync(path.join(raiz, `${EQUIPO}p${process.pid}-`));
   } catch (_) {
     return { dir: null };
   }
