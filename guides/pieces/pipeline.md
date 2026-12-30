@@ -182,9 +182,9 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 ## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
 
-**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** un grupo con su fecha en `null`; la prevista sólo anuncia. Cambiar una es cambiar su renglón.
+**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud` en el perfil del equipo.
 
-**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
+**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista, aunque pase, no prende nada.
 
 **Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), la pantalla de cómo trabaja el arnés y el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
 

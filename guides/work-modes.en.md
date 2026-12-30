@@ -3,8 +3,8 @@
 In Spanish: [work-modes.md](work-modes.md).
 
 > **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
-> beforehand, and until then work goes on as always. If the harness did not ask you for a mode, they are not on yet where
-> you work.
+> beforehand, and until then work goes on as always; in the Claude cloud, your team can turn them on earlier. If the
+> harness did not ask you for a mode, they are not on yet where you work.
 
 ## What you choose and what it changes for you
 
@@ -112,6 +112,12 @@ the box apply. The organization can:
 With work modes on, maintainers change them from the organization site, without writing the file: under "How it works",
 the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Adding one, archiving it or picking the
 default is still written by hand.
+
+**Only in the Claude cloud.** With `"modes_in_cloud": true` in `team-repos.json`, the products use work modes in the
+sessions that run in the Claude cloud, without waiting for their date. On the team's machines nothing changes. With a
+value other than `true` or `false` they stay off, and the session says so when it starts. Write it once every machine has
+harness version 2026.12.30.4 or newer: an older one does not know it and discards the whole file. If the product has the
+harness gate in its CI, that gate still goes by the date ([ci-gate.en.md](ci-gate.en.md), "The three phases").
 
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
 model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A fix without a
