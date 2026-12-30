@@ -1135,17 +1135,54 @@ test('T57 Shots_LoQueSeLeeBien_NoLoMarca: renglones partidos, invisibles, guion 
   assert.ok(c.findings.some((x) => x.kind === 'recortado'), JSON.stringify(c.findings));
 });
 
-// Shots_SinNavegador_NoDiceLimpio: sin Playwright no hay informe ni «sin hallazgos»
-test('T55 Shots_SinNavegador_NoDiceLimpio: sin el Playwright fijado sale 2 y no escribe informe', () => {
+// Shots_SinNavegador_NoDiceLimpio: sin Playwright ni Chrome no hay informe ni «sin hallazgos»
+test('T55 Shots_SinNavegador_NoDiceLimpio: sin ningún navegador lo dice y no escribe informe; lo que no se pudo mirar sale 2', async () => {
   const f = maquetaDe('sinpw', JSON.parse(JSON.stringify(require(MOCKUP).DEMO)));
-  const r = run(['shots', f], { env: { TYCON_PLAYWRIGHT: path.join(TMP, 'no-existe') } });
+  const sin = await SHOTS.revisar({ mockupPath: f, env: { TYCON_PLAYWRIGHT: path.join(TMP, 'no-existe') }, chrome: null });
+  assert.match(sin.error, /no hay navegador para mirarla: .*no-existe.*no está Google Chrome/);
+  assert.ok(!('findings' in sin) && !fs.existsSync(SHOTS.shotsPaths(f).report), 'ni hallazgos ni informe');
+  // un Chrome que está y no arranca: tampoco es «limpio»
+  const roto = await SHOTS.revisar({ mockupPath: f, env: { TYCON_PLAYWRIGHT: path.join(TMP, 'no-existe') }, chrome: CHROME.load({ bin: process.execPath }) });
+  assert.match(roto.error, /el navegador no pudo mirar la maqueta \(Chrome se cerró/);
+  assert.ok(!fs.existsSync(SHOTS.shotsPaths(f).report), 'sin informe');
+  const r = run(['shots', path.join(TMP, 'no-esta-mockup.html')]);
   assert.strictEqual(r.rc, 2, r.all);
   assert.match(r.err, /no la pude mirar/);
-  assert.ok(!fs.existsSync(SHOTS.shotsPaths(f).report), 'no hay informe');
+});
+
+// 🔴 Falla con: el Chrome de la máquina usado también donde está el fijado, con otra versión en cada computadora
+test('T66 Shots_ConElFijado_NoUsaElDeLaMaquina: con los dos, mira con el fijado', async () => {
+  const f = maquetaDe('fijado', JSON.parse(JSON.stringify(require(MOCKUP).DEMO)));
+  const fijado = path.join(TMP, 'playwright-de-juguete');
+  escribir(path.join(fijado, 'package.json'), JSON.stringify({ name: 'playwright-core', version: '9.9.9', main: 'index.js' }));
+  escribir(path.join(fijado, 'index.js'), "module.exports = { chromium: { launch: async () => { throw new Error('abrí el fijado'); } } };\n");
+  const chrome = { chromium: { launch: async () => { throw new Error('abrí el de la máquina'); } } };
+  const r = await SHOTS.revisar({ mockupPath: f, env: { TYCON_PLAYWRIGHT: fijado }, chrome });
+  assert.match(r.error, /abrí el fijado/);
+});
+
+// Shots_SinPlaywright_ConElChromeDeLaMaquina: la casa de estas pruebas no tiene el Playwright fijado, como una máquina que
+// se estrena en cada sesión
+// 🔴 Falla con: «no hay navegador para mirarla» en una máquina que trae su Chrome.
+const CHROME = require(path.join(SK, '..', '..', '..', 'scripts', 'lib', 'machine-chrome.js'));
+test('T65 Shots_SinPlaywright_ConElChromeDeLaMaquina: la mira igual, sin instalar nada, y encuentra lo que se lee mal', { skip: !CHROME.find() && 'en esta máquina no está Google Chrome', timeout: 120000 }, () => {
+  const buena = maquetaDe('chrome', JSON.parse(JSON.stringify(require(MOCKUP).DEMO)));
+  const r = run(['shots', buena], { env: { TYCON_PLAYWRIGHT: '' } });
+  assert.strictEqual(r.rc, 0, r.all);
+  const { report, shots } = SHOTS.shotsPaths(buena);
+  assert.strictEqual(JSON.parse(fs.readFileSync(report, 'utf8')).sha256, require(MOCKUP).mockupHash(fs.readFileSync(buena, 'utf8')));
+  for (const w of SHOTS.WIDTHS) assert.ok(fs.statSync(shots[w]).size > 1000, `la captura de ${w}`);
+  const mala = path.join(TMP, 'chrome-mal-mockup.html');
+  fs.writeFileSync(mala, '<!doctype html><html><body style="margin:0"><div style="width:2000px">ancho</div>'
+    + '<div style="position:relative"><p style="margin:0">Texto de abajo</p><span style="position:absolute;top:0;left:0">Encima</span></div>'
+    + '<p style="width:30px;overflow-wrap:anywhere">Desafortunadamente</p></body></html>');
+  const m = run(['shots', mala], { env: { TYCON_PLAYWRIGHT: '' } });
+  assert.strictEqual(m.rc, 1, m.all);
+  assert.deepStrictEqual([...new Set(JSON.parse(m.out).findings.map((x) => x.kind))].sort(), ['desborde', 'palabra partida', 'se pisan']);
 });
 
 // Revision_FrenoDeLaAprobacion: lo que mira «Aprobar el plan» antes de pedir la aprobación de la maqueta
-test('T56 Revision_FrenoDeLaAprobacion: sin informe, de otra versión o con hallazgos frena; limpio y de esta versión, no', () => {
+test('T56Revision_FrenoDeLaAprobacion: sin informe, de otra versión o con hallazgos frena; limpio y de esta versión, no', () => {
   const f = maquetaDe('freno', JSON.parse(JSON.stringify(require(MOCKUP).DEMO)));
   const html = fs.readFileSync(f, 'utf8');
   const sha = require(MOCKUP).mockupHash(html);
