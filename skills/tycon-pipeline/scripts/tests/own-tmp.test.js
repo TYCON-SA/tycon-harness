@@ -15,8 +15,11 @@ const { spawn, spawnSync } = require('child_process');
 const { deadPid } = require('../../../../scripts/tests/lib/dead-process.js');
 // la carpeta que da el sh y la de node, comparadas como rutas y no como textos
 const { slashPath, isInsidePath } = require('../../../../scripts/tests/lib/path-forms.js');
+const { looksRandom } = require('../../../../scripts/hooks/temp-sweep.js');
 
 const AYUDANTE = path.join(__dirname, 'lib', 'own-tmp.js');
+// el equipo, el número de proceso y el sufijo de mkdtemp
+const PROPIA = /^[0-9a-f]{6}p\d+-[A-Za-z0-9]{6}$/;
 
 function correr(t, programa, { tmp } = {}) {
   const base = tmp || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-tmp-base-')));
@@ -40,7 +43,9 @@ test('T1 LoDelArchivo_NoQuedaAlSalir', (t) => {
   assert.strictEqual(r.status, 0, r.stderr);
   const o = JSON.parse(r.stdout);
   assert.ok(o.dir && o.dir.startsWith(base + path.sep), `la carpeta propia nace en la temporal de siempre: ${o.dir}`);
-  assert.match(path.basename(o.dir), /^prueba-.+-[A-Za-z0-9]{6}$/, 'el nombre termina en el sufijo de mkdtemp: el barrido del arranque lo reconoce');
+  assert.match(path.basename(o.dir), PROPIA);
+  // con un sufijo fijo: de los que saca mkdtemp, el barrido deja afuera a propósito menos de dos en cien
+  assert.ok(looksRandom(path.basename(o.dir).replace(/\w{6}$/, 'AbC123')), 'el barrido del arranque lo reconoce');
   assert.strictEqual(o.env, o.dir);
   assert.ok(o.lab.startsWith(o.dir + path.sep), 'lo que el archivo crea va adentro');
   assert.deepStrictEqual(fs.readdirSync(base), [], 'al salir no queda nada');
@@ -58,7 +63,7 @@ test('T2 LoDeUnHijo_TambienSeBorra', (t) => {
   assert.strictEqual(r.status, 0, r.stderr);
   // en Windows el sh da `/tmp/…`: cygpath la pasa a `C:/…` en el mismo sh; en Mac y Linux sale tal cual
   const childDir = slashPath(r.stdout.trim());
-  assert.ok(isInsidePath(childDir, base) && /^prueba-/.test(path.posix.basename(path.posix.dirname(childDir))),
+  assert.ok(isInsidePath(childDir, base) && PROPIA.test(path.posix.basename(path.posix.dirname(childDir))),
     `el hijo usó la carpeta propia: ${r.stdout}`);
   assert.deepStrictEqual(fs.readdirSync(base), []);
 });
@@ -92,9 +97,13 @@ test('T4 CorridaCortada_LaBorraLaProxima_YNadaMas', async (t) => {
   const nombre = path.basename(cortada.dir).replace(/p\d+-(\w+)$/, `p${deadPid()}-$1`);
   fs.renameSync(cortada.dir, path.join(base, nombre));
   // no son de esta pieza en este equipo; la última, de un proceso del sistema, por el que no hay permiso para preguntar
-  const ajenas = ['prueba-vieja-AbC123', nombre.replace(/-\w{6}p/, '-zzzzzzp'), `otra-${nombre}`, `${nombre}-mas`,
+  const ajenas = ['prueba-vieja-AbC123', nombre.replace(/\w{6}p/, 'zzzzzzp'), `otra-${nombre}`, `${nombre}-mas`,
     nombre.replace(/p\d+-/, process.platform === 'win32' ? 'p4-' : 'p1-')];
-  for (const n of ajenas) fs.mkdirSync(path.join(base, n));
+  // con el nombre largo de antes, `prueba-<archivo>-` adelante: la de un proceso vivo queda y la del cortado se borra
+  ajenas.push(`prueba-un-archivo-${path.basename(viva.dir)}`);
+  const larga = `prueba-un-archivo-${nombre}`;
+  assert.ok(looksRandom(larga.replace(/\w{6}$/, 'AbC123')), 'el barrido del arranque la reconoce');
+  for (const n of [...ajenas, larga]) fs.mkdirSync(path.join(base, n));
   const archivo = nombre.replace(/\w{6}$/, 'AbC123');
   fs.writeFileSync(path.join(base, archivo), 'un archivo, no una carpeta');
 
@@ -112,7 +121,28 @@ test('T5 SinPoderBorrar_LoDiceYNoCambiaElResultado', (t) => {
     process.exitCode = 3;
   `);
   assert.strictEqual(r.status, 3);
-  assert.match(r.stderr, /no pude borrar .*prueba-.*\(EBUSY\)/);
+  assert.match(r.stderr, /no pude borrar .*[0-9a-f]{6}p\d+-\w{6} \(EBUSY\)/);
+});
+
+// En Windows, git no abre una ruta de más de 259 letras. Lo más hondo que abre hoy adentro de esta carpeta mide 230 sin
+// contar su nombre: los objetos de git del producto de prueba, en plan-approval-by-mode.test.js y en la CI. Quedan 29, y
+// con 21 sobran 8 para la próxima.
+const TOPE = 21;
+// 🔴 Falla con: el nombre vuelve a llevar el del archivo de prueba, o cualquier otra cosa que lo alargue.
+test('T6 ElNombre_NoPasaDelTope_ConElArchivoDePruebaMasLargo', (t) => {
+  const carpetas = [__dirname, path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests')];
+  const [archivo] = carpetas.flatMap((d) => fs.readdirSync(d)).filter((n) => n.endsWith('.test.js')).sort((a, b) => b.length - a.length);
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-tmp-base-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(base, archivo), `process.stdout.write(JSON.stringify({ ...require(${JSON.stringify(AYUDANTE)}), pid: process.pid }));`);
+  const env = { ...process.env, TMPDIR: base, TMP: base, TEMP: base };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [path.join(base, archivo)], { encoding: 'utf8', env, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const { dir, pid } = JSON.parse(r.stdout);
+  // con el número de proceso más largo que da un sistema (7 cifras, en Linux), para que no dependa del que tocó
+  const largo = path.basename(dir).length - String(pid).length + 7;
+  assert.ok(largo <= TOPE, `el nombre de la carpeta mide ${largo} y el tope es ${TOPE}: ${path.basename(dir)}`);
 });
 
 // 🔴 Falla con: sin poder crear su carpeta, el ayudante tira o cambia TMPDIR igual.
