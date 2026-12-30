@@ -1,96 +1,167 @@
 'use strict';
-/**
- * lcov-to-xml.test.js — el conversor de la cobertura de código (scripts/ci/lcov-to-xml.js): un lcov de
- * `node --test --experimental-test-coverage` pasa a Cobertura XML, el formato que pide la subida de GitHub.
- *
- *   T1 Lcov_LineasYRamas_SeRemapean — cada línea con sus ejecuciones y cada rama con su condition-coverage
- *   T2 Lcov_MismoArchivoDosVeces_SeSuman — dos bloques del mismo archivo (dos tandas de pruebas) suman sus cuentas
- *   T3 Rutas_RelativasALaRaiz_LasDeAfueraNoEntran — un SF absoluto se escribe relativo a --root; uno de afuera no entra
- *   T4 Xml_Totales_YEscapado — los totales del <coverage> cuadran y una ruta con & o < sale escapada
- *   T5 Guion_EntradaYSalida_YUsoEquivocado — por archivo y por la entrada estándar; una opción sin valor, una opción
- *      desconocida o una entrada que no está salen 2
- *
- * Portable (`requiere: []`). Correr: node --test scripts/tests/lcov-to-xml.test.js
- */
-const test = require('node:test');
-const assert = require('node:assert');
+// MEDICIÓN TEMPORAL, no va a main (T-2549): ¿la caída de Node en los frenos de Windows es el error que Node arregló en la
+// v24.22.0 (nodejs/node#65778: un guion de vm que se destruye después de que su hilo soltó la memoria)?
+// Con «page heap» de Windows, escribir o leer memoria ya soltada corta en el acto: deja de ser azar. Corre lo mismo con el
+// Node fijo del arnés y con el nuevo, y si uno se cae imprime los nombres de las funciones y quién había soltado esa memoria.
+// Nunca guarda ni sube la memoria del proceso.
+// stable-data: el reloj sólo mide cuánto dura la medición
+// casa-de-prueba: la carpeta personal del freno es una de mkdtemp
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const https = require('https');
+const crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
 
-const GUION = path.join(__dirname, '..', 'ci', 'lcov-to-xml.js');
-const c = require(GUION);
+const ROOT = path.resolve(__dirname, '..', '..');
+const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+const EDIT = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'hook-pre-edit.js');
+const NUEVO = 'v24.23.0';
+const A_LA_VEZ = 3;
+const MIN_CON_CONTROL = 7;
+const MIN_SIN_CONTROL = 5;
+const dice = (l) => console.log(`✖ MEDIDA ${l}`);
+const entero = (nombre, t) => { const s = String(t).replace(/\s+/g, ' ').trim(); for (let i = 0; i < s.length && i < 2600; i += 260) dice(`${nombre} ${1 + i / 260}: ${s.slice(i, i + 260)}`); };
+const bajar = (url) => new Promise((ok, mal) => https.get(url, (r) => { const t = []; r.on('data', (d) => t.push(d)); r.on('end', () => (r.statusCode === 200 ? ok(Buffer.concat(t)) : mal(new Error(`${url}: ${r.statusCode}`)))); }).on('error', mal));
 
-const LCOV = [
-  'TN:',
-  'SF:/repo/scripts/lib/a.js',
-  'DA:1,3',
-  'DA:2,0',
-  'DA:5,1',
-  'BRDA:5,0,0,1',
-  'BRDA:5,0,1,0',
-  'end_of_record',
-  '',
-].join('\n');
+async function bajarDeNode(version, archivo) {
+  const suma = String(await bajar(`https://nodejs.org/dist/${version}/SHASUMS256.txt`)).split('\n').map((l) => l.split(/\s+/)).find((x) => x[1] === archivo)[0];
+  const cuerpo = await bajar(`https://nodejs.org/dist/${version}/${archivo}`);
+  if (crypto.createHash('sha256').update(cuerpo).digest('hex') !== suma) throw new Error(`la suma de ${archivo} no coincide`);
+  return cuerpo;
+}
 
-test('T1 Lcov_LineasYRamas_SeRemapean', () => {
-  const xml = c.aCobertura(c.relativasA(c.leerLcov(LCOV), '/repo'), { ahora: 1 });
-  assert.match(xml, /<class name="scripts\.lib\.a\.js" filename="scripts\/lib\/a\.js"/);
-  assert.match(xml, /<line number="1" hits="3" branch="false"\/>/);
-  assert.match(xml, /<line number="2" hits="0" branch="false"\/>/);
-  assert.match(xml, /<line number="5" hits="1" branch="true" condition-coverage="50% \(1\/2\)"\/>/);
-  assert.match(xml, /<package name="scripts\.lib"/);
-});
+async function simbolos(base, version) {
+  const z = path.join(base, 'pdb.7z');
+  fs.writeFileSync(z, await bajarDeNode(version, 'win-x64/node_pdb.7z'));
+  const a = path.join(base, `pdb-${version}`);
+  const r = spawnSync(path.join(process.env.ProgramFiles, '7-Zip', '7z.exe'), ['x', '-y', `-o${a}`, z], { encoding: 'utf8', windowsHide: true });
+  fs.rmSync(z);
+  if (r.status !== 0) throw new Error(`7z: ${r.error ? r.error.code : r.status}`);
+  return a;
+}
 
-test('T2 Lcov_MismoArchivoDosVeces_SeSuman', () => {
-  const dos = `${LCOV}SF:/repo/scripts/lib/a.js\nDA:2,4\nBRDA:5,0,1,2\nend_of_record\n`;
-  const xml = c.aCobertura(c.relativasA(c.leerLcov(dos), '/repo'), { ahora: 1 });
-  assert.match(xml, /<line number="2" hits="4" branch="false"\/>/);
-  assert.match(xml, /condition-coverage="100% \(2\/2\)"/);
-  // un «-» en las ejecuciones de una rama es cero, y un renglón roto no rompe la lectura
-  const raro = c.leerLcov('SF:x.js\nDA:no,1\nBRDA:3,0,0,-\nend_of_record\n');
-  assert.strictEqual(raro.get('x.js').lineas.size, 0);
-  assert.strictEqual(raro.get('x.js').ramas.get('3,0,0').ejecuciones, 0);
-});
-
-test('T3 Rutas_RelativasALaRaiz_LasDeAfueraNoEntran', () => {
-  const lcov = 'SF:/repo/scripts/b.js\nDA:1,1\nend_of_record\nSF:/otra/node_modules/c.js\nDA:1,1\nend_of_record\nSF:relativa/d.js\nDA:1,0\nend_of_record\n';
-  const r = c.relativasA(c.leerLcov(lcov), '/repo');
-  assert.deepStrictEqual([...r.keys()].sort(), ['relativa/d.js', 'scripts/b.js']);
-  // la misma ruta por dos caminos (absoluta y relativa) suma sus cuentas
-  const igual = c.relativasA(c.leerLcov('SF:/repo/x.js\nDA:1,1\nend_of_record\nSF:x.js\nDA:1,2\nend_of_record\n'), '/repo');
-  assert.strictEqual(igual.get('x.js').lineas.get(1), 3);
-});
-
-test('T4 Xml_Totales_YEscapado', () => {
-  const lcov = 'SF:/repo/a&b/<c>.js\nDA:1,1\nDA:2,0\nend_of_record\nSF:/repo/z.js\nDA:1,1\nend_of_record\n';
-  const xml = c.aCobertura(c.relativasA(c.leerLcov(lcov), '/repo'), { ahora: 7 });
-  assert.match(xml, /lines-covered="2" lines-valid="3"/);
-  assert.match(xml, /timestamp="7"/);
-  assert.match(xml, /filename="a&amp;b\/&lt;c&gt;\.js"/);
-  assert.doesNotMatch(xml, /filename="a&b/);
-  assert.match(xml, /<package name="\(raiz\)"/);
-  // sin archivos, un XML válido con totales en cero
-  assert.match(c.aCobertura(new Map(), { ahora: 1 }), /lines-covered="0" lines-valid="0"/);
-});
-
-test('T5 Guion_EntradaYSalida_YUsoEquivocado', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcov-a-cobertura-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const entrada = path.join(dir, 'cov.lcov');
-  fs.writeFileSync(entrada, LCOV);
-  const salida = path.join(dir, 'cov.xml');
-  const corre = (args, opciones = {}) => spawnSync(process.execPath, [GUION, ...args], { encoding: 'utf8', ...opciones });
-  let r = corre([entrada, '--out', salida, '--root', '/repo']);
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(fs.readFileSync(salida, 'utf8'), /filename="scripts\/lib\/a\.js"/);
-  r = corre(['--root', '/repo'], { input: LCOV });
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /<coverage /);
-  for (const args of [['--out'], ['--unknown-flag'], [path.join(dir, 'no-esta.lcov')], [entrada, entrada]]) {
-    r = corre(args, { input: '' });
-    assert.strictEqual(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
-    assert.match(r.stderr, /lcov-to-xml: /);
+/** El control de memoria de Windows, entero y con la pila de quién pidió y quién soltó, para ese programa por su nombre. */
+function controlDeMemoria(exe) {
+  const clave = `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\${path.basename(exe)}`;
+  for (const [n, v] of [['GlobalFlag', '0x02001000'], ['PageHeapFlags', '0x3']]) {
+    const r = spawnSync('reg', ['add', clave, '/v', n, '/t', 'REG_DWORD', '/d', v, '/f'], { encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new Error(`reg ${n}: ${r.stderr || r.error}`);
   }
-});
+}
+
+function correr(bin, args, o = {}) {
+  return new Promise((ok) => {
+    const fd = o.entrada ? fs.openSync(o.entrada, 'r') : null;
+    const h = spawn(bin, args, { cwd: o.cwd, env: o.env || process.env, stdio: [fd === null ? 'ignore' : fd, 'ignore', 'pipe'], windowsHide: true });
+    if (fd !== null) fs.closeSync(fd);
+    let e = '';
+    h.stderr.on('data', (d) => { e += d; });
+    h.on('error', (x) => ok({ c: x.code, e }));
+    h.on('close', (c, s) => ok({ c: c === null ? s : c, e }));
+  });
+}
+
+/** Los casos por turno, `A_LA_VEZ` a la vez, durante `min` minutos: así cada uno corre con la misma carga. */
+async function rondas(titulo, casos, min) {
+  // reloj: cuántos minutos se repite la vuelta; no decide si algo está bien
+  const hasta = Date.now() + min * 60000;
+  let n = 0;
+  await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
+    while (Date.now() < hasta) {
+      const c = casos[n++ % casos.length];
+      const r = await correr(c.bin, c.args, c.o);
+      c.salidas = c.salidas || {};
+      const que = /salida 3221225477/.test(r.e) ? `${r.c} porque el hijo se cayó (3221225477)` : r.c;
+      c.salidas[que] = (c.salidas[que] || 0) + 1;
+      if (r.c !== 0 && !c.texto) c.texto = r.e.replace(/\s+/g, ' ').slice(0, 200);
+    }
+  }));
+  for (const c of casos) { const veces = Object.values(c.salidas || {}).reduce((a, b) => a + b, 0); dice(`${titulo} · ${c.nombre}: ${veces} veces, salidas ${JSON.stringify(c.salidas || {})}${c.texto ? ` · dijo: ${c.texto}` : ''}`); }
+}
+
+const tramo = (t, a, b) => { const m = new RegExp(`^${a}\\s*$([\\s\\S]*?)^${b}\\s*$`, 'm').exec(t.replace(/\r/g, '')); return m ? m[1] : null; };
+/** Corre el caso con el depurador, con los programas que lance, hasta que uno se caiga. */
+function bajoDepurador(cdb, pdb, base, caso) {
+  const alCaer = '.echo CAIDA-DESDE; .exr -1; kc 40; .echo CAIDA-HASTA; .echo LIBRE-DESDE; !heap -p -a @$exr_param1; .echo LIBRE-HASTA; q';
+  const orden = path.join(base, 'orden.txt');
+  fs.writeFileSync(orden, `sxi ibp\r\n${['av', 'c0000374', 'c0000409'].map((x) => `sxe -c "${alCaer}" ${x}\r\n`).join('')}g\r\n`);
+  return new Promise((ok) => {
+    const fd = caso.o && caso.o.entrada ? fs.openSync(caso.o.entrada, 'r') : null;
+    const env = { ...((caso.o && caso.o.env) || process.env), _NT_SYMBOL_PATH: '' };
+    // la entrada del caso va por un archivo: el depurador leería sus órdenes de la suya
+    const h = spawn(cdb, ['-o', '-G', '-y', pdb, '-cf', orden, caso.bin, ...caso.args], { cwd: caso.o && caso.o.cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    if (fd !== null) fs.closeSync(fd);
+    let t = '';
+    const reloj = setTimeout(() => spawnSync('taskkill', ['/T', '/F', '/PID', String(h.pid)], { stdio: 'ignore', windowsHide: true }), 120000);
+    h.stdout.on('data', (d) => { t += d; });
+    h.stderr.on('data', (d) => { t += d; });
+    h.on('error', (e) => { clearTimeout(reloj); ok({ c: e.code, t }); });
+    h.on('close', (c) => { clearTimeout(reloj); ok({ c, t }); });
+  });
+}
+
+// lo que describe el arreglo de Node: un hilo que compila unos guiones, junta basura y sale con `process.exit`
+const HILO = `const { Worker, isMainThread } = require('worker_threads');
+if (isMainThread) { new Worker(__filename).on('exit', (c) => { process.exitCode = c; }); }
+else { const vm = require('vm');
+for (let r = 0; r < 4; r++) { for (let i = 0; i < 300; i++) new vm.Script('(function f' + i + '(){return ' + i + '})'); const a = []; for (let i = 0; i < 150000; i++) a.push({ i, s: 'x' + i }); }
+process.exit(0); }`;
+
+async function principal() {
+  if (process.platform !== 'win32') { dice('sólo en Windows'); process.exitCode = 1; return; }
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'medir-caida-')));
+  const viejo = process.version;
+  const cuerpos = { [viejo]: fs.readFileSync(process.execPath), [NUEVO]: await bajarDeNode(NUEVO, 'win-x64/node.exe') };
+  const bins = {};
+  for (const [v, cuerpo] of Object.entries(cuerpos)) {
+    bins[v] = { con: path.join(base, `node-con-${v.replace(/\D/g, '')}.exe`), sin: path.join(base, `node-sin-${v.replace(/\D/g, '')}.exe`) };
+    for (const f of Object.values(bins[v])) fs.writeFileSync(f, cuerpo);
+    controlDeMemoria(bins[v].con);
+  }
+  const casa = path.join(base, 'casa');
+  const repo = path.join(casa, 'repo');
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'module.exports = 1;\n');
+  spawnSync('git', ['init', '-q'], { cwd: repo, windowsHide: true });
+  const env = { TYCON_NO_RUN_CHANGE: '1', TYCON_BASH_GATE_TIMEOUT_S: '50', TYCON_PRE_EDIT_TIMEOUT_S: '50' };
+  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('TYCON_') && k !== 'CLAUDE_CODE_SESSION_ID') env[k] = v;
+  Object.assign(env, { HOME: casa, USERPROFILE: casa });
+  const pedido = (nombre, e) => { const f = path.join(base, `${nombre}.json`); fs.writeFileSync(f, JSON.stringify({ session_id: 's-medir', cwd: repo, ...e })); return f; };
+  const consola = pedido('consola', { tool_name: 'Bash', tool_input: { command: 'ls src' } });
+  const editar = pedido('editar', { tool_name: 'Edit', tool_input: { file_path: path.join(repo, 'src', 'a.js'), old_string: '1', new_string: '2' } });
+  const hilo = path.join(base, 'hilo.js');
+  fs.writeFileSync(hilo, HILO);
+  const casos = (cual) => Object.entries(bins).flatMap(([v, b]) => [
+    { nombre: `hilo con guiones de vm, ${v}`, bin: b[cual], args: [hilo], v },
+    { nombre: `el freno de escrituras con «ls src», ${v}`, bin: b[cual], args: [GATE], o: { cwd: repo, env, entrada: consola }, v },
+    { nombre: `el freno de antes de editar, ${v}`, bin: b[cual], args: [EDIT], o: { cwd: repo, env, entrada: editar }, v },
+  ]);
+  const con = casos('con');
+  await rondas('con el control de memoria', con, MIN_CON_CONTROL);
+  const cdb = ['Program Files (x86)', 'Program Files'].map((p) => path.join('C:\\', p, 'Windows Kits', '10', 'Debuggers', 'x64', 'cdb.exe')).find((f) => fs.existsSync(f));
+  const cayeron = con.filter((c) => Object.keys(c.salidas || {}).some((k) => /3221225477/.test(k)));
+  if (!cdb) dice('la máquina no trae cdb.exe: sin pilas');
+  else {
+    const pdbs = {};
+    for (const c of cayeron) {
+      pdbs[c.v] = pdbs[c.v] || await simbolos(base, c.v);
+      // el freno se corre directo como hijo, sin su padre, con el pedido por un archivo que lee `--entrada`
+      let visto = null;
+      const lanzador = path.join(base, 'lanzador.js');
+      if (c.o && c.o.entrada) fs.writeFileSync(lanzador, `const r = require('child_process').spawnSync(process.execPath, [${JSON.stringify(c.args[0])}], { input: require('fs').readFileSync(${JSON.stringify(c.o.entrada)}), windowsHide: true });\nprocess.exit(r.status === null ? 1 : r.status);\n`);
+      const directo = c.o && c.o.entrada ? { ...c, args: [lanzador] } : c;
+      for (let i = 0; i < 12 && !visto; i++) {
+        const r = await bajoDepurador(cdb, pdbs[c.v], base, directo);
+        const pila = tramo(r.t, 'CAIDA-DESDE', 'CAIDA-HASTA');
+        if (pila) { visto = true; entero(`pila · ${c.nombre}`, pila); entero(`quién la soltó · ${c.nombre}`, tramo(r.t, 'LIBRE-DESDE', 'LIBRE-HASTA') || 'sin dato'); }
+        else if (i === 0) entero(`sin caída bajo el depurador (salida ${r.c}) · ${c.nombre}`, r.t.replace(/^ModLoad:.*$/gm, '').slice(-500));
+      }
+      if (!visto) dice(`sin pila en 12 vueltas · ${c.nombre}`);
+    }
+  }
+  await rondas('sin el control de memoria', casos('sin'), MIN_SIN_CONTROL);
+  try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }); } catch { /* lo borra la máquina */ }
+  process.exitCode = 1;
+}
+principal().catch((e) => { dice(`se cortó: ${String(e.stack).split('\n').slice(0, 3).join(' ')}`); process.exitCode = 1; });
