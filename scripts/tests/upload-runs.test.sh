@@ -365,10 +365,10 @@ subir_reg() {   # <caso> <origen timing> <origen registros> <hoy> <maquina> [arg
 T="${BASE}/t1-25"; buzon "${T}/b"; config "${T}/cfg.json"; registros "${T}/reg"
 for i in $(seq 1 20); do corrida "${T}/h" "1.${i}-2026-09-01T1000" 4000; done
 echo 150 > "${T}/b/demora"
-# El presupuesto deja entrar los tres pedidos de registro (3 × 150 = 450 ms) con holgura amplia y corta antes de las 20
-# corridas (otros ~3000 ms): con 400 el margen sería de unos 100 ms y en un agente lento la cobertura quedaría afuera (rojo
-# de a ratos). Lo que se mide es el orden y que algo quede para después, no el tope exacto.
-subir_reg "${T}" "${T}/h" "${T}/reg" 2026-09-15 "maq-a" --budget-ms 1500
+# El presupuesto deja entrar los tres pedidos de registro (3 × 150 = 450 ms) y corta antes de que terminen las 20 corridas:
+# con los registros piden 23 × 150 = 3450 ms, y una máquina lenta sólo tarda más. Con 1500, en Windows con otras suites al
+# lado, la cobertura quedaba afuera de a ratos. Lo que se mide es el orden y que algo quede para después, no el tope exacto.
+subir_reg "${T}" "${T}/h" "${T}/reg" 2026-09-15 "maq-a" --budget-ms 3000
 R="$(regdir "${T}")"
 gunzip -c "${R}/gates.log.gz" 2>/dev/null | cmp -s - "${T}/reg/gates.log" && gunzip -c "${R}/bypass.log.gz" 2>/dev/null | cmp -s - "${T}/reg/bypass.log" \
   && [ "$(num "${T}" sin_tiempo)" -gt 0 ] && ok "2.5-T1 con presupuesto chico y 20 ejecuciones atrasadas, los dos registros subieron primero y descomprimen idénticos" || mal "2.5-T1 registros no llegaron primero o distintos (rc=${RC}, sin_tiempo=$(num "${T}" sin_tiempo)): $(ls "${R}" 2>&1)"
@@ -533,13 +533,13 @@ sello_hallazgos() {  # <carpeta> <fecha> [hallazgos] — el sello que deja el re
 sello_hallazgos "${T}/reg" 2026-09-15
 for i in $(seq 1 20); do corrida "${T}/h" "2.${i}-2026-09-01T1000" 4000; done
 echo 150 > "${T}/b/demora"
-# 🔴 El presupuesto es de 1500 ms porque son CUATRO pedidos de registro (3 .gz + la
+# 🔴 El presupuesto es de 3000 ms porque son CUATRO pedidos de registro (3 .gz + la
 #    cobertura) a 150 ms cada uno, no tres. Con 400 quedan afuera la cobertura y el orden — que es
 #    el comportamiento correcto (la cobertura se retiene si su registro no subió), pero no es lo que
 #    este caso mide. El presupuesto REAL por defecto es de 90 s: tres registros entran de sobra.
-#    Con menos de 1500, el margen sobre los 600 ms de los registros sería de unos 100 ms y daría rojos de a
-#    ratos; las 20 corridas (~3000 ms) siguen sin entrar.
-subir_reg "${T}" "${T}/h" "${T}/reg" 2026-09-15 "maq-a" --budget-ms 1500
+#    Con 1500, en Windows con otras suites al lado, la cobertura quedaba afuera de a ratos; con 3000 las 20 corridas
+#    siguen sin entrar enteras: con los registros piden 24 × 150 = 3600 ms.
+subir_reg "${T}" "${T}/h" "${T}/reg" 2026-09-15 "maq-a" --budget-ms 3000
 R="$(regdir "${T}")"
 gunzip -c "${R}/hallazgos.jsonl.gz" 2>/dev/null | cmp -s - "${T}/reg/hallazgos.jsonl" \
   && ok "2.9 los hallazgos subieron en <maq>/registros/ y descomprimen idénticos" \
