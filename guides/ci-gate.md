@@ -595,8 +595,13 @@ productos. Un repo que no se reconoce va con los productos. El día empieza a la
 Un pedido sin modo elegido no se frena por eso. El portón dice «Sin modo elegido: se le piden los mismos controles que
 siempre», y no perdona nada. Si los registros no se pueden leer, sí frena: no es lo mismo que no tener ninguno.
 
-La fecha la pone un commit con su constancia de cambio de control. Ninguna variable ni opción de la línea de comandos
-cambia la fase.
+La fecha la pone un commit con su constancia de cambio de control. Ninguna variable ni opción de la línea de comandos la
+cambia.
+
+**En la nube de Claude.** Si el perfil del equipo prende ahí los modos (`modes_in_cloud`,
+[work-modes.md](work-modes.md)), el control de antes del commit, que corre en esa nube, ya está en «freno». La CI no
+corre ahí y sigue con la fecha. Hasta que llegue, a una historia que se cierra le pide la evidencia y el registro de
+autoría aunque su modo no los traiga, y el pedido sale en rojo.
 
 ### Qué vale en la CI
 

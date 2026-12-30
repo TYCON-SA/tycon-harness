@@ -599,7 +599,12 @@ A pull request with no chosen mode is not blocked for that. The gate says «Sin 
 controles que siempre» (no chosen mode: the same checks as always), and forgives nothing. If the records cannot be read
 it does block: that is not the same as having none.
 
-The date is set by a commit with its control-change record. No variable or command-line option changes the phase.
+The date is set by a commit with its control-change record. No variable or command-line option changes it.
+
+**In the Claude cloud.** If the team profile turns modes on there (`modes_in_cloud`,
+[work-modes.en.md](work-modes.en.md)), the check before the commit, which runs in that cloud, is already in «freno». CI
+does not run there and still goes by the date. Until that day, it asks a story being closed for the evidence and the
+authorship record even if its mode does not have them, and the pull request comes out red.
 
 ### What counts in CI
 
