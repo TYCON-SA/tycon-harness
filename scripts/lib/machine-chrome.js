@@ -86,13 +86,25 @@ async function launch(bin, { timeout = 60000 } = {}) {
     const on = (method, fn) => listeners.push((m) => { if (m.sessionId === sessionId && m.method === method) fn(m.params); });
     await say('Page.enable');
     await say('Page.addScriptToEvaluateOnNewDocument', { source: NO_CALLS });
+    const errors = []; // lo que la página no atajó
+    on('Runtime.exceptionThrown', ({ exceptionDetails: bad }) => errors.push(bad.text));
+    await say('Runtime.enable');
+    // un cartel (`alert`) también la deja esperando: se cierra solo
+    on('Page.javascriptDialogOpening', () => { say('Page.handleJavaScriptDialog', { accept: false }).catch(() => { /* igual */ }); });
     await say('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false });
     return {
+      errors,
       // el patrón no se mira: pasa por `handler` todo lo que pide la página
       async route(pattern, handler) {
-        on('Fetch.requestPaused', ({ requestId, request }) => {
-          const r = { request: () => ({ url: () => request.url }), continue: () => say('Fetch.continueRequest', { requestId }), abort: () => say('Fetch.failRequest', { requestId, errorReason: 'Aborted' }) };
-          Promise.resolve(handler(r)).catch(() => { /* la página se cerró con un pedido en curso */ });
+        on('Fetch.requestPaused', ({ requestId, request, resourceType }) => {
+          const r = {
+            request: () => ({ url: () => request.url, method: () => request.method, resourceType: () => resourceType.toLowerCase() }),
+            continue: () => say('Fetch.continueRequest', { requestId }),
+            abort: () => say('Fetch.failRequest', { requestId, errorReason: 'Aborted' }),
+            fulfill: ({ status, contentType, body }) => say('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: contentType }], body: Buffer.from(body).toString('base64') }),
+          };
+          // un pedido sin respuesta deja a la página esperando: si `handler` falla, se niega
+          (async () => handler(r))().catch(r.abort).catch(() => { /* la página se cerró con un pedido en curso */ });
         });
         await say('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
       },

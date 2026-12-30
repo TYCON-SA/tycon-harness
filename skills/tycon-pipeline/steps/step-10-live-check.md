@@ -627,6 +627,33 @@ correrlo.
   firma `compare-waiver` (nivel 1) en la ventana del dueño, o la de la coordinadora si el perfil del equipo la suma a
   `approvals.delegated_signing`. No va en el frontmatter: una línea `compare_exempt:` no exime.
 
+### Parte 3, antes y ahora — Cómo se ve la página hoy y cómo quedaría
+
+**Para qué.** Quien aprueba un cambio de precios, de quién ve algo o de sus datos no lee código: compara lo que se ve hoy
+con lo que se va a ver. Eso sale de abrir las dos versiones, nunca de escribirlo a mano.
+
+**Cuándo.** El cambio toca plata, acceso o datos de alguien, y se ve en una página `.html` del código. Va después del
+último commit del código: si el código cambia, se arma otra vez. No frena nada.
+
+```bash
+node <skill>/scripts/lib/live-example.js make --story <spec.md> --repo <repo del código> --page index.html
+```
+
+- Abre la página con el punto en común con la rama principal y con el código de ahora, en el Chrome de la máquina, sin
+  usuario y sin red. Guarda lo que se ve de cada lado en `.advisors/dod-runtime/<clave>-live-example.json` del repo del
+  código. Varias páginas van separadas por comas. Usa los topes de tiempo de la comparación (60 segundos por lado).
+- **Los datos, siempre inventados.** Una página que muestra encargos necesita encargos: escribí un JSON en tu carpeta
+  temporal y pasalo con `--sample encargos.json=<archivo>`. Se le contesta a la página en las dos versiones, sin tocar el
+  código. Las personas son Ana, Luis, Marta, Pedro, Julia y Diego, con los teléfonos `11 5555-0101` a `11 5555-0106`, en
+  ese orden; el resto de los textos va en minúscula.
+- **Si no se pudo**, el archivo dice `not-made` y el motivo: `not-a-page` (no es una página del código), `no-browser` (no
+  hay Chrome), `timeout`, `failed` (se abre vacía, hay que compilarla, o pide algo que no está en el código) o `real-data` (puede
+  haber alguien de verdad). Se dice así y se sigue: no se inventa un ejemplo ni se escribe el archivo a mano.
+- **Límites.** Ante la duda no hay ejemplo: alcanza con un teléfono, un correo, un documento o dos palabras seguidas con
+  mayúscula en lo que cambió, como «Torta Rogel». Lo que no reconoce es un nombre solo, escrito a mano en la página. No lee imágenes, ni un texto puesto desde la
+  hoja de estilo, ni un marco. Una pantalla que hay que compilar, que pide un ingreso o que necesita un servicio no se
+  puede armar así.
+
 ### Parte 4 — Persistir evidencia
 
 **🔒 NOTA de provenance (hook `on-dod-evidence-guard.js`)**: la evidencia de **run real**

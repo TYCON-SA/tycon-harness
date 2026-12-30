@@ -3159,6 +3159,12 @@
       "requiere": []
     },
     {
+      "__nota": "Cómo se ve una página antes de un cambio y cómo se ve ahora (lib/live-example.js): la forma del archivo que lee otro programa, los números de las dos versiones, sólo lo que se ve, las personas inventadas, la duda por alguien de verdad, y el motivo de lo que no se pudo armar. Proyectos de juguete con su origin desnudo, sin red. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/live-example.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.167 (T12-T16, T24-T28, T31, T34): los candidatos, el freno de «Preparar el pull request», la exención firmada y la cobertura por declaración. Repos de juguete, la firma por la ventana de prueba, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/compare-previous-gate.test.js",
