@@ -1,20 +1,19 @@
 'use strict';
-// MEDICIÓN TEMPORAL, no va a main: cuántas veces se cae Node al terminar un hilo (salida 3221225477) con el Node fijo
-// del arnés y con la última 24, y si al freno de escrituras le pasa con el mismo comando de T10f.
+// MEDICIÓN TEMPORAL, no va a main: cuántos procesos con muchos hilos se caen (salida 3221225477) con el Node fijo del
+// arnés y con dos versiones que traen el arreglo de Node.
 // stable-data: el reloj sólo mide cuánto dura la medición
-// casa-de-prueba: la carpeta personal del freno es una de mkdtemp, igual que en hostile-command-text.test.js
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { Worker } = require('worker_threads');
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
-const MINUTOS = Number(process.env.MEASURE_MINUTES || 7);
+const MINUTOS = Number(process.env.MEASURE_MINUTES || 26);
 const A_LA_VEZ = Number(process.env.MEASURE_PARALLEL || 4);
-const NUEVO = 'v24.24.0';
+const VUELTAS = Number(process.env.MEASURE_ROUNDS || 120);
+const NUEVOS = ['v24.23.0', 'v24.24.0'];
 const dice = (l) => console.log(`✖ MEDIDA ${l}`);
 
 const bajar = (url) => new Promise((ok, mal) => https.get(url, (r) => {
@@ -24,90 +23,61 @@ const bajar = (url) => new Promise((ok, mal) => https.get(url, (r) => {
   r.on('end', () => ok(Buffer.concat(t)));
 }).on('error', mal));
 
-async function nodeNuevo(base) {
-  if (process.platform !== 'win32') return null;
-  const sumas = String(await bajar(`https://nodejs.org/dist/${NUEVO}/SHASUMS256.txt`));
+async function bajarNode(version, base) {
+  const sumas = String(await bajar(`https://nodejs.org/dist/${version}/SHASUMS256.txt`));
   const suma = sumas.split('\n').map((l) => l.split(/\s+/)).find((x) => x[1] === 'win-x64/node.exe')[0];
-  const exe = await bajar(`https://nodejs.org/dist/${NUEVO}/win-x64/node.exe`);
+  const exe = await bajar(`https://nodejs.org/dist/${version}/win-x64/node.exe`);
   if (crypto.createHash('sha256').update(exe).digest('hex') !== suma) throw new Error('la suma no coincide');
-  const f = path.join(base, 'node.exe');
+  const f = path.join(base, version, 'node.exe');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, exe);
   spawnSync(f, ['--version'], { windowsHide: true });
   return f;
 }
 
-// un hilo que compila guiones, junta basura y sale con `process.exit`, como el análisis de un freno
-const hilo = (cuerpo) => `const { Worker, isMainThread } = require('worker_threads');
-if (isMainThread) { new Worker(__filename).on('exit', (c) => { process.exitCode = c; }); }
-else { const vm = require('vm');
-const compilar = (n) => { for (let i = 0; i < n; i++) new vm.Script('(function f' + i + '(){return ' + i + '})'); };
-const basura = (n) => { const a = []; for (let i = 0; i < n; i++) a.push({ i, s: 'x' + i }); return a.length; };
-${cuerpo}
-process.exit(0); }`;
-const FORMAS = {
-  basura: hilo('for (let r = 0; r < 4; r++) { compilar(300); basura(150000); }'),
-  'gc entero': hilo("require('v8').setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'); compilar(800); gc();"),
-  'gc de a poco': hilo("require('v8').setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc'); compilar(800); gc({ type: 'major', execution: 'async' }); basura(20000);"),
-};
+// lo que hace cada hilo: compila guiones, junta basura y, con `lanza`, corta un programa que duerme; después sale solo o
+// se queda quieto hasta que lo paran, como un freno vencido
+const CUERPO = (lanza, sale) => `const vm = require('vm');
+for (let i = 0; i < 60; i++) new vm.Script('(function f' + i + '(){return ' + i + '})');
+const a = []; for (let i = 0; i < 40000; i++) a.push({ i, s: 'x' + i });
+${lanza ? "require('child_process').spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 60, killSignal: 'SIGKILL', windowsHide: true });" : ''}
+require('worker_threads').parentPort.postMessage('listo');
+${sale ? 'process.exit(0);' : 'const c = new Int32Array(new SharedArrayBuffer(4)); for (;;) Atomics.wait(c, 0, 0, 50);'}`;
 
-function correr(bin, args, o = {}) {
-  return new Promise((ok) => {
-    const fd = o.entrada ? fs.openSync(o.entrada, 'r') : null;
-    const h = spawn(bin, args, { cwd: o.cwd, env: o.env || process.env, stdio: [fd === null ? 'ignore' : fd, 'ignore', 'pipe'], windowsHide: true });
-    if (fd !== null) fs.closeSync(fd);
-    let e = '';
-    h.stderr.on('data', (d) => { e += d; });
-    h.on('error', (x) => ok({ c: x.code, e }));
-    h.on('close', (c, s) => ok({ c: c === null ? s : c, e }));
-  });
-}
-
-/** Los casos por turno, `A_LA_VEZ` a la vez, durante `min` minutos: así cada uno corre con la misma carga. */
-async function rondas(casos, min) {
-  const hasta = Date.now() + min * 60000;
-  let n = 0;
-  await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
-    while (Date.now() < hasta) {
-      const c = casos[n++ % casos.length];
-      const r = await c.correr();
-      c.salidas = c.salidas || {};
-      c.salidas[r.c] = (c.salidas[r.c] || 0) + 1;
-      if (r.c !== 0 && !c.texto) c.texto = r.e.replace(/\s+/g, ' ').slice(0, 220);
-    }
-  }));
-  for (const c of casos) dice(`${c.nombre}: salidas ${JSON.stringify(c.salidas || {})}${c.texto ? ` · dijo: ${c.texto}` : ''}`);
+async function vueltas(lanza, avance) {
+  for (let v = 0; v < VUELTAS; v++) {
+    fs.writeFileSync(avance, String(v));
+    await Promise.all(Array.from({ length: 5 }, (_, i) => new Promise((ok) => {
+      const w = new Worker(CUERPO(lanza, i < 2), { eval: true });
+      w.on('exit', ok);
+      if (i === 4) setTimeout(() => w.terminate(), 25);
+      else if (i >= 2) w.on('message', () => w.terminate());
+    })));
+  }
+  fs.writeFileSync(avance, String(VUELTAS));
 }
 
 async function principal() {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'medir-caida-')));
-  let nuevo = null;
-  try { nuevo = await nodeNuevo(base); } catch (e) { dice(`no pude bajar ${NUEVO}: ${e.message}`); }
-  const nodos = [[process.version, process.execPath], ...(nuevo ? [[NUEVO, nuevo]] : [])];
+  const nodos = [[process.version, process.execPath]];
+  if (process.platform === 'win32') for (const v of NUEVOS) try { nodos.push([v, await bajarNode(v, base)]); } catch (e) { dice(`no pude bajar ${v}: ${e.message}`); }
   const casos = [];
-  for (const [forma, codigo] of Object.entries(FORMAS)) {
-    const f = path.join(base, `${forma.replace(/\s/g, '-')}.js`);
-    fs.writeFileSync(f, codigo);
-    for (const [v, bin] of nodos) casos.push({ nombre: `hilo que sale, ${forma}, ${v}`, correr: () => correr(bin, [f]) });
-  }
-  await rondas(casos, MINUTOS);
-
-  const casa = path.join(base, 'casa');
-  const repo = path.join(casa, 'repo');
-  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'specs', 'story-1.1.md'), '---\nepic: 1\nstory: "1.1"\ntitle: "x"\nstatus: in-progress\n---\n# x\n');
-  spawnSync('git', ['init', '-q'], { cwd: repo, windowsHide: true });
-  const env = { TYCON_NO_RUN_CHANGE: '1', TYCON_BASH_GATE_TIMEOUT_S: '50' };
-  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('TYCON_') && k !== 'CLAUDE_CODE_SESSION_ID') env[k] = v;
-  Object.assign(env, { HOME: casa, USERPROFILE: casa });
-  const command = `grep "sed -i s/a/b/ specs/story-1.1.md" README.md${' | cat'.repeat(10)}`;
-  const entrada = path.join(base, 'entrada.json');
-  fs.writeFileSync(entrada, JSON.stringify({ tool_name: 'Bash', session_id: 's-hostil', cwd: repo, tool_input: { command } }));
-  const freno = [];
-  for (const [v, bin] of nodos) {
-    freno.push({ nombre: `el freno de T10f, ${v}`, correr: () => correr(bin, [GATE], { cwd: repo, env, entrada }) });
-    freno.push({ nombre: `el freno de T10f con más limpiezas de memoria, ${v}`, correr: () => correr(bin, ['--gc-interval=20000', GATE], { cwd: repo, env, entrada }) });
-  }
-  await rondas(freno, MINUTOS * 2);
+  for (const lanza of [true, false]) for (const [v, bin] of nodos) casos.push({ v, bin, lanza, salidas: {}, vueltas: 0 });
+  const hasta = Date.now() + MINUTOS * 60000;
+  let n = 0;
+  await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
+    while (Date.now() < hasta) {
+      const k = n++;
+      const c = casos[k % casos.length];
+      const avance = path.join(base, `avance-${k}`);
+      const salida = await new Promise((ok) => spawn(c.bin, [__filename, c.lanza ? 'launch' : 'plain', avance], { stdio: 'ignore', windowsHide: true }).on('close', (x, s) => ok(x === null ? s : x)));
+      c.salidas[salida] = (c.salidas[salida] || 0) + 1;
+      try { c.vueltas += Number(fs.readFileSync(avance, 'utf8')); fs.rmSync(avance, { force: true }); } catch { /* no llegó a anotar */ }
+    }
+  }));
+  for (const c of casos) dice(`procesos con muchos hilos, ${c.lanza ? 'que lanzan programas' : 'sin lanzar nada'}, ${c.v}: salidas ${JSON.stringify(c.salidas)}; ${c.vueltas * 5} hilos`);
+  fs.rmSync(base, { recursive: true, force: true });
   process.exitCode = 1;
 }
-principal();
+
+if (process.argv[2]) vueltas(process.argv[2] === 'launch', process.argv[3]); else principal();
