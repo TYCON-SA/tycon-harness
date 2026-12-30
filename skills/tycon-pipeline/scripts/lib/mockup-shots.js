@@ -4,8 +4,9 @@
  *
  * La maqueta es un HTML: que pase `mockup.js check` dice que es estática y no carga nada, no que se pueda leer. Una marca
  * dibujada encima del contenido, zonas lado a lado que no entran en el ancho o un texto partido letra por letra pasan el
- * check y llegan al dueño. Acá se abre con el Playwright fijado del arnés (scripts/lib/pinned-playwright.js, sin red: la
- * maqueta no carga nada) a 1440 y a 390 px, se guarda una captura de cada ancho y se buscan tres cosas en la página:
+ * check y llegan al dueño. Acá se abre con el Playwright fijado del arnés (scripts/lib/pinned-playwright.js) o, si no está,
+ * con el Chrome de la máquina (scripts/lib/machine-chrome.js), sin red: la maqueta no carga nada. Se mira a 1440 y a
+ * 390 px, se guarda una captura de cada ancho y se buscan tres cosas en la página:
  *   - desborde: la página es más ancha que la ventana;
  *   - textos que se pisan: dos textos visibles cuyas cajas se cruzan (lo que está detrás de una ventana, marcado
  *     `aria-hidden` o tapado por lo que dibuja encima una capa que no lo contiene, no cuenta);
@@ -15,6 +16,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const MACHINE_CHROME = require('../../../../scripts/lib/machine-chrome.js');
 
 const WIDTHS = [1440, 390];
 const HEIGHT = 900;
@@ -126,15 +128,15 @@ function medirEnLaPagina(max) {
 
 /**
  * Abre la maqueta a 1440 y 390 px, guarda las capturas y escribe el informe. `{ ok, report, shots, findings }`, o
- * `{ error }` si no se pudo medir (sin el Playwright fijado, o el navegador no arrancó): nunca «sin hallazgos».
- * `pw` (opcional): el módulo de Playwright, para las pruebas.
+ * `{ error }` si no se pudo medir (sin ningún navegador, o si no arrancó): nunca «sin hallazgos».
+ * `pw` (el módulo de Playwright) y `chrome` (el Chrome de la máquina, o null si no está) se pasan sólo en las pruebas.
  */
-async function revisar({ mockupPath, pw, env = process.env } = {}) {
+async function revisar({ mockupPath, pw, env = process.env, chrome = MACHINE_CHROME.load() } = {}) {
   let html;
   try { html = fs.readFileSync(mockupPath, 'utf8'); } catch (e) { return { error: `no pude leer la maqueta ${mockupPath} (${e.code || e.message})` }; }
   const pinned = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'pinned-playwright.js'));
-  const modulo = pw || pinned.load({ env });
-  if (!modulo) return { error: `no hay navegador para mirarla: ${pinned.locate({ env }).why}` };
+  const modulo = pw || pinned.load({ env }) || chrome;
+  if (!modulo) return { error: `no hay navegador para mirarla: ${pinned.locate({ env }).why}, ni un Google Chrome que se pueda usar (en Windows todavía no se usa)` };
   const { report, shots } = shotsPaths(mockupPath);
   let browser;
   const findings = [];
