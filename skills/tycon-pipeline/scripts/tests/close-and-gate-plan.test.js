@@ -14,7 +14,9 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T6   sin una persona y con la otra parte con plan, o la otra sin persona: no ofrece elegir el modo, que no alcanzaría
  *   T7   la historia en otro repo, que trae el modo de la otra parte: frena
  *   T9   en la rama hay además un modo que no es de ninguna parte, sin una persona o con plan: frena y lo nombra
- *   T8el modo puesto sin una persona, y en la misma rama un click posterior para otra historia: frena; elegido para ésta, no
+ *   T8   el modo puesto sin una persona, y en la misma rama un click posterior para otra historia: frena; elegido para ésta, no
+ *   T10  las dos partes sin una persona: frena por la otra y no ofrece elegir el modo, sea cual sea la que corre
+ *   T11  sigue con el modo que el arnés puso para otra historia de la rama: es el suyo, y elegirlo para ésta lo abre
  *
  * stable-data: sin red; cada caso arma su casa, su perfil y su repo de git en temporales. El reloj es el de la máquina
  * porque el click del modo se mira contra él; ninguna aserción compara contra una fecha.
@@ -57,9 +59,9 @@ function abrir(E, sid, extra = []) {
   return { E, sid, runDir };
 }
 /** El registro del modo predeterminado, puesto por un proceso. Va antes que los clicks de mode-run.js, que empiezan hace 50 minutos. */
-function sinPersona(E, tanda = null) {
+function sinPersona(E, tanda = null, { historia = '9.9', haceMin = 55 } = {}) {
   // reloj: el registro se ordena contra los clicks, que el guion mira contra la hora de la máquina; no mide cuánto tarda nada
-  const w = WMC.record({ live: true, ahora: Date.now() - 55 * 60000, presencia: { causa: 'proceso' }, casa: E.casa, tree: E.tree, sesion: 'ses-mr', cambio: E.rama, tanda, historia: '9.9', repo: E.dir });
+  const w = WMC.record({ live: true, ahora: Date.now() - haceMin * 60000, presencia: { causa: 'proceso' }, casa: E.casa, tree: E.tree, sesion: 'ses-mr', cambio: E.rama, tanda, historia, repo: E.dir });
   assert.equal(w.ok, true, w.motivo);
   assert.deepEqual([w.registro.como, w.registro.modo], ['sin-persona', 'sin-plan']);
 }
@@ -185,6 +187,13 @@ test('T4 ALaOtraParteSeLeSumoElPlan_Frena', () => {
   assert.deepEqual(faltasDelCierre(B), [], 'sin nada sumado, ninguna de las dos partes lleva plan');
   const { file } = RM.stampPath({ storyPath: E.story, tanda: 'a' });
   const constancia = fs.readFileSync(file, 'utf8');
+  // la de otra historia no cuenta, aunque lleve plan
+  const deOtra = path.join(path.dirname(file), 'otra.json');
+  fs.writeFileSync(deOtra, JSON.stringify({ ...JSON.parse(constancia), historia: 'specs/story-8.8-otra.md', sumados: ['plan'] }));
+  assert.deepEqual(faltasDelCierre(B), []);
+  fs.rmSync(deOtra);
+  fs.writeFileSync(file, '[]');
+  assert.match(faltasDelCierre(B)[0].detalle, / no se puede leer la constancia de un modo /, 'JSON que no es una constancia');
   fs.writeFileSync(file, constancia.slice(0, 40));
   assert.match(faltasDelCierre(B)[0].detalle, / no se puede leer la constancia de un modo \([0-9a-f]+\.json\), y el pedido/);
   const historia = fs.readFileSync(E.story, 'utf8');
@@ -197,10 +206,13 @@ test('T4 ALaOtraParteSeLeSumoElPlan_Frena', () => {
   assert.deepEqual(losDos(B), FRENAN);
 });
 
-test('T5 UnicoModoActivo_LaSalidaEsLaFirma', () => {
+test('T5 UnicoModoActivo_LaSalidaEsLaFirma', (t) => {
   const E = MR.entorno({ modos: { ...Object.fromEntries(['new-feature', 'improvement', 'small-change', 'urgent'].map((id) => [id, { ...fabrica(id), default: false, archived: true }])), 'sin-plan': { ...SIN_PLAN, default: true } } });
-  const w = WMC.record({ live: true, presencia: null, casa: E.casa, tree: E.tree, sesion: 'ses-mr', cambio: E.rama, tanda: null, historia: '9.9', repo: E.dir });
-  assert.equal(w.registro && w.registro.sin_persona_por, 'only-mode', w.motivo);
+  // el cierre pregunta por los modos de este arnés, que acá son los de fábrica: la prueba le da los de su perfil
+  const modosActivos = WMC.modosActivos;
+  t.mock.method(WMC, 'modosActivos', () => modosActivos(E.tree));
+  // lo puso un proceso: que sea el único modo lo dice el perfil, no el registro
+  sinPersona(E);
   const C = abrir(E, 's-cg5');
   const texto = 'falta aprobar el plan. El modo «Sin plan» no lo pide, pero lo puso el arnés y no una persona: así, el pedido saldría en rojo. Salida: que la persona apruebe el plan con el comando de abajo.';
   assert.equal(faltasDelCierre(C)[0].detalle, texto);
@@ -239,6 +251,18 @@ test('T6 SinPersonaYLaOtraParteConPlan_NoOfreceElegirElModo', () => {
   for (const C of [deE, deF, deH, deK]) assert.deepEqual(losDos(C), FRENAN, C.sid);
 });
 
+// con las dos partes sin una persona, elegir el modo de ésta dejaría frenando a la otra, sea cual sea su nombre
+for (const [propia, otra] of [['a', 'b'], ['b', 'a']]) {
+  test(`T10 LasDosPartesSinPersona_NoOfreceElegirElModo (corre la ${propia})`, () => {
+    const E = enPartes(null, null, PREDETERMINADO);
+    sinPersona(E, 'a');
+    sinPersona(E, 'b');
+    const C = abrir(E, `s-cg10${propia}`, ['--batch', propia]);
+    assert.equal(faltasDelCierre(C)[0].detalle, `falta aprobar el plan. «Sin plan» no lo pide, pero el modo de la parte «${otra}» de esta historia lo puso el arnés y no una persona${ROJO}`);
+    assert.deepEqual(losDos(C), FRENAN);
+  });
+}
+
 test('T9 UnModoDeLaRamaSinParte_FrenaYLoNombra', () => {
   const E = enPartes(null, 'Sin plan', PREDETERMINADO);
   sinPersona(E);
@@ -267,6 +291,24 @@ test('T8 SinPersonaYUnClickPosteriorParaOtraHistoria_FrenaYElegirloLoAbre', () =
   fs.writeFileSync(E.story, historia);
   MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan' });
   assert.equal(renglonDelCierre(C), null, 'con el que la persona eligió para ella, cierra');
+  assert.deepEqual(losDos(C), NO_FRENAN);
+  // y si después el arnés le pone el modo a otra historia, frena por ése y no dice que el de ésta no lo eligió nadie
+  fs.writeFileSync(E.story, historia);
+  sinPersona(E, null, { historia: '8.8', haceMin: 1 });
+  assert.ok(faltasDelCierre(C)[0].detalle.endsWith(` otro modo de la rama lo puso el arnés y no una persona${ROJO}`));
+  assert.deepEqual(losDos(C), FRENAN);
+});
+
+test('T11 SigueConElModoQueElArnesPusoParaOtraHistoria_EsElSuyoYElegirloLoAbre', () => {
+  const E = MR.entorno({ modos: PREDETERMINADO });
+  sinPersona(E, null, { historia: '8.8' });
+  const C = abrir(E, 's-cg11');
+  assert.match(renglonDelCierre(C) || '', /^falta aprobar el plan\. El modo «Sin plan» no lo pide, pero lo puso el arnés y no una persona: así, .* Dos salidas: .* choose --repo /);
+  const historia = fs.readFileSync(E.story, 'utf8');
+  assert.deepEqual(losDos(C), FRENAN);
+  fs.writeFileSync(E.story, historia);
+  MR.elegir({ casa: E.casa, dir: E.dir, tree: E.tree, nombre: 'Sin plan' });
+  assert.equal(renglonDelCierre(C), null);
   assert.deepEqual(losDos(C), NO_FRENAN);
 });
 
