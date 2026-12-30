@@ -15,7 +15,7 @@
  *   · `clase(regla, { prefijos })`: 'seguridad' | 'datos' | null.
  *   · `abiertos(hallazgos, opts)`: los hallazgos abiertos o diferidos, con `bloquea` en los críticos de esas clases.
  *   · `vueltas(marker)`: cuántas vueltas lanzaron revisores, por sus fotos. Con ésta se decide el tope.
- *   · `vueltasMedidas(marker, { stateDir, sid })`: la misma cuenta para mostrar, o null («no medido») si a una vuelta
+ *   · `vueltasMedidas(marker, { stateDir, sid, hasta })`: la misma cuenta para mostrar, o null («no medido») si a una vuelta
  *     lanzada le falta la foto. No se usa para decidir: un null sumaría como 0.
  *   · `extras({ stateDir, story, sesiones, desde })`: las vueltas extra que autorizó una persona (`extra-round` en gates.log).
  *   · `deLaCorrida(marker, sid)`: `{ sesiones, desde }`, lo que separa los renglones de una corrida de los de otra corrida
@@ -193,16 +193,28 @@ function vueltas(marker) {
   return Object.keys((marker && marker.iterations) || {}).filter((k) => Number.isInteger(Number(k)) && Number(k) >= 1).length;
 }
 /**
- * La cuenta de `vueltas` para mostrar. null si una vuelta sellada de esta historia no tiene su foto y todos sus revisores
- * se lanzaron (la foto sigue tomándose, se rechazó o se cayó), o si no se puede saber: no medido no es 0. Una vuelta
- * pedida y sin lanzar entera no es una vuelta sin foto.
+ * La cuenta de `vueltas` para mostrar. null si una vuelta de esta corrida no tiene su foto y todos sus revisores se
+ * lanzaron (la foto sigue tomándose, se rechazó o se cayó), o si no se puede saber: no medido no es 0. Una vuelta pedida y
+ * sin lanzar entera no es una vuelta sin foto. Que se lanzó entera lo dice el renglón `auto-snapshot` que deja el gancho
+ * al completarla: vale también si la vuelta no guardó su foto al lanzarla, o si se volvió a pedir con el código cambiado
+ * y sus sellos son otros. Si el gancho no llegó a dejarlo, lo dice el registro de lanzamientos. `hasta`: la hora del
+ * cierre, para una corrida ya archivada (lo que la misma sesión lanzó después es de otra).
  */
-function vueltasMedidas(marker, { stateDir = require('./state-dir.js').stateDir(os.homedir()), sid = (marker && marker.sessionId) || '' } = {}) {
-  const alLanzar = (marker && marker.fotosAlLanzar) || {};
-  const sinFoto = Object.keys(alLanzar).filter((n) => !lanzada(marker, n) && String(alLanzar[n] && alLanzar[n].story) === String(marker.storyId || null));
+function vueltasMedidas(marker, { stateDir = require('./state-dir.js').stateDir(os.homedir()), sid = (marker && marker.sessionId) || '', hasta = null } = {}) {
+  if (!marker) return vueltas(marker);
+  const story = String(marker.storyId || null);
+  const alLanzar = marker.fotosAlLanzar || {};
   try {
+    const reg = require('./advisor-round.js').lineasDeLaEjecucion({ marker, sid: String(sid).replace(/[/\\]/g, '_'), dir: path.join(stateDir, 'advisor-runs') });
+    if (reg.problemas.length) return null;
+    const desde = Date.parse(marker.startedAt);
+    const fin = Date.parse(hasta);
+    const completadas = reg.lineas.filter((d) => d.event === 'auto-snapshot' && Number.isInteger(d.iter) && String(d.story) === story
+      && !(Date.parse(d.ts) < desde) && !(Date.parse(d.ts) > fin)).map((d) => d.iter);
+    if (completadas.some((n) => !lanzada(marker, n))) return null;
     const { vueltaSelladaDelMarcador } = require('./frozen-tree.js');
-    if (sinFoto.some((n) => !vueltaSelladaDelMarcador(stateDir, marker, sid, `rev-iter${n}`) || rondaVistaEntera({ stateDir, sid, marker, n: Number(n) }))) return null;
+    const pedidas = Object.keys(alLanzar).filter((n) => !lanzada(marker, n) && String(alLanzar[n] && alLanzar[n].story) === story);
+    if (pedidas.some((n) => !vueltaSelladaDelMarcador(stateDir, marker, sid, `rev-iter${n}`) || rondaVistaEntera({ stateDir, sid, marker, n: Number(n) }))) return null;
   } catch (_) { return null; }
   return vueltas(marker);
 }

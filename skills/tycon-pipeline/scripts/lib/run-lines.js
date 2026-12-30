@@ -488,7 +488,7 @@ function final(opts) {
     coordinadora: r.lineas.filter((l) => l && l.tipo !== 'manual' && l.delegacion).length,
   };
 
-  return finalText({ entro, trabajoMs: trabajo, esperaMs: espera, vueltas: RR.vueltasMedidas(m, { stateDir: c.estado }), extras: extras(c), firmas, consumo: dump ? dump.consumo : undefined });
+  return finalText({ entro, trabajoMs: trabajo, esperaMs: espera, vueltas: RR.vueltasMedidas(m, { stateDir: c.estado, hasta: dump && dump.archivedAt }), extras: extras(c), firmas, consumo: dump ? dump.consumo : undefined });
 }
 
 /** El texto del aviso del cierre: el título, los renglones en ✗ y el renglón final. */

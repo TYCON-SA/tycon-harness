@@ -1093,7 +1093,7 @@ test('CuartaVueltaDelPlan_LaFirmaDeOtraTanda_NoLaContesta @T-1709', () => {
 
 const HOOK = path.join(SCRIPTS, 'on-advisor-run.js');
 const { spawn } = require('child_process');
-const SIN_SH = { skip: process.platform === 'win32' && 'el git de prueba es un guion de sh' };
+const SIN_SH = { skip: process.platform === 'win32' && 'NO MEDIDO — la foto que termina de fondo no se prueba en Windows: el git de prueba es un guion de sh' };
 const { esperarHasta } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'time-budget.js'));
 
 /** Una corrida con la vuelta 1 pedida de verdad (sellada, congelada y con su foto al lanzar) y ningún revisor lanzado. */
@@ -1101,9 +1101,8 @@ function vueltaPedida(opts = {}) {
   const lab = laboratorio(opts);
   const codigo = path.join(lab.repo, 'src', 'a.js');
   fs.writeFileSync(codigo, '// cambio\n');
-  const v = lab.cmd(PIPELINE, ['advisors', '--iter', '1', '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js']);
-  assert.equal(v.status, 0, v.stderr);
-  const revisores = JSON.parse(v.stdout).all;
+  const pedir = () => { const v = lab.cmd(PIPELINE, ['advisors', '--iter', '1', '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js']); assert.equal(v.status, 0, v.stderr); return JSON.parse(v.stdout).all; };
+  const revisores = pedir();
   assert.ok(revisores.length > 1, 'la vuelta tiene más de un revisor');
   const lanzar = (advisor, envExtra = {}) => spawnSync(process.execPath, [HOOK], { encoding: 'utf8', cwd: lab.repo, env: { ...lab.env, ...envExtra },
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: SID, cwd: lab.repo, tool_input: { subagent_type: advisor, prompt: 'x' } }) });
@@ -1111,7 +1110,7 @@ function vueltaPedida(opts = {}) {
   const sellos = () => fs.readFileSync(path.join(lab.state, 'advisor-runs', `${SID}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((d) => d.event === 'auto-snapshot');
   const linea = () => lab.cmd(PIPELINE, ['review-rounds', '--story', lab.story, '--repo', lab.repo]).stdout;
   const json = () => JSON.parse(lab.cmd(PIPELINE, ['review-rounds', '--story', lab.story, '--repo', lab.repo, '--json']).stdout);
-  return { lab, codigo, revisores, lanzar, marcador, sellos, linea, json };
+  return { lab, codigo, pedir, revisores, lanzar, marcador, sellos, linea, json };
 }
 
 /** Un git que en `add -A` avisa que llegó y espera a que la prueba lo suelte (o un minuto, para no quedar colgado). */
@@ -1137,11 +1136,13 @@ async function fotoConAlgoEnElMedio(enElMedio) {
 // 🔴 Falla con: el gancho que corta la foto a los 10 segundos y calla. La vuelta quedaba sin foto y el conteo decía 0.
 test('Foto_QueTarda_TerminaDeFondoYMientrasDiceNoMedido @T-2142', SIN_SH, async () => {
   const v = vueltaPedida();
-  for (const a of v.revisores.slice(0, -1)) assert.equal(v.lanzar(a).status, 0);
+  // el que falta es un revisor de código: los chequeadores de la historia no cuentan para saber si la vuelta se vio entera
+  const ultimo = v.revisores.find(require(path.join(SCRIPTS, 'lib', 'round-seen.js')).esRevisor);
+  for (const a of v.revisores.filter((x) => x !== ultimo)) assert.equal(v.lanzar(a).status, 0);
   assert.match(v.linea(), /^0 vueltas de revisores/, 'a medio lanzar no es una vuelta sin foto');
   const g = gitQueEspera();
   try {
-    const r = v.lanzar(v.revisores[v.revisores.length - 1], g.env);
+    const r = v.lanzar(ultimo, g.env);
     assert.equal(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stdout + r.stderr, /foto/, 'que siga de fondo no se avisa');
     assert.deepEqual(v.sellos().map((s) => s.foto), ['de-fondo'], 'queda en el registro');
@@ -1166,9 +1167,10 @@ test('Foto_CodigoEditadoMientrasSeToma_SeRechaza @T-2142', SIN_SH, async () => {
 
 // 🔴 Falla con: la foto que guarda el marcador que leyó al empezar y borra lo que la corrida anotó en el medio.
 test('Foto_NoPisaLoAnotadoMientrasSeToma @T-2142', SIN_SH, async () => {
-  const { v, salida } = await fotoConAlgoEnElMedio(({ lab, marcador }) => fs.writeFileSync(lab.markerFile, JSON.stringify({ ...marcador(), checks: { build: 'green' } })));
+  const { v, salida } = await fotoConAlgoEnElMedio(({ lab, marcador }) => fs.writeFileSync(lab.markerFile, JSON.stringify({ ...marcador(), checks: { build: 'green' }, filesTouched: [path.join(lab.repo, 'NOTAS.md')] })));
   assert.equal(salida, 0);
   assert.ok(v.marcador().iterations['1'], 'la foto quedó');
+  assert.deepEqual(v.marcador().iterations['1'].filesSnapshot.map((f) => path.basename(f)), ['NOTAS.md'], 'la foto lleva lo anotado en el medio');
   assert.deepEqual(v.marcador().checks, { build: 'green' });
 });
 
@@ -1177,9 +1179,47 @@ test('Foto_CorridaCerradaOCambiadaMientrasSeToma_NoEscribe @T-2142', SIN_SH, asy
   const cerrada = await fotoConAlgoEnElMedio(({ lab }) => fs.unlinkSync(lab.markerFile));
   assert.equal(cerrada.salida, 1);
   assert.equal(fs.existsSync(cerrada.v.lab.markerFile), false);
+  assert.deepEqual(gates(cerrada.v.lab).filter((g) => g.name === 'snapshot-discarded').map((g) => [g.storyId, g.iter]), [['9.8', 1]], 'el descarte queda anotado');
   const otra = await fotoConAlgoEnElMedio(({ lab, marcador }) => fs.writeFileSync(lab.markerFile, JSON.stringify({ ...marcador(), startedAt: new Date().toISOString() })));
   assert.equal(otra.salida, 1);
   assert.deepEqual(otra.v.marcador().iterations, {});
+});
+
+// 🔴 Falla con: una vuelta lanzada entera que vuelve a decir 0 porque se pidió otra vez con el código cambiado: los sellos
+// nuevos ya no son los de su foto al lanzar.
+test('Vueltas_PedidaDeNuevoConCodigoCambiado_SigueNoMedido @T-2142', () => {
+  const v = vueltaPedida();
+  for (const a of v.revisores) v.lanzar(a, { TYCON_AUTO_SNAPSHOT: '0' });
+  assert.equal(v.json().vueltas, null);
+  fs.writeFileSync(v.codigo, '// arreglo después de la vuelta\n');
+  v.pedir();
+  assert.equal(v.json().vueltas, null, 'la vuelta que se lanzó entera no pasa a ser 0');
+  // el renglón de otra corrida de la misma historia, de antes de que arrancara ésta, no cuenta
+  const m = v.marcador();
+  fs.writeFileSync(v.lab.markerFile, JSON.stringify({ ...m, startedAt: new Date(Date.now() + 1000).toISOString() }));
+  assert.equal(v.json().vueltas, 0);
+});
+
+// 🔴 Falla con: un 0 cuando el gancho no llegó a dejar su renglón, cuando la vuelta no guardó su foto al lanzarla, o cuando
+// el registro de lanzamientos no se puede leer.
+test('Vueltas_SinUnaDeLasDosSenales_NoDice0 @T-2142', () => {
+  const v = vueltaPedida();
+  for (const a of v.revisores) v.lanzar(a, { TYCON_AUTO_SNAPSHOT: '0' });
+  const registro = path.join(v.lab.state, 'advisor-runs', `${SID}.jsonl`);
+  const entero = fs.readFileSync(registro, 'utf8');
+  fs.writeFileSync(registro, entero.split('\n').filter((l) => !l.includes('"auto-snapshot"')).join('\n'));
+  assert.equal(v.json().vueltas, null, 'sin el renglón del gancho, lo dice el registro de lanzamientos');
+  fs.writeFileSync(registro, entero);
+  const { fotosAlLanzar, ...sinFotoAlLanzar } = v.marcador();
+  assert.ok(fotosAlLanzar['1']);
+  fs.writeFileSync(v.lab.markerFile, JSON.stringify(sinFotoAlLanzar));
+  assert.equal(v.json().vueltas, null, 'sin la foto al lanzar, lo dice el renglón del gancho');
+  // lo que la misma sesión lanzó después del cierre no es de la corrida archivada
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  assert.equal(rr.vueltasMedidas(v.marcador(), { stateDir: v.lab.state, hasta: v.marcador().startedAt }), 0);
+  fs.unlinkSync(registro);
+  fs.mkdirSync(registro);
+  assert.equal(v.json().vueltas, null, 'un registro que no se puede leer no es 0');
 });
 
 // 🔴 Falla con: un «no medido» que entra en la cuenta del tope como 0. Con el registro de vueltas servidas ilegible, el
@@ -1205,10 +1245,15 @@ test('Vueltas_NoMedido_EnLosRenglones @T-2142', () => {
   const RL = require(path.join(SCRIPTS, 'lib', 'run-lines.js'));
   const v = vueltaPedida({ findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
   for (const a of v.revisores) v.lanzar(a, { TYCON_AUTO_SNAPSHOT: '0' });
-  const marker = { ...v.marcador(), runDir: v.lab.run };
+  // el laboratorio usa los pasos con número, que no tienen renglones: acá van con nombre
+  const hechos = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests'];
+  const marker = { ...v.marcador(), runDir: v.lab.run, stepScheme: 2, stepsCompleted: hechos, stepsPending: ['reviewers', 'adversarial-pass', 'findings', 'live-check', 'prepare-commit'] };
   const texto = RL.lines({ marker, runDir: v.lab.run, stateDir: v.lab.state }).map((l) => l.text).join('\n');
   assert.match(texto, /vuelta no medida de 2: SEC-C1/);
   assert.match(RL.final({ dump: { marker }, runDir: v.lab.run, stateDir: v.lab.state }), /vueltas no medidas/);
   // con la corrida ya cerrada el registro de la vuelta no está: no se sabe si se lanzó entera, y no se dice 0
   assert.match(RL.final({ dump: { marker }, runDir: v.lab.run, stateDir: tmp('rr-vacio-') }), /vueltas no medidas/);
+  // lo que la sesión lanzó después del cierre no le quita la cuenta a la corrida archivada
+  const archivada = { marker: { ...marker, fotosAlLanzar: {} }, archivedAt: marker.startedAt };
+  assert.match(RL.final({ dump: archivada, runDir: v.lab.run, stateDir: v.lab.state }), /, 0 vueltas/);
 });

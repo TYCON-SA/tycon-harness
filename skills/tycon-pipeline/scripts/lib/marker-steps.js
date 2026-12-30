@@ -45,6 +45,8 @@ function cmdSnapshotIter(nRaw, flags) {
   const releer = () => {
     const m = readMarker();
     if (!m || String(m.storyId) !== String(marker.storyId) || m.startedAt !== marker.startedAt) {
+      // de fondo nadie lee la pantalla: queda en gates.log, con los datos de la corrida que pidió la foto
+      appendLog('gates.log', { name: 'snapshot-discarded', storyId: marker.storyId || null, repoPath: marker.repoPath || null, storyPath: marker.storyPath || null, iter: n, motivo: 'la corrida se cerró o cambió mientras se tomaba la foto' });
       console.error(`marker.js snapshot-iter ${n}: la corrida se cerró o cambió mientras se tomaba la foto; no la guardo.`);
       process.exit(1);
     }
