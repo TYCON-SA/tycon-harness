@@ -105,7 +105,8 @@ if [ -f "$STATE" ] && grep -q '"kind":[[:space:]]*"release"' "$STATE" 2>/dev/nul
 # un campo de texto del diario, esté en una línea o en varias (cada coma o llave corta la línea antes de buscar)
 jfield() { tr ',{}' '\n\n\n' < "$OWN/swap.json" 2>/dev/null | sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1; }
 # ¿Vive el proceso <número>? El candado guarda el que ve node. En el bash de Git ése es el de Windows, y `kill -0` y /proc
-# ven los de la consola: se busca en la columna WINPID de `ps -W`, que los lista todos. Sin poder leerla, cuenta como vivo
+# ven los de la consola: se busca en la columna WINPID de `ps -W`, que los lista todos. Sin poder leerla, cuenta como vivo.
+# En PowerShell no hay dos numeraciones: Get-Process busca directo por el de Windows (Test-LockLive del .ps1)
 pid_live() {
   case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *) kill -0 "$1" 2>/dev/null; return ;; esac
   # un renglón puede empezar con la letra del estado del proceso: ahí WINPID es el quinto campo
