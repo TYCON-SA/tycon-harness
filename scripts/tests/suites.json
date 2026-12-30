@@ -5647,6 +5647,12 @@
       "requiere": []
     },
     {
+      "__nota": "La corrida abierta lleva un modo sin plan y el portón de la CI pide igual su aprobación (al modo no lo eligió una persona, u otra parte de la historia sí lleva plan): el cierre (tycon-pipeline/scripts/lib/pipeline-findings.js porQueElPortonPideElPlan) frena por lo mismo, dice por qué, y las salidas que nombra andan. Con los guiones reales en una casa de prueba, entre uno y dos minutos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/close-and-gate-plan.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
