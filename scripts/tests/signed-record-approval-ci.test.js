@@ -7,8 +7,7 @@
  * el historial de la base. El modo lo fija la biblioteca (`aviso` la lista y pasa; `freno` frena), y las pruebas lo
  * fijan dentro del proceso. Antes de frenar (T26-T29): al cerrar a mano un merge, lo que trae el otro padre no es nuevo;
  * firmar de nuevo reescribe la constancia del pedido sin cuadro; y la revisión del pedido corre la regla desde la base en
- * una pasada que ninguna constancia tapa; esa pasada frena también el pedido que borra o cambia un registro del modo de
- * trabajo que la base ya tiene, aunque sólo traiga código (T31). Repos de git de juguete en carpetas temporales, casa temporal, sin red.
+ * una pasada que ninguna constancia tapa. Repos de git de juguete en carpetas temporales, casa temporal, sin red.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -31,9 +30,7 @@ const LIB = path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js');
 const GATE = path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js');
 const SRA = require(LIB);
 const gate = require(GATE);
-const { llave, withModes, repoDePrueba, elegir, tmp, limpiar } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
-const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
-test.after(limpiar);
+const { llave, withModes } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 const MODO_DE_FABRICA = SRA.MODO;
 
 const FECHA = '2026-11-25T10:00:00Z';
@@ -43,7 +40,6 @@ const EXENCIONES = '.tycon/exemptions.jsonl';
 const EN_VIVO = '.tycon/runtime-waivers.jsonl';
 const CAMBIOS_TYCON = '.tycon/control-changes.jsonl';
 const CAMBIOS_GITHUB = '.github/control-changes.jsonl';
-const MODOS = '.tycon/work-mode-choices';
 const APROBACIONES = '.advisors/pipeline-runs/9.9-20261125100000/approvals.jsonl';
 const APROBACIONES_SUB = 'app/.advisors/pipeline-runs/9.9-20261125100000/approvals.jsonl';
 
@@ -624,8 +620,8 @@ function repoConRevision(t) {
   r.git('checkout', '-q', '-b', 'pedido');
   return r;
 }
-const revision = (r, env = {}) => {
-  const p = spawnSync('bash', [RBC, 'run', '--root', r.dir, '--base', 'main', '--range', 'main...pedido'], { encoding: 'utf8', env: { ...ENV(), ...env } });
+const revision = (r) => {
+  const p = spawnSync('bash', [RBC, 'run', '--root', r.dir, '--base', 'main', '--range', 'main...pedido'], { encoding: 'utf8', env: ENV() });
   return { code: p.status, salida: `${p.stdout}${p.stderr}` };
 };
 
@@ -657,77 +653,6 @@ test('T28 Revision_LaReglaDelCuadroCorreConLaBase: una constancia no tapa el roj
   assert.ok(pasada, 'una pasada que ninguna constancia tapa');
   assert.strictEqual(pasada.mode, 'index');
   assert.deepStrictEqual(pasada.cmd, ['node', 'scripts/ci/tycon-ci-gate.js', '--staged', '--only-signed-records']);
-});
-
-/** Un registro del modo de verdad, en un repo de borrador: `[ruta, texto]`. El de un click, o el de un proceso sin persona. */
-function registroDelModo({ sinPersona = false } = {}) {
-  const casa = tmp('cuadro-modo-casa-');
-  const { dir, rama } = repoDePrueba();
-  if (sinPersona) assert.strictEqual(WMC.record({ live: true, casa, repo: dir, sesion: null, cambio: rama, tanda: null, presencia: { causa: 'proceso' } }).ok, true);
-  else elegir({ casa, dir, tree: null, nombre: 'Mejora' });
-  const [nombre] = fs.readdirSync(path.join(dir, MODOS)).filter((f) => f.endsWith('.json'));
-  return [`${MODOS}/${nombre}`, fs.readFileSync(path.join(dir, MODOS, nombre), 'utf8')];
-}
-
-test('T31 Revision_BorrarOCambiarUnRegistroDelModo_FrenaAunqueElPedidoTraigaSoloCodigo', (t) => {
-  const click = registroDelModo();
-  const proceso = registroDelModo({ sinPersona: true });
-  // la base trae sólo la pasada de las constancias del inventario de verdad, y su guion llama al portón de este árbol: con el
-  // arnés entero en el repo de juguete, armar la lista de reglas tarda minutos
-  const inv = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
-  const r = repo(t, { 'src/a.js': 'module.exports = 1;\n' });
-  const viejo = r.base;
-  r.commit({
-    '.githooks/pre-commit-checks': '#!/usr/bin/env bash\nexit 0\n',
-    'scripts/ci/tycon-ci-gate.js': "const p = require('child_process').spawnSync(process.execPath, [process.env.REAL_GATE].concat(process.argv.slice(2)), { stdio: 'inherit' });\nprocess.exit(p.status === null ? 2 : p.status);\n",
-    'scripts/lib/signed-record-approval.js': '// la pasada sólo pide que esté\n',
-    'scripts/ci/run-base-controls.sh': fs.readFileSync(RBC, 'utf8'),
-    'scripts/ci/controls-from-base.json': `${JSON.stringify({ hook: '.githooks/pre-commit-checks', passes: inv.passes.filter((p) => p.name === 'signed-records'),
-      controls: [{ name: 'ci-gate', script: 'scripts/ci/tycon-ci-gate.js', rules: [] }], content: [], workflows: [], approvals: CAMBIOS_TYCON })}\n`,
-    [CAMBIOS_TYCON]: '', [proceso[0]]: proceso[1],
-  }, 'main con el registro de un proceso');
-  r.git('update-ref', 'refs/remotes/origin/main', 'main');
-  const trabajo = r.commit({ 'src/a.js': 'module.exports = 2;\n', [click[0]]: click[1] }, 'un trabajo, con el modo que eligió una persona');
-  const revisar = (prendida = true) => revision(r, { REAL_GATE: GATE, ...llave({ dir: r.raiz, prendida }) });
-  const rama = (desde) => r.git('checkout', '-q', '-B', 'pedido', desde);
-  const frena = (que, [ruta], frase) => {
-    const p = revisar();
-    assert.strictEqual(p.code, 1, `${que}: ${p.salida}`);
-    assert.match(p.salida, /signed-records — rojo \(base/, que);
-    assert.match(p.salida, /ninguna constancia la tapa/, que);
-    assert.ok(p.salida.includes(`[modo-registro-cambiado] ${ruta}`), `${que}: ${p.salida}`);
-    assert.match(p.salida, frase, que);
-    // el comando que da para seguir, tal como lo copiaría una persona
-    const [, comando] = p.salida.match(/corré `git (checkout origin\/main -- \S+)`/) || [];
-    assert.strictEqual(comando, `checkout origin/main -- ${ruta}`, `${que}: ${p.salida}`);
-    return comando.split(' ');
-  };
-  const pasa = (que, p) => assert.strictEqual(p.code, 0, `${que}: ${p.salida}`);
-  // revertir un trabajo saca también su registro: frena y dice cómo seguir; con el registro repuesto, pasa
-  rama('main');
-  r.git('revert', '--no-edit', trabajo);
-  // la base del pedido tiene el registro y origin/main todavía no: en la cola, o contra otra rama. También frena
-  const enLaCola = revisar();
-  assert.strictEqual(enLaCola.code, 1, enLaCola.salida);
-  assert.ok(enLaCola.salida.includes(`[modo-registro-cambiado] ${click[0]}`), enLaCola.salida);
-  r.git('update-ref', 'refs/remotes/origin/main', 'main');
-  const comando = frena('la reversión sin el registro', click, /no se borra, tampoco al revertir un pedido/);
-  pasa('con los modos apagados la carpeta no se mira', revisar(false));
-  r.git(...comando);
-  r.commit(null, 'repone el registro');
-  assert.strictEqual(fs.readFileSync(path.join(r.dir, 'src', 'a.js'), 'utf8'), 'module.exports = 1;\n', 'el código queda revertido');
-  pasa('la reversión con el registro repuesto', revisar());
-  // cambiarlo también frena, aunque sea el de un proceso
-  rama('main');
-  r.commit({ 'src/a.js': 'module.exports = 3;\n', [proceso[0]]: proceso[1].replace('"version":1', '"version": 1') });
-  frena('cambiar el de un proceso', proceso, /se suma, nunca se reescribe/);
-  // una rama de antes de que entraran a main no los borra, y la que saca uno suyo que no está en main tampoco
-  const [, suyo] = registroDelModo();
-  const propia = `${MODOS}/${hex(suyo).slice(0, 16)}.json`;
-  rama(viejo);
-  r.commit({ [propia]: suyo });
-  r.commit({ [propia]: null, 'src/b.js': 'module.exports = 1;\n' });
-  pasa('una rama atrasada', revisar());
 });
 
 test('T29 Porton_SoloLasConstancias: --only-signed-records mira sólo la regla del cuadro, y sale según el modo', (t) => {

@@ -77,8 +77,7 @@
  *
  * Uso:  node tycon-ci-gate.js [--repo <dir>] [--base <ref>] [--staged] [--only-signed-records] [--json] [--selftest]
  *                          [--pr-body <archivo>] [--summary <archivo>]
- *       `--only-signed-records` corre sólo la regla 7 y, de la 9, los registros de la base que el pedido cambia o borra (la
- *       pasada de la revisión que ninguna constancia tapa).
+ *       `--only-signed-records` corre sólo la regla 7 (la pasada de la revisión que ninguna constancia tapa).
  *       `--pr-body` el texto del pedido, que la plantilla de cada plataforma trae aparte; `--summary` dónde escribir el
  *       modo en markdown para el resumen de la compilación (los dos, sólo con el modo en aviso o en freno).
  *       `--staged` mira lo que está por commitearse (para el `.githooks/pre-commit` del repo) en
@@ -2388,26 +2387,14 @@ function autoprueba() {
   return bad ? 1 : 0;
 }
 
-/**
- * `--only-signed-records`: la regla del cuadro sola, con la misma fase del repo y la misma salida que en el portón entero. Y
- * los registros del modo de la base que el pedido cambia o borra: un borrado no deja una línea nueva que mirar, y en un
- * pedido que sólo trae código el portón entero no corre.
- */
+/** `--only-signed-records`: la regla del cuadro sola, con la misma fase del repo y la misma salida que en el portón entero. */
 function soloConstancias({ repo, base, staged }) {
-  const fase = WMG.faseDelPorton({ repo });
-  const c = revisarConstancias({ repo, base, staged, fase });
-  const tocados = fase === 'apagado' ? [] : WMG.registrosTocados(repo, WMG.registrosDelPedido({ repo, base, staged, desdeHead: true }));
-  const frena = fase === 'freno';
+  const c = revisarConstancias({ repo, base, staged, fase: WMG.faseDelPorton({ repo }) });
   if (process.argv.includes('--json')) {
-    const todo = { ...c, [frena ? 'hallazgos' : 'avisos']: [...(frena ? c.hallazgos : c.avisos), ...tocados] };
-    console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...todo }, null, 2));
-    return todo.hallazgos.length ? 1 : 0;
+    console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...c }, null, 2));
+    return c.hallazgos.length ? 1 : 0;
   }
   const dicho = (v) => (v ? `: ${v.detalle}` : '');
-  if (tocados.length) {
-    console.error(frena ? '\n❌ tycon-ci-gate — los registros del modo de trabajo que la base ya tiene:' : `\n⚠️  AVISO — los registros del modo de trabajo que la base ya tiene (avisa; ${desdeCuando(repo)}, frena):`);
-    for (const h of tocados) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
-  }
   if (c.avisos.length) {
     console.error('\n⚠️  AVISO — constancias nuevas que no corresponden a un cuadro del dueño (la regla avisa; en freno, frena):');
     for (const h of c.avisos) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
@@ -2415,8 +2402,8 @@ function soloConstancias({ repo, base, staged }) {
   if (c.hallazgos.length) {
     console.error(`\n❌ tycon-ci-gate — ${c.hallazgos.length} constancia(s) que no corresponden a un cuadro del dueño${dicho(c.verificacion[0])}:`);
     for (const h of c.hallazgos) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+    return 1;
   }
-  if (c.hallazgos.length || (frena && tocados.length)) return 1;
   if (c.avisos.length) console.log(`tycon-ci-gate: la regla del cuadro avisa y deja pasar${dicho(c.verificacion[0])}.`);
   else console.log(`✅ tycon-ci-gate: constancias con su cuadro${c.verificacion.length ? dicho(c.verificacion[0]) : ': el cambio no trae constancias nuevas'}.`);
   return 0;

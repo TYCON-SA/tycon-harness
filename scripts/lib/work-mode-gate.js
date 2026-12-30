@@ -31,7 +31,6 @@
  *
  *   faseDe({ repo, hoy })                         'apagado' | 'aviso' | 'freno'
  *   registrosDelPedido({ repo, base, staged })    los registros que el pedido agrega y los de la base que cambia
- *   registrosTocados(repo, p)                     lo que está mal en los de la base que cambia o borra, y cómo seguir
  *   verificarRegistro({ texto, ruta, aprobacionesDeLaBase, delPedido })   { ok, motivo?, registro? }
  *   noTuvo(registro) · compararLinea(cuerpo, esperados, deAntes) · perdona(regla, vigentes)
  *   revisarModo({ repo, base, staged, fase, prBody, aprobacionesDeLaBase })   lo que el portón muestra y decide
@@ -114,10 +113,7 @@ function otrosPadres(repo) {
 }
 
 /** Desde qué commit cuenta el pedido, y qué se compara con él: el índice (`staged`) o `HEAD`. */
-function rangoDelPedido({ repo, base, staged, desdeHead = false }) {
-  // la revisión de un pedido pone la base en `HEAD` y el pedido en el índice (run-base-controls.sh): ésa es la base exacta,
-  // también en la cola o contra una rama que no es main, master ni dev
-  if (staged && desdeHead && esCommit(repo, 'HEAD')) return ['--cached', 'HEAD'];
+function rangoDelPedido({ repo, base, staged }) {
   // antes del commit, lo de antes es donde la rama salió de su rama compartida: un registro que la rama ya commiteó
   // sigue siendo del pedido, y el commit siguiente (la historia, una guía) no tiene que traer otro
   if (staged) return ['--cached', baseDelCommit(repo) || ARBOL_VACIO];
@@ -130,15 +126,14 @@ function rangoDelPedido({ repo, base, staged, desdeHead = false }) {
 /**
  * Los registros del pedido: los archivos de la carpeta que agrega respecto del ancestro común con `base` (con `staged`,
  * los del índice que no están en `HEAD`), y los de la base que cambia o borra. `{ agregados: [{ ruta, texto }],
- * cambiados: [ruta], borrados: [ruta], error }`: `borrados` son los de `cambiados` que ya no están. `desdeHead`: con
- * `staged`, la base es `HEAD` (la revisión de un pedido).
+ * cambiados: [ruta], error }`.
  */
-function registrosDelPedido({ repo, base, staged, desdeHead }) {
-  const out = { agregados: [], cambiados: [], borrados: [], error: null };
+function registrosDelPedido({ repo, base, staged }) {
+  const out = { agregados: [], cambiados: [], error: null };
   try {
     const padres = staged ? otrosPadres(repo) : [];
     const leer = (ruta) => git(repo, ['show', `${staged ? '' : 'HEAD'}:${ruta}`]);
-    const partes = git(repo, ['diff', '--name-status', '--no-renames', '-z', ...rangoDelPedido({ repo, base, staged, desdeHead }), '--', `:(icase)${CARPETA}/`]).split('\0');
+    const partes = git(repo, ['diff', '--name-status', '--no-renames', '-z', ...rangoDelPedido({ repo, base, staged }), '--', `:(icase)${CARPETA}/`]).split('\0');
     for (let i = 0; i + 1 < partes.length; i += 2) {
       const estado = partes[i].charAt(0);
       const ruta = partes[i + 1];
@@ -151,7 +146,6 @@ function registrosDelPedido({ repo, base, staged, desdeHead }) {
         if (padres.some((p) => { try { return git(repo, ['show', `${p}:${ruta}`]) === texto; } catch (_) { return false; } })) continue;
         out.agregados.push({ ruta, texto });
       } else out.cambiados.push(ruta);
-      if (estado === 'D') out.borrados.push(ruta);
     }
   } catch (e) { out.error = `git no listó los registros del pedido (${e.message})`; }
   return out;
@@ -221,19 +215,20 @@ function noTuvo(reg) {
 const SIN_REGISTRO = 'Modo de trabajo: sin registro';
 /**
  * ¿El renglón habla de los modos sin afirmar uno? El de «sin registro», o prosa: sigue en minúscula, sin dos puntos (tampoco
- * los anchos), sin « · » y sin el nombre ni el id de un modo de fábrica. Ante la duda, afirma uno.
+ * los anchos), « · », «=» ni flecha, y sin el nombre ni el id de un modo de fábrica. Ante la duda, afirma uno: también el
+ * renglón pelado, que puede ser el título de uno escrito abajo.
  */
 function noAfirmaUnModo(linea) {
   if (linea === SIN_REGISTRO) return true;
   const palabras = (t) => ` ${t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-  return /^Modo de trabajo(?: \p{Ll}[^:\uFF1A·]*)?$/u.test(linea)
+  return /^Modo de trabajo \p{Ll}[^:\uFF1A·=>→]*$/u.test(linea)
     && !wm().FACTORY_MODES.some((m) => [m.name, m.id].some((x) => palabras(linea).includes(palabras(x))));
 }
 
 /**
  * Los renglones «Modo de trabajo…» del texto del pedido contra los del registro (sin espacios al principio ni al
  * final). `deAntes` son los de un modo que la rama tuvo y cambió, `[{ linea, vigente }]`: valen sólo al lado del renglón del
- * modo que los reemplazó. `sinRegistro`: el pedido no trae ninguno, ni bueno ni malo, y cuentan sólo los que afirman un modo.
+ * modo que los reemplazó. `sinRegistro`: el pedido no trae ni toca ninguno, y cuentan sólo los que afirman un modo.
  * `{ estado: 'igual' | 'distinta' | 'sin-linea', distintas: [{ linea, esperado }] }`.
  */
 function compararLinea(cuerpo, esperados, deAntes = [], { sinRegistro = false } = {}) {
@@ -335,32 +330,6 @@ function juzgar(h, vigentesDelPedido, { repo, base, staged, aceptados }) {
 const ARREGLO = 'Cómo se elige: desde una sesión de Claude Code parada en la rama del pedido, `node <arnés>/scripts/lib/work-mode-choice.js choose --repo <repo> --base origin/<destino>`; desde Codex, en tu terminal, `harness.js sign work-mode`. El archivo que queda en `.tycon/work-mode-choices/` se commitea y se empuja a la rama del pedido.';
 
 /**
- * Cómo volver a poner `ruta` como está en la rama compartida del remoto que la tiene. El comando va sólo si se sabe cuál es, y
- * con un nombre simple: uno raro lo elige quien abrió el pedido, y ninguna comilla lo cubre igual en bash, PowerShell y cmd.
- */
-function reponer(repo, ruta) {
-  const rama = COMPARTIDAS_REMOTAS.find((r) => r !== 'origin/HEAD' && spawnGit(String(repo), ['cat-file', '-e', `${r}:${ruta}`], { timeout: 'none' }).status === 0);
-  if (!rama) return 'traelo de la rama destino del pedido';
-  return /^[\w./-]+$/.test(ruta) ? `corré \`git checkout ${rama} -- ${ruta}\`` : `traelo de \`${rama}\` (su nombre tiene caracteres que no van en un comando para copiar)`;
-}
-/**
- * Lo que está mal en lo que el pedido les hace a los registros que la base ya tiene: uno por cada uno que cambia o borra, o
- * que no se pudieron leer, con el comando para seguir. `p`: lo que dio `registrosDelPedido`. Lo miran el portón entero y la
- * pasada de las constancias, que corre en todo pedido.
- */
-function registrosTocados(repo, p) {
-  const h = (regla, archivo, mensaje) => ({ archivo: seguro(archivo), regla, mensaje: seguro(mensaje) });
-  // en la terminal de una persona: en una sesión, el freno de escrituras no deja tocar esa carpeta
-  const seguir = (ruta) => `en tu terminal, parado en la rama del pedido, ${reponer(repo, ruta)} y hacé commit y push`;
-  return [
-    ...(p.error ? [h('modo-sin-registro', '(modo de trabajo)', `no pude leer los registros del modo: ${p.error}. ${ARREGLO}`)] : []),
-    ...p.cambiados.map((ruta) => h('modo-registro-cambiado', ruta, p.borrados.includes(ruta)
-      ? `el pedido borra \`${ruta}\`, que ya estaba en la base. Un registro del modo no se borra, tampoco al revertir un pedido: dice con qué modo se hizo ese trabajo. Para seguir, volvé a ponerlo: ${seguir(ruta)}.`
-      : `el pedido cambia \`${ruta}\`, que ya estaba en la base. Un registro del modo se suma, nunca se reescribe. Para seguir, devolvelo como estaba: ${seguir(ruta)}. Para cambiar de modo se elige de nuevo y queda otro archivo.`)),
-  ];
-}
-
-/**
  * Lo que el portón muestra y decide del modo. `fase` ya resuelta (no `apagado`). `prBody`: la ruta del texto del pedido,
  * o null. `{ modo, hallazgos, vigentes }`: `modo` va al `--json`; `hallazgos` son avisos en `aviso` y frenan en `freno`;
  * `vigentes` y `aceptados`, los registros completos para `juzgar`. `deAfuera`: el pedido viene de otra copia del repo (un fork). No se le
@@ -371,7 +340,8 @@ function revisarModo({ repo, base, staged, fase, prBody = null, deAfuera = false
   // todo lo que se imprime pasa por `seguro`: el nombre del archivo y los campos del registro los escribe quien abre el pedido
   const decir = (regla, archivo, mensaje) => hallazgos.push({ archivo: seguro(archivo), regla, mensaje: seguro(mensaje) });
   const p = registrosDelPedido({ repo, base, staged });
-  hallazgos.push(...registrosTocados(repo, p));
+  if (p.error) decir('modo-sin-registro', '(modo de trabajo)', `no pude leer los registros del modo: ${p.error}. ${ARREGLO}`);
+  for (const ruta of p.cambiados) decir('modo-registro-cambiado', ruta, `\`${ruta}\` ya estaba en la base y el pedido lo cambia o lo borra: un registro del modo se suma, nunca se reescribe. Devolvelo como estaba; para cambiar de modo se elige de nuevo y queda otro archivo.`);
   // por aprobación, las huellas de los registros del pedido: una misma aprobación en dos elecciones no vale
   const delPedido = new Map();
   for (const a of p.agregados) {
@@ -407,7 +377,7 @@ function revisarModo({ repo, base, staged, fase, prBody = null, deAfuera = false
     try { cuerpo = fs.readFileSync(prBody, 'utf8'); } catch (_) { cuerpo = null; }
     if (cuerpo !== null) {
       const c = compararLinea(cuerpo, renglones, wmc().anterioresDe(aceptados).map((x) => ({ linea: wmc().renglonDe(x.registro), vigente: wmc().renglonDe(x.vigente) })),
-        { sinRegistro: !p.error && !p.agregados.length });
+        { sinRegistro: !p.error && !p.agregados.length && !p.cambiados.length });
       linea = c.estado;
       for (const d of c.distintas) decir('modo-linea-distinta', '(texto del pedido)', `el texto del pedido dice «${d.linea}» y el registro dice «${d.esperado || 'sin registro'}». Corregí el renglón con el que da \`node <arnés>/scripts/lib/work-mode-choice.js pr-line --repo <repo>\`.`);
     }
@@ -446,5 +416,5 @@ function resumen(modo, hallazgos = []) {
 
 module.exports = {
   FASES, VERIFICACION, CARPETA, ES_REGISTRO, SIN_CUERPO, PERDONES,
-  faseDe, faseDelPorton, baseDelCommit, registrosDelPedido, registrosTocados, verificarRegistro, vigentes, noTuvo, compararLinea, perdona, juzgar, revisarModo, resumen, seguro,
+  faseDe, faseDelPorton, baseDelCommit, registrosDelPedido, verificarRegistro, vigentes, noTuvo, compararLinea, perdona, juzgar, revisarModo, resumen, seguro,
 };
