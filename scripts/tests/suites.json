@@ -3317,6 +3317,24 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 2 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js (el archivo entero no se registra; el reparto, en suite-parts.json de esa carpeta: entera pasó su tope de 1800 s en Windows). Qué mide, en la nota de la parte 1.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p2.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p3.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tycon-pipeline/scripts/tests/run-mode.test.js: lo de la parte 2.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p4.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el riesgo alto por el contenido del cambio, en sombra: el juicio del modelo sobre el diff va aparte y no cambia la decisión de la lista; la huella, la falla como alto, el informe y el modo decide, con un juez inyectado.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/risk-by-content.test.js",
@@ -5551,7 +5569,7 @@
     {
       "__nota": "Historia 9.7, tanda a: la corrida con historia hace los pasos de su modo y nada más (tycon-pipeline/scripts/lib/run-mode.js). Los pasos y el orden del modo, el marcador que el agente no cambia, el núcleo que no se apaga y suma revisores, los topes del modo, el cambio de modo a mitad, las tandas, el renglón del pedido, la constancia para el cierre después del merge, y sin registro todo como hoy. Con los guiones reales en una casa de prueba.",
       "raiz": "agent-skills",
-      "ruta": "tycon-pipeline/scripts/tests/run-mode.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/run-mode.p1.test.js",
       "requiere": []
     },
     {
@@ -7508,7 +7526,7 @@
       "requiere": []
     },
     {
-      "__nota": "story 8.16, tanda C (T32, T33, T35 a T37, T40): los perfiles de instalación — el aplicador REAL en minimal (sólo los seis hooks de minimal, ningún freno, sin los dos ajustes, sin hooks de git, cero tareas de fondo de full; un node intermediario las anota sin correrlas) y el control en full; sin valor igual a full; la configuración rota deja lo del perfil como está; la variable manda en los dos sentidos; harness.js install --profile (la clave después de la conformidad, el plan por perfil, la variable que contradice sale 2); el cambio de perfil full → minimal → full con removePieces y su copia, también por archivo en el próximo startup; los inválidos; y el perfil del equipo contra el aplicador de antes de la tanda (la punta de la B, 6f1f6dec: necesita la historia entera). Usa una terminal de juguete (python3 + pty).",
+      "__nota": "story 8.16, tanda C (T32, T33, T35 a T37): los perfiles de instalación — el aplicador REAL en minimal (sólo los seis hooks de minimal, ningún freno, sin los dos ajustes, sin hooks de git, cero tareas de fondo de full; un node intermediario las anota sin correrlas) y el control en full; sin valor igual a full; la configuración rota deja lo del perfil como está; la variable manda en los dos sentidos; harness.js install --profile (la clave después de la conformidad, el plan por perfil, la variable que contradice sale 2); el cambio de perfil full → minimal → full con removePieces y su copia, también por archivo en el próximo startup; los inválidos; y la instalación con el perfil del equipo (si el árbol no lo trae, sale de la historia; en la copia pública no se mide). Usa una terminal de juguete (python3 + pty).",
       "raiz": "arnes",
       "ruta": "tests/harness-profile.test.sh",
       "requiere": []

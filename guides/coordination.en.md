@@ -280,6 +280,19 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 
 ## Closing a session
 
+**What is finished is closed right then.** When a session's work got into `main` or was discarded, the coordinator closes
+it on the spot with `coordination.js close`. The one that handed its pull request off to the keeper does not wait for it
+to get in (below, «The pull request is handed off when opened»). `stop` is only for the one that will be resumed soon: a
+stopped session leaves its temporary files on the disk and stays in the app's list.
+
+- **On closing, what was left unpushed is decided.** What is already in `main` is cleaned up without asking. What is
+  not is pushed or discarded. Discarding it is decided by the person, seeing what it contains: the coordinator proposes it
+  with its reason and deletes nothing before their yes. With the yes, the reason is written in the task and it is deleted,
+  the branch too, because with the branch not in, `close` does not close. No old folder is left without a decision.
+- **Stopped sessions are reviewed at the start of a coordination shift and at every change of coordinator.**
+  `claude agents --json --all` shows them. Each one is closed with `coordination.js close --id <background id>`, or the
+  reason not to is stated.
+
 The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`, or with
 `--id <background id>` one Claude Code already closed, which has no session file. Before
 closing it checks five things, and if one is missing it does not close and says which:
@@ -1790,7 +1803,8 @@ They come from a whole day of coordinating several sessions. Each says what to d
   check whether it already exists. Why: taking the long road without analyzing it is the most repeated mistake.
 - **A session that finishes is closed, and the next approved thing goes to a new session in that turn.** Always within
   the cap. Why: a free session is wasted machine time, the owner should not have to watch the board to assign, and a
-  chained task rereads all the context of the previous one (above, «One task per session»).
+  chained task rereads all the context of the previous one (above, «One task per session»). How it is closed and what is
+  decided first: above, «Closing a session».
 - **A session that waits for a signature does not sit idle.** The coordinator gives it the light work from the board:
   paperwork, conflicts, drafts. The one that left its task in a pull request (it waits for the CI, the queue or the
   landing) gets nothing: it hands it to the keeper and is closed; if the handoff was not recorded, it watches its pull
@@ -1805,7 +1819,7 @@ They come from a whole day of coordinating several sessions. Each says what to d
   «The cap»).
 - **With a long suite queue, no session is opened to program.** If more than two sessions are waiting for the suite or
   gate turn, a new session is opened only for work that does not need the suite: writing a story, reviewing or
-  researching. Those that only wait for their turn can be closed and resumed with the same conversation when their turn
+  researching. Those that only wait for their turn can be stopped and resumed with the same conversation when their turn
   comes (`coordination.js relaunch --id <id>`), with the order written down. Why: the suite runs one at a time; one more session does not
   speed anything up, it lengthens the queue and takes memory.
 - **A red is not left behind, even if it is not from your own change.** Report it and fix it before going on. Why: tolerated
