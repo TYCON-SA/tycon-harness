@@ -80,8 +80,8 @@ function cmdRevisoresDelCarril(cmd, args) {
   if (!repo) salir('el camino rápido todavía no anotó ningún archivo: no hay nada que revisar.');
   const files = [...new Set(repos.flatMap((r) => porRepo[r].map((rel) => path.join(r, rel))))];
   const escribir = (cambios) => io.writeAdhoc(dir, numero, { ...leerCarril(), ...cambios });
-  // lo que pide el modo de trabajo del carril; sin modo, null y todo sale como siempre
-  const delModo = require('./mode-owed.js').debe(a);
+  // lo que piden el modo de trabajo del carril y las reglas propias de la organización; sin modo, null y todo sale como siempre
+  const delModo = require('./mode-owed.js').debe(a, medida);
 
   // una vuelta de revisores por sesión a la vez: `check-count` cuenta lo lanzado por la sesión desde una hora, y dos
   // vueltas a la par de dos carriles se contarían mezcladas

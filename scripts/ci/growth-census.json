@@ -33,7 +33,7 @@
 
     "command-reader-copies": { "ceiling": 1, "day4": 1 },
 
-    "upward-dependencies": { "ceiling": 242, "margin": 2, "why": "sube 1: el freno de edición (lib/story-gate-io.js) carga lib/storyless-plan.js para no dejar programar un cambio sin historia hasta que una persona apruebe su plan" },
+    "upward-dependencies": { "ceiling": 243, "margin": 2, "why": "sube 2: el freno de edición (lib/story-gate-io.js) carga lib/storyless-plan.js para no dejar programar un cambio sin historia hasta que una persona apruebe su plan; y lib/mode-owed.js, que dice qué falta para guardar, carga scripts/lib/work-rules.js para pedir los controles de una regla que escribió la organización" },
 
     "unread-loads": { "ceiling": 356 },
 

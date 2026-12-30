@@ -9,10 +9,12 @@
  * (se anota para decidir a los 30 días del estreno). Sin modo nadie la llama, y todo sigue como hoy.
  *
  *   evaluate(o)                 { hits, adds, noAplica, unmeasured, sombra, hoy }
- *       o: { story, repo, files, planText, batch, base, pasos }. Con `story`, mide como la historia; sin ella, como el
- *       camino corto. `pasos`: los del modo (`workMode.pasos`). `hits`: [{ regla, nombre, tema, archivo, por, adds }], uno
- *       por regla; `adds`: los controles que pide alguna regla y el modo no tiene (`reviewers`, `adversarial-pass`,
- *       `human-plan`); `noAplica`: los que no aplican (el plan en un modo sin plan); `unmeasured`: lo que no se pudo medir;
+ *       o: { story, repo, files, planText, batch, base, pasos, modeId, tree }. Con `story`, mide como la historia; sin
+ *       ella, como el camino corto. `pasos`: los del modo (`workMode.pasos`). `modeId`, su id: con él suman también las
+ *       reglas propias de la organización (work-rules.js `ownHits`); `tree`, su perfil, para las pruebas. `hits`:
+ *       [{ regla, nombre, tema, archivo, por, adds }], uno por regla; `adds`: los controles que pide alguna regla y el
+ *       modo no tiene (`reviewers`, `adversarial-pass`, `live-check`, `human-plan`); `noAplica`: los que no aplican (el
+ *       plan en un modo sin plan); `unmeasured`: lo que no se pudo medir o usar;
  *       `sombra`: [{ regla, tema, archivo, texto, sumaria }], lo que los detectores verían de más.
  *   nombrar(hoy, { story, repo, files })  los hits de un veredicto de hoy
  *   renglon(hit, controles)     el renglón para una persona: «revisores y pase: lo pide la regla Base de datos, por x.sql»
@@ -23,8 +25,7 @@
  *   renglones(marker)           los renglones de lo sumado, para una pantalla: [{ paso, regla, archivo, texto }]
  *   delCarril(carril, o)        la sombra del camino corto en `adhoc test`: al carril y una vez por regla al registro
  *
- * Las reglas de la organización y el arreglo sin click entran por el tema de cada hit (`tema`): esta pieza no las lee
- * todavía.
+ * Una regla propia sólo suma: lo que pide el riesgo de hoy se pide igual, y su renglón va primero.
  */
 const fs = require('fs');
 const path = require('path');
@@ -126,14 +127,15 @@ function nombrar(hoy, { story = null, repo = null, files = null } = {}) {
   }
 }
 
-/** Las rutas relativas a `repo` (las de afuera no se miran en la sombra). */
-function relativas(files, repo) {
+/** Las rutas relativas a `repo`. Las de afuera no van (no se miran en la sombra), salvo con `outside`: como vinieron. */
+function relativas(files, repo, { outside = false } = {}) {
   const raiz = path.resolve(repo);
   return [...new Set((files || []).map((f) => {
     const s = String(f).replace(/\s+#.*$/, '').trim();
-    const rel = path.isAbsolute(s) ? path.relative(raiz, s) : s.replace(/^\.\//, '');
-    return rel.split(path.sep).join('/');
-  }).filter((r) => r && !r.startsWith('../') && !path.isAbsolute(r)))];
+    const rel = (path.isAbsolute(s) ? path.relative(raiz, s) : s.replace(/^\.\//, '')).split(path.sep).join('/');
+    if (!rel.startsWith('../') && !path.isAbsolute(rel)) return rel;
+    return outside ? s : '';
+  }).filter(Boolean))];
 }
 
 /** Lo que los detectores ven y hoy nadie pide: cada hallazgo cuya regla de fábrica sumaría un control que hoy no se pide. */
@@ -164,23 +166,27 @@ function declarados(story) {
   } catch (_) { return []; }
 }
 
-function evaluate({ story = null, repo = null, files = null, planText = '', batch = null, base = null, pasos = null } = {}) {
+function evaluate({ story = null, repo = null, files = null, planText = '', batch = null, base = null, pasos = null, modeId = null, tree } = {}) {
   let hoy;
   try {
     hoy = story
       ? require('./pipeline-risk.js').computeDelicate({ story, repo, planText, ...(batch ? { batch } : {}), ...(files && files.length ? { files } : {}) })
       : require('./risk-paths.js').riesgoDeArchivos(files || [], { repo, carril: 'corto', base });
   } catch (e) { hoy = { value: true, rule: 'no-pude-saber', reason: `no pude saber: ${String((e && e.message) || e).split('\n')[0]}` }; }
-  const hits = nombrar(hoy, { story, repo, files });
+  const repoMedido = repo || (story ? require('./pipeline-risk.js').repoDeLaStory(story, null) : null);
+  const crudos = files && files.length ? files : story ? declarados(story) : [];
+  const lista = repoMedido ? relativas(crudos, repoMedido) : [];
+  const deHoy = nombrar(hoy, { story, repo, files });
   const delModo = new Set(pasos || []);
-  const pedidos = [...new Set(hits.flatMap((h) => h.adds))];
   const conPlan = delModo.has('approve-plan');
+  const own = WR().ownHits({ files: repoMedido ? relativas(crudos, repoMedido, { outside: true }) : [], repo: repoMedido, modeId, tree, hasPlan: conPlan });
+  const hits = [...deHoy, ...own.hits];
+  const pedidos = [...new Set(hits.flatMap((h) => h.adds))];
   const adds = pedidos.filter((c) => (c === 'human-plan' ? conPlan : !delModo.has(c)));
   const noAplica = pedidos.includes('human-plan') && !conPlan ? [{ control: 'human-plan', motivo: 'no aplica: el modo no tiene plan' }] : [];
-  const unmeasured = hoy.rule === 'no-pude-saber' ? [hoy.reason] : [];
-  const repoDeLaSombra = repo || (story ? require('./pipeline-risk.js').repoDeLaStory(story, null) : null);
-  const lista = repoDeLaSombra ? relativas(files && files.length ? files : story ? declarados(story) : [], repoDeLaSombra) : [];
-  const sombra = sombraDe({ files: lista, repo: repoDeLaSombra, hoyPide: new Set(pedidos) });
+  const unmeasured = [...(hoy.rule === 'no-pude-saber' ? [hoy.reason] : []), ...own.unmeasured];
+  // la sombra compara los detectores con el riesgo de hoy: lo que pide una regla propia no la achica
+  const sombra = sombraDe({ files: lista, repo: repoMedido, hoyPide: new Set(deHoy.flatMap((h) => h.adds)) });
   return { hits, adds, noAplica, unmeasured, sombra, hoy };
 }
 
@@ -291,7 +297,7 @@ function archivosDeLaCorrida(marker, story) {
 }
 
 /** Al cerrar el arranque (lo declarado) o «Preparar» (el diff real): el marcador con lo que suman las reglas. */
-function alCerrar(marker, { paso, log = gatesLog } = {}) {
+function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
   // sólo una corrida del pipeline pasa por acá, y siempre arranca de una historia. El camino corto, que no tiene, no
   // cierra pasos: lo mide el freno de guardar (save-brake.js), con riesgoDeArchivos, como hoy
   if (!marker || !marker.workMode || !marker.storyPath) return marker;
@@ -300,17 +306,28 @@ function alCerrar(marker, { paso, log = gatesLog } = {}) {
   // si no se puede medir queda «no medido»; nunca un motivo inventado
   const sinMotivo = huerfanos(marker.workMode);
   const pasos = (marker.workMode.pasos || []).filter((p) => !sinMotivo.includes(p));
+  const modeId = marker.workMode.id;
   let res;
   if (paso === 'prepare-commit') {
     const d = archivosDeLaCorrida(marker, story);
-    // sin medir no hay verde: las reglas cuentan como disparadas
-    res = d.error ? { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${d.error}`, adds: [...FULL] }],
-      adds: FULL.filter((c) => c !== 'human-plan' && !pasos.includes(c)) }
-      : evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos });
+    // sin medir no hay verde: las reglas cuentan como disparadas, también las propias que valen en este modo
+    const todo = d.error ? [...new Set([...FULL, ...WR().ownRules(modeId, { tree }).rules.flatMap((r) => r.adds)])] : [];
+    res = d.error ? { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${d.error}`, adds: todo }],
+      adds: todo.filter((c) => c !== 'human-plan' && !pasos.includes(c)) }
+      : evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos, modeId, tree });
     // sin archivos, sólo si la historia tampoco cambió: lo que declara (riesgo_alto_por, sensible) se vuelve a leer
     if (!d.error && !d.files.length && !d.historiaCambio) return marker;
-  } else res = evaluate({ story, repo: marker.repoPath, pasos });
-  return require('./run-mode.js').stampAdded(sumar(marker, res, { log, step: paso }), { log });
+  } else {
+    res = evaluate({ story, repo: marker.repoPath, pasos, modeId, tree });
+  }
+  // una regla propia que no se puede usar o medir se dice, al arrancar y con el diff real: quien la escribió cree que vale.
+  // Lo que no se pudo medir del riesgo de hoy ya va en su renglón
+  for (const u of res.unmeasured || []) if (u !== res.hoy.reason) process.stderr.write(`⚠️  reglas de trabajo: ${u}\n`);
+  const out = require('./run-mode.js').stampAdded(sumar(marker, res, { log, step: paso }), { log });
+  // lo que sumó una regla y falta hacer, con la regla y el archivo: el orden, que frena después, sólo nombra el paso
+  const faltan = paso === 'prepare-commit' ? renglones(out).filter((r) => !require('./run-facts.js').isDone(out, r.paso)) : [];
+  for (const t of new Set(faltan.map((r) => r.texto))) process.stderr.write(`ℹ️  falta hacer ${t}\n`);
+  return out;
 }
 
 /**
