@@ -732,8 +732,12 @@ count. If they can't be measured, it says «no medido».
 ## The priority of a mode
 
 **It applies where work modes are on:** in the harness repos they already are; in the products, not yet (the date
-is announced beforehand). A profile mode with `priority: true` (out of the box, Urgent) makes its work go first. The priority comes from the dev's choice: the mode record of each change, or the click in the `propose-modes`
-box for a task that has no session yet. It lasts 12 hours from the choice. It applies in four places:
+is announced beforehand). What counts is the task's repo, not the coordinator's: that is why `propose-modes` takes
+`--repo <folder>` for each task. If modes are not on there, it proposes none of them, records nothing and says why;
+`open` with `--mode-choice` or `--proposal` does not open either, and that session is opened without the mode. A
+profile mode with `priority: true` (out of the box, Urgent) makes its work go first. The priority comes from the dev's
+choice: the mode record of each change, or the click in the `propose-modes` box for a task that has no session yet. It
+lasts 12 hours from the choice. It applies in four places:
 
 - **The next session.** `open` only opens the oldest task with priority (`open --mode-choice <id>`); at the cap, it
   says that task goes first when a slot frees up. The notice names it. A task that is no longer needed is dropped with
