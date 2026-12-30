@@ -1401,7 +1401,7 @@ test('Retomar_VolverAEscribir_ConservaLaTildeYTomaLaMarcaNueva', () => {
   assert.equal(escribir({ ...AVISO, sensitive: false }).total, 1);
   assert.deepEqual([computeFollowupsStatus({ story }).blocking, computeFollowupsStatus({ story }).noted], [0, 1]);
   // tildado a mano, sigue tildado aunque se vuelva a escribir
-  fs.writeFileSync(story, fs.readFileSync(story, 'utf8').replace('- [ ] **[WARNING]**', '- [x] **[WARNING]**'));
+  fs.writeFileSync(story, fs.readFileSync(story, 'utf8').replace(/^- \[ \]/m, '- [x]'));
   escribir({ ...AVISO, sensitive: false });
   assert.deepEqual([computeFollowupsStatus({ story }).open, computeFollowupsStatus({ story }).total], [0, 1]);
   fs.rmSync(dir, { recursive: true, force: true });
