@@ -18,8 +18,8 @@
  * `cambio` (la rama), `tanda` (la de `pipeline.js start --batch`, o null), `modo` y `nombre`, `como` (`click`,
  * `terminal`, `propuesta` o `sin-persona`), `eligio`, `propuso`, `nota`, `sin_persona_por`, `copia` (el modo tal como lo
  * dio readModes) y `huella_modo` (su sha256), `sesion`, `en` y `cuadro` (`{ aprobacion, firma: 'work-mode', via,
- * aprobada_en, huella }`, ausente sólo sin persona), y `zona`, la de la máquina que eligió (falta en uno viejo, que se lee
- * en UTC). `work-mode` nombra el cuadro: no es una firma del catálogo. En un repo que se publica, `eligio`, `sesion` y `nota`
+ * aprobada_en, huella }`, ausente sólo sin persona), y `zona`, el huso de la máquina que eligió (`-03:00`), nunca el nombre
+ * de la zona, que trae una ciudad (falta en uno viejo, que se lee en UTC; otro la nombra, y vale). `work-mode` nombra el cuadro: no es una firma del catálogo. En un repo que se publica, `eligio`, `sesion` y `nota`
  * salen en null (`publishableRecord`): que eligió una persona lo dice `como`.
  *
  * Reglas:
@@ -416,15 +416,19 @@ function pendientePath(casa, cwd) { return path.join(estadoModos(casa), 'pending
 function soltar(f) { try { fs.rmSync(f, { force: true }); } catch (_) { /* la mira la próxima entrada */ } }
 function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
 
+/** Cómo cambió la rama en esta copia, por el reflog, de lo último a lo primero: `[{ commit, en (segundos), que }]`. */
+const reflogDe = (repo, rama) => [...(git(repo, ['log', '-g', '--date=unix', '--format=%H %gd %gs', `refs/heads/${rama}`, '--']) || '').matchAll(/^(\w+) \S*@\{(\d+)\} (.*)$/gm)]
+  .map((m) => ({ commit: m[1], en: Number(m[2]), que: m[3] }));
+/** El segundo en que se creó la rama, o null si el reflog no lo dice. */
+const creadaEn = (pasos) => { const p = pasos[pasos.length - 1]; return p && p.que.startsWith('branch: Created') ? p.en : null; };
 /**
  * ¿La elección pendiente es de otra rama? Vale en la rama en que estaba la carpeta al abrir y en una que se creó después:
  * la que se hizo la sesión para su trabajo. Sin la hora en que se creó (el reflog), es de otra.
  */
 function deOtraRama(repo, pendiente, cambio) {
   if (!pendiente || !pendiente.cambio || pendiente.cambio === cambio) return false;
-  const entradas = (git(repo, ['log', '-g', '--date=unix', '--format=%gd %gs', `refs/heads/${cambio}`, '--']) || '').trim().split('\n');
-  const creada = /@\{(\d+)\} branch: Created/.exec(entradas[entradas.length - 1]);
-  return !creada || (Number(creada[1]) + 1) * 1000 <= Date.parse(pendiente.ts);
+  const creada = creadaEn(reflogDe(repo, cambio));
+  return !creada || (creada + 1) * 1000 <= Date.parse(pendiente.ts);
 }
 
 /**
@@ -646,8 +650,7 @@ function record(o = {}) {
   }
 
   const ordenado = Object.fromEntries(CLAVES.filter((k) => k !== 'cuadro').map((k) => [k, reg[k] === undefined ? null : reg[k]]));
-  const zona = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (zona) ordenado.zona = zona;
+  ordenado.zona = husoDe(undefined, Date.parse(ordenado.en));
   if (o.historia != null) ordenado.historia = String(o.historia);
   const escribible = publishableRecord(ordenado, { published: isPublishedRepo(repo) });
   let final = escribible;
@@ -691,18 +694,34 @@ function conFicha({ casa, repo, sesion }, registro, archivo) {
 
 // --- leer ------------------------------------------------------------------------------------------------------------
 
+const ignoraLaCarpeta = (repo) => git(repo, ['check-ignore', '-q', '--', '.tycon/work-mode-choices/x.json']) != null;
 /**
  * Los archivos del registro que agregó la rama: los de la carpeta en el disco que la base no tiene. Si la carpeta está y no
- * se puede leer, va ella, que `read` rechaza por ilegible: no es «sin modo».
+ * se puede leer, va ella, que `read` rechaza por ilegible: no es «sin modo». En un repo que ignora la carpeta, un registro
+ * queda en el disco al cambiar de rama: cuentan los de `cambio` (sin él, la de ahora; con la cabeza suelta, todos) y los ilegibles.
+ * No cuenta uno de antes de que la rama naciera (es de otra con el mismo nombre) ni de antes de que su último trabajo entrara
+ * a la base: lo que sigue es otro trabajo. Límite: si entró aplastado en un commit de otro, no se nota, y sigue valiendo.
  */
-function archivosDeLaRama(repo, base) {
+function archivosDeLaRama(repo, base, cambio = null) {
   const carpeta = path.join(repo, CARPETA);
   let nombresDisco = [];
   try { nombresDisco = fs.readdirSync(carpeta).filter((f) => /^[^/\\]+\.json$/i.test(f)).sort(); } catch (e) { return e.code === 'ENOENT' ? [] : [carpeta]; }
   const b = baseDe(repo, base);
   const enBase = new Set();
   if (b) for (const l of String(git(repo, ['ls-tree', '-r', '--name-only', b, '--', `${CARPETA.split(path.sep).join('/')}/`]) || '').split('\n')) if (l.trim()) enBase.add(path.posix.basename(l.trim()));
-  return nombresDisco.filter((f) => !enBase.has(f)).map((f) => path.join(carpeta, f));
+  const suyos = nombresDisco.filter((f) => !enBase.has(f)).map((f) => path.join(carpeta, f));
+  const rama = suyos.length && ignoraLaCarpeta(repo) ? cambio || ramaDe(repo) : null;
+  if (!rama || rama === 'HEAD') return suyos;
+  const pasos = reflogDe(repo, rama);
+  // lo hecho en la rama; traer la base no es trabajo: un rebase sin nada propio termina en el mismo commit que nombra
+  const hecho = pasos.filter((x) => /^(?:commit|cherry-pick|revert|am|rebase)\b|\(finish\): /.test(x.que) && !x.que.endsWith(x.commit));
+  const afuera = b && hecho.length ? git(repo, ['rev-list', ...hecho.map((x) => x.commit), `^${b}`]) : null;
+  const ultimo = afuera == null ? null : hecho.find((x) => !afuera.includes(x.commit));
+  // cuándo entró a la base lo último que entró: el merge que lo trajo o, si entró directo (el que sigue es su hijo), su propia hora
+  const [hora, padre] = ultimo ? String(git(repo, ['log', '--first-parent', '--ancestry-path', '--format=%ct %P', `${ultimo.commit}..${b}`]) || '').trim().split('\n').pop().split(' ') : [];
+  const nacio = pasos.length ? pasos[pasos.length - 1].en : 0;   // o lo más viejo que git no borró
+  const desde = Math.max(nacio, ultimo ? (padre !== ultimo.commit && Number(hora)) || ultimo.en : 0) * 1000;
+  return suyos.filter((f) => { const reg = leerJson(f); return !reg || (reg.cambio === rama && !(Date.parse(reg.en) < desde)); });
 }
 
 /**
@@ -785,19 +804,31 @@ function read(o = {}) {
 function malOpcional(reg) {
   if ('historia' in reg && !(typeof reg.historia === 'string' && reg.historia.trim())) return 'la historia no es un número de historia';
   if (!('zona' in reg)) return null;
-  try { if (typeof reg.zona === 'string' && reg.zona) { new Intl.DateTimeFormat('en-US', { timeZone: reg.zona }).format(0); return null; } } catch (_) { /* no existe */ }
+  // un huso fuera de rango no es el nombre de una zona: los nombres empiezan con una letra
+  try { if (typeof reg.zona === 'string' && (HUSO.test(reg.zona) || (/^[A-Za-z]/.test(reg.zona) && husoDe(reg.zona, 0)))) return null; } catch (_) { /* no existe */ }
   return 'la zona horaria no es una que exista';
 }
+const HUSO = /^[+-](?:0\d|1[0-4]):[0-5]\d$/;
+/** El huso de `zona` (sin ella, el de esta máquina) en `ms`: `-03:00`, y `+00:00` para UTC. Uno ya dicho vuelve igual. Tira si la zona no existe. */
+function husoDe(zona, ms) {
+  if (HUSO.test(zona)) return zona;
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: zona, timeZoneName: 'longOffset' }).formatToParts(new Date(ms));
+  return partes.find((x) => x.type === 'timeZoneName').value.replace('GMT', '') || '+00:00';
+}
 /**
- * «AAAA-MM-DD HH:MM (hora de Buenos Aires)»: la hora de un registro en la zona que guardó, nunca en la de quien la lee: la
- * máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas. Sin zona, en UTC.
+ * «AAAA-MM-DD HH:MM (-03:00)»: la hora de un registro en el huso que guardó, nunca en el de quien la lee: la máquina que
+ * arma el pedido y la CI que lo compara pueden estar en husos distintos. El texto del pedido es público: uno viejo, que
+ * guardó el nombre de su zona, sale con el huso, sin la ciudad. Sin zona, en UTC.
  */
 function fecha({ en, zona = 'UTC' }) {
-  if (!Number.isFinite(Date.parse(en))) return 'sin hora';
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zona, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(en)).map((x) => [x.type, x.value]));
-  const lugar = zona.split('/').pop().replace(/_/g, ' ');
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} ${lugar === 'UTC' ? 'UTC' : `(hora de ${lugar})`}`;
+  const ms = Date.parse(en);
+  if (!Number.isFinite(ms)) return 'sin hora';
+  const huso = husoDe(zona, ms);
+  const [horas, minutos] = huso.slice(1).split(':').map(Number);
+  const corrida = new Date(ms + (huso[0] === '-' ? -1 : 1) * (horas * 60 + minutos) * 60000);
+  if (!Number.isFinite(corrida.getTime())) return 'sin hora';   // en el borde de lo que una fecha puede decir
+  const local = corrida.toISOString();
+  return `${local.slice(0, 10)} ${local.slice(11, 16)} ${huso === '+00:00' ? 'UTC' : `(${huso})`}`;
 }
 function quien(r) {
   if (r.como === 'propuesta') return `propuso la coordinadora, aprobó ${r.eligio || 'la persona'}`;
@@ -1435,7 +1466,7 @@ function recordProcess(o = {}) {
   if (!o.repo || !o.cambio || !o.destino) return { ok: false, motivo: 'faltan --repo, --change o --to' };
   let enDestino = [];
   try { enDestino = fs.readdirSync(o.destino).map((f) => path.join(o.destino, f)); } catch (_) { /* sin la carpeta no hay nada que tapar */ }
-  const elegido = [...archivosDeLaRama(real(o.repo), o.base), ...enDestino].map(leerJson)
+  const elegido = [...archivosDeLaRama(real(o.repo), o.base, o.cambio), ...enDestino].map(leerJson)
     .find((x) => x && x.cambio === o.cambio && x.como !== 'sin-persona' && !rechazo(x, null, { sinMaquina: true }));
   if (elegido) return { ok: false, motivo: `una persona ya eligió «${una(elegido.nombre, 60)}» para ${o.cambio}: el predeterminado lo taparía` };
   return record({ ...o, live: true, sesion: null, presencia: { causa: 'proceso' }, sinPendiente: true });
@@ -1455,7 +1486,7 @@ function cambiosPropios(repo, base) {
 /**
  * Copia a `repo` los registros que acepta `read` en el repo de la corrida `from` (con su cuadro, tal cual o, si `repo` se
  * publica y `from` no, sin el nombre: `publishableRecord`) y los commitea
- * en la rama de `repo`: el portón de cada pedido mira sólo su repo. No escribe registros nuevos. `{ code: 0|1, motivo,
+ * en la rama de `repo` (si `repo` ignora la carpeta, quedan en el disco): el portón de cada pedido mira sólo su repo. No escribe registros nuevos. `{ code: 0|1, motivo,
  * copiados }`: 1 si un archivo con el mismo nombre y otro contenido ya está (no se pisa).
  */
 function copyTo(o = {}) {
@@ -1507,6 +1538,7 @@ function copyTo(o = {}) {
     copiados.push(rel);
     porCommitear.push(rel);
   }
+  if (aceptados.length && ignoraLaCarpeta(hacia)) return { code: 0, motivo: `${hacia} ignora esa carpeta: el registro queda en el disco, sin commit`, copiados };
   if (porCommitear.length) {
     if (git(hacia, ['add', '--', ...porCommitear]) == null) return { code: 1, motivo: 'git add de los registros copiados falló', copiados };
     if (git(hacia, ['commit', '-q', '-m', 'chore(modo): el registro del modo de trabajo de la ejecución', '--', ...porCommitear]) == null) return { code: 1, motivo: 'el commit de los registros copiados falló', copiados };

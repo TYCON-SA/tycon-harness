@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
+const PROPIA = require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * plan-approval-by-mode.test.js — «Preparar el pull request» pide la aprobación del plan según el modo de trabajo de la
  * corrida (lib/pipeline-findings.js `aprobacionesEnElRepoDeLaStory`), con la misma tabla que el portón de la CI
@@ -42,6 +42,9 @@ const { spawnSync } = require('child_process');
 const CASA = require('../../../../scripts/lib/lab-home.js').casaDePrueba('plan-approval-by-mode');
 for (const k of Object.keys(process.env)) if (!(k in CASA.env)) delete process.env[k];
 Object.assign(process.env, CASA.env);
+// los laboratorios van en la carpeta propia y no en la temporal de la casa, que está dos niveles más adentro: en Windows git
+// no abre una ruta de más de 259 letras, y con un repo del producto de prueba ahí se pasaba
+if (PROPIA.dir) for (const k of ['TMPDIR', 'TMP', 'TEMP']) process.env[k] = PROPIA.dir;
 // las variables de la máquina que le cambian el aprobador a todo plan, y acá se mide lo que decide el modo: la que pide siempre
 // una persona, y las dos que señalan otro arnés, con la configuración de su organización
 for (const k of ['TYCON_PLAN_ROUTINE_APPROVAL', 'TYCON_GUIDES_DIR', 'TCG']) delete process.env[k];
