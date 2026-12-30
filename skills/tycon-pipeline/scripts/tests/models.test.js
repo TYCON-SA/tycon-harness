@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 
 /**
  * models.test.js — los modelos de cada trabajo del pipeline, configurables por el admin del equipo.
