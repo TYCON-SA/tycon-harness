@@ -88,6 +88,25 @@ test('UnClick_RepoQuePideVoto_PublicaYVota', () => {
   assert.ok(ls.indexOf(pub) < ls.indexOf(voto), 'primero publica, después vota');
 });
 
+test('UnClick_ElPedidoDelCuadro_EsElUnicoQuePublicaYVota', () => {
+  for (const [numero, titulo, otro] of [[41, 'Ajuste de una guía', 42], [42, 'Cambio de permisos', 41]]) {
+    const m = mundo();
+    const est = path.join(m.fix, 'repos-pr.json');
+    const leer = () => JSON.parse(fs.readFileSync(est, 'utf8'));
+    const [uno] = leer();
+    fs.writeFileSync(est, JSON.stringify([uno, { ...uno, pullRequestId: 42, title: 'Cambio de permisos', description: 'Riesgo: alto, cambia quién entra.', sourceRefName: 'refs/heads/wt/permisos' }]));
+    // el mismo comando arma el cuadro y corre: los dos leen el número del mismo texto
+    const comando = `${PREFIJO}=1 node ${TOOL} --repo profile --id ${numero}`;
+    const { pregunta } = cuadro(m, comando);
+    assert.ok(pregunta.includes(`perfil ${numero}: «${titulo}»`), pregunta);
+    const r = publicar(m, comando.slice(comando.indexOf(TOOL) + TOOL.length + 1).split(' '));
+    assert.strictEqual(r.code, 0, r.out);
+    const como = (n) => { const p = leer().find((x) => x.pullRequestId === n); return { borrador: p.isDraft, votos: p.votos || [] }; };
+    assert.deepStrictEqual(como(numero), { borrador: false, votos: ['approve'] }, `publica y vota el ${numero}`);
+    assert.deepStrictEqual(como(otro), { borrador: true, votos: [] }, `no toca el ${otro}`);
+  }
+});
+
 test('UnClick_RepoSinVoto_SoloPublica', () => {
   const m = mundo({ repo: 'mantenimiento', regla: false });
   const r = publicar(m, ['--repo', 'maintainers', '--id', '41']);
