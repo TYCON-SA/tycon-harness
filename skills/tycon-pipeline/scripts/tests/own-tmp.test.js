@@ -10,7 +10,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { once } = require('events');
+const { spawn, spawnSync } = require('child_process');
+const { deadPid } = require('../../../../scripts/tests/lib/dead-process.js');
 // la carpeta que da el sh y la de node, comparadas como rutas y no como textos
 const { slashPath, isInsidePath } = require('../../../../scripts/tests/lib/path-forms.js');
 
@@ -59,6 +61,58 @@ test('T2 LoDeUnHijo_TambienSeBorra', (t) => {
   assert.ok(isInsidePath(childDir, base) && /^prueba-/.test(path.posix.basename(path.posix.dirname(childDir))),
     `el hijo usó la carpeta propia: ${r.stdout}`);
   assert.deepStrictEqual(fs.readdirSync(base), []);
+});
+
+/** Un proceso que carga el ayudante, deja algo en su carpeta y queda esperando: `{ hijo, dir }`. */
+async function enMarcha(t, base) {
+  const hijo = spawn(process.execPath, ['-e', `
+    const { dir } = require(process.argv[1]);
+    require('fs').writeFileSync(require('path').join(dir, 'x'), 'x');
+    process.stdout.write(dir);
+    setInterval(() => {}, 1000);
+  `, AYUDANTE], { env: { ...process.env, TMPDIR: base, TMP: base, TEMP: base }, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => hijo.kill('SIGKILL'));
+  const antes = once(hijo, 'exit').then(([codigo]) => { throw new Error(`el hijo salió (${codigo}) sin decir su carpeta`); });
+  const [salida] = await Promise.race([once(hijo.stdout, 'data'), antes]);
+  antes.catch(() => { /* salir después de decirla es lo esperado */ });
+  return { hijo, dir: String(salida) };
+}
+
+// 🔴 Falla con: la carpeta de una corrida cortada queda, se borra la de una viva, o se borra una que no es de esta pieza.
+test('T4 CorridaCortada_LaBorraLaProxima_YNadaMas', async (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-tmp-base-')));
+  const viva = await enMarcha(t, base);
+  const cortada = await enMarcha(t, base);
+  cortada.hijo.kill('SIGTERM');
+  const [codigo, senal] = await once(cortada.hijo, 'exit');
+  assert.deepStrictEqual([codigo, senal], [null, 'SIGTERM'], 'una prueba cortada muere por la señal, nunca con 0');
+  assert.ok(fs.existsSync(cortada.dir), 'el corte deja la carpeta');
+
+  // la cortada, con un número que no existe seguro: el sistema puede darle el suyo a otro proceso enseguida
+  const nombre = path.basename(cortada.dir).replace(/p\d+-(\w+)$/, `p${deadPid()}-$1`);
+  fs.renameSync(cortada.dir, path.join(base, nombre));
+  // no son de esta pieza en este equipo; la última, de un proceso del sistema, por el que no hay permiso para preguntar
+  const ajenas = ['prueba-vieja-AbC123', nombre.replace(/-\w{6}p/, '-zzzzzzp'), `otra-${nombre}`, `${nombre}-mas`,
+    nombre.replace(/p\d+-/, process.platform === 'win32' ? 'p4-' : 'p1-')];
+  for (const n of ajenas) fs.mkdirSync(path.join(base, n));
+  const archivo = nombre.replace(/\w{6}$/, 'AbC123');
+  fs.writeFileSync(path.join(base, archivo), 'un archivo, no una carpeta');
+
+  const { r } = correr(t, 'require(process.argv[1]);', { tmp: base });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(fs.readdirSync(base).sort(), [...ajenas, archivo, path.basename(viva.dir)].sort());
+  assert.ok(fs.existsSync(path.join(viva.dir, 'x')), 'la de la corrida viva queda entera');
+});
+
+// 🔴 Falla con: no poder borrar se calla, o cambia el código de salida de la prueba.
+test('T5 SinPoderBorrar_LoDiceYNoCambiaElResultado', (t) => {
+  const { r } = correr(t, `
+    require(process.argv[1]);
+    require('fs').rmSync = () => { throw Object.assign(new Error('tomada'), { code: 'EBUSY' }); };
+    process.exitCode = 3;
+  `);
+  assert.strictEqual(r.status, 3);
+  assert.match(r.stderr, /no pude borrar .*prueba-.*\(EBUSY\)/);
 });
 
 // 🔴 Falla con: sin poder crear su carpeta, el ayudante tira o cambia TMPDIR igual.

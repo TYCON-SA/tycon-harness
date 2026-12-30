@@ -30,6 +30,7 @@ const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const { llave } = require('./lib/mode-run.js');
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
 
 const AHORA = Date.now();
@@ -128,8 +129,10 @@ function marcador({ copia = null, extra = {} } = {}) {
   return m;
 }
 
+/** Con `modos: false`, los guiones corren con los modos de trabajo apagados, sea cual sea el día (modes-launch.js). */
 function entorno(opts = {}) {
   const casa = tmp('rmc-casa-');
+  const previas = opts.modos === undefined ? process.env.NODE_OPTIONS : llave({ dir: casa, prendida: opts.modos }).NODE_OPTIONS;
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
@@ -137,7 +140,7 @@ function entorno(opts = {}) {
   const env = (sid, extra = {}) => ({
     ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
     TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
-    TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(), ...extra,
+    TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${previas || ''} --require ${STUB}`.trim(), ...extra,
   });
   const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: R.dir });
   const estado = () => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
@@ -490,7 +493,7 @@ test('T13 RevisionDeLaHistoria_SegunLaCasilla @story-9.8 @ac-11', () => {
 // --- sin registro, como hoy ---------------------------------------------------------------------------------------------
 
 test('T1 Casillas_SinRegistro_ComoHoy @story-9.8 @ac-1', () => {
-  const E = entorno({ pantalla: true });
+  const E = entorno({ pantalla: true, modos: false });
   assert.equal(E.arrancar('s-t1').status, 0);
   const m = E.leer('s-t1');
   assert.equal(m.workMode, undefined);
@@ -676,7 +679,7 @@ test('T16 Banderas_NoApaganLaCasilla @story-9.8 @ac-14', () => {
   const OW = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const cmd = `node ${shellPath(path.join(SCRIPTS, 'marker.js'))} complete-step run-tests --no-mutation --reason x`;
   assert.ok(!OW.firmasDelComando(cmd, null, { cwd: F.dir, casa: F.casa, sesion: 's-t16b' }).includes('escape:no-mutation'), 'casilla apagada: sin firma');
-  const H = entorno();
+  const H = entorno({ modos: false });
   assert.equal(H.arrancar('s-t16c').status, 0);
   assert.ok(OW.firmasDelComando(cmd, null, { cwd: H.dir, casa: H.casa, sesion: 's-t16c' }).includes('escape:no-mutation'), 'sin modo: la firma de hoy');
 });

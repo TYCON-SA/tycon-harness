@@ -24,10 +24,10 @@
  *                     si `NoDefaultCurrentDirectoryInExePath` hace que un `git` sin carpeta no corra el `git.exe` dejado
  *                     en la carpeta de trabajo, con el Node del agente, el 22 del piso y el 24 del arnés (T-908); y las
  *                     de los lanzamientos de Windows (`@windows-launch`: un .cmd de verdad por el ayudante común, un
- *                     comando `node <ruta>` copiado en el bash de Git y el número del portón visto desde Node; T-1118,
- *                     T-1116 y T-1119); y el freno de empujes con las rutas del bash de Git (`@windows-push-repo`: un
- *                     empuje con `cd /c/… &&` y con `git -C /c/…` frena lo de riesgo alto del repo de esa carpeta,
- *                     T-1466)
+ *                     guion por el bash de Git con sus argumentos enteros, un comando `node <ruta>` copiado en ese bash
+ *                     y el número del portón visto desde Node; T-1118, T-1116 y T-1119); y el freno
+ *                     de empujes con las rutas del bash de Git (`@windows-push-repo`: un empuje con `cd /c/… &&` y con
+ *                     `git -C /c/…` frena lo de riesgo alto del repo de esa carpeta, T-1466)
  *   brake-suites-<i>-of-4  un cuarto de las suites portables de los frenos (BRAKE_SUITES: el lector común y su corpus, escrituras,
  *                     seguridad, producción, guard-libs) con el corredor de las portables (scripts/tests/portable-suites.test.sh)
  *                     y el bash de Git
@@ -240,7 +240,7 @@ const LINT_INSTALL = '@lint-install';
 const LINT_INSTALL_MIN = 4;
 // las pruebas de los lanzamientos de Windows (tooling-portable.test.js, T-1118/T-1116/T-1119): ninguna puede saltearse
 const WINDOWS_LAUNCH = '@windows-launch';
-const WINDOWS_LAUNCH_MIN = 3;
+const WINDOWS_LAUNCH_MIN = 4;
 // la prueba del freno de empujes con las rutas del bash de Git (save-brake-push-cd-repo.test.js, T-1466): no puede saltearse
 const WINDOWS_PUSH_REPO = '@windows-push-repo';
 const WINDOWS_PUSH_REPO_MIN = 1;
@@ -1062,8 +1062,9 @@ function stepLintInstall(report) {
 }
 
 /**
- * Los lanzamientos de Windows (T-1118, T-1116, T-1119): un .cmd de verdad por el ayudante común, un comando
- * `node <ruta>` copiado en el bash de Git y el número del portón que Node tiene que ver.
+ * Los lanzamientos de Windows (T-1118, T-1116, T-1119): un .cmd de verdad por el ayudante común, un guion por el bash
+ * de Git con sus argumentos enteros, un comando `node <ruta>` copiado en ese bash y el número del portón que Node tiene
+ * que ver.
  */
 function stepWindowsLaunch(report) {
   const r = run(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', WINDOWS_LAUNCH, path.join('skills', 'tycon-pipeline', 'scripts', 'tests', 'tooling-portable.test.js')], { capS: CAP.tests });

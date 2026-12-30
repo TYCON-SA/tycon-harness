@@ -53,7 +53,8 @@ sigue).
   `bootstrap.js` comprueba el piso de Node, que el enlace resuelve y que el árbol tiene `harness.js`, y lanza `harness.js
   startup`; si algo de eso falla, el respaldo en shell hace el `git pull --ff-only --autostash` de siempre sobre los dos
   repos y corre el aplicador. Así un `harness.js` roto, un enlace colgado o una versión que no arranca no dejan una máquina
-  quieta. La copia **sólo se refresca** desde el árbol cuando un `update` pasó la comprobación de salud, o en `install`. Es la
+  quieta. Con la versión bajada, si falta la carpeta entera del arnés, el respaldo pone la anterior y el arranque siguiente
+  baja la última; sin una anterior, le avisa al asistente que los frenos no corren. La copia **sólo se refresca** desde el árbol cuando un `update` pasó la comprobación de salud, o en `install`. Es la
   doctrina «lo durable no viaja por el camino roto».
 
 ## La política: canal y aplicación
@@ -249,7 +250,12 @@ Se reabre la firma —se deja de aceptar el riesgo sin más— si pasa cualquier
 6. Cambia quién puede editar el pipeline de publicación: quien pueda cambiar su YAML en `main` puede usar la credencial.
 
 Lo que el mecanismo no cubre y queda escrito: el respaldo en shell del arranque hace `git pull` en la rama actual, y en
-`tycon/installed` no actualiza (sólo corre el aplicador); un clon superficial (`--depth 1`) no está contemplado.
+`tycon/installed` no actualiza (sólo corre el aplicador).
+
+El clon de una versión fija (`git clone --depth 1 --branch <versión>`, o el commit que baja la CI) se instala y anda: sus
+guiones se reconocen por el commit que anotó el instalador. No se actualiza solo: sin una rama, `update` no lo mueve y lo
+dice. Para pasar a otra versión, en una máquina que se arma de cero se cambia el número en su guion; en una que queda,
+`harness.js migrate --to-home` y después `harness.js install --version <n>`.
 
 ## Cómo llega a una máquina que ya tiene el arnés
 

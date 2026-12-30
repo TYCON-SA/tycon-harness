@@ -2,8 +2,9 @@
 
 In Spanish: [work-modes.md](work-modes.md).
 
-> **They are off today.** The harness does not ask for a mode yet, and work goes on as always. They are turned on on a
-> date announced beforehand. If the harness did not ask you for a mode, they are not on yet where you work.
+> **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
+> beforehand, and until then work goes on as always. If the harness did not ask you for a mode, they are not on yet where
+> you work.
 
 ## What you choose and what it changes for you
 
