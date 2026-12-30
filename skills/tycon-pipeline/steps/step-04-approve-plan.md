@@ -118,7 +118,10 @@ aprobarlo solo sale 2 sin escribir nada. Lo aprueba:
 instalador, una migración, la constancia de controles, o `sensible:` en el frontmatter; en duda, delicada. Su plan es
 nivel 2: lo aprueba el dev con su click o su «aprobado», también de noche, y su maqueta lo mismo. La revisión corre
 sobre él, pero sólo ataca y avisa. No hay salida sin el dev: ni la coordinadora, ni la firma de trámite, ni la revisión
-de la propia sesión, aunque el perfil nombre `plan-approval:delicada`.
+de la propia sesión, aunque el perfil nombre `plan-approval:delicada`. La única excepción la escribe la organización:
+con `plan_review.delicate_approval: review` y sin modo de trabajo, lo aprueba su revisión si dio «aprobado».
+`marker.js plan-review` te dice cuál de los dos es tu caso: seguí lo que dice
+(`guides/automatic-reviews.md`, «Dejar lo delicado a la revisión»).
 
 **El cuadro de la firma dice el resultado.** La pregunta de `plan-approval` trae una línea «Revisión automática: …» con
 el resultado de la revisión de ese mismo plan, y si el plan cambió después, que la revisión es de otra versión.

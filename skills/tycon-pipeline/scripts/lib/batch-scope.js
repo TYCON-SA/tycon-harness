@@ -307,10 +307,76 @@ function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe }) {
   return { delicado: d && d.value ? d : null, archivos };
 }
 
+/** Lo delicado en palabras para una persona, por la regla de fábrica que lo dice: se muestra tal cual. */
+const QUE_TOCA = Object.freeze({
+  'base-de-datos': 'Cómo se guardan los datos',
+  permisos: 'Quién puede entrar o ver algo',
+  secretos: 'Cómo se cuidan las claves',
+  pagos: 'Lo que se cobra o se paga',
+  produccion: 'Cómo se publica, o lo que ya usan los clientes',
+  'controles-del-arnes': 'Cómo se revisa, se prueba o se instala el trabajo',
+  dependencias: 'Una pieza hecha por otros, que se suma o cambia de versión',
+  concurrencia: 'Una parte que hace varias cosas al mismo tiempo',
+  declarada: 'Una parte que la historia marca como delicada',
+});
+const SIN_COMPROBAR = 'No se pudo comprobar si toca algo importante';
+/**
+ * Todo lo que toca un cambio que salió delicado. `delicado` trae sólo el primer motivo (computeDelicate corta ahí): los
+ * demás salen de lo que declara la historia, medida con un archivo que no toca nada, y de pasar cada archivo por cada
+ * regla, para que una tabla no quede callada detrás de otra cosa. Un archivo que no se puede mirar no calla a los demás.
+ */
+function queToca(delicado, { story = null, repo = null, files = [] } = {}) {
+  const RP = require('./risk-paths.js');
+  const PR = require('./pipeline-risk.js');
+  const v = (value, rule, reason) => ({ value, rule, reason: `${rule}: ${reason}` });
+  const deUno = (f) => {
+    try {
+      const c = PR.concurrenciaDelAlcance([{ rel: f, abs: require('path').join(repo, f) }], { repo, raices: [repo] });
+      return [RP.riesgoDeArchivos([f], { repo }), v(RP.RE_RUTA_SENSIBLE.test(f), 'rutas-sensibles', f), v(RP.RE_PORTON.test(f), 'porton-instalador-migracion', f),
+        v(RP.RE_PRODUCCION.test(f), 'produccion', f), v(RP.esManifiesto(f), 'dependencias', f), v(Boolean(c.archivo), 'concurrencia', `${c.archivo} ${c.por}`),
+        v(Boolean(c.noPude), 'no-pude-saber', c.noPude)];
+    } catch (e) { return [v(true, 'no-pude-saber', e.message)]; }
+  };
+  const declarado = story ? [[PR.computeDelicate({ story, repo, files: ['README.md'] }), []]] : [];
+  const hits = [[delicado, files], ...declarado, ...(repo ? files.flatMap((f) => deUno(f).map((x) => [x, [f]])) : [])]
+    .flatMap(([x, lista]) => require('./rule-check.js').nombrar(x, { story, repo, files: lista }));
+  return [...new Set(hits.map(({ regla }) => {
+    if (regla === null) return SIN_COMPROBAR;
+    if (/^(superficie|concurrencia)-/.test(regla)) return 'Una parte que el equipo pidió mirar siempre';
+    return QUE_TOCA[regla] || 'Una parte que conviene mirar antes de publicar';
+  }))];
+}
+
+/**
+ * Con lo delicado en manos de la revisión del plan (plan-review.js `delicadaPorSuRevision`), el cierre no frena: mide el
+ * cambio entero y deja en gates.log de `estado` qué toca, para quien lo mira antes de publicarlo. El último renglón
+ * `delicate-to-look-at` de la historia es el que vale; sin poder medir, lo dice en `toca`.
+ */
+function anotarQueToca({ marker, medir, donde, estado, sid }) {
+  let toca = [];
+  let reason = null;
+  try {
+    const r = medir();
+    if (r.problema) throw new Error(r.problema);
+    if (r.delicado) { reason = r.delicado.reason; toca = queToca(r.delicado, { ...donde, files: r.archivos }); }
+  } catch (e) {
+    toca = [SIN_COMPROBAR];
+    reason = `no pude saber: ${String((e && e.message) || e).split('\n')[0]}`;
+  }
+  // es la única señal para quien lo mira al final: si no se puede escribir se dice (appendLog lo callaría), sin frenar
+  try {
+    fs.appendFileSync(require('path').join(estado, 'gates.log'),
+      `${JSON.stringify({ ts: new Date().toISOString(), sessionId: sid, name: 'delicate-to-look-at', status: 'ok', story: marker.storyId, toca, reason })}\n`);
+  } catch (e) {
+    process.stderr.write(`⚠️  cierre: no pude anotar qué toca este cambio (${e.code || e.message}). Quien lo mira antes de publicarlo no lo va a ver: decíselo. Toca: ${toca.join(' · ') || 'nada delicado'}.\n`);
+  }
+}
+
 /**
  * El freno del cierre, con el marcador de la sesión (`markerPath`): `{ texto }` si no guarda, o null. Si el diff entero
  * sale delicado con el plan aprobado por la coordinadora, «Aprobar el plan» vuelve a pendiente con una persona (se
- * escribe en el marcador y en gates.log de `estado`); el código queda en la rama. Sin red, no guarda.
+ * escribe en el marcador y en gates.log de `estado`); el código queda en la rama. Sin red, no guarda. Si la organización
+ * deja lo delicado a la revisión del plan, no frena: anota qué toca (`anotarQueToca`).
  */
 function frenoDelCierre({ markerPath, estado, sid }) {
   let marker;
@@ -320,19 +386,26 @@ function frenoDelCierre({ markerPath, estado, sid }) {
     if (e && e.code === 'ENOENT') return null;
     return { texto: `🔒 cierre: no pude leer el marcador de la corrida (${String(e.message || e).split('\n')[0]}). Sin leerlo no sé si el plan lo aprobó la coordinadora: no se guarda.` };
   }
+  const alFinal = !!(marker && marker.planApproval) && require('./plan-review.js').delicadaPorSuRevision(marker);
   // el cierre ya lo devolvió a una persona: repetir el commit no lo saltea
-  if (planEsperaPersona(marker)) {
+  if (planEsperaPersona(marker) && !alFinal) {
     return { texto: '🔒 cierre: el diff entero salió delicado y «Aprobar el plan» volvió a una persona. Hasta que lo apruebe ella, no se guarda (la aprobación de la coordinadora no alcanza).' };
   }
-  if (!marker || !marker.planApproval || marker.planApproval.mode !== 'revision') return null;
-  // la coordinadora ya lo aprobó como delicado, con `plan-approval:delicada` delegada en el perfil: no hay qué reabrir
-  if (marker.planApproval.delicada === true) return null;
+  // con lo delicado al final, se anota qué toca haya aprobado quien haya aprobado el plan
+  if (!marker || !marker.planApproval || (marker.planApproval.mode !== 'revision' && !alFinal)) return null;
   const path = require('path');
   const repo = marker.repoPath || null;
   const story = marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo || process.cwd(), marker.storyPath)) : null;
   // con modo de trabajo, el motivo dice qué regla lo pide (rule-check.js); el veredicto es el de computeDelicate
   const RC = require('./rule-check.js');
-  const r = cierreDelPlanDelegado({ marker, repo, delicada: (files) => (files.length ? RC.delicada(marker, { story, repo, files }) : { value: false }) });
+  const medir = () => cierreDelPlanDelegado({ marker, repo, delicada: (files) => (files.length ? RC.delicada(marker, { story, repo, files }) : { value: false }) });
+  if (alFinal) {
+    anotarQueToca({ marker, medir, donde: { story, repo }, estado, sid });
+    return null;
+  }
+  // la coordinadora ya lo aprobó como delicado, con `plan-approval:delicada` delegada en el perfil: no hay qué reabrir
+  if (marker.planApproval.delicada === true) return null;
+  const r = medir();
   const io = require('./story-gate-io.js');
   if (r.problema) {
     try { io.appendLog(estado, 'gates.log', sid, { name: 'close-whole-diff', status: 'blocked', story: marker.storyId, reason: r.problema }); } catch (_) { /* el freno sale igual */ }
@@ -450,4 +523,4 @@ function gitDe(repo, args) {
   return require('./path-resolver.js').gitOrThrow(repo, args, { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 
-module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, cierreDelPlanDelegado, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };
+module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, QUE_TOCA, queToca, cierreDelPlanDelegado, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };
