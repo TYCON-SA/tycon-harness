@@ -184,8 +184,8 @@ function opcionesDe(argv) {
 }
 
 // `plan-review [--for-session <D>]`: la revisión automática del plan (lib/plan-review.js). Con `--for-session` la lanza
-// la sesión designada sobre el plan de otra; sin él, la propia sesión sobre el suyo (informativa sólo si no puede firmar:
-// story delicada o `routine_approval: person`). No es una firma y no escribe el marcador destino. Sin `--result`, prepara
+// la sesión designada sobre el plan de otra; sin él, la propia sesión sobre el suyo (informativa sólo si el plan lo
+// aprueba una persona: `approverOf`). No es una firma y no escribe el marcador destino. Sin `--result`, prepara
 // y devuelve los args del pase en modo plan y el comando que lo corre con el revisor de la organización; con `--result
 // <json del pase>` (o `--no-tool "<motivo>"`), anota el veredicto en la constancia de la sesión que la lanzó. El
 // resultado vale sólo desde la ruta que nombró la preparación (el `--out` del comando): uno de otra ruta lo pudo escribir
@@ -225,7 +225,14 @@ function cmdPlanReview(argv) {
         ? `ℹ️  revisión informativa: informa, y el plan lo firma una persona — ${String(p.aprobador.motivo).replace(/[\s\p{Cc}]+/gu, ' ').trim()}.`
         : 'ℹ️  revisión informativa (la story es delicada o la organización pide el click): informa, y el plan lo firma una persona.');
     }
-    if (p.delicate && p.delicate.value) console.error(`⚠️  la story es delicada (${p.delicate.reason}): la revisión ataca y avisa, pero el plan lo aprueba el dev.`);
+    if (p.delicate && p.delicate.value) {
+      // quién lo aprueba, y por qué, sale de approverOf: decir «el dev» con el plan en manos de la revisión frenaría la
+      // corrida esperando un click que nadie pide
+      const deLaRevision = p.aprobador && p.aprobador.quien === 'revision';
+      console.error(deLaRevision
+        ? `⚠️  la story es delicada, y su plan lo aprueba esta revisión si da «aprobado»: ${String(p.aprobador.motivo).replace(/[\s\p{Cc}]+/gu, ' ').trim()}.`
+        : `⚠️  la story es delicada (${p.delicate.reason}): la revisión ataca y avisa, pero el plan lo aprueba el dev.`);
+    }
     process.exit(0);
   }
   let res = null;

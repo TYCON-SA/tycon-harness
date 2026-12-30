@@ -304,7 +304,7 @@ function frontmatter(md) {
   return out;
 }
 
-test('T8 Agentes_OmitClaudeMd_Decidido — 27 del núcleo con el campo (más los del paquete de clientes), exactamente dos exceptuados por nombre, límites en los que tienen Bash', (t) => {
+test('T8 Agentes_OmitClaudeMd_Decidido — 28 del núcleo con el campo (más los del paquete de clientes), exactamente dos exceptuados por nombre, límites en los que tienen Bash', (t) => {
   // las definiciones de la raíz y las de la carpeta de agentes de cada paquete instalado (los revisores de un
   // stack viven en su paquete, que viaja con el perfil del equipo)
   const PACKS = path.join(AGENTS, '..', 'packs');
@@ -315,10 +315,10 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 27 del núcleo con el campo (más los
     const md = fs.readFileSync(path.join(dir, f), 'utf8');
     return { file: f, dir, md, fm: frontmatter(md) };
   }));
-  // sin los paquetes del equipo (la copia pública) quedan las 14 del núcleo, 12 con el campo
-  const DEL_NUCLEO = SKIP_PUBLIC ? 16 : 29;
+  // sin los paquetes del equipo (la copia pública) quedan las 17 del núcleo, 15 con el campo
+  const DEL_NUCLEO = SKIP_PUBLIC ? 17 : 30;
   // La copia pública sale sin las definiciones de los revisores del paquete de clientes. Los números
-  // de este caso son los del núcleo (29 definiciones, 27 con el campo), que valen en los dos lados; en el repo del equipo
+  // de este caso son los del núcleo (30 definiciones, 28 con el campo), que valen en los dos lados; en el repo del equipo
   // se les suman los revisores que declara el manifiesto de ese paquete, leídos de él y no escritos acá (un número
   // fijo haría que sacar un revisor de ese paquete ponga rojo este caso). Que falte la definición de uno de ellos en el repo
   // del equipo es un rojo. (Sin sus nombres escritos: al que no viaja se lo reconoce porque le falta su
@@ -330,7 +330,7 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 27 del núcleo con el campo (más los
   });
   const CON_BASH = [
     'tycon-adversarial-agent', 'tycon-feature-wiring-checker', 'tycon-plugin-dotnet-conventions', 'tycon-sibling-pattern-reviewer',
-    'tycon-signed-scope-audit', 'tycon-silent-failure-hunter', 'tycon-single-review',
+    'tycon-signed-scope-audit', 'tycon-silent-failure-hunter', 'tycon-single-review', 'tycon-step-helper',
   ];
   const noViajan = absentReviewers(CON_BASH);
   if (SKIP_PUBLIC) {

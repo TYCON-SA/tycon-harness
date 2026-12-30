@@ -809,7 +809,10 @@ function computeStart(args) {
         const r = runGit(repo, ['rev-parse', 'HEAD'], { maxBuffer: 1024 * 1024 });
         // No frena el arranque (test-gate cae a HEAD y lo dice), pero no se calla.
         if (!r.ok) actions.push(`⚠️ BASE DE COBERTURA: no pude leer el commit de partida (${r.err.split('\n')[0]}); test-gate medirá contra HEAD`);
-        return r.ok && r.out ? r.out : null;
+        if (!r.ok || !r.out) return null;
+        // con modo, también lo que la rama ya traía sin revisar
+        return !modoVigente || propioDeEstaStory ? r.out
+          : require('./run-mode.js').runBase({ repo, storyPath, tanda: tanda && tanda.nombre, head: r.out, say: (t) => actions.push(t) });
       })(),
       stepsPending: esquema.stepsPending,
       // las vueltas de revisores son de esta ejecución: una ejecución anterior de la misma sesión no las hereda

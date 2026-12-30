@@ -874,11 +874,13 @@ function cierreAprobarElPlan(c) {
     // con su click, su «aprobado» o «firmo» en su terminal, aprobó la persona: a nombre del usuario de la máquina, porque
     // un nombre escrito en el comando no lo vio nadie. La vía la pone owner-window.js al firmar, no una opción del comando
     const delDueno = require('./approvals.js').deLaPersona(firmaPlan.via, process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'persona');
+    // approvals.jsonl se sube al repo: el modelo que revisó sale como se puede nombrar acá (models.js `publicName`)
+    const laRevision = autoRevision || porRevision ? { tipo: 'automatica', quien: `revisión automática (${require('./models.js').publicName(revision.modelo)})` } : null;
     // la revisión que lanzó la propia sesión no es una delegación de nadie: se anota como lo que es
-    const quienPlan = autoRevision ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})` }
+    const quienPlan = autoRevision ? laRevision
       // la firma de trámite la dio el arnés (automatic-signing.js): no hay coordinadora que nombrar
-      : porRevision && firmaPlan.automatica ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})`, delegacion: 'arnés (firma de trámite)' }
-      : porRevision ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})`, delegacion: `coordinadora (sesión ${PROPIA})` }
+      : porRevision && firmaPlan.automatica ? { ...laRevision, delegacion: 'arnés (firma de trámite)' }
+      : porRevision ? { ...laRevision, delegacion: `coordinadora (sesión ${PROPIA})` }
         : delDueno || quienDeLasOpciones(optVal);
     const viaPlan = autoRevision ? '· revisión automática de la propia sesión' : porRevision ? '· revisión automática' : reemplaza ? '--replace-delegated --approved' : '--approved';
     // el plan y la maqueta aprobados en el mismo comando comparten el registro del cuadro: son la misma aprobación

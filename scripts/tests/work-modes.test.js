@@ -59,15 +59,17 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   const tuning = (m) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, `${m.steps[s].level}/${m.steps[s].effort}`]));
   const flat = (except = {}) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, except[s] || 'balanced/medium']));
 
+  // ningún modo de fábrica delega hasta tener pruebas que lo aconsejen; prenderla es de quien elige sus modos
+  assert.deepEqual(WM.FACTORY_MODES.filter((m) => m.delegate).map((m) => m.id), [], 'de fábrica no delega ninguno @story-9.13');
   const nf = factory('new-feature');
-  assert.deepEqual([nf.story, nf.delegate, nf.priority, nf.default], ['full', true, false, true]);
+  assert.deepEqual([nf.story, nf.delegate, nf.priority, nf.default], ['full', false, false, true]);
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
   assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary']);
 
   const im = factory('improvement');
-  assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
+  assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', false, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
@@ -94,14 +96,16 @@ test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
 });
 
 test('T4 WorkModes_Organizacion_ReemplazaYSuma @story-9.1 @ac-4', () => {
-  const nf = { ...factory('new-feature'), delegate: false };
-  const hotfix = { ...factory('urgent'), id: 'hotfix-nocturno', name: 'Hotfix nocturno', default: false };
+  // la casilla «delega» se prende en cualquier modo: uno de fábrica con historia y uno propio sin ella
+  const nf = { ...factory('new-feature'), delegate: true };
+  const hotfix = { ...factory('urgent'), id: 'hotfix-nocturno', name: 'Hotfix nocturno', default: false, delegate: true };
   const r = WM.readModes({ tree: withModes({ 'new-feature': nf, 'hotfix-nocturno': hotfix }) });
   assert.deepEqual(r.problems, []);
   assert.equal(r.active.length, 5);
   assert.deepEqual(ids(r.active), ['new-feature', 'improvement', 'small-change', 'urgent', 'hotfix-nocturno']);
   const got = (id) => r.active.find((m) => m.id === id);
-  assert.equal(got('new-feature').delegate, false);
+  assert.equal(got('new-feature').delegate, true);
+  assert.equal(got('hotfix-nocturno').delegate, true);
   assert.equal(got('new-feature').source, 'organization');
   assert.equal(got('hotfix-nocturno').source, 'organization');
   assert.equal(got('improvement').source, 'factory');
@@ -245,7 +249,8 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // los modos los leen el registro de la elección (work-mode-choice.js) y la corrida (run-mode.js); el registro lo
   // llaman las entradas del encargo, todas desde la fecha de modes-launch.js, y run-mode.js. Los
   // frenos de la corrida leen el modo sólo a través de run-mode.js, que responde sólo con un registro aceptado
-  const SKIP = new Set(['.git', 'node_modules', '.claude']);
+  // `.advisors` guarda la evidencia de cada historia: un guion de ahí no es una pieza del arnés
+  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors']);
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
   // arrancar una ejecución
@@ -290,8 +295,6 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // run-mode.js (`modeOf`), es decir del registro aceptado
   const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
   assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso y el aviso (salvo los que sólo los anotan)');
-  const ML = require(path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'));
-  assert.deepEqual([ML.MODES_FROM_HARNESS, ML.MODES_FROM_PRODUCTS], [null, null], 'los modos están apagados de fábrica');
   const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
   assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
   assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
@@ -336,7 +339,8 @@ test('T19 ValidateMode_CasillasQueNecesitan @story-9.8 @ac-17', () => {
 test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   // las casillas de un modo las leen sólo los modos, el registro de la elección y la corrida; los frenos preguntan a
   // run-mode.js (`checkOn`, `checkOnStamp`, `qaGuideModeFor`, `flagCheck`)
-  const SKIP = new Set(['.git', 'node_modules', '.claude']);
+  // `.advisors` guarda la evidencia de cada historia: un guion de ahí no es una pieza del arnés
+  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors']);
   const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   const LEE = /workMode\s*\.\s*checks\b|workMode\s*\[\s*['"]checks['"]|\.steps\b[^;\n]{0,80}?\.checks\b|\bsteps\s*\[[^\]\n]+\]\s*\.\s*checks\b/;
   const quienes = [];
@@ -574,7 +578,8 @@ test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
 
 test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
   // fuera de pruebas, sólo extra-actions.js lee `actions` de un modo, y lo lee de la copia que da run-mode.js
-  const SKIP = new Set(['.git', 'node_modules', '.claude', 'tests', 'examples', 'controls-bench']);
+  // `.advisors` guarda la evidencia de cada historia: un guion de ahí no es una pieza del arnés
+  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors', 'tests', 'examples', 'controls-bench']);
   const EA = 'skills/tycon-pipeline/scripts/lib/extra-actions.js';
   const lectores = [];
   const walk = (dir) => {
@@ -1067,9 +1072,10 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
   for (const lang of Object.keys(GUIDE_WORDS)) assert.ok(guideProblems(readGuide(lang), lang, toyModes).length > 0, lang);
 });
 
-// El índice (INDEX.md) se carga en cada sesión. Con los modos apagados (modes-launch.js) no nombra la guía de
+// El índice (INDEX.md) se carga en cada sesión. Sin fecha para ningún grupo (modes-launch.js) no nombra la guía de
 // los modos ni la de las acciones extra, que sólo corren con un modo elegido: el agente no le ofrece a un dev algo que
-// todavía no existe. El pedido que pone la fecha vuelve a poner los dos renglones, y esta prueba se los pide.
+// todavía no existe. El pedido que pone la fecha pone también los dos renglones, y esta prueba se los pide desde ese
+// pedido: mira si hay fecha, no si el día llegó, así da lo mismo cualquier día que corra.
 const INDEX_GUIDES = Object.freeze([
   { guide: 'guides/work-modes.md', pattern: /guides\/work-modes(?:\.en)?\.md/ },
   { guide: 'guides/extra-actions.md', pattern: /guides\/extra-actions(?:\.en)?\.md/ },
@@ -1083,8 +1089,9 @@ function indexProblems(text, live) {
 }
 
 test('WorkModesDocs_Indice_SoloConLosModosPrendidos — el índice nombra las guías de los modos sólo con los modos prendidos', () => {
-  const WMC = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-choice.js'));
-  assert.deepEqual(indexProblems(fs.readFileSync(path.join(ROOT, 'INDEX.md'), 'utf8'), WMC.LIVE), []);
+  const ML = require(path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'));
+  const dated = ML.MODES_FROM_HARNESS != null || ML.MODES_FROM_PRODUCTS != null;
+  assert.deepEqual(indexProblems(fs.readFileSync(path.join(ROOT, 'INDEX.md'), 'utf8'), dated), []);
 });
 
 test('WorkModesDocs_Indice_DeJuguete — un índice con los renglones y los modos apagados, o sin ellos y prendidos, da problemas', () => {
