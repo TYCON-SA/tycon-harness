@@ -751,9 +751,10 @@ vuelve a pedir la firma del dueño.
 **Con los modos de trabajo prendidos, un arreglo común no pide `adhoc-lane`.** Lo abre el click con que la persona elige el
 modo ([work-modes.md](work-modes.md), «Cómo se elige»), y ese click queda en el registro de firmas. Como la persona no vio la
 lista de archivos, el arreglo lleva la marca de «hecho y avisado» (`via: avisado`, con `porElModo`): no edita ni guarda lo
-sensible, ni lo que la lista no nombra. Piden su firma, como siempre: lo de riesgo alto o sensible, pasar el tope, una
-maqueta que aprobar y el segundo arreglo con el mismo click. También lo pedido para otra sesión, en Codex o en una sesión con
-una ejecución abierta. El freno deja una constancia de que vio el comando, y sin ella el guion no abre.
+sensible, ni lo que la lista no nombra, ni una prueba en una carpeta delicada. Piden su firma, como siempre: lo de riesgo alto
+o sensible, pasar el tope, una maqueta que aprobar y el segundo arreglo con el mismo click. También lo pedido para otra sesión,
+en Codex, en una sesión con una ejecución abierta, o con el modo elegido en el cuadro de la coordinadora. Si el arreglo no se
+pudo abrir, el click no se gasta. El freno deja una constancia de que vio el comando, y sin ella el guion no abre.
 
 ## Los grupos de la 8.116
 

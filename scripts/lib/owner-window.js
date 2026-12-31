@@ -2583,9 +2583,21 @@ function sigueElDelModo({ dir, sesion, repo, fix, lista }) {
 }
 
 /**
+ * ¿Hay algo sensible en la `lista` o en lo que la rama de sus repos ya cambió? La medida del camino corto (`riesgoConLaRama`)
+ * no da por delicado todo lo sensible, y un arreglo que abre el modo no lo puede guardar. Lo que no se puede medir cuenta
+ * como sensible; lo sin versionar que la lista no nombra, no: nadie lo va a subir.
+ */
+function ramaConAlgoSensible(lista) {
+  const base = require(path.join(LIB, 'adhoc-base.js'));
+  const { esSensible } = require(path.join(LIB, 'save-ok.js'));
+  const m = base.medirLoPropio({ files: lista }, { repos: [...new Set(lista.map(require(path.join(LIB, 'adhoc-list.js')).raizDe))] });
+  return m.fallas.length > 0 || Object.values(base.rutasDe(m, { allowedFiles: lista, files: lista }, { como: 'riesgo' })).some((rutas) => rutas.some((rel) => esSensible(rel)));
+}
+
+/**
  * ¿El `adhoc set` de `palabras` (canónicas, de la propia sesión) lo abre el click con que la persona elige el modo, sin otra
- * firma? Sólo un arreglo común: nada delicado en la lista ni en lo que la rama ya cambió, sin cambio de datos y sin una
- * maqueta que aprobar (pasar el tope de archivos es otra firma y no llega acá). Y sólo si el modo lo abre
+ * firma? Sólo un arreglo común: nada delicado ni sensible en la lista ni en lo que la rama ya cambió, sin cambio de datos y sin
+ * una maqueta que aprobar (pasar el tope de archivos es otra firma y no llega acá). Y sólo si el modo lo abre
  * (work-mode-choice.js `modeOpens`) y la sesión no tiene una ejecución abierta, que un arreglo sin firma no reemplaza.
  * `preguntaAca`: con el modo sin elegir, ¿la persona contesta en esta pestaña? Lo que no se puede leer da false: sigue la
  * firma de siempre.
@@ -2600,8 +2612,8 @@ function abreConElModo({ palabras, cwd = null, casa, sesion, preguntaAca }) {
     const fix = String(pedido.reason || '').trim();
     const abre = require('./work-mode-gate.js').modeOpens({ repo, sesion, casa, fix });
     if (!lista || !(abre === 'ya' || (abre === 'falta' && preguntaAca()) || (abre === 'usado' && sigueElDelModo({ dir: stateDir(casa), sesion, repo, fix, lista })))) return false;
-    // lo sensible del arnés cuenta como riesgo alto; un archivo sin repo no se puede medir
-    return lista.every(L.raizDe) && L.clasificarCarril({ lista, datos: pedido.datos, cwd: repo, riesgo: (l) => L.riesgoConLaRama(l).riesgo }).nivel !== 'alto';
+    // un archivo sin repo no se puede medir
+    return lista.every(L.raizDe) && L.clasificarCarril({ lista, datos: pedido.datos, cwd: repo, riesgo: (l) => L.riesgoConLaRama(l).riesgo }).nivel !== 'alto' && !ramaConAlgoSensible(lista);
   } catch (_) { return false; }
 }
 
@@ -3996,7 +4008,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
 module.exports = { rutaDelRepoDeLaCuenta, carpetaYMotivoDelPedido, pedidoDelComando,sinHerramienta, motivoDeArriba, consolaBashDeWindowsConOtraForma, delegacionDelFreno, pideCuadroDe, constanciaRecortada, sinTerminal, idsDelNombre, anotarRojoPropio, consumirRojoPropio, mismaHerramienta, saleElCuadro, controlEnLaOtraForma, ENTRADA_DE_CONTROL, firmaDeControlConGuionDeCopia, cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, coordinadoraSinDestino, sinForSessionDeLaCoordinadora, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, quedaAlFreno, sinTiempoParaFirmar, clasificarConElGuion, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, coordinadoraVivaDe, repoDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, PLAZO_SIN_PERSONA_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, leerAncestrosWindows, leerCercanosWindows, ancestrosDeLaPlataforma, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos, vencerPorComando, vencidoPorOtroComando, escribirRegistro,
   anotarClickPerdido, avisoDeClicksPerdidos, rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, CAUSA_DE_NO_PASA, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   NOMBRES_DEL_PEDIDO, NOMBRES_INYECTADOS, enDosObjetos, PASOS, ORDEN_DE_LAS_REGLAS, decidirConOrden, SIN_RESPUESTA, cuadroSinEfectos,
-  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, sigueElDelModo, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
+  SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, nombreDelProceso, esConsolaVivaDeWindows, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, adhocDeUnaPersona, adhocYaAbierto, sigueElDelModo, ramaConAlgoSensible, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 // despertar PowerShell al mostrar un cuadro (`despertarPowerShell`)
 Object.assign(module.exports, { despertarPowerShell, despertarSiPideClick, entornoDePowerShell });
 // lo que las reglas de owner-window-rules.js usan para leer el comando y la sesión, y la ventana no ofrece afuera

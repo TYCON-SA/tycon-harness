@@ -1324,7 +1324,7 @@ function cmdAdhoc(sub, payloadJson) {
       firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)) })) {
       // el modo elegido en el cuadro después de abrir: se registra con el click, que es su firma; el carril no pide otra
       const conModo = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo: actual.ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-        firma: null, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, change: { files: allowedFiles, risk: clasificacion, reason } });
+        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, change: { files: allowedFiles, risk: clasificacion, reason } });
       if (conModo.texto) console.error(conModo.texto);
       if (conModo.negado) negarPorElModo(conModo.negado, { destino, abierto: true });
       const conElModo = llevaElModo(conModo.modoDelCarril) ? { ...actual, workMode: conModo.modoDelCarril.workMode } : actual;
@@ -1367,24 +1367,30 @@ function cmdAdhoc(sub, payloadJson) {
     // antes de abrir. Sin uno que haya elegido una persona no abre: va el cuadro, y se repite el mismo comando. El click abre
     // uno solo; usado, vale para agrandar ése mientras está abierto, con la firma que ya tiene
     let porElModo = null;
+    // cómo se devuelve el click del modo si este comando termina sin escribir el carril; null cuando no hay nada que devolver
+    let devolverElClick = null;
     if (!r && firmaDelPedido === 'adhoc-lane' && clasificacion.nivel !== 'alto' && process.env[ow.PRECHEQUEO] !== '1'
-      && ow.consumirRojoPropio({ dir: STATE_DIR, firma: firmaDelPedido, sesion: estado.SID, argv: process.argv.slice(1), cwd: process.cwd() }).ok) {
+      && ow.consumirRojoPropio({ dir: STATE_DIR, firma: firmaDelPedido, sesion: estado.SID, argv: process.argv.slice(1), cwd: process.cwd() }).ok
+      && !ow.ramaConAlgoSensible(allowedFiles)) {
       const WMC = cargarWMC();
       const sigue = ow.sigueElDelModo({ dir: STATE_DIR, sesion: destino, repo: carpetaDeLaLista, fix: reason, lista: allowedFiles });
       const opens = () => { const x = WMC && WMC.modeOpens({ repo: carpetaDeLaLista, sesion: estado.SID, fix: reason }); return x === 'ya' || (x === 'usado' && sigue) ? x : null; };
       // el modo escrito en un carril abierto no alcanza si su elección ya no está en la rama: se vuelve a preguntar
       porElModo = modoTrasLaFirma({ WMC, ciRojo, yaElegido: opens() ? modoDelCarril : null, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-        firma: null, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true });
+        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, change: { files: allowedFiles, risk: clasificacion, reason } });
       const abre = porElModo.negado ? null : opens();
       if (!abre && porElModo.texto) console.error(porElModo.texto);
       if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual });
       if (!abre) {
-        console.error(`marker.js adhoc set: Todavía no abrí el arreglo: lo abre el click con que la persona elige el modo, y no hace falta otra firma. ${/— cuadro: /.test(porElModo.texto || '') ? 'Mostrale el cuadro de arriba tal cual y, con su respuesta, repetí' : 'Repetí'} este mismo comando.`);
+        // con la lista entera en el chat, el texto de arriba ya dice cómo sigue: repetir ahora no elige nada
+        const sigueAsi = porElModo.conLista ? '' : /— cuadro: /.test(porElModo.texto || '') ? ' Mostrale el cuadro de arriba tal cual y, con su respuesta, repetí este mismo comando.' : ' Repetí este mismo comando.';
+        console.error(`marker.js adhoc set: Todavía no abrí el arreglo: lo abre el click con que la persona elige el modo, y no hace falta otra firma.${sigueAsi}`);
         process.exit(3);
       }
       if (abre === 'ya') {
         try {
-          WMC.markOpened({ repo: carpetaDeLaLista, fix: reason });
+          devolverElClick = WMC.markOpened({ repo: carpetaDeLaLista, fix: reason });
+          process.on('exit', () => { if (devolverElClick) devolverElClick(); });
           ow.firmar({ firma: firmaDelPedido, via: 'click', sesion: estado.SID, destino, resumen: enUnRenglon(`por el click del modo · «${reason}» · ${enLaLista}`),
             key: ow.claveDelPedido({ firma: firmaDelPedido, destino, argv: process.argv.slice(1) }), anotar: anotarFirma });
         } catch (e) { console.error(`marker.js adhoc set: no pude anotar que lo abrió el click del modo (${e.message}). No abrí nada: repetí el comando.`); process.exit(1); }
@@ -1554,6 +1560,7 @@ function cmdAdhoc(sub, payloadJson) {
     }
     if (copiasReemplazadas) require('./adhoc-base.js').guardarAlCambiarDeCopia(STATE_DIR, CARRIL, existing, copiasReemplazadas);
     io.writeAdhoc(STATE_DIR, CARRIL, obj);
+    devolverElClick = null;
     if (Object.keys(deVuelta).length) require('./adhoc-base.js').olvidarDeLaCopia(STATE_DIR, CARRIL, allowedFiles);
     // declarar el carril de nuevo no conserva el pedido ni el permiso de un guardado ajeno
     require('./adhoc-foreign-save.js').borrarPermiso(STATE_DIR, CARRIL);
@@ -1649,16 +1656,17 @@ function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = fal
  * El modo de trabajo del camino corto que se abre. El cuadro lo ve y lo contesta la sesión que corre el comando, también
  * con `--for-session`: el gancho anota el click con esa sesión, así que el registro se busca con ella y no con la destino.
  * Ofrece los mismos modos que una historia. `firma` es la vía de la firma de abrir (`{ via, automatica }`) y `why` el
- * motivo del arreglo, que va en la pregunta del cuadro y queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
+ * motivo del arreglo, que queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
  * modo sin historia. `soloConClick`: no registra sin el click de una persona (un carril que ya estaba abierto: ampliarlo no
- * elige un modo por nadie). `change` (los archivos, su riesgo y el motivo) es de lo que sale el modo que el cuadro sugiere.
+ * elige un modo por nadie). `change` (los archivos, su riesgo y el motivo) es de lo que sale el modo que el cuadro sugiere, y
+ * su motivo va en la pregunta.
  */
 function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false, change = null }) {
   if (!WMC) return null;
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   try {
     return WMC.atEntry({ repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
-      ...(change ? { change } : {}), ...(why ? { fix: why } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
+      ...(change ? { change, fix: change.reason } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
   } catch (e) { return { ok: false, motivo: `no ofrezco el cuadro: ${e.message}; abro como hoy, sin modo` }; }
 }
 
@@ -1684,7 +1692,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
   // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
   if (!modo.ok) {
     const negado = modo.elegido ? { reason: 'modo-sin-guardar', motivo: modo.motivo } : modo.negado && modo.historia !== 'full' ? delegado : null;
-    return { modoDelCarril: null, ...(negado ? { negado } : {}), texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
+    return { modoDelCarril: null, ...(negado ? { negado } : {}), ...(modo.lista ? { conLista: true } : {}), texto: `modo de trabajo: ${modo.motivo}${modo.cuadro && modo.cuadro.questions ? ` — cuadro: ${JSON.stringify({ questions: modo.cuadro.questions })}` : ''}` };
   }
   const registrado = `modo de trabajo: registrado «${modo.registro.nombre}»${modo.motivo_ficha ? ` — ${modo.motivo_ficha}: este cambio no tiene prioridad en ningún lado` : ''}${modo.aviso ? ` — ${modo.aviso}` : ''}`;
   const leido = marcarComoHoy(leer());

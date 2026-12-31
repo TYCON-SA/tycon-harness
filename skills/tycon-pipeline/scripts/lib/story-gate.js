@@ -417,6 +417,8 @@ function computeStoryGate({
   // (el de una pestaña sin permisos, «hecho y avisado», tampoco)
   // La raíz del repo para estos dos frenos la resuelve el borde (`adhocRepoRoot`): sin ella, la de la llamada.
   const raizDelCarril = adhocRepoRoot || repoRoot;
+  // lo abrió el click del modo: el texto lo dice, y cómo pedir el archivo
+  const porElModo = adhoc && adhoc.porElModo ? { porElModo: true } : {};
   if (adhoc && adhoc.reason && (adhoc.via === 'delegacion' || adhoc.via === 'avisado') && raizDelCarril) {
     const rels = [filePath, real].map((f) => R.relativeInside(raizDelCarril, f)).filter(Boolean);
     let sensible;
@@ -427,15 +429,16 @@ function computeStoryGate({
       if (rels.length) return { action: 'block', kind: 'adhoc-sensitive', reason: `el arreglo rápido delegado no encuentra la lista de lo sensible del arnés (scripts/lib/signatures.js): ${rels[0]} lo firma una persona` };
     }
     if (sensible) {
-      return { action: 'block', kind: 'adhoc-sensitive', reason: `el arreglo rápido delegado no toca lo sensible (${sensible}): ese cambio lo firma una persona` };
+      return { action: 'block', kind: 'adhoc-sensitive', ...porElModo, reason: `el arreglo rápido delegado no toca lo sensible (${sensible}): ese cambio lo firma una persona` };
     }
   }
   // Un camino rápido de riesgo alto no se delega: el carril abierto por delegación no escribe una ruta de riesgo alto,
-  // sea código o no. La regla la calcula el borde (lib/risk-paths.js, la misma de la historia) y llega en `riesgoAlto`.
-  if (adhoc && adhoc.reason && adhoc.via === 'delegacion' && riesgoAlto && riesgoAlto.value) {
+  // sea código o no. La regla la calcula el borde (lib/risk-paths.js, la misma de la historia) y llega en `riesgoAlto`. En el
+  // que abrió el click del modo, el borde la calcula sólo para la prueba que la lista no nombra.
+  if (adhoc && adhoc.reason && (adhoc.via === 'delegacion' || adhoc.porElModo) && riesgoAlto && riesgoAlto.value) {
     const archivo = norm(raizDelCarril ? path.relative(raizDelCarril, filePath) : filePath);
     return {
-      action: 'block', kind: 'adhoc-high-risk', regla: riesgoAlto.rule, archivo,
+      action: 'block', kind: 'adhoc-high-risk', ...porElModo, regla: riesgoAlto.rule, archivo,
       reason: `el camino rápido delegado no escribe una ruta de riesgo alto (${archivo}: ${riesgoAlto.reason})`,
     };
   }
@@ -623,6 +626,17 @@ function conRepoDelCarril(repo) {
   return repo ? ` --repo "${norm(repo).replace(/["$`\\]/g, '\\$&')}"` : '';
 }
 
+const pedidoDeAmpliar = (repo) => `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<el mismo motivo>","datos":"sin-cambio","allowedFiles":[<la lista de antes>, "<el archivo nuevo>"]}'${conRepoDelCarril(repo)}`;
+
+/** Lo que dicen los frenos de editar y de guardar en un arreglo que abrió el click del modo, y cómo sumarle ese archivo. */
+function openedByModeLines(repoDelCarril = null) {
+  return [
+    '  Este arreglo lo abrió el click con que se eligió el modo, sin mostrar la lista de archivos: no toca algo así.',
+    '  Para tocarlo, sumalo a la lista: corré este comando solo, que le muestra el cuadro a la persona:',
+    `   ${pedidoDeAmpliar(repoDelCarril)}`,
+  ];
+}
+
 function textoDelTope({ harness = true, tocados, cupo, archivos = [], ibaA = null, via = '', repoDelCarril = null }) {
   const pedido = `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<qué y por qué>","maxFiles":<N>}'${conRepoDelCarril(repoDelCarril)}`;
   return [
@@ -671,6 +685,11 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       r.carpeta ? `  El destino es una carpeta${r.carpeta === '.' ? ' (la raíz del repo)' : ''}: la lista lleva cada archivo que cae en ella (${r.carpeta === '.' ? '' : `${norm(r.carpeta)}/`}<nombre>), no la carpeta.` : '',
       '  Si trabajás con una coordinadora, pedíselo a ella: ella le lleva el cuadro a una persona. O seguí con una historia.',
     ].filter((l) => l !== '').join('\n');
+  }
+  if (r.porElModo && !/no encuentra la lista de lo sensible/.test(String(r.reason))) {
+    return ['⛔ arreglo rápido — PIDE EL CUADRO', viaLine.replace(/\n$/, ''),
+      `  ${f} es ${r.kind === 'adhoc-sensitive' ? 'sensible' : `de riesgo alto (regla: ${r.regla || 'riesgo alto'})`}.`,
+      ...openedByModeLines(repoDelCarril)].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'adhoc-high-risk') {
     // los dos perfiles: en un producto el camino rápido lo abre el dev con su sí; en el arnés, una persona y no la
@@ -731,7 +750,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
     // los dos perfiles: en un producto amplía la lista el dev con su sí; en el arnés, una persona o la delegación
     // (que no saca entradas firmadas). Un producto no nombra las piezas de la capa de mantenimiento.
     const lista = (Array.isArray(r.lista) ? r.lista : []).slice(0, TOPE_DE_NOMBRES);
-    const pedido = `${signatureCommand(MARKER_REL)} adhoc set '{"reason":"<el mismo motivo>","datos":"sin-cambio","allowedFiles":[<la lista de antes>, "<el archivo nuevo>"]}'${conRepoDelCarril(repoDelCarril)}`;
+    const pedido = pedidoDeAmpliar(repoDelCarril);
     return [
       '⛔ camino corto — FUERA DE LA LISTA',
       viaLine.replace(/\n$/, ''),
@@ -1170,6 +1189,6 @@ module.exports = {
   markerDeleteMessage, storyByConsoleMessage,
   computeStoryGate, blockMessage, textoDelTope, TOPE_DE_NOMBRES, cupoDelCarril, isControlApproval, isGitConfig,isAdversarialSkipRecord, isOwnerApprovalsRecord, isTerminalAcknowledgmentsRecord, isLaunchedSessionsRecord, isOfficeMailboxRecord, isReportedCriticalsRecord, isAdvisorRunsRecord, isPlanReviewRecord, isWorkModeChoicesRecord, isExemptionsRecord, isRuntimeWaiversRecord, isRunApprovalsRecord, isExtraActionResultsRecord, isRecordsDir, isRecordFileName, RECORD_FILE_NAMES, signedRecordKind, isCodeFile, isManifestFile, MANIFEST_FILES, isHarnessPath, sameFile,
   STORY_INTENT_PATTERNS,
-  DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
+  openedByModeLines, DEFAULT_ADHOC_MAX_FILES, DELEGATED_ADHOC_MAX_FILES, cupoDelegado, cupoAlDeclarar, EXTRA_CODE_EXTS, NEVER_CODE_SEGMENTS, HARNESS_REPO_SEGMENTS, MARKER_JS, MARKER_REL,
   HERRAMIENTA_DE_EDITAR,
 };

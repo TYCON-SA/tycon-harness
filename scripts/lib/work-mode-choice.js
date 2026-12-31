@@ -1096,16 +1096,16 @@ const delegacionNoBaja = (o = {}) => (on(o) && sinPersonaDe({ casa: casaDe(o), s
 const openedPath = (casa, reg) => path.join(estadoModos(casa), 'opened', require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(reg)));
 /** La elección vigente de la rama, la haya hecho una persona o no, o undefined sin ninguna. */
 const currentChoice = ({ repo, casa }) => vigentesDe(read({ repo, casa, tanda: null }).aceptados.filter((r) => r.cambio === ramaDe(repo)))[0];
-/** ¿La persona hizo esta elección viendo el arreglo `fix`? Su cuadro lo nombra, o es el de la tarea que le propuso la coordinadora. */
-const sawTheFix = (casa, reg, fix) => reg.como === 'propuesta'
-  || (reg.como === 'click' && String((aprobacionEnLaMaquina(casa, reg.cuadro.aprobacion) || {}).pregunta).startsWith(`${PREGUNTA} el cambio ${reg.cambio}? ${forFix(fix)}. `));
+/** ¿La persona hizo esta elección viendo el arreglo `fix`? Su cuadro lo nombra; el de la coordinadora nombra su encargo, no éste. */
+const sawTheFix = (casa, reg, fix) => reg.como === 'click'
+  && String((aprobacionEnLaMaquina(casa, reg.cuadro.aprobacion) || {}).pregunta).startsWith(`${PREGUNTA} el cambio ${reg.cambio}? ${forFix(fix)}. `);
 
 /**
- * ¿El click del modo abre el arreglo `fix` (su motivo) sin otra firma? `ya`: la persona eligió el modo viendo ese arreglo, o
- * contestó el cuadro de la coordinadora para esta carpeta, y ese click no abrió ninguno. `usado`: ya abrió uno, y vale sólo
- * para seguir con ése mientras está abierto (lo mira quien llama). `falta`: nadie eligió y la persona está para contestar.
- * null: sigue la firma de siempre (los modos apagados, un solo modo, el de una historia, uno que se puso sin una persona o
- * uno que se eligió sin ver este arreglo). Sólo lee.
+ * ¿El click del modo abre el arreglo `fix` (su motivo) sin otra firma? `ya`: la persona eligió el modo viendo ese arreglo, y
+ * ese click no abrió ninguno. `usado`: ya abrió uno, y vale sólo para seguir con ése mientras está abierto (lo mira quien
+ * llama). `falta`: nadie eligió y la persona está para contestar. null: sigue la firma de siempre (los modos apagados, un
+ * solo modo, el de una historia, uno que se puso sin una persona o uno que se eligió sin ver este arreglo, como en el cuadro
+ * de la coordinadora, esté registrado o no). Sólo lee.
  */
 function modeOpens(o = {}) {
   if (!on(o) || modosDe(o.tree).activos.length < 2) return null;
@@ -1118,16 +1118,20 @@ function modeOpens(o = {}) {
     return sawTheFix(casa, vig, o.fix) ? 'ya' : null;
   }
   const p = leerJson(pendientePath(casa, repo));
-  if (p && p.sinPersona !== true && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts)).ok) return 'ya';
+  if (p && p.sinPersona !== true && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts), o.tree).ok) return null;
   return sinPersonaDe({ casa, sesion: sesionDe(o), ahora: ahoraDe(o) }) ? null : 'falta';
 }
 
-/** Gasta la elección vigente de la rama en el arreglo `fix`. Tira si ya abrió uno: dos sesiones no abren con el mismo click. */
+/**
+ * Gasta la elección vigente de la rama en el arreglo `fix`. Tira si ya abrió uno: dos sesiones no abren con el mismo click.
+ * Devuelve la función que la deja sin usar, para quien después no pudo abrir.
+ */
 function markOpened(o = {}) {
   const casa = casaDe(o);
   const f = openedPath(casa, currentChoice({ repo: real(o.repo), casa }));
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, `${JSON.stringify({ fix: o.fix })}\n`, { flag: 'wx' });
+  return () => soltar(f);
 }
 
 /** Las constancias de las historias que corrieron en `repo`: `{ registros, sinLeer }`, con lo que no se pudo leer. */

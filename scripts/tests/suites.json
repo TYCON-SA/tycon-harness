@@ -5659,7 +5659,7 @@
       "requiere": []
     },
     {
-      "__nota": "Un arreglo común se abre con el click con que la persona elige el modo, sin otro cuadro; lo delicado, pasar el tope, una maqueta que aprobar y el segundo arreglo de la misma elección siguen pidiendo su firma; con ese arreglo abierto, los frenos de editar, de la consola y de guardar lo tratan como delegado; el pedido dice cuántas firmas no pidió el modo. Con el freno y el guion reales en una casa de prueba. Un minuto y medio.",
+      "__nota": "Un arreglo común se abre con el click con que la persona elige el modo, sin otro cuadro; lo delicado, pasar el tope, una maqueta que aprobar y el segundo arreglo de la misma elección siguen pidiendo su firma; con ese arreglo abierto, los frenos de editar, de la consola y de guardar lo tratan como delegado, y dicen que lo abrió ese click; una prueba en una carpeta delicada se frena al editarla; si no se pudo abrir, el click no se gasta; el cuadro de la coordinadora sólo elige el modo; el pedido dice cuántas firmas no pidió el modo. Con el freno y el guion reales en una casa de prueba. Unos 3 min.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/mode-click-opens-lane.test.js",
       "requiere": []
