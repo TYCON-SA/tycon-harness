@@ -1020,6 +1020,22 @@ test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   assert.equal(archivos(dir2).length, 1);
 });
 
+test('WorkModeChoice_ModoArchivadoDespues_ElRegistroSigueValiendo @story-9.16 @ac-26', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil(), respuesta: 'Mejora', ahora: hace(20) }).ok, true);
+  // quien mantiene lo archiva con el trabajo por la mitad: sigue con el modo de su día, y un trabajo nuevo no lo ofrece
+  const tree = perfil({ improvement: { archived: true } });
+  const sigue = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1' }));
+  assert.equal(sigue.ok, true, sigue.motivo);
+  assert.equal(sigue.registro.nombre, 'Mejora');
+  assert.equal(sigue.registro.copia.archived, false, 'la copia es la de su día');
+  const leido = WMC.read({ repo: dir, casa });
+  assert.deepEqual([leido.aceptados.length, leido.rechazados.length, leido.vigente.modo], [1, 0, 'improvement']);
+  const otra = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', cambio: 'wt/otra' }));
+  assert.ok(!otra.cuadro.questions[0].options.some((o) => o.label === 'Mejora'));
+});
+
 test('T27 WorkModeChoice_AtEntry_LaEleccionNuevaGana', () => {
   const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
   const tree = perfil();

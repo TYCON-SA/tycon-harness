@@ -85,6 +85,25 @@ fake_home_create() {
   if ! mkdir -p "$abs/.tmp" 2>/dev/null; then
     echo "fake-home: no pude crear «${abs}/.tmp» — HOME queda como estaba" >&2; return 1
   fi
+  # La cuenta de prueba de la suite (lab-home.js) se copia a la carpeta temporal nueva: el cambio de casa de las pruebas
+  # sólo toma una que esté ahí, y con la de afuera los guiones de node leerían, sin avisar, la cuenta de quien corre.
+  # Una vez por casa: otra llamada con la misma conserva lo que la suite ya dejó ahí. Siempre la de la suite: si la de ahora
+  # es la de una casa anterior, la que se guardó en la primera llamada, como REAL_HOME. Si no hay de dónde copiar, va vacía.
+  local cuenta="$abs/.tmp/.casa-de-la-cuenta" origen="${TYCON_TEST_ACCOUNT_HOME:-}" origen_fisica
+  if [ -n "${FAKE_HOME:-}" ] && [ "$origen" = "$FAKE_HOME/.tmp/.casa-de-la-cuenta" ]; then origen="${SUITE_ACCOUNT_HOME:-$origen}"; fi
+  if [ -n "$origen" ]; then
+    if [ ! -d "$cuenta" ]; then
+      origen_fisica="$(cd "$origen" 2>/dev/null && pwd -P)" || origen_fisica=""
+      case "$(cd "$abs" && pwd -P)/" in
+        "${origen_fisica:-/sin-cuenta}"/*) echo "fake-home: la cuenta de prueba («${origen}») contiene a la casa: no se puede copiar adentro — HOME queda como estaba" >&2; return 1 ;;
+      esac
+      if ! mkdir -p "$cuenta" 2>/dev/null || { [ -n "$origen_fisica" ] && ! cp -R "$origen_fisica/." "$cuenta/"; }; then
+        rm -rf "$cuenta"   # a medias, la llamada siguiente la daría por buena
+        echo "fake-home: no pude copiar la cuenta de prueba a «${cuenta}» — HOME queda como estaba" >&2; return 1
+      fi
+    fi
+    export TYCON_TEST_ACCOUNT_HOME="$cuenta" SUITE_ACCOUNT_HOME="$origen"
+  fi
   # TMP sólo si quien llama no tiene una variable con ese nombre: varias suites llaman TMP a su propia carpeta de
   # trabajo, y pisarla les cambiaría dónde escriben y qué borran al salir. No hace falta para la carpeta temporal:
   # `os.tmpdir()` lee TMPDIR (Mac y Linux) o TEMP antes que TMP (Windows), y `mktemp` lee TMPDIR (el de Mac sin
