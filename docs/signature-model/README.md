@@ -258,7 +258,7 @@ arnés se actualizó (T-2042). La coordinadora recibe la línea para lanzarlo de
 |---|---|
 | `CurrentKnows`: con coordinadora viva, ella sabe el rojo vigente de un pedido traspasado | se cumple |
 | `RedGetsFixed`: un pedido traspasado en rojo no queda así para siempre | se cumple |
-| `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple |
+| `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple, salvo el retenido con «No encolar» en el título, que el modelo no trae |
 
 - **Q1 (T-1402) está cerrada**: el aviso que oyó una coordinadora le llega también a la que la releva.
 - **Q2 está cerrada.** El traspaso borraba lo avisado de `sent.json`, y una vuelta en curso lo volvía a escribir. Ahora lo
