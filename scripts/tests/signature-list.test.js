@@ -484,7 +484,8 @@ test('OwnerNext_PlanAntesDelClick (T17) — @story-8.153 @ac-17', (t) => {
   let r = pasada(conPlan(t));
   assert.strictEqual(r.tipo, 'plan');
   assert.ok(r.plan.includes('Primer paso'));
-  assert.match(r.texto, /tal cual/);
+  assert.match(r.texto, /tal cual como último mensaje de un turno/);
+  assert.match(r.texto, /owner-next en el turno siguiente/, 'escrito antes de un comando, a la persona le llega resumido');
   assert.strictEqual(r.pregunta, undefined);
   // lo escribió un subagente: la persona no lo vio
   assert.strictEqual(pasada(conPlan(t, { dijo: PLAN, subagente: true })).tipo, 'plan');
@@ -506,7 +507,7 @@ test('OwnerNext_PlanAntesDelClick (T17) — @story-8.153 @ac-17', (t) => {
   r = pasada(conPlan(t, { dijo: PLAN }));
   assert.strictEqual(r.tipo, 'firma');
   assert.strictEqual(r.nota, null);
-  assert.match(r.aviso, /si lo niega porque el plan no está en tu conversación/i);
+  assert.match(r.aviso, /si lo niega porque el plan no está en tu conversación, escribilo tal cual como último mensaje de un turno/i);
   // sin plan escrito, y con la ejecución ya aprobada: cuadro, y lo dice
   r = pasada(conPlan(t, { plan: null }));
   assert.strictEqual(r.tipo, 'firma');

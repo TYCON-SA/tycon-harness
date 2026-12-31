@@ -140,16 +140,16 @@ function versionadoSinMemo(real, memo) {
     if (cambios.status !== 0 || cambios.stdout.trim() !== '') return false;
   }
   // un commit que no está en main del servidor y toca el guion no cuenta: lo pudo escribir quien llama, y empujarlo a
-  // otra rama del servidor no lo hace revisado. Los que tocan otros archivos no cambian este guion. Sin main, no cuenta
+  // otra rama del servidor no lo hace revisado. Los que tocan otros archivos no cambian este guion. El commit instalado vale siempre
   if (!memo.arbol || memo.arbol.raiz !== arbol) {
     const principal = ['refs/remotes/origin/main', 'refs/remotes/origin/master']
       .find((ref) => git(['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0);
     // sin commits propios en todo HEAD, tampoco los hay para un archivo; si git no contesta, se pregunta por archivo
     const propios = principal ? git(['rev-list', '-n1', 'HEAD', '--not', principal]) : null;
-    memo.arbol = { raiz: arbol, main: principal, sinPropios: !!propios && propios.status === 0 && propios.stdout.trim() === '' };
+    memo.arbol = { raiz: arbol, main: principal, instalado: require('./story-gate-io.js').installedCommit(arbol) === String(git(['rev-parse', 'HEAD']).stdout).trim(), sinPropios: !!propios && propios.status === 0 && propios.stdout.trim() === '' };
   }
   const main = memo.arbol.main;
-  if (!main) return false;
+  if (!main || memo.arbol.instalado) return memo.arbol.instalado;
   if (memo.arbol.sinPropios) return true;
   // con commits propios: lo que tocan, y cada archivo en HEAD y en main, leído una vez para el árbol entero
   const propios = lote ? lotePropios(arbol, git, memo, main) : null;

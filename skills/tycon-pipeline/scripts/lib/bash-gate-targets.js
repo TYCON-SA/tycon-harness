@@ -1233,7 +1233,7 @@ function salidaAjenaALaRevision(cmd, cwd, stateDir, installedRoots) {
   const enLaRevision = (abs) => isPlanReviewRecord(abs) || carpetas.some((c) => abs === c || isInside(c, abs) || isInside(c, installedTree.realPath(abs)));
   const delArnes = (ruta, nombre) => {
     const real = installedTree.realPath(path.resolve(cwd, ruta));
-    return path.basename(real) === nombre && (installedRoots || []).some((r) => {
+    return path.basename(real) === nombre && [...(installedRoots || []), ...(require('./bash-gate-git-batch.js').versionadoEnElArbolPropio(real) ? [path.resolve(__dirname, '..', '..', '..', '..')] : [])].some((r) => {
       const raiz = installedTree.realPath(r);
       return real === installedTree.realPath(path.join(raiz, 'skills', 'tycon-pipeline', 'scripts', nombre));
     });

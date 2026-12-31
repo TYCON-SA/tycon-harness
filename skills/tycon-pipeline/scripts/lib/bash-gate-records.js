@@ -660,7 +660,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // `git config --global` corre igual fuera de un repo
       if (gitSinRepo && c !== 'git config') continue;
       const desde = base;
-      out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, bases, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
+      out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, bases, todos, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
     } else if (c === 'git apply' || c === 'git am' || c === 'patch') {
       const textos = [];
       const heredoc = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/.exec(tramo);

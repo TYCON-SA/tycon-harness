@@ -402,21 +402,36 @@ test('T13 Timer_LaunchedHidden — desprendido y oculto, y lo lanza el hook, no 
 });
 
 // ── T14 ────────────────────────────────────────────────────────────────────────────────────────────────
-test('T14 Timer_OneSleeperPerSession — tres cierres seguidos: un solo proceso vivo', async () => {
-  const w = world({ api: 'http://127.0.0.1:9', ms: 30000 });
+// El sistema le da a un proceso nuevo el número de uno que terminó: el número solo no dice de quién es. El comando sí: el
+// proceso de una espera lleva la hora en que se abrió. Un comando que no se pudo leer cuenta como el de la espera.
+const commandOf = (pid) => { const p = (require(path.join(ROOT, 'scripts', 'lib', 'owner-window.js')).ancestrosDeLaPlataforma(pid) || []).find((x) => x.pid === pid); return p ? p.comando : null; };
+const sleeperOf = (wait) => {
+  if (!alive(wait.pid)) return null;
+  const command = commandOf(wait.pid);
+  if (command === null) return alive(wait.pid) ? `${wait.pid} (vivo, no pude leer su comando)` : null;
+  return command.includes(wait.openedAt) ? `${wait.pid} (${command})` : null;
+};
+
+test('T14 Timer_OneSleeperPerSession — tres cierres seguidos: un solo proceso vivo', async (t) => {
+  // diez minutos: los que el gancho no corta no terminan solos mientras la prueba los espera
+  const w = world({ api: 'http://127.0.0.1:9', ms: 600000 });
+  const waits = [];
+  t.after(() => { for (const f of waits) if (sleeperOf(f)) { try { process.kill(f.pid); } catch { /* ya no está */ } } });
   marker(w, 'o1');
   const tp = transcript(w, 'o1', [userRec('x'), agentRec('¿o1?')]);
-  const pids = [];
   for (let i = 0; i < 3; i++) {
-    stop(w, 'o1', tp);
-    const f = await waitFor(() => waitFile(w, 'o1'));
-    pids.push(f.pid);
+    const r = stop(w, 'o1', tp);
+    const f = waitFile(w, 'o1');
+    assert.ok(f, `el cierre ${i + 1} no dejó su espera (salida ${r.status}): ${r.stderr}`);
+    waits.push(f);
   }
-  await sleep(300);
-  assert.strictEqual(new Set(pids).size, 3, 'cada cierre lanza su proceso');
-  assert.ok(!alive(pids[0]) && !alive(pids[1]), 'los anteriores no siguen');
-  assert.ok(alive(pids[2]), 'el último sigue esperando');
-  process.kill(pids[2]);
+  const opened = waits.map((f) => `${f.pid} de las ${f.openedAt}`).join(', ');
+  assert.strictEqual(new Set(waits.map((f) => f.openedAt)).size, 3, `cada cierre abre su espera y lanza su proceso: ${opened}`);
+  // cortar un proceso no es inmediato: en una máquina cargada sigue un rato. Se espera a que no estén
+  const previous = waits.slice(0, 2);
+  await waitFor(() => !previous.some((f) => alive(f.pid)), 30000);
+  assert.deepStrictEqual(previous.map(sleeperOf).filter(Boolean), [], `los anteriores siguen vivos (los tres: ${opened})`);
+  assert.ok(sleeperOf(waits[2]), `el último no sigue esperando (los tres: ${opened})`);
 });
 
 // ── T15 ─────────────────────────────────────────────────────────────────────────────────────────────────

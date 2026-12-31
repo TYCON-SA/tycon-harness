@@ -458,6 +458,20 @@ test('T12 WorkRules_Borrada_NoVuelve @story-9.9 @ac-12', () => {
   }
 });
 
+// 🔴 Falla con: la organización aplica una regla propia sobre un tema que la ejecución no mira, y `check` dice que está bien.
+test('T67 WorkRules_ReglaPropiaQueNoSumaNada_SeDice @story-9.17', () => {
+  const own = (topic, params, extra = {}) => regla('propia', { topic, params, source: 'org', ...extra });
+  const profileWith = (rule) => conReglas({ ...Object.fromEntries(WR().FACTORY_RULES.map((r) => [r.id, r])), propia: rule }, { work_rules_factory_baseline: WR().FACTORY_IDS });
+  const check = (rule) => cli(['check', '--tree', profileWith(rule)]);
+  const idle = check(own('payments', {}));
+  assert.equal(idle.status, 1);
+  assert.match(cli(['list', '--json', '--tree', profileWith(own('payments', {}))]).stderr, /work-rules: regla «propia»: no suma nada/);
+  assert.match(idle.stdout, /regla «propia»: no suma nada: una regla propia mira una carpeta, la pantalla o el tamaño, no el tema «payments»/);
+  assert.equal(check(own('screen', {})).status, 0);
+  assert.equal(check(own('payments', {}, { state: 'removed' })).status, 0, 'una borrada no promete nada');
+  assert.equal(check(own('payments', {}, { source: 'converted' })).status, 0, 'una convertida la decide el riesgo de hoy');
+});
+
 test('T13 WorkRules_Cli_Salidas @story-9.9 @ac-13', () => {
   const sano = perfil({ 'team-repos.json': goodTeam() });
   const roto = conReglas({ mala: regla('mala', { topic: 'no-existe' }) }, { work_rules_factory_baseline: FABRICA });

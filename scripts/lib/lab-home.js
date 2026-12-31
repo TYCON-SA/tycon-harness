@@ -208,8 +208,8 @@ const MARCAS_DE_LA_SESION = Object.freeze([
     'CODEX_THREAD_ID'].map((nombre) => ({ nombre, de: 'identidad' })),
   ...['CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR', 'CLAUDE_CODE_EMIT_STARTUP_TIMING', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
     'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_CHROME',
-    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS',
-    'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
+    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_REMOTE',
+    'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS', 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
   ...['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO', 'TYCON_TEST_GATE_CROSS_REPO',
     'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS', 'TYCON_GATE_ALL_SUITES',
     'TYCON_TEST_GATE_RUN', 'TYCON_TEST_GATE_PART', 'TYCON_TEST_GATE_OUT_FILE'].map((nombre) => ({ nombre, de: 'corrida' })),
@@ -307,6 +307,20 @@ function cuentaDeLaSuite(env, dir) {
   const previas = String(env.NODE_OPTIONS || '').trim();
   if (!previas.includes(pedido)) env.NODE_OPTIONS = `${previas} ${pedido}`.trim();
   env.TYCON_TEST_ACCOUNT_HOME = casa;
+}
+
+/**
+ * `entornoDeSuite` para quien lanza una suite entera desde afuera (run-suite.sh del repo privado): la casa de la cuenta es
+ * siempre una nueva. La que ya venga en `env` es de otra corrida, no de esta suite. Tira si no quedó armada: esa suite no
+ * corre con la cuenta de la máquina. También con una carpeta relativa, que el cambio de casa no acepta y no lo dice.
+ */
+function suiteEnvWithOwnAccount(env, dir, o) {
+  if (!path.isAbsolute(dir)) throw new Error(`la carpeta de la suite no es una ruta entera: ${dir}`);
+  const clean = { ...env };
+  delete clean.TYCON_TEST_ACCOUNT_HOME;
+  const out = entornoDeSuite(clean, dir, o);
+  if (!out.TYCON_TEST_ACCOUNT_HOME) throw new Error('no dio la cuenta de prueba');
+  return out;
 }
 
 // Lo que anota la pieza va al lado de la carpeta de la suite: adentro, la suite saldría roja por dejar algo.
@@ -566,7 +580,7 @@ function leerBaseDeLoQueQueda(archivo) {
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
-  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, suiteEnvWithOwnAccount, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
   procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };

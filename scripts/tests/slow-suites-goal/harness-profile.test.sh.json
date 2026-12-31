@@ -8,6 +8,13 @@
     "cambio": "las HOME de juguete se arman una vez y se copian; la HOME full recién aplicada y la recién instalada se arman una vez y se restauran en la misma ruta; el segundo fijo tras cada aplicador queda sólo en minimal y en full se espera a lo anotado; TYCON_HARNESS_NODE=0 como el laboratorio compartido: ya no baja el Node del arnés de internet en cada instalación, y con él las tareas de fondo corrían de verdad (T37 dejaba tres registros en la HOME de prueba). Los casos no cambiaron.",
     "rompi": "PROFILE_FULL de install-tycon-hooks.sh ignora el perfil (minimal se lee como full); aparte, full deja de lanzar periodic-exam.js",
     "caso_rojo": "T32 (y T36); el segundo, T32 control «full no lanzó periodic-exam.js»",
-    "excepcion": "El resto es el tiempo de instalaciones reales, cada una distinta; bajarlo es correr en paralelo o probar menos. Aceptada por el dueño el 30/11 (vía la coordinadora)."
+    "excepcion": "El resto es el tiempo de instalaciones reales, cada una distinta; bajarlo es correr en paralelo o probar menos. Aceptada por el dueño el 30/11 (vía la coordinadora).",
+    "casos_retirados": [
+      {
+        "caso": "T40",
+        "historia": "simplificación del arnés, pedido wt/Sacar-t40",
+        "motivo": "comparaba los ganchos con los del aplicador de octubre, con una lista a mano que había que tocar con cada gancho nuevo, y daba rojo sin una falla. Que no falte ni sobre un gancho lo prueban hooks-lists-parity.test.js y T18 de harness-uninstall.test.sh; el piso de Node, apply-hooks.test.js; CLAUDE.md, T34 de claude-md-blocks.test.sh y T33; tycon.json, T35; los ajustes, T32. Se pierde ver que el perfil real del equipo no saque un gancho sin querer, y con qué se disparan cinco registros que sólo avisan o anotan"
+      }
+    ]
   }
 ]

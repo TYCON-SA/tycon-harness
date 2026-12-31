@@ -25,6 +25,8 @@ const { performance } = require('perf_hooks');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const { fakeHomeEnv } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'fake-home.js'));
+const { spawnGit } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
+const TYCON_HOME_LIB = path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js');
 const TOOL = path.join(ROOT, 'scripts', 'tools', 'command-replay.js');
 
 // una credencial de juguete con la forma de las de GitHub, armada acá para que el archivo no la traiga escrita
@@ -663,4 +665,93 @@ test('T26 Replay_Busy_NamesTheSessionTurn @ficha-T-2148 — sin turno, el aviso 
   assert.strictEqual(code, 77);
   assert.match(said, /heavy-turn\.js grant --to sesion-de-prueba --session-wide --hours 1/);
   assert.match(said, /--corpus repetido/);
+});
+
+// un repo de juguete con un archivo de código y un manifiesto que git sigue
+function toyRepo(h, name) {
+  const repo = path.join(h, name);
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'a.js'), 'x\n');
+  fs.writeFileSync(path.join(repo, 'package.json'), '{}\n');
+  for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']]) {
+    const g = spawnGit(repo, ['-c', 'maintenance.auto=false', '-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', ...args]);
+    assert.strictEqual(g.status, 0, g.stderr);
+  }
+  return repo;
+}
+const inFolder = (cwd) => (command) => ({ command, cwd, count: 1, first: '2026-12-10T10:00:00.000Z', last: '2026-12-10T10:00:00.000Z' });
+// un freno de juguete con el nombre del freno de escrituras: `body` ve `event` y `deny(motivo)`
+function toyWriteGate(h, dir, body) {
+  const file = path.join(h, dir, 'on-bash-write-gate.js');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `const fs = require('fs'); const path = require('path');
+const deny = (why) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }));
+let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => { const event = JSON.parse(s); ${body} });\n`);
+  return `hook:${file}`;
+}
+
+// 🔴 Falla con: preguntar siempre sin una ejecución abierta. Lo que un freno sólo mira durante una ejecución da «pasa» de
+// los dos lados, y un cambio que lo rompe sale como «deciden igual».
+test('T27 Replay_OpenRun_SeesTheRunOnlyBrakes — con --open-run, un freno que pierde lo que frena sólo durante una ejecución sale a la vista', (t) => {
+  const h = home(t);
+  // con el arnés instalado: sin él, lo primero que dice el freno es que no lo encuentra, y tapa su motivo
+  fs.mkdirSync(path.join(h, '.claude'));
+  fs.symlinkSync(ROOT, path.join(h, '.claude', 'tycon-harness'), process.platform === 'win32' ? 'junction' : 'dir');
+  const repo = toyRepo(h, 'repo');
+  const onlyInARun = ['rm src/a.js', 'git checkout -- src/a.js', 'echo {} > package.json',
+    `node -e "const p = process.env.X + '/a.js'; require('fs').writeFileSync(p, '1')"`];
+  const file = corpus(h, [...onlyInARun, 'ls'].map(inFolder(repo)));
+  const real = `hook:${path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js')}`;
+  const args = ['--corpus', file, '--old', real, '--new', toyWriteGate(h, 'pasa', ''), '--timeout', '45', '--json'];
+
+  const closed = run(h, args);
+  assert.strictEqual(closed.status, 0, `sin ejecución abierta el freno deja pasar los cuatro: ${closed.err}\n${closed.out}`);
+  assert.strictEqual(JSON.parse(closed.out).openRun, false);
+
+  const open = run(h, [...args, '--open-run']);
+  assert.strictEqual(open.status, 1, `${open.err}\n${open.out}`);
+  const j = JSON.parse(open.out);
+  assert.strictEqual(j.openRun, true);
+  assert.deepStrictEqual(j.looser.map((x) => x.command).sort(), [...onlyInARun].sort());
+  for (const x of j.looser) assert.match(x.old.said, /EDICIÓN INVISIBLE/, x.command);
+  assert.deepStrictEqual([j.same, j.stricter.length, j.failed.length, j.unstable.length], [1, 0, 0, 0], open.out);
+  assert.strictEqual(fs.existsSync(path.join(require(TYCON_HOME_LIB).stateDir(h), 'active')), false, 'la ejecución no se abre en la casa de quien pregunta');
+});
+
+// 🔴 Falla con: una casa compartida entre los comandos (cada uno ve las ejecuciones de los otros, y lo que contesta el freno
+// depende del orden), una ejecución abierta en la subcarpeta en vez del repo, o --open-run callado con un freno module:,
+// que no la ve.
+test('T28 Replay_OpenRun_OneRunPerQuestion — cada pregunta ve una sola ejecución, la de su repo y con su sesión; con module: no se acepta', (t) => {
+  const h = home(t);
+  const one = toyRepo(h, 'uno');
+  const two = toyRepo(h, 'dos');
+  const loose = path.join(h, 'suelta');
+  fs.mkdirSync(loose);
+  // el comando dice de qué carpeta tiene que ser la ejecución
+  const file = corpus(h, [inFolder(one)('echo uno'), inFolder(path.join(one, 'src'))('echo uno'), inFolder(two)('echo dos'), inFolder(loose)('echo suelta')]);
+  const probe = `
+  fs.writeFileSync(path.join(process.env.HOME, 'probe-ran'), 'x');
+  const dir = path.join(require(${JSON.stringify(TYCON_HOME_LIB)}).stateDir(process.env.HOME), 'active');
+  const runs = fs.existsSync(dir) ? fs.readdirSync(dir).map((n) => [n, JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'))]) : [];
+  const [name, m] = runs[0] || [];
+  const ok = runs.length === 1 && name === event.session_id + '.json' && m.sessionId === event.session_id && m.stepsPending.length > 0
+    && path.basename(m.repoPath) === event.tool_input.command.split(' ')[1];
+  if (!ok) deny('vi ' + JSON.stringify(runs));`;
+  const old = toyWriteGate(h, 'pasa', '');
+  const neu = toyWriteGate(h, 'mira', probe);
+  const r = run(h, ['--corpus', file, '--old', old, '--new', neu, '--open-run']);
+  assert.strictEqual(r.status, 0, `${r.err}\n${r.out}`);
+  assert.match(r.out, /con una ejecución abierta en el repo de cada comando/i);
+  assert.deepStrictEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('command-replay-') && fs.existsSync(path.join(os.tmpdir(), n, 'probe-ran'))), [], 'las casas de juguete se borran');
+
+  const closed = run(h, ['--corpus', file, '--old', old, '--new', neu]);
+  assert.strictEqual(closed.status, 1, 'sin --open-run no hay ninguna ejecución');
+  assert.doesNotMatch(closed.out, /ejecución abierta/i);
+
+  const mod = writeModule(h, 'old.js', OLD);
+  for (const pair of [['--old', mod, '--new', neu], ['--old', old, '--new', mod]]) {
+    const refused = run(h, ['--corpus', file, ...pair, '--open-run']);
+    assert.strictEqual(refused.status, 2, refused.out);
+    assert.match(refused.err, /--open-run no va con un freno module:/);
+  }
 });

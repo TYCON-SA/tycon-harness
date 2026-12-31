@@ -38,7 +38,8 @@
 // Uno caído por pruebas en rojo, o por un motivo que no se conoce, con la misma punta no: volvería a caer; y si no se sabe
 // con qué punta cayó, tampoco: no se adivina por fechas. Las dos cosas se dicen. Lo mismo, y las caídas de la cola, le
 // llegan a la coordinadora en cada turno. Sólo los del equipo (T-529): uno de afuera o desde un fork no se re-encola nunca,
-// y la mutación fija la punta revisada (`expectedHeadOid`).
+// y la mutación fija la punta revisada (`expectedHeadOid`). Tampoco uno cuyo título empieza con «No encolar», leído justo
+// antes de encolar: ni vuelve a la cola ni se propone encolarlo, y su choque o su rojo se dicen igual (T-2749).
 //
 // LISTO Y SIN ENTRAR, en GitHub: un pedido limpio, no borrador, sin auto-merge, fuera de la cola y sin caída registrada,
 // igual más de 10 minutos, sale con el comando para encolarlo: nadie lo va a mergear. Lo mismo le llega a la coordinadora en
@@ -564,7 +565,8 @@ function retencion({ dir, casa = os.homedir(), repos, leidas, ahora = Date.now()
     const origen = wp.originOf(repo);
     const candidatos = [];
     for (const p of porNumero(r.value)) {
-      if (!p || p.draft || esBot(p.author)) continue;
+      // uno que su título retiene no puede entrar: no retiene a los demás
+      if (!p || p.draft || esBot(p.author) || RTQ().retenidoPorTitulo(p)) continue;
       const pr = wp.ofChange({ casa, origen, rama: p.sourceBranch, now: ahora });
       if (pr.problema && !out.problemas.includes(pr.problema)) out.problemas.push(pr.problema);
       if (!pr.prioridad) continue;
@@ -719,6 +721,12 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
       // que ya no está en el clon (borrada después de empujar) da «de otra máquina»: el límite de esta señal
       const espera = esperas[k];
       if (!prio && ((espera && Date.parse(espera.hasta) > ahora) || (typeof esPropio === 'function' && esPropio(repo, p) === false))) continue;
+      // con sus controles requeridos en verde pero el análisis de seguridad no: no está listo, y no se pide encolarlo
+      const sinAnalisis = azure ? null : analisisNoVerde(p);
+      // el que su título retiene («No encolar») no se propone encolar (el reloj sigue: al soltarlo se avisa ya). Su
+      // análisis en rojo se dice igual
+      const titulo = RTQ().retenidoPorTitulo(p);
+      if (titulo && titulo.codigo === 'no-encolar' && !sinAnalisis) continue;
       const creado = Date.parse(p.createdAt);
       const vieja = lecturaDeHace[base];
       // en Azure la lista no trae sus controles: «limpio» sólo dice que no choca, así que no se afirma que está listo.
@@ -726,11 +734,9 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
       // el comando para ponérselo lo da el conector (`autoCompleteCommand`)
       if (azure) {
         trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number,
-          linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) sin choque y sin auto-completar hace ${haceDe(ms)}${Number.isFinite(vieja) && vieja >= FOTO_MS ? ` según la lectura de hace ${haceDe(vieja)}` : ''}: nadie lo va a completar — ponele auto-completar${p.autoCompleteCommand ? ` con ${limpio(p.autoCompleteCommand, 200)}` : ''} · ${limpio(p.sourceBranch, 120)}` });
+          linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) sin choque y sin auto-completar hace ${haceDe(ms)}${Number.isFinite(vieja) && vieja >= FOTO_MS ? ` según la lectura de hace ${haceDe(vieja)}` : ''}: ${titulo ? titulo.texto : `nadie lo va a completar — ponele auto-completar${p.autoCompleteCommand ? ` con ${limpio(p.autoCompleteCommand, 200)}` : ''}`} · ${limpio(p.sourceBranch, 120)}` });
         continue;
       }
-      // con sus controles requeridos en verde pero el análisis de seguridad no: no está listo, y no se pide encolarlo
-      const sinAnalisis = analisisNoVerde(p);
       if (sinAnalisis) {
         trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number,
           linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) con los controles requeridos en verde hace ${haceDe(ms)}, pero no está listo: ${sinAnalisis}. No lo encoles hasta que su análisis de seguridad esté en verde y sin alertas · ${limpio(p.sourceBranch, 120)}` });
@@ -774,6 +780,7 @@ const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const reencoladosDe = (dir) => path.join(dir, 'requeued-prs.json');
 // la que se le da a una persona para encolar a mano, y la del re-encolado de fondo, que fija la punta revisada
 const MUTACION_ENCOLAR = 'mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{state}}}';
+const CONSULTA_TITULO = 'query($id:ID!){node(id:$id){... on PullRequest{title}}}';
 const MUTACION_REENCOLAR = 'mutation($id:ID!,$oid:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$oid}){mergeQueueEntry{state}}}';
 
 // Las caídas que pueden volver a la cola con la misma punta: el choque (la destino pudo cambiar) y la cola vencida (sus
@@ -831,8 +838,10 @@ function lineaDeCaida(repo, p, ahora, motivos = {}) {
   const detalle = (d.detail && d.detail.text) || (motivos[`${claveDe(repo)}#${p.number}@${d.at}`] || {}).text;
   const por = `${CAUSAS[d.cause] || `la plataforma dice «${limpio(d.reason, 40)}»`}${detalle ? ` (${limpio(detalle, 220)})` : ''}`;
   const caida = decisionDeCaida(p);
+  // el que su título retiene, o cuyo título no se pudo leer, no vuelve con una punta nueva ni se propone encolarlo a mano
+  const titulo = RTQ().retenidoPorTitulo(p);
   const porQueNo = caida && !caida.vuelve && repo.platform === 'github'
-    ? `. No lo re-encolo: ${caida.porQueNo}${caida.aMano && RTQ().porQueNoEncolar(p) ? `, pero todavía no: ${RTQ().porQueNoEncolar(p)}` : caida.aMano ? ` con ${comandoParaEncolar(repo, p.number, p.nodeId)}` : ''}` : '';
+    ? `. No lo re-encolo: ${titulo ? titulo.texto : caida.porQueNo}${titulo || !caida.aMano ? '' : RTQ().porQueNoEncolar(p) ? `, pero todavía no: ${RTQ().porQueNoEncolar(p)}` : ` con ${comandoParaEncolar(repo, p.number, p.nodeId)}`}` : '';
   return { ms, linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) se cayó de la cola hace ${haceDe(ms)}: ${por}${porQueNo} · ${limpio(p.sourceBranch, 120)}` };
 }
 
@@ -912,14 +921,11 @@ const porNumero = (lista) => [...lista].sort((a, b) => Number(a.number) - Number
 const YA_FILTRADO = new Set(['borrador', 'en-cola', 'choque']);
 
 /**
- * Por qué no se re-encola uno que quedó fuera de la cola después del empuje, o null si se puede: el primer motivo del
- * veredicto único (scripts/lib/ready-to-queue.js), sin la calidad de main. Sólo aprobado o sin revisión exigida, limpio,
- * con la CI y el análisis en verde y con su identificador.
+ * Por qué no se re-encola uno que quedó fuera de la cola después del empuje, `{ codigo, texto }`, o null si se puede: el
+ * primer motivo del veredicto único (scripts/lib/ready-to-queue.js), sin la calidad de main. Sólo aprobado o sin revisión
+ * exigida, limpio, con la CI y el análisis en verde, sin «No encolar» en el título y con su identificador.
  */
-function motivoParaNo(p) {
-  const m = RTQ().veredicto(p).motivos.find((x) => !YA_FILTRADO.has(x.codigo));
-  return m ? m.texto : null;
-}
+const motivoParaNo = (p) => RTQ().veredicto(p).motivos.find((x) => !YA_FILTRADO.has(x.codigo)) || null;
 
 /**
  * Por qué un pedido no es del equipo para re-encolarlo (T-529), o null si lo es. `equipo` es `{ cuentas }` o `{ error }`
@@ -961,10 +967,11 @@ function bloqueoDeCalidad(calidad, repo) {
 
 /**
  * Los pedidos para re-encolar y los que quedaron afuera con su motivo: `{ encolar: [{ clave, repo, number, nodeId,
- * punta }], esperan: [{ clave, linea }] }`. Un pedido ya intentado con la misma punta no se vuelve a intentar. Sólo se
- * encola con `equipo` leído (`{ cuentas }`): sin él, o con `{ error }`, `encolar` sale vacío, y uno de afuera o de un
- * fork sale en `esperan` sólo cuando se sabe. `calidad` es la lectura de `quality-findings.list` de main por repo
- * (`bloqueoDeCalidad`): sin ella, o con un hallazgo abierto, `encolar` sale vacío y el pedido va a `esperan`.
+ * punta }], esperan: [{ clave, linea }] }`. Un pedido ya intentado con la misma punta no se vuelve a intentar, salvo que no
+ * se haya encolado por no poder leer su título (`sinTitulo`). Sólo se encola con `equipo` leído (`{ cuentas }`): sin él, o
+ * con `{ error }`, `encolar` sale vacío, y uno de afuera o de un fork sale en `esperan` sólo cuando se sabe. `calidad` es
+ * la lectura de `quality-findings.list` de main por repo (`bloqueoDeCalidad`): sin ella, o con un hallazgo abierto,
+ * `encolar` sale vacío y el pedido va a `esperan`. Uno que sólo su título retiene no sale en ninguna de las dos.
  */
 function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equipo, retenidos = {}, calidad } = {}) {
   const encolar = [];
@@ -977,13 +984,16 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
     for (const p of porNumero(r.value)) {
       if (p.draft || p.inQueue !== false || esBot(p.author) || !pidioEntrarAntes(p)) continue;
       const clave = `${claveDe(repo)}#${p.number}`;
-      const motivo = deAfuera(p, equipo) || motivoParaNo(p);
+      const propio = motivoParaNo(p);
+      // sólo lo deja afuera su título: lo retienen a propósito, y no hay nada que decir en cada turno
+      if (propio && propio.codigo === 'no-encolar') continue;
+      const motivo = deAfuera(p, equipo) || (propio && propio.texto);
       if (motivo) {
         esperan.push({ clave, linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) quedó fuera de la cola ${comoQuedoAfuera(p, ahora)}: no lo re-encolo porque ${motivo} · ${limpio(p.sourceBranch, 120)}` });
         continue;
       }
       const antes = intentos[clave];
-      if (antes && antes.punta === p.sourceCommit) continue;
+      if (antes && antes.punta === p.sourceCommit && !antes.sinTitulo) continue;
       // con hallazgos de calidad abiertos en main, o sin saberlo, espera al pedido que los arregla (T-1002)
       const sinCalidad = bloqueoDeCalidad(calidad, repo);
       if (sinCalidad) {
@@ -1006,24 +1016,36 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
 /**
  * Encola cada uno con la mutación de la cola, fijando la punta revisada (`expectedHeadOid`), y devuelve el intento de cada
  * uno (`{ <clave>: { punta, at, ok, detalle } }`). Una punta que no es un commit entero no se encola.
+ *
+ * El título se lee otra vez justo antes de encolar cada uno: desde la lista pasan minutos, y alguien pudo retenerlo con «No
+ * encolar». Uno retenido no se encola ni deja intento: cuando lo suelten, entra. Sin poder leer el título tampoco se
+ * encola: el intento queda con `sinTitulo`, y la lectura siguiente prueba otra vez.
  */
 function reencolar(lista, { env = process.env, plataforma = process.platform, run = spawnSync, ahora = Date.now() } = {}) {
   const intentos = {};
+  // `{ data, falla }`: `falla` es lo que contestó la plataforma, para cuando `data` no trae lo pedido
+  const preguntar = (consulta, item, ...resto) => {
+    const llamada = llamadaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '-f', `query=${consulta}`, '-f', `id=${item.nodeId}`, ...resto], plataforma);
+    if (llamada.problem) return { data: {}, falla: llamada.problem };
+    const r = run(llamada.file, llamada.args, { encoding: 'utf8', timeout: 30000, windowsHide: true, shell: llamada.shell });
+    const d = r && r.status === 0 ? jsonDe(String(r.stdout || '')) : null;
+    return { data: (d && d.data) || {}, falla: limpio((r && (r.stderr || r.stdout)) || (r && r.error && r.error.message) || 'sin respuesta', 160) };
+  };
   for (const item of lista) {
-    const conPunta = OID.test(String(item.punta || ''));
-    const llamada = conPunta ? llamadaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '-f', `query=${MUTACION_REENCOLAR}`, '-f', `id=${item.nodeId}`, '-f', `oid=${item.punta}`], plataforma)
-      : { problem: 'la plataforma no dio la punta del pedido: sin ella no se fija lo que entra, y no se encola' };
-    let ok = false;
-    let detalle;
-    if (llamada.problem) detalle = llamada.problem;
-    else {
-      const r = run(llamada.file, llamada.args, { encoding: 'utf8', timeout: 30000, windowsHide: true, shell: llamada.shell });
-      const d = r && r.status === 0 ? jsonDe(String(r.stdout || '')) : null;
-      const entrada = d && d.data && d.data.enqueuePullRequest && d.data.enqueuePullRequest.mergeQueueEntry;
-      ok = Boolean(entrada);
-      detalle = ok ? String(entrada.state || '') : limpio((r && (r.stderr || r.stdout)) || (r && r.error && r.error.message) || 'sin respuesta', 160);
+    const intento = { punta: item.punta, nodeId: item.nodeId, at: new Date(ahora).toISOString(), ok: false };
+    if (!OID.test(String(item.punta || ''))) {
+      intentos[item.clave] = { ...intento, detalle: 'la plataforma no dio la punta del pedido: sin ella no se fija lo que entra, y no se encola' };
+      continue;
     }
-    intentos[item.clave] = { punta: item.punta, nodeId: item.nodeId, at: new Date(ahora).toISOString(), ok, detalle };
+    const deAhora = preguntar(CONSULTA_TITULO, item);
+    const titulo = RTQ().retenidoPorTitulo(deAhora.data.node);
+    if (titulo) {
+      if (titulo.codigo !== 'no-encolar') intentos[item.clave] = { ...intento, sinTitulo: true, detalle: deAhora.falla };
+      continue;
+    }
+    const r = preguntar(MUTACION_REENCOLAR, item, '-f', `oid=${item.punta}`);
+    const entrada = r.data.enqueuePullRequest && r.data.enqueuePullRequest.mergeQueueEntry;
+    intentos[item.clave] = { ...intento, ok: Boolean(entrada), detalle: entrada ? String(entrada.state || '') : r.falla };
   }
   return intentos;
 }
@@ -1106,8 +1128,12 @@ function lineasDeReencolado(repos, leidas, intentos, ahora) {
       // dice su propia línea
       const despues = p.lastQueueDrop && Date.parse(p.lastQueueDrop.at) > Date.parse(i.at);
       if (despues && !pidioEntrarAntes(p)) continue;
+      // un intento que no salió se dice con el comando para encolarlo a mano: al que su título retiene, no; ni al que no se le
+      // pudo leer, que `paraReencolar` ya dice por qué espera
+      if (!i.ok && RTQ().retenidoPorTitulo(p)) continue;
       const volvio = despues && i.ok;
       const que = i.perfil ? `no lo re-encolo: el perfil del equipo no vale con esta punta (${limpio(i.detalle, 120)}); con una punta nueva se mide otra vez`
+        : i.sinTitulo ? `no lo re-encolo: no pude leer su título (${limpio(i.detalle, 120)}), y puede decir «No encolar»; pruebo otra vez en la próxima lectura`
         : volvio ? `lo re-encolé hace ${haceDe(ahora - Date.parse(i.at))} y volvió a caerse; con esta punta no lo intento otra vez`
         : i.ok ? `lo re-encolé hace ${haceDe(ahora - Date.parse(i.at))}`
           : `no pude re-encolarlo (${limpio(i.detalle, 120)}); encolalo a mano${ID_PEDIDO.test(String(i.nodeId || '')) ? ` con ${comandoDeLaCola(i.nodeId)}` : ''}`;
