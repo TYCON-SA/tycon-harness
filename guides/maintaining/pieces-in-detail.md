@@ -40,7 +40,7 @@ Este archivo. Nace: el README se importa ENTERO en cada sesión y en cada subage
 
 ## guides/work-modes.md
 
-La tabla de los cuatro de fábrica (historia, pasos, qué no trae, prioridad) dice lo mismo que `FACTORY_MODES` de `scripts/lib/work-modes.js`: la suite lo compara en los dos idiomas. Compara también las dos portadas: nombran los cuatro modos, y sus dos diagramas tienen los mismos nodos y las mismas flechas. No mide que un párrafo diga lo mismo en los dos idiomas: eso lo mira quien lo escribe. La portada, el recorrido completo y la página de un minuto cuentan los modos en corto y mandan a esta guía.
+La tabla de los cuatro de fábrica (historia, pasos, qué no trae, prioridad) dice lo mismo que `FACTORY_MODES` de `scripts/lib/work-modes.js`: la suite lo compara en los dos idiomas. No mide que un párrafo diga lo mismo en los dos idiomas: eso lo mira quien lo escribe. La portada, el recorrido completo y la página de un minuto cuentan los modos en corto y mandan a esta guía.
 
 ## artifacts/mapa-arnes.html
 
