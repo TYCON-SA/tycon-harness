@@ -565,7 +565,7 @@ function laneMoments(carril, { cerrar = false, medida = null, numero = null } = 
 function laneMarker(carril) {
   const base = require('./adhoc-base.js');
   return { workMode: carril.workMode, repoPath: base.raizDe(carril.cwd) || carril.cwd,
-    runDir: path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'adhoc', String(base.idDelCarril(carril))) };
+    runDir: path.join(require('./state-dir.js').stateDir(), 'extra-actions', 'lane', String(base.idDelCarril(carril))) };
 }
 
 /** Corre las que le tocan ahora y no salieron bien; una «frena si falla» que falla corta. `{ lineas, frenada }`. */

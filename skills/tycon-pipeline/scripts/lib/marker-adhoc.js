@@ -113,8 +113,9 @@ function abrirLasHoras(carril) {
   return carril.horas || nowIso();
 }
 
-/** ¿La organización eligió con qué registrar las horas? Una elección que no se puede usar cuenta: el pedido dice que faltan. */
-function hayHerramientaDeHoras() {
+/** ¿El modo prende las horas y la organización eligió con qué? Una elección que no se puede usar cuenta: el pedido dice que faltan. */
+function correnLasHoras(carril) {
+  if (!prendeElModo(carril, 'time_tracking')) return false;
   try { const c = eventoDeTrabajo().chosen(); return Boolean(c.manifest || c.warning); } catch (_) { return true; }
 }
 
@@ -127,12 +128,12 @@ function accionesDelCarril(carril) {
 /** Lo que el modo corre en el arreglo y con qué comando, en una frase; null si no trae nada de eso. */
 function loQueCorreElModo(carril) {
   const acciones = accionesDelCarril(carril).length;
-  const corre = [...(acciones ? [`${acciones} ${acciones === 1 ? 'acción extra' : 'acciones extra'}`] : []), ...(prendeElModo(carril, 'time_tracking') ? ['el registro de horas'] : [])];
+  const corre = [...(acciones ? [`${acciones} ${acciones === 1 ? 'acción extra' : 'acciones extra'}`] : []), ...(correnLasHoras(carril) ? ['el registro de horas'] : [])];
   return corre.length ? `por el modo «${carril.workMode.nombre || carril.workMode.id}»: ${corre.join(' y ')}. Corré ${require('./open-runs.js').markerEstable(os.homedir())} adhoc actions al empezar y antes de guardar.` : null;
 }
 
 /** Cuando el modo entra al arreglo: el pedido nombra lo que pide y nadie corrió, hasta que corra. */
-const anotarLoQueCorre = (carril) => require('./extra-actions.js').laneOpened(carril, { tool: prendeElModo(carril, 'time_tracking') && hayHerramientaDeHoras() });
+const anotarLoQueCorre = (carril) => require('./extra-actions.js').laneOpened(carril, { tool: correnLasHoras(carril) });
 
 /**
  * `adhoc actions`: abre las horas del arreglo y corre las acciones extra que le tocan ahora (extra-actions.js

@@ -107,15 +107,15 @@ function arreglo(acciones, { nombres = ['producto'], opciones = {}, extra = {}, 
   const avisos = path.join(CASA.dir, `avisos-${cuenta}.jsonl`);
   const sid = `ses-${cuenta}`;
   const correr = (o) => { process.env.TEST_ACTION_LOG = registro; return EA.laneRun(carril, { ...o, log() {} }); };
-  const comando = (...args) => {
-    io.writeAdhoc(ESTADO, sid, io.carrilVigente(ESTADO, sid) || carril);
+  const comando = (...args) => { io.writeAdhoc(ESTADO, sid, io.carrilVigente(ESTADO, sid) || carril); return comandoSolo(...args); };
+  const comandoSolo = (...args) => {
     return spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'adhoc', ...args], { cwd: repos[0], encoding: 'utf8', input: '', windowsHide: true,
       env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid, TEST_ACTION_LOG: registro, TEST_NOTICE_LOG: avisos, TYCON_TEST_HARNESS_PACKS: PAQUETES, TYCON_TEST_ACCOUNT_HOME: CASA.home,
         TYCON_GUIDES_DIR: RAIZ, TYCON_TIME_TRACKING: herramienta, // clockify sólo dice qué tiene que hacer el agente, y solidtime sin su token falla: ninguna sale a la red
         NODE_OPTIONS: ['account-home-stub.js', 'harness-packs-stub.js'].map((f) => `--require ${path.join(__dirname, 'lib', f)}`).concat(`--require ${CANALES}`).join(' ') } });
   };
   const cambiar = (txt = 'module.exports = 2;\n') => { for (const r of repos) { escribir(r, 'src/a.js', txt); git(r, 'add', '-A'); } };
-  return { carril, sid, dir: repos[0], repos, correr, comando, cambiar, corridas: () => renglonesDe(registro).map((c) => c.id), contextos: () => renglonesDe(registro), avisos: () => renglonesDe(avisos),
+  return { carril, sid, dir: repos[0], repos, correr, comando, comandoSolo, cambiar, corridas: () => renglonesDe(registro).map((c) => c.id), contextos: () => renglonesDe(registro), avisos: () => renglonesDe(avisos),
     falta: () => EA.laneOwed(carril), abierto: () => Boolean(io.carrilVigente(ESTADO, sid)) };
 }
 
@@ -235,6 +235,14 @@ test('T26b AdhocClear_SinGuardar_NiAccionesNiAviso @story-9.14 @story-9.15 @ac-2
   assert.ok(!e.abierto());
   assert.doesNotMatch(r.stderr, /Horas:/);
   assert.deepEqual([e.corridas(), e.avisos()], [[], []], 'abandonado: ni acciones, ni horas, ni aviso');
+  // abandonado con las horas abiertas, se cierran igual
+  const h = arreglo({}, { opciones: { casillas: { time_tracking: true, close_notice: true } } });
+  assert.equal(h.comando('actions').status, 0);
+  assert.match(h.comando('clear').stderr, /Horas: sumá las entradas/);
+  assert.deepEqual(h.avisos(), []);
+  const sinArreglo = h.comandoSolo('actions');
+  assert.equal(sinArreglo.status, 1);
+  assert.match(sinArreglo.stderr, /no tiene un camino corto abierto/);
   // con algo guardado y el aviso apagado en el modo, corre la acción y no avisa
   const f = arreglo({ 'prepare-commit.after': [avisa('uno')] }, { opciones: { casillas: { close_notice: false } } });
   f.cambiar();
@@ -299,6 +307,10 @@ test('T48 Carril_AlAbrir_NombraLasAccionesSinCorrer @story-9.14 @ac-22', () => {
   assert.deepEqual(notas(e), [['extra-action-not-run', 'start.before', 'avisos/uno']]);
   assert.equal(e.comando('actions').status, 0);
   assert.deepEqual(notas(e).pop(), ['extra-action-ok', 'start.before', 'avisos/uno'], 'corrida, la última palabra es que salió bien');
+  // en el arreglo de un rojo de la CI no corre nada, y tampoco se dice que falta
+  const f = arreglo({ 'start.before': [avisa('uno')] }, { opciones: { casillas: { time_tracking: true } }, extra: { ciRojo: { pedido: 1, control: 'bench' } } });
+  EA.laneOpened(f.carril, { tool: true });
+  assert.deepEqual(notas(f), []);
 });
 
 // 🔴 Falla con: el aviso de «plan aprobado» que sale antes de que alguien apruebe el plan del arreglo.
@@ -329,7 +341,12 @@ test('T44 Carril_ModoConPlan_LoDeDespuesEsperaLaAprobacion @story-9.14 @ac-24', 
 //    el comando después del click, con el arreglo ya abierto: con la misma lista o con una más larga, que son dos caminos.
 test('T47b AdhocSet_ConModo_ElPedidoDiceQueFaltanLasHoras @story-9.14 @ac-22', () => abrirYElegirElModo('misma', ['src/a.js']));
 test('T47c AdhocSet_ConModoAlAmpliarLaLista_ElPedidoDiceQueFaltanLasHoras @story-9.14 @ac-22', () => abrirYElegirElModo('ampliada', ['src/a.js', 'src/b.js']));
-function abrirYElegirElModo(que, conElModo) {
+test('T47d AdhocSet_SinHerramientaDeHoras_NoDiceQueFaltan @story-9.14 @ac-22', () => {
+  assert.deepEqual(abrirYElegirElModo('ninguna', ['src/a.js'], 'none'), { anotadas: 0, manda: false });
+  assert.deepEqual(abrirYElegirElModo('inventada', ['src/a.js'], 'inventada'), { anotadas: 1, manda: true }, 'una elección que no se puede usar sí se dice');
+});
+/** Con `herramienta`, sólo abre y elige el modo: cuántas veces quedó anotado que faltan las horas, y si manda a abrirlas. */
+function abrirYElegirElModo(que, conElModo, herramienta = null) {
   const L = require('./lib/mode-run.js');
   const WMC = require(compartida('work-mode-choice.js'));
   const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
@@ -340,7 +357,7 @@ function abrirYElegirElModo(que, conElModo) {
   const [casa, cuenta, dir] = [nueva('casa'), nueva('cuenta'), repo('producto')];
   const estado = path.join(casa, '.claude', '.tycon-pipeline');
   const env = conVentana({ ...sinLaMaquina(process.env, casa), CLAUDE_CODE_SESSION_ID: 's-t47b', TYCON_TEST_ACCOUNT_HOME: cuenta, TYCON_LANE_LLM: '0', TYCON_REPOS_ROOT: nueva('repos'),
-    TYCON_GUIDES_DIR: RAIZ, TYCON_TIME_TRACKING: 'clockify', NODE_OPTIONS: `${L.llave({ dir: nueva('llave'), prendida: true }).NODE_OPTIONS} --require ${path.join(__dirname, 'lib', 'account-home-stub.js')}` });
+    TYCON_GUIDES_DIR: RAIZ, TYCON_TIME_TRACKING: herramienta || 'clockify', NODE_OPTIONS: `${L.llave({ dir: nueva('llave'), prendida: true }).NODE_OPTIONS} --require ${path.join(__dirname, 'lib', 'account-home-stub.js')}` });
   const abrir = (allowedFiles) => {
     const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'adhoc', 'set', JSON.stringify({ reason: 'arreglo del combo', datos: 'sin-cambio', allowedFiles })],
       { cwd: dir, encoding: 'utf8', env, windowsHide: true });
@@ -353,6 +370,7 @@ function abrirYElegirElModo(que, conElModo) {
   const ahora = Date.now(); // el click vence a los minutos, y el comando lo mira contra la hora de la máquina
   const cuadro = WMC.askFor({ live: true, ahora, presencia: null, casa: cuenta, tree: L.perfil({}), sesion: 's-t47b', cambio: 'wt/arreglo', tanda: null, historia: null, repo: dir });
   L.clickear(cuenta, 's-t47b', cuadro.pregunta, 'Cambio chico', ahora - 5000);
+  if (herramienta) { const manda = /el registro de horas\. Corré/.test(abrir(conElModo)); return { anotadas: horas().length, manda }; }
   assert.match(abrir(conElModo), /por el modo «Cambio chico»: el registro de horas\. Corré .* adhoc actions al empezar y antes de guardar/);
   assert.deepEqual(horas(), [['extra-action-not-run', 'no se abrió el registro de horas', 'wt/arreglo']]);
   abrir(conElModo);
