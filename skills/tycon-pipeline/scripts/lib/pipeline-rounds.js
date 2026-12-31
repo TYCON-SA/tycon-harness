@@ -671,7 +671,7 @@ function cmdReviewRounds(cmd, args) {
   const ab = rr.abiertos(h.lista, { prefijos: pre });
   // «no pude mirar» no es «no quedó nada abierto»
   const noMirado = h.error || (!runDir ? 'no encontré la carpeta de la corrida' : null);
-  const out = { vueltas: rr.vueltas(marcador), tope: tope.value, tope_de: tope.source, problemas: [...tope.problems, ...pre.problems, ...(noMirado ? [noMirado] : [])], abiertos: ab };
+  const out = { vueltas: rr.vueltasMedidas(marcador, { stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey() }), tope: tope.value, tope_de: tope.source, problemas: [...tope.problems, ...pre.problems, ...(noMirado ? [noMirado] : [])], abiertos: ab };
   out.linea = rr.linea({ n: out.vueltas, max: out.tope, abiertos: ab, noMirado, de: tope.source });
   if (args.json) return salidaGrande(`${JSON.stringify(out, null, 2)}\n`, 0);
   for (const p of out.problemas) process.stderr.write(`⚠️  ${p}\n`);
