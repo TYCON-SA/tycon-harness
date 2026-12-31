@@ -13,7 +13,8 @@ if (require.main === module) { try { require('../../../scripts/lib/node-floor.js
  * QUÉ HACE. Saca el pedido de borrador con el auto-completar prendido y sin aplastar, y lo vota a favor si la regla de su
  * rama pide un voto. No borra una rama compartida (main, master, dev, develop, release/…) ni una que no sepa cuál es. Son
  * llamadas a la consola de Azure DevOps, por la organización del repo: el `update` del pedido, su `set-vote` y un `show`
- * al final, que dice cómo quedó: si sigue en borrador, sin el auto-completar o sin el voto, sale 1 y dice qué falta.
+ * al final, que dice cómo quedó: si ya entró a main, sale 0 y lo dice; si no entró y sigue en borrador, sin el
+ * auto-completar o sin el voto, sale 1 y dice qué falta.
  *
  * USO
  *   (con el prefijo de la firma) node publish-private-pr.js --repo <clave de team-repos.json> --id <n>
@@ -43,12 +44,12 @@ function main(argv, { env = process.env, out = (t) => process.stdout.write(t), e
   const az = (args) => correrAz({ env }, ['repos', 'pr', ...args, '--id', numero, '--org', o.value, '-o', 'json']);
   const pub = az(['update', '--draft', 'false', '--auto-complete', 'true', '--squash', 'false', '--delete-source-branch', String(seBorra(p.origen))]);
   if (pub.problem) { err(`no pude publicar el pedido ${numero}: ${pub.problem.detail}\n`); return 1; }
-  if (p.vota) {
-    const v = az(['set-vote', '--vote', 'approve']);
-    if (v.problem) { err(`publiqué el pedido ${numero} y no lo pude votar: ${v.problem.detail}\n`); return 1; }
-  }
+  const v = p.vota ? az(['set-vote', '--vote', 'approve']) : {};
   // lo que dice Azure después, no lo que se le pidió: puede contestar bien y dejarlo en borrador
   const ahora = az(['show']);
+  // con todo aprobado de antes, Azure lo completa al publicarlo: ya no tiene el auto-completar ni necesita el voto
+  if (!ahora.problem && (ahora.value || {}).status === 'completed') { out(`pedido ${numero} de ${p.repo.repo}: publicado; ya entró a main\n`); return 0; }
+  if (v.problem) { err(`publiqué el pedido ${numero} y no lo pude votar: ${v.problem.detail}\n`); return 1; }
   if (ahora.problem) { err(`publiqué el pedido ${numero} y no pude leerlo para ver cómo quedó: ${ahora.problem.detail}\n`); return 1; }
   const q = ahora.value || {};
   const falta = [q.isDraft !== false && 'sigue en borrador', !q.autoCompleteSetBy && 'no tiene el auto-completar',
