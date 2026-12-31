@@ -407,6 +407,32 @@ test('CiRedLane_MismoPedidoEnDosEsperas_LaLecturaFirmeYNueva (T17) @story-9.2 @a
   assert.match(String(abrir(m, ['src/a.js']).problema), /no es la que dio rojo \(ffffffffffff\)/, 'entre dos rojos, el más nuevo');
 });
 
+// 🔴 Falla con: un resultado que se escribe en su propio archivo: mientras se llena, quien lo lee lo encuentra vacío.
+test('PrBuildWait_Resultado_NuncaSeVeAMedioEscribir (T21) — T-2755', (t) => {
+  const estado = tmp(t, 'ci-medio-');
+  const archivo = path.join(estado, 'pr-build-wait', 's1-resultado.json');
+  const vistas = [];
+  // lo que ve otro proceso que abre el resultado en ese momento
+  const mirar = () => {
+    let txt;
+    try { txt = fs.readFileSync(archivo, 'utf8'); } catch (e) { vistas.push(e.code); return; }
+    try { vistas.push(JSON.parse(txt).estado); } catch (_) { vistas.push(`a medio escribir (${txt.length} letras)`); }
+  };
+  // la misma escritura de node en sus dos tiempos (abrir, que vacía el archivo, y llenar), con una mirada en cada uno
+  const escribirDeVerdad = fs.writeFileSync;
+  const enDosTiempos = (destino, txt, ...opciones) => {
+    if (path.dirname(String(destino)) !== path.dirname(archivo)) return escribirDeVerdad(destino, txt, ...opciones);
+    const fd = fs.openSync(destino, 'w');
+    try { mirar(); fs.writeSync(fd, txt); mirar(); } finally { fs.closeSync(fd); }
+  };
+  const dejar = (veredicto) => espera.avisar({ stateDir: estado, session: 's1', storyId: '9.9', notificar: false, resultado: { estado: veredicto, pedidos: [] } });
+  fs.writeFileSync = enDosTiempos;
+  try { dejar('rojo'); dejar('listos'); } finally { fs.writeFileSync = escribirDeVerdad; }
+  mirar();
+  assert.deepStrictEqual(vistas, ['ENOENT', 'ENOENT', 'rojo', 'rojo', 'listos']);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(archivo)), ['s1-resultado.json'], 'quedó el archivo de paso');
+});
+
 // 🔴 Falla con: una lista de la compilación que sólo mira los archivos principales de cada plataforma: las plantillas de
 //    Azure DevOps (`.azure-pipelines/`, `azure-pipelines/`, `.pipelines/`, `templates/*.yml`) y lo que incluye GitLab
 //    (`.gitlab/`) se podían editar por el arreglo de un rojo, que apagaría el control en vez de arreglarlo.
