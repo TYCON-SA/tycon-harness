@@ -162,6 +162,32 @@ test('UnClick_AzureLoDejaEnBorrador_DiceQueFaltaYSale1', () => {
   }
 });
 
+// 🔴 Falla con: un pedido que Azure completó al publicarlo (con todo aprobado de antes) y sale 1 porque ya no tiene el
+//    auto-completar o el voto, con el cambio ya en main (T-2744).
+test('UnClick_AzureLoCompletaAlPublicarlo_DiceQueYaEntroYSale0', () => {
+  for (const [regla, falla] of [[true, null], [false, null], [true, 'pr-votar']]) {
+    const m = mundo({ regla });
+    m.env.TYCON_AZ_PR_COMPLETES = '1';
+    if (falla) m.env.TYCON_AZ_FAIL = falla;
+    const r = publicar(m);
+    const caso = `con regla de voto: ${regla}, falla: ${falla}`;
+    assert.strictEqual(r.code, 0, `${caso}: ${r.out}`);
+    assert.strictEqual(r.out, 'pedido 41 de perfil: publicado; ya entró a main\n', caso);
+  }
+});
+
+test('UnClick_PedidoAbandonado_NoEsQueEntro_Sale1', () => {
+  // sólo «completed» es que entró: un pedido cerrado sin entrar tampoco tiene el auto-completar
+  const m = mundo();
+  const est = path.join(m.fix, 'repos-pr.json');
+  fs.writeFileSync(est, JSON.stringify(JSON.parse(fs.readFileSync(est, 'utf8')).map((p) => ({ ...p, status: 'abandoned' }))));
+  m.env.TYCON_AZ_PR_WITHOUT_AUTO = '1';
+  const r = publicar(m);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /no tiene el auto-completar/);
+  assert.doesNotMatch(r.out, /ya entró/);
+});
+
 test('UnClick_SinPoderLeerElPedido_NoPublicaYSale1', () => {
   const m = mundo();
   m.env.TYCON_AZ_FAIL = 'pr-ver';

@@ -340,6 +340,8 @@ if (familia) {
 // autoCompleteSetBy, completionOptions}]`; una suite lo siembra con uno ya abierto o en conflicto). `update` y `show`
 // van sin `--org`, como el az de verdad dentro del clon (la organización sale del remoto); `list` y `create`, con ella.
 //   TYCON_AZ_PR_WITHOUT_AUTO=1   `update` no deja el auto-completar puesto (la verificación con `show` lo ve)
+//   TYCON_AZ_PR_COMPLETES=1      con todas las políticas ya aprobadas, el pedido entra apenas `update` lo publica con el
+//                                auto-completar: queda `completed` y sin auto-completar
 if (/^pr-/.test(paso)) {
   const EST = path.join(FIX, 'repos-pr.json');
   const pedidos = (() => { try { return JSON.parse(fs.readFileSync(EST, 'utf8')); } catch { return []; } })();
@@ -369,6 +371,7 @@ if (/^pr-/.test(paso)) {
     if (arg('--auto-complete') === 'false') p.autoCompleteSetBy = null;
     // `TYCON_AZ_PR_DRAFT_IGNORED=1`: la plataforma no lo deja en borrador (para probar que el paso lo verifica)
     if (arg('--draft') !== undefined && process.env.TYCON_AZ_PR_DRAFT_IGNORED !== '1') p.isDraft = arg('--draft') === 'true';
+    if (process.env.TYCON_AZ_PR_COMPLETES === '1' && arg('--auto-complete') === 'true' && !p.isDraft) { p.status = 'completed'; p.mergeStatus = 'succeeded'; p.autoCompleteSetBy = null; }
     guardar(); out(conUrl(p));
   }
   // `set-vote`: anota el voto en el pedido
