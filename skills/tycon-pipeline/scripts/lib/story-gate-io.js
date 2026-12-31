@@ -1828,7 +1828,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   });
   const delCaminoCorto = ['adhoc-high-risk', 'adhoc-cap', 'adhoc-out-of-list'].includes(verdict.kind);
   // con más de un carril en la sesión, el comando que amplía el carril nombra la copia del que frenó (@story-10.34 B4)
-  const repoDelCarril = delCaminoCorto && numero && adhoc && carrilesQueLleva(stateDir, sessionId).carriles.length > 1
+  const repoDelCarril = (delCaminoCorto || verdict.porElModo) && numero && adhoc && carrilesQueLleva(stateDir, sessionId).carriles.length > 1
     ? (adhoc.cwd || (copiaPrincipal(adhoc) || {}).real || null) : null;
   let message = gate.blockMessage(verdict, { filePath: abs, repoRoot: repo.repoRoot, marker, otherMarkers, via, repoDelCarril,
     // los mensajes del camino corto con dos perfiles: en un producto hablan de vos y no nombran la delegación

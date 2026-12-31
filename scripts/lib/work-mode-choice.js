@@ -871,6 +871,7 @@ function record(o = {}) {
   // `destino` (record-process): la carpeta donde lo deja, para que el guion lo sume a la rama que arma sin copia de trabajo
   try {
     guardarSesion(casa, final, reg.sesion);
+    if (o.historia == null) leavePermit({ casa, repo, cambio, permit: o.opens === true && reg.como === 'click' ? { aprobacion: gastar.click.id, fix: String(o.fix), sesion } : null });
     archivo = o.destino ? escribirEn(o.destino, final) : escribir(repo, final);
   } catch (e) {
     if (gastar && gastar.click) oa().devolver(casa, gastar.click);
@@ -882,8 +883,6 @@ function record(o = {}) {
     return noQueda(`no pude pasar el modo al camino corto (${e.message}): volvé a correr choose`);
   }
   if (gastar && gastar.pendiente) soltar(gastar.pendiente);
-  // el que cambió el modo de un arreglo abierto es de ese arreglo: sigue con él, y no abre otro
-  if (caminos.length && !o.fix) { try { markOpened({ repo, casa, fix: caminos[0].carril.reason }); } catch (_) { /* el modo ya quedó cambiado, que es lo que pidió la persona */ } }
   return { ...conFicha({ casa, repo, sesion: o.sesionDeTrabajo || reg.sesion }, final, archivo), ...dicho, ...(caminos.length ? { caminos } : {}) };
 }
 
@@ -1092,23 +1091,31 @@ function conHistoria({ aceptados, rechazados }) {
 /** Con la persona ausente, lo que le impide a una delegación abrir en una rama que ya tiene un modo sin historia. Sólo lee. */
 const delegacionNoBaja = (o = {}) => (on(o) && sinPersonaDe({ casa: casaDe(o), sesion: sesionDe(o), ahora: ahoraDe(o) }) === 'owner-away' ? conHistoria(read({ repo: o.repo, casa: casaDe(o) })) : null);
 
-// la elección del modo que ya abrió un arreglo, en el estado de esta máquina: un click abre uno, una sola vez. La nombra el id
-// de la aprobación: el registro está en el repo, y reescribirlo no devuelve el click
-const openedPath = (casa, reg) => path.join(estadoModos(casa), 'opened', require(path.join(LIB, 'signed-record-folder.js')).nombreDe(reg.cuadro.aprobacion));
-/** De lo que da `read`, la elección vigente de la rama, la haya hecho una persona o no, o undefined sin ninguna. */
-const currentChoice = (repo, { aceptados }) => vigentesDe(aceptados.filter((r) => r.cambio === ramaDe(repo)))[0];
-/** ¿La persona eligió en un cuadro de `sesion` que nombra el arreglo `fix`? El de la coordinadora nombra su encargo, no éste. */
-function sawTheFix(casa, reg, fix, sesion) {
-  const a = reg.como === 'click' && aprobacionEnLaMaquina(casa, reg.cuadro.aprobacion);
-  return Boolean(a) && a.sesion === sesion && String(a.pregunta).startsWith(`${PREGUNTA} el cambio ${reg.cambio}? ${forFix(fix)}. `);
+// El permiso de abrir un arreglo con el click del modo vive en el estado de esta máquina, uno por rama de cada copia:
+// `{ aprobacion, fix, sesion }`. El registro del modo está en el repo y se puede reescribir: dice el modo, y no abre nada.
+// Lo deja `record` sólo cuando se lo pide el paso que abre (`opens`); cualquier otra elección en la rama lo borra. En
+// `opened`, el click que ya abrió uno, por el id de su aprobación.
+const nameOf = (text) => require(path.join(LIB, 'signed-record-folder.js')).nombreDe(text);
+const permitPath = (casa, repo, cambio) => path.join(estadoModos(casa), 'permits', nameOf(JSON.stringify([repo, cambio])));
+const openedPath = (casa, aprobacion) => path.join(estadoModos(casa), 'opened', nameOf(aprobacion));
+function leavePermit({ casa, repo, cambio, permit }) {
+  const f = permitPath(casa, repo, cambio);
+  if (!permit) { fs.rmSync(f, { force: true }); return; }
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, `${JSON.stringify(permit)}\n`);
+}
+/** El permiso de la rama de `repo` si es para el arreglo `fix` (su motivo entero) de `sesion`, o null. */
+function permitFor({ casa, repo, fix, sesion }) {
+  const p = leerJson(permitPath(casa, repo, ramaDe(repo)));
+  return p && p.fix === fix && p.sesion === sesion ? p : null;
 }
 
 /**
- * ¿El click del modo abre el arreglo `fix` (su motivo) sin otra firma? `ya`: la persona eligió el modo viendo ese arreglo, y
- * ese click no abrió ninguno. `usado`: ya abrió uno, y vale sólo para seguir con ése mientras está abierto (lo mira quien
- * llama). `falta`: nadie eligió y la persona está para contestar. null: sigue la firma de siempre (los modos apagados, un
- * solo modo, el de una historia, uno que se puso sin una persona, uno que se eligió sin ver este arreglo, como en el cuadro
- * de la coordinadora, esté registrado o no, o en el de otra sesión, o un registro que no se puede leer). Sólo lee.
+ * ¿El click del modo abre el arreglo `fix` (su motivo) sin otra firma? `ya`: la persona lo dio en el cuadro que nombra ese
+ * arreglo, en esta sesión y esta rama, y no abrió ninguno. `usado`: es de otro arreglo o ya abrió uno, y vale sólo para seguir
+ * con el que está abierto (lo mira quien llama). `falta`: nadie eligió y la persona está para contestar. null: sigue la firma
+ * de siempre (los modos apagados, un solo modo, el de una historia, uno que no eligió un click en su cuadro, como el de la
+ * coordinadora, esté registrado o no, o un registro que no se puede leer). Sólo lee.
  */
 function modeOpens(o = {}) {
   if (!on(o) || modosDe(o.tree).activos.length < 2) return null;
@@ -1117,11 +1124,11 @@ function modeOpens(o = {}) {
   const leido = read({ repo, casa, tanda: null });
   // el guion no registra un modo con uno ilegible en la rama: soltarle el comando lo dejaría repitiendo sin abrir
   if (leido.rechazados.some((x) => x.ilegible)) return null;
-  const vig = currentChoice(repo, leido);
+  const vig = vigentesDe(leido.aceptados.filter((r) => r.cambio === ramaDe(repo)))[0];
   if (vig) {
-    if (vig.como === 'sin-persona' || vig.historia) return null;
-    if (fs.existsSync(openedPath(casa, vig))) return 'usado';
-    return sawTheFix(casa, vig, o.fix, sesionDe(o)) ? 'ya' : null;
+    if (vig.como !== 'click' || vig.historia) return null;
+    const p = permitFor({ casa, repo, fix: o.fix, sesion: sesionDe(o) });
+    return p && p.aprobacion === vig.cuadro.aprobacion && !fs.existsSync(openedPath(casa, p.aprobacion)) ? 'ya' : 'usado';
   }
   const p = leerJson(pendientePath(casa, repo));
   if (p && p.sinPersona !== true && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts), o.tree).ok) return null;
@@ -1129,13 +1136,15 @@ function modeOpens(o = {}) {
 }
 
 /**
- * Gasta la elección vigente de la rama en el arreglo `fix`. Tira si ya abrió uno: dos sesiones no abren con el mismo click.
- * Devuelve la función que la deja sin usar, para quien después no pudo abrir.
+ * Gasta en el arreglo `fix` el click que lo abre. Tira si ya abrió uno, o si el permiso de la rama ya es de otro arreglo o de
+ * otra sesión: dos a la vez no abren con el mismo click, ni gastan el ajeno. Devuelve la función que lo deja sin usar, para
+ * quien después no pudo abrir.
  */
 function markOpened(o = {}) {
   const casa = casaDe(o);
-  const repo = real(o.repo);
-  const f = openedPath(casa, currentChoice(repo, read({ repo, casa, tanda: null })));
+  const p = permitFor({ casa, repo: real(o.repo), fix: o.fix, sesion: sesionDe(o) });
+  if (!p) throw new Error('el click que lo abría ya no está');
+  const f = openedPath(casa, p.aprobacion);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, `${JSON.stringify({ fix: o.fix })}\n`, { flag: 'wx' });
   return () => soltar(f);

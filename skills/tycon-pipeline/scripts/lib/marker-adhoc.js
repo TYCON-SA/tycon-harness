@@ -1377,7 +1377,7 @@ function cmdAdhoc(sub, payloadJson) {
       const opens = () => { const x = WMC && WMC.modeOpens({ repo: carpetaDeLaLista, sesion: estado.SID, fix: reason }); return x === 'ya' || (x === 'usado' && sigue) ? x : null; };
       // el modo escrito en un carril abierto no alcanza si su elección ya no está en la rama: se vuelve a preguntar
       porElModo = modoTrasLaFirma({ WMC, ciRojo, yaElegido: opens() ? modoDelCarril : null, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, change: { files: allowedFiles, risk: clasificacion, reason } });
+        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, opens: true, change: { files: allowedFiles, risk: clasificacion, reason } });
       const abre = porElModo.negado ? null : opens();
       if (!abre && porElModo.texto) console.error(porElModo.texto);
       if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual });
@@ -1391,8 +1391,10 @@ function cmdAdhoc(sub, payloadJson) {
       }
       if (abre === 'ya') {
         try {
-          devolverElClick = WMC.markOpened({ repo: carpetaDeLaLista, fix: reason });
+          devolverElClick = WMC.markOpened({ repo: carpetaDeLaLista, sesion: estado.SID, fix: reason });
           process.on('exit', () => { if (devolverElClick) devolverElClick(); });
+          // cortado por una señal, node no pasa por «exit»: así también lo devuelve
+          for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => process.exit(1));
           ow.firmar({ firma: firmaDelPedido, via: 'click', sesion: estado.SID, destino, resumen: enUnRenglon(`por el click del modo · «${reason}» · ${enLaLista}`),
             key: ow.claveDelPedido({ firma: firmaDelPedido, destino, argv: process.argv.slice(1) }), anotar: anotarFirma });
         } catch (e) { console.error(`marker.js adhoc set: no pude anotar que lo abrió el click del modo (${e.message}). No abrí nada: repetí el comando.`); process.exit(1); }
@@ -1516,6 +1518,8 @@ function cmdAdhoc(sub, payloadJson) {
       // la hora de la firma: el portón acepta la declaración sólo con el renglón `-signed` de su firma, de esta hora.
       // Ampliada sin firma, la de la lista firmada, con lo que sumó
       ...LISTA.camposDeLaFirma({ existing, sinFirma: !!r.sinFirma, agregados: r.agregados, ahora: nowIso() }),
+      // y de qué sesiones viene, si lo tomó otra: esa firma es de la que lo abrió, y sin estos campos no se la reconoce
+      ...(r.sinFirma && existing ? Object.fromEntries(['abiertoPor', 'adoptedFrom', 'adoptedAt', 'sesionesAnteriores'].filter((k) => existing[k] !== undefined).map((k) => [k, existing[k]])) : {}),
       // la hora de fin que declaró la sesión con `adhoc until` sigue valiendo al agrandar el carril
       ...(existing && existing.until ? { until: existing.until } : {}),
       // la maqueta aprobada y la captura también: el freno de guardar mide si siguen valiendo
@@ -1661,14 +1665,15 @@ function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = fal
  * motivo del arreglo, que queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
  * modo sin historia. `soloConClick`: no registra sin el click de una persona (un carril que ya estaba abierto: ampliarlo no
  * elige un modo por nadie). `change` (los archivos, su riesgo y el motivo) es de lo que sale el modo que el cuadro sugiere, y
- * su motivo va en la pregunta.
+ * su motivo va en la pregunta. `opens`: ese click también abre el arreglo; el que se da después de una firma no lo pide, y
+ * sólo elige el modo.
  */
-function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false, change = null }) {
+function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false, opens = false, change = null }) {
   if (!WMC) return null;
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   try {
     return WMC.atEntry({ repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
-      ...(change ? { change, fix: change.reason } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
+      ...(change ? { change, fix: change.reason, opens } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
   } catch (e) { return { ok: false, motivo: `no ofrezco el cuadro: ${e.message}; abro como hoy, sin modo` }; }
 }
 
@@ -1677,7 +1682,7 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null,
  * El arreglo de un rojo de CI no lo mira. Devuelve `{ modoDelCarril, texto?, negado? }`: con `negado` (`{ reason, motivo }`) el
  * carril no se escribe: la delegación no pudo poner uno, o una persona eligió y no quedó guardado o no se puede leer.
  */
-function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false, change = null }) {
+function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false, opens = false, change = null }) {
   if (ciRojo) return { modoDelCarril: null };
   // la sesión que corre el comando; en la terminal de la persona, sin sesión propia, la del pedido
   const quienLlama = propia && propia !== '_nosession' ? propia : sid;
@@ -1689,7 +1694,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
     if (noBaja && noBaja.historia !== 'full') return { modoDelCarril: null, negado: delegado, texto: `modo de trabajo: ${noBaja.motivo}` };
     return { modoDelCarril: noBaja && yaElegido.historia !== 'none' ? { ...yaElegido, comoHoy: true } : yaElegido };
   }
-  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick, change });
+  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick, opens, change });
   if (!modo) return { modoDelCarril: null };
   // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
   if (!modo.ok) {

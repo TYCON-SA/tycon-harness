@@ -50,7 +50,7 @@ const riskPaths = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const bashGate = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { registrosDe } = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
-const { arbolDelFreno } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { arbolDelFreno, conVentana } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { shellPath } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'shell-path.js'));
 const { sinLaMaquina } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 const { datesCode, withModes } = require('./lib/mode-run.js');
@@ -104,12 +104,12 @@ function brake(w, fix, { on = true, args = '', permission = 'default', event = {
     aprobador: () => ({ label: 'Lo aprobás vos' }), lista: { arnes: path.join(w.home, 'vacio'), env: {} }, env: {}, topes: { delegado: 5, maximo: 8 },
   }), on).decision;
 }
-/** El guion, sin ninguna firma dada: lo que no abre el modo se niega. */
-function run(w, fix, sid = SID, extra = {}) {
+/** El guion, sin ninguna firma dada: lo que no abre el modo se niega. Con `signedByPerson`, ya aprobado en la ventana. */
+function run(w, fix, sid = SID, extra = {}, signedByPerson = false) {
   const env = { ...sinLaMaquina(process.env, w.home), CLAUDE_CODE_SESSION_ID: sid, TYCON_TEST_ACCOUNT_HOME: w.home, TYCON_LANE_LLM: '0', TYCON_REPOS_ROOT: path.join(w.home, 'repos'),
     NODE_OPTIONS: [ACCOUNT_STUB, path.join(w.home, 'modes-on.js')].map((f) => `--require "${f.replace(/\\/g, '/')}"`).join(' '), ...extra };
   for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
-  return spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(fix)], { cwd: w.dir, encoding: 'utf8', env, windowsHide: true, input: '' });
+  return spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(fix)], { cwd: w.dir, encoding: 'utf8', env: signedByPerson ? conVentana(env, { via: 'click' }) : env, windowsHide: true, input: '' });
 }
 /** Lo que hace la sesión: el freno mira el comando y, si lo suelta, corre. */
 function ask(w, fix) {
@@ -124,10 +124,18 @@ function click(w, question, answer, sid = SID) {
 }
 /** Un modo elegido por la persona, en el cuadro del arreglo `fix`; sin él, en uno que no nombra ninguno (`historia`, el de una). */
 function choose(w, { name = 'Cambio chico', fix = FIX.reason, historia = null } = {}) {
-  const o = { live: true, casa: w.home, sesion: SID, cambio: 'wt/arreglo', tanda: null, historia, repo: w.dir, fix };
+  // `opens`: lo que pide el paso que abre el arreglo con ese click; el que sólo elige el modo no lo pide
+  const o = { live: true, casa: w.home, sesion: SID, cambio: 'wt/arreglo', tanda: null, historia, repo: w.dir, fix, opens: fix !== null };
   click(w, WMC.askFor(o).pregunta, name);
   const r = WMC.record(o);
   assert.ok(r.ok, r.motivo);
+}
+/** El registro del modo que hay en el repo, y cómo lo reescribiría un agente: con su huella al día, que no es un secreto. */
+const recordFile = (w) => path.join(w.dir, '.tycon', 'work-mode-choices', choices(w)[0]);
+const record = (w) => JSON.parse(fs.readFileSync(recordFile(w), 'utf8'));
+function rewrite(w, reg) {
+  const huella = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-approval.js')).huella(reg);
+  fs.writeFileSync(recordFile(w), JSON.stringify({ ...reg, cuadro: { ...reg.cuadro, huella } }));
 }
 /** El arreglo ya abierto por el click del modo. */
 function opened() {
@@ -158,6 +166,8 @@ test('T1 LoDelicado_SiguePidiendoSuFirma_ConElModoElegido @story-9.21 @ac-4', (t
     'más archivos que el tope': { ...FIX, allowedFiles: nine },
     'un cupo mayor que el tope': { ...FIX, maxFiles: 9 },
     'una maqueta que aprobar': { ...FIX, mockup: 'maqueta.html', mockupApproved: 'la persona, en el chat' },
+    'una maqueta sin aprobar': { ...FIX, mockup: 'maqueta.html' },
+    'una aprobación sin su maqueta': { ...FIX, mockupApproved: 'la persona, en el chat' },
     'sin decir qué hace con los datos': { reason: FIX.reason, allowedFiles: FIX.allowedFiles },
     'un cambio de datos, que va por historia': { ...FIX, datos: 'cambia' },
     'un archivo fuera de todo repo': { ...FIX, allowedFiles: ['../suelto.js'] },
@@ -303,6 +313,20 @@ test('T3d Freno_LaLista_LoComunCreceYLoDelicadoPideSuCuadro @story-9.21 @ac-25',
     assert.notEqual(run(w, more).status, 0, f);
     assert.equal(laneOf(w).allowedFiles.length, 2, f);
   }
+  // el que tomó otra sesión conserva su firma al sumarle un archivo
+  const taken = opened();
+  assert.equal(require(path.join(SCRIPTS, 'lib', 'adhoc-take.js')).tomarTrabajo({ stateDir: taken.state, propio: 's2', viejo: SID, via: 'cadena' }).codigo, 0);
+  const more = { ...FIX, allowedFiles: ['src/a.js', 'src/b.js'] };
+  assert.equal(brake(taken, more, { event: { session_id: 's2' } }), 'none');
+  assert.equal(run(taken, more, 's2').status, 0);
+  const lane2 = JSON.parse(fs.readFileSync(path.join(taken.state, 'adhoc', 's2.json'), 'utf8'));
+  assert.equal(lane2.allowedFiles.length, 2);
+  assert.ok(io.adhocFirmado(taken.state, 's2', lane2), 'sigue con la firma de la sesión que lo abrió');
+  // sin su firma en el registro no crece
+  const lane = laneOf(w);
+  fs.writeFileSync(laneFile(w), JSON.stringify({ ...lane, firmadaEn: '2020-01-01T00:00:00.000Z' }));
+  assert.notEqual(brake(w, { ...FIX, allowedFiles: ['src/a.js', 'src/b.js', 'src/c.js'] }), 'none', 'un carril sin firma vigente');
+  fs.writeFileSync(laneFile(w), JSON.stringify(lane));
   // hasta el tope, sin otro click; pasarlo es otra firma
   const upTo = (n) => ({ ...FIX, allowedFiles: ['src/a.js', 'src/b.js', ...Array.from({ length: n - 2 }, (_, i) => `src/n${i}.js`)] });
   assert.equal(brake(w, upTo(8)), 'none', 'ocho archivos');
@@ -351,20 +375,72 @@ test('T4 ElRegistroReescrito_NoDevuelveElClick @story-9.21 @ac-25', () => {
   // el registro de la elección está en el repo y se puede reescribir: lo gastado es el click, no el archivo
   const w = opened();
   fs.rmSync(laneFile(w));
-  const [name] = choices(w);
-  const file = path.join(w.dir, '.tycon', 'work-mode-choices', name);
-  const original = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const original = record(w);
+  // otro click de la misma pregunta que nadie gastó: la persona contestó el cuadro dos veces
+  click(w, oa.leerSesion(w.home, SID).find((r) => r.id === original.cuadro.aprobacion).pregunta, original.nombre);
+  const spare = oa.leerSesion(w.home, SID).pop();
+  assert.notEqual(spare.id, original.cuadro.aprobacion);
   const versions = {
     'como quedó': original,
     'con las claves en otro orden': Object.fromEntries(Object.entries(original).reverse()),
     'con otra nota': { ...original, nota: 'otra' },
+    'con otra hora': { ...original, en: new Date(Date.parse(original.en) + 1000).toISOString() },
+    'nombrando el otro click': { ...original, cuadro: { ...original.cuadro, aprobacion: spare.id, aprobada_en: spare.ts } },
   };
   for (const [what, reg] of Object.entries(versions)) {
-    const huella = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-approval.js')).huella(reg);
-    fs.writeFileSync(file, JSON.stringify({ ...reg, cuadro: { ...reg.cuadro, huella } }));
+    rewrite(w, reg);
     assert.ok(WMC.read({ repo: w.dir, casa: w.home }).vigente, `${what}: el registro vale`);
     assert.notEqual(brake(w, FIX), 'none', what);
   }
+});
+
+test('T4 ElClickDeUnaRama_NoAbreEnOtra @story-9.21 @ac-25', () => {
+  const w = world();
+  choose(w);
+  assert.equal(brake(w, FIX), 'none', 'en la suya, sí');
+  git(w.dir, 'add', '.');
+  git(w.dir, 'commit', '-qm', 'el modo');
+  git(w.dir, 'switch', '-q', '-c', 'wt/otra', 'main');
+  // en la otra no hay modo elegido: muestra el cuadro, y no abre
+  const other = ask(w, FIX);
+  assert.equal(other.status, 3, other.stderr);
+  assert.match(boxOf(other).question, /el cambio wt\/otra\?/);
+  // ni llevando el registro y diciendo que es de ésta
+  git(w.dir, 'checkout', '-q', 'wt/arreglo', '--', '.tycon/work-mode-choices');
+  rewrite(w, { ...record(w), cambio: 'wt/otra' });
+  assert.ok(WMC.read({ repo: w.dir, casa: w.home }).vigente, 'el registro reescrito vale');
+  assert.notEqual(brake(w, FIX), 'none');
+  assert.notEqual(run(w, FIX).status, 0);
+  assert.equal(laneOf(w), null);
+});
+
+test('T4 ElClickDelModoDeUnArregloFirmado_NoAbreOtro @story-9.21 @ac-25', () => {
+  const delicate = { ...FIX, allowedFiles: ['src/a.js', HIGH_RISK] };
+  for (const closed of [false, true]) {
+    const when = closed ? 'con el firmado ya cerrado' : 'con el firmado abierto';
+    const w = world();
+    // la persona firma lo delicado viendo la lista, y después elige el modo en el cuadro que sale
+    assert.notEqual(brake(w, delicate), 'none');
+    const signedOpen = run(w, delicate, SID, {}, true);
+    assert.equal(signedOpen.status, 0, signedOpen.stderr);
+    click(w, boxOf(signedOpen).question, 'Cambio chico');
+    const withMode = ask(w, delicate);
+    assert.equal(withMode.status, 0, withMode.stderr);
+    assert.deepEqual([laneOf(w).via, laneOf(w).workMode.id], ['click', 'small-change']);
+    if (closed) fs.rmSync(laneFile(w));
+    // ese click fue para el arreglo firmado: ni abre otro ni le cambia la lista
+    const other = { ...FIX, allowedFiles: ['src/b.js'] };
+    assert.notEqual(brake(w, other), 'none', when);
+    assert.notEqual(run(w, other).status, 0, when);
+    assert.deepEqual(closed ? laneOf(w) : laneOf(w).allowedFiles.length, closed ? null : 2, when);
+  }
+});
+
+test('T4 ElMotivo_EsElDelCuadroEntero @story-9.21 @ac-25', () => {
+  const w = world();
+  choose(w, { fix: 'el listado». Y el botón' });
+  assert.notEqual(brake(w, { ...FIX, reason: 'el listado' }), 'none', 'el comienzo del motivo no es el motivo');
+  assert.equal(brake(w, { ...FIX, reason: 'el listado». Y el botón' }), 'none');
 });
 
 test('T4b DosSesiones_ElMismoClick_AbreUnaSola @story-9.21 @ac-25', () => {
@@ -374,8 +450,9 @@ test('T4b DosSesiones_ElMismoClick_AbreUnaSola @story-9.21 @ac-25', () => {
   assert.equal(brake(w, other), 'none');
   assert.notEqual(brake(w, other, { event: { session_id: 's2' } }), 'none', 'el click es de la sesión que mostró el cuadro');
   // la otra sesión gasta el click después de que el freno soltó éste
-  WMC.markOpened({ repo: w.dir, casa: w.home, fix: other.reason });
-  assert.throws(() => WMC.markOpened({ repo: w.dir, casa: w.home, fix: other.reason }), /EEXIST/);
+  assert.throws(() => WMC.markOpened({ repo: w.dir, casa: w.home, sesion: 's2', fix: other.reason }), /ya no está/, 'el click de otra sesión no se gasta');
+  WMC.markOpened({ repo: w.dir, casa: w.home, sesion: SID, fix: other.reason });
+  assert.throws(() => WMC.markOpened({ repo: w.dir, casa: w.home, sesion: SID, fix: other.reason }), /EEXIST/);
   const r = run(w, other);
   assert.equal(r.status, 3, r.stderr);
   assert.match(r.stderr, /Repetí este mismo comando/, 'no hay un cuadro que mostrar');
@@ -510,7 +587,13 @@ test('T6 ElGuionSolo_SinQueElFrenoVeaElComando_NoAbre @story-9.21 @ac-26', () =>
   assert.notEqual(alone.status, 0, alone.stderr);
   assert.match(alone.stderr, /la persona no lo aprobó/);
   assert.equal(laneOf(w), null);
-  // la constancia es del comando exacto, de su sesión y de una sola vez
+  // la constancia es del comando exacto, de su sesión y de una sola vez; la del arreglo de un rojo de CI no sirve
+  const argv = [MARKER, 'adhoc', 'set', JSON.stringify(FIX)];
+  ow.anotarRojoPropio(w.state, { sesion: SID, comando: argv.join(' '), palabras: ['node', ...argv], cwd: w.dir });
+  assert.notEqual(run(w, FIX).status, 0, 'la constancia de otra firma');
+  assert.equal(brake(w, FIX), 'none');
+  assert.notEqual(run(w, FIX, SID, { [ow.PRECHEQUEO]: '1' }).status, 3, 'el chequeo previo al cuadro no abre ni pregunta');
+  assert.equal(laneOf(w), null);
   assert.equal(brake(w, FIX), 'none');
   assert.notEqual(run(w, { ...FIX, allowedFiles: ['src/b.js'] }).status, 0, 'otro comando');
   assert.notEqual(run(w, FIX, 's2').status, 0, 'otra sesión');
@@ -533,6 +616,11 @@ test('T7 ElPedido_DiceQueFirmasNoPidioElModo @story-9.21 @ac-20', () => {
   // lo de otra rama no cuenta, ni lo de otro repo
   for (const other of [{ rama: 'wt/otra' }, { repo: path.dirname(w.dir) }]) fs.appendFileSync(path.join(w.state, 'gates.log'), `${JSON.stringify({ ...row, ...other })}\n`);
   assert.deepEqual(count(w), ['Firmas que este modo no pidió: 1 (abrir el arreglo sin historia)'], 'agrandar la lista no es otro arreglo');
+  // el segundo, con su propio click, sí
+  const second = { ...FIX, reason: 'el botón de guardar queda gris', allowedFiles: ['src/b.js'] };
+  choose(w, { fix: second.reason });
+  assert.equal(ask(w, second).status, 0);
+  assert.deepEqual(count(w), ['Firmas que este modo no pidió: 2 (abrir el arreglo sin historia)']);
 });
 
 test('T8 PruebaEnCarpetaDelicada_FrenaAlEditar @story-9.21 @ac-23', (t) => {
@@ -585,6 +673,17 @@ test('T9 LosFrenos_DicenQueLoAbrioElClickDelModo @story-9.21 @ac-24', () => {
   write(w.dir, SENSITIVE, 'y\n');
   git(w.dir, 'add', '.');
   byMode(save(w), 'lo sensible, al guardar');
+  // con dos arreglos abiertos en la sesión, el comando nombra la copia del que frenó
+  const second = path.join(path.dirname(w.dir), 'copia2');
+  git(w.dir, 'worktree', 'add', '-q', '-b', 'wt/dos', second, 'main');
+  write(path.join(w.state, 'adhoc', 'trabajos', SID), 'copia2.json', JSON.stringify({ ...laneOf(w), cwd: second, allowedFiles: [path.join(second, 'src/b.js')] }));
+  assert.equal(io.carrilesQueLleva(w.state, SID).carriles.length, 2);
+  const itsCopy = /adhoc set .* --repo "[^"]*copia2"/;
+  assert.match(io.evaluate({ filePath: path.join(second, SENSITIVE), sessionId: SID, cwd: w.dir, via: 'Edit', stateDir: w.state, installedRoots: [] }).message, itsCopy);
+  write(second, SENSITIVE, 'y\n');
+  git(second, 'add', '.');
+  assert.match(saveBrake.decidir({ command: 'git commit -m x', cwd: second, sid: SID, home: w.home }).texto, itsCopy);
+  fs.rmSync(path.join(w.state, 'adhoc', 'trabajos'), { recursive: true });
   // en uno que abrió la coordinadora, el texto de siempre
   const sensitive = { kind: 'adhoc-sensitive', reason: 'el arreglo rápido delegado no toca lo sensible' };
   assert.match(gate.blockMessage(sensitive, { filePath: SENSITIVE }), /abierto por delegación no toca firmas/);
