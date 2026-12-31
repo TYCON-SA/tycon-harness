@@ -869,7 +869,7 @@ function greenRequest(t, medida, extra = {}) {
   const az= (repo) => ({ platform: 'azure', org: 'acme', project: 'Harness', repo });
   fs.writeFileSync(path.join(t.arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
     profile: az('harness-team-profile'), operations: az('harness-team-operations'), maintainers: az('harness-maintainers') }));
-  const pr = { number: 882, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: 'c882', sourceBranch: 'fix/aprobado', createdAt: '2026-10-25T10:00:00Z', ...extra };
+  const pr = { number: 882, title: 'fix: un arreglo', draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: 'c882', sourceBranch: 'fix/aprobado', createdAt: '2026-10-25T10:00:00Z', ...extra };
   fs.writeFileSync(path.join(t.state, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(mins(1)).toISOString(), repos: ['acme/harness', 'acme/Harness/harness-team-profile', 'acme/Harness/harness-team-operations', 'acme/Harness/harness-maintainers'], lecturas: { 'acme/harness': { ok: true, value: [pr] } } }));
   fs.writeFileSync(path.join(t.state, 'green-prs.json'), JSON.stringify({ 'acme/harness#882': { estado: 'verde-sin-auto', punta: 'c882', vistoDesde: new Date(mins(15)).toISOString() } }));
   if (medida) fs.writeFileSync(path.join(t.state, 'control-approvals.json'), JSON.stringify({ 'acme/harness#882': { punta: 'c882', archivos: ['scripts/ci/x.sh'], exige: false, ...medida } }));
@@ -892,6 +892,10 @@ test('Q3 Notice_GreenRequestNobodyQueued_SaysHowToQueue: un pedido verde sin aut
   assert.match(n, /^Coordinación: pedido 882 \(harness\) listo y sin auto-merge hace 15 min, fuera de la cola/m);
   assert.match(n, /gh pr merge 882 -R acme\/harness --merge/);
   assert.ok(!fs.existsSync(path.join(t.state, 'stuck-prs-refresh.lock')), 'con la foto vigente no lanza la lectura de fondo');
+  // con «No encolar» al principio del título, el mismo pedido no se le propone (T-2749)
+  const retenido = toy();
+  greenRequest(retenido, { estado: 'firmada' }, { title: 'No encolar: espera la medición' });
+  assert.doesNotMatch(String(C.capNotice(retenido.opts)), /882/);
 });
 
 // 🔴 mutación: sin la pregunta por la constancia, el aviso vuelve a dar el comando para un pedido que no tiene la firma.

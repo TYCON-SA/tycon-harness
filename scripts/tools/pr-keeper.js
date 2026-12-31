@@ -18,7 +18,7 @@
  * cola o tenía auto-merge) y quedó afuera después de un empuje, si está aprobado, limpio y en verde. El cuidador lo
  * conserva tal cual (decisión de la coordinadora del 30/11): un pedido que nunca pidió entrar, nunca. No encola por
  * primera vez ni mezcla: eso es de la coordinadora. Tampoco re-encola con hallazgos de calidad abiertos en main, ni sin
- * poder leerlos (T-1002): el turno de la coordinadora dice por qué no.
+ * poder leerlos (T-1002): el turno de la coordinadora dice por qué no. Ni uno que su título retiene con «No encolar».
  *
  * QUÉ AVISA, de cada pedido abierto que no es borrador ni de un bot, con lo que hay que hacer:
  *   conflict   choca con su destino
@@ -36,6 +36,8 @@
  *     corre la CI de nuevo y entonces no relanza; ya al día, relanza; si no lo pudo traer, avisa y no relanza:
  *     `traerAntesDeRelanzar`); si vuelve a salir en rojo, avisa que lo mire una persona. Un
  *     rojo que el informe explica (suites, controles, un paso) es del pedido: avisa con el motivo.
+ *   A un pedido cuyo título empieza con «No encolar» no le trae main, ni atrasado ni antes de relanzar
+ *   (`retenidoPorTitulo` de scripts/lib/ready-to-queue.js). Su choque y su rojo se avisan igual.
  *   Sólo toca los pedidos de la persona de esta máquina (los que la misma lectura deja en own-prs.json): el de otra
  *   persona, el de afuera o uno que no se sabe de quién es, lo avisa y no lo toca. Una ejecución cancelada no se relanza.
  *   Topes: cada tipo de arreglo, uno por pedido por hora; tres por vuelta en toda la máquina; cada uno una sola vez por punta. Cada
@@ -80,6 +82,7 @@ const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..', '..');
 const PAUSA = require(path.join(ROOT, 'scripts', 'lib', 'pr-keeper-pause.js'));
+const { retenidoPorTitulo } = require(path.join(ROOT, 'scripts', 'lib', 'ready-to-queue.js'));
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const { writeAtomic, readJson: leerJson } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'state.js'));
 
@@ -194,12 +197,15 @@ const QUE = {
   codeql: 'tiene su análisis de CodeQL en rojo',
 };
 
-/** Las causas de un pedido abierto, en el orden en que se avisan. Un borrador o uno de un bot no avisa nada. */
+/**
+ * Las causas de un pedido abierto, en el orden en que se avisan. Un borrador o uno de un bot no avisa nada. A uno que su
+ * título retiene («No encolar») no le hace falta lo último de su destino hasta que lo suelten: estar atrasado no es causa.
+ */
 function causesOf(p) {
   if (!p || p.draft || esBot(p.author)) return [];
   const causas = [];
   if (p.mergeState === 'conflict') causas.push('conflict');
-  else if (String(p.mergeStatus || '').toUpperCase() === 'BEHIND') causas.push('behind');
+  else if (String(p.mergeStatus || '').toUpperCase() === 'BEHIND' && (retenidoPorTitulo(p) || {}).codigo !== 'no-encolar') causas.push('behind');
   if (['FAILURE', 'ERROR'].includes(String(p.ciState || '').toUpperCase())) causas.push('ci-red');
   if (p.codeScanning && p.codeScanning.estado === 'rojo') causas.push('codeql');
   return causas;
@@ -340,7 +346,11 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
     try { por = await ops.why(repo, { commit: e.head }); } catch (err) { por = { ok: false, detail: err.message }; }
   }
   const v = por && por.ok && por.value ? por.value : null;
-  if (e.causes.includes('behind') && v && v.kind === 'cancelado') {
+  // con «No encolar» en el título, o sin poder leerlo, no se le trae main solo
+  const titulo = retenidoPorTitulo(p);
+  if (e.causes.includes('behind') && titulo) {
+    lineas.behind = `${nombre} le falta lo último de su destino; no lo traigo solo porque no pude leer su título, y puede decir «No encolar»: traé ${limpio(p.baseBranch || 'main', 60)} a su rama · ${rama}`;
+  } else if (e.causes.includes('behind') && v && v.kind === 'cancelado') {
     lineas.behind = `${nombre} le falta lo último de su destino y tiene la CI cancelada: no traigo ${limpio(p.baseBranch || 'main', 60)} (la cortó alguien a propósito; correría de nuevo) · ${rama}`;
   } else if (e.causes.includes('behind')) {
     let archivos;
@@ -389,7 +399,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
       } else if (puede('rerun')) {
         // antes de relanzar, trae main (historia 10.9): un rojo de azar con main de hace horas vuelve a medir lo viejo, y
         // la cola lo mide con main igual. Traerlo corre la CI de nuevo, y entonces no se relanza además
-        const traido = await traerAntesDeRelanzar({ e, ops, repo, reg, anotar, constancias });
+        const traido = titulo ? {} : await traerAntesDeRelanzar({ e, ops, repo, reg, anotar, constancias });
         if (traido.linea) { lineas['ci-red'] = `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) ${traido.linea} · ${rama}`; return { lineas, extras }; }
         if (traido.trajo) {
           // cuenta como el relanzamiento de esta punta, con su tope horario
