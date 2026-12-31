@@ -192,10 +192,10 @@ test('Lab_Remotos_SinMantenimientoDeFondo', () => {
 test('Lab_CasaDeLaCuenta_EsLaDelCasoYNoLaDeLaMaquina', () => {
   const machine = carpeta();
   const account = path.join(carpeta(), 'account.js');
-  fs.writeFileSync(account, `const os = require('os'); const real = os.userInfo; os.userInfo = (...a) => ({ ...real(...a), homedir: ${JSON.stringify(machine)} });`);
+  fs.writeFileSync(account, "const os = require('os'); const real = os.userInfo; os.userInfo = (...a) => ({ ...real(...a), homedir: process.env.TEST_MACHINE_HOME });");
   const ask = (env) => {
     const r = spawnSync(process.execPath, ['-p', 'require(process.argv[1]).casaDeLaCuenta()', path.join(RAIZ, 'scripts', 'lib', 'real-home.js')], {
-      encoding: 'utf8', windowsHide: true, env: { ...env, NODE_OPTIONS: `--require ${JSON.stringify(account)} ${env.NODE_OPTIONS || ''}` } });
+      encoding: 'utf8', windowsHide: true, env: { ...env, TEST_MACHINE_HOME: machine, NODE_OPTIONS: `--require ${JSON.stringify(account)} ${env.NODE_OPTIONS || ''}` } });
     assert.strictEqual(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
