@@ -98,6 +98,24 @@ function twoRepos() {
 const cardsIn = (t, kind) => { try { return fs.readdirSync(path.join(stateDir(t.opts.home), 'work-mode-choices', kind)); } catch { return []; } };
 const urgent = (task, where) => ({ task, mode: 'urgent', why: 'está caído', ...(where ? { repo: where } : {}) });
 
+test('Open_ModeStillToChoose_ShowsListOrBox: con la lista pedida o un número escrito, `open` no abre y muestra cómo se sigue', () => {
+  const open = (answer) => {
+    const t = toy();
+    return C.open({ ...t.opts, cwd: t.root, name: 'n1', task: 'algo', launcher: launcher(t), wmc: { LIVE: true, openRefusal: () => null, openChoice: () => ({ ok: false, ...answer }) }, modeChoice: 'abc123' });
+  };
+  // la lista llega con un modo por renglón: en uno solo no se podría leer
+  const list = '1. **Uno** — 9 pasos\n2. **Dos** — 4 pasos';
+  const asked = open({ motivo: `La persona pidió ver los demás modos:\n\n${list}`, lista: list, cuadro: { sello: 's' } });
+  assert.strictEqual(asked.ok, false);
+  assert.match(asked.message, /^--mode-choice: falta elegir el modo: no la abrí\./);
+  assert.ok(asked.message.includes(`\n${list}`), asked.message);
+  // un número escrito en «Other»: el cuadro con el nombre, para mostrarlo tal cual
+  const questions = [{ question: '¿Con cuál va?', options: [{ label: 'Dos' }] }];
+  assert.ok(open({ motivo: 'Mostrá este cuadro', cuadro: { questions } }).message.endsWith(JSON.stringify({ questions })));
+  // lo demás, como siempre: el motivo en un renglón
+  assert.strictEqual(open({ motivo: 'esa tarea no tiene modo elegido' }).message, '--mode-choice: esa tarea no tiene modo elegido: no la abrí.');
+});
+
 test('T26 Open_LaunchFails_DropsPendingModeChoice @story-9.5 @ac-6 @ac-8: si el lanzamiento falla, la elección pendiente se borra; si abre, queda', () => {
   for (const [flag, behavior] of [[{ proposal: 'small-change', why: 'chico' }, 'error'], [{ modeChoice: 'abc123' }, 'untrusted'], [{ modeChoice: 'abc123' }, 'error']]) {
     const t = toy();

@@ -5605,6 +5605,12 @@
       "requiere": []
     },
     {
+      "__nota": "Elegir el modo de trabajo cuando hay más de cuatro (scripts/lib/work-mode-choice.js), con 4, 5, 7, 10, 20 y 40, con uno sugerido y sin él: tres modos y «Ver los demás (N)», la lista entera numerada, el cuadro con el nombre del que se escribió y su click, que es la elección; el cuadro de la coordinadora y la terminal de Codex. Repos de juguete en temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-list.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Con los modos apagados, un dev lee lo mismo que antes: abre sesión, camino corto, guardado y arranque del pipeline en una casa de juguete contra una foto (tests/fixtures/modes-off-texts.json); una copia con un texto cambiado o los modos prendidos da distinto. Cerca de un minuto.",
       "raiz": "arnes",
       "ruta": "tests/modes-off-texts.test.js",
