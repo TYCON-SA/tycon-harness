@@ -100,10 +100,18 @@ con menos pasos o con más: vale con un click, y nada te lo vuelve a preguntar. 
 sugiere nunca: que algo no puede esperar lo sabés vos. Si el motivo dice que algo está roto, la opción sugerida te lo
 recuerda.
 
+**Con más de cuatro modos,** el cuadro muestra tres y, en el cuarto lugar, «Ver los demás (17)», que dice cuántos faltan.
+Primero va el sugerido. Después, los que comparten una palabra con tu pedido, y el cuadro te dice cuál. El predeterminado
+siempre está entre los tres. Si tocás «Ver los demás», sale en el chat la lista entera, numerada y sin tope. Escribís el
+número o el nombre, y un cuadro te muestra ese modo para que lo confirmes con un click. Lo que escribís no elige nada:
+elige el click. Si el número no existe, te dice hasta cuál llega la lista. Si el nombre está a medias, te muestra los que se
+parecen.
+
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
-  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo. El sugerido lo dice la
-  sesión, al lado del comando: la lista de la terminal marca el predeterminado.
+  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Sale la lista entera y escribís el número o el nombre
+  del modo: ahí ya queda elegido. Si te equivocás, te vuelve a preguntar. El sugerido lo dice la sesión, al lado del
+  comando: la lista de la terminal marca el predeterminado y, con más de cuatro modos, también el sugerido.
 - **Con una coordinadora,** ella propone un modo para cada tarea, con su porqué:
   `coordination.js propose-modes --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>"`. Vos ves el cuadro con
   el propuesto primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que
