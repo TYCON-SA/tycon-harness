@@ -945,14 +945,15 @@ function prLine(o = {}) {
   const sinHistoria = delArreglo.map((l, i) => (i === 0 ? `Arreglo sin historia en esta rama — ${l}` : l));
   // «Aprobó el plan: una persona», y no que no se pudo leer o que el plan cambió después
   const loAproboUna = /^Aprobó el plan: una persona(;|$)/.test(delArreglo[0] || '');
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true) });
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true),
+    desde: Math.min(...aceptados.map((r) => Date.parse(r.en))) });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia, { sumados: (plan.sumados && plan.sumados.get(r.tanda == null ? null : String(r.tanda))) || null });
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...casillasQueNoTiene(r.copia, { conHistoria: con.get(r), loAproboUna: loAproboUna && !con.get(r), porRegla: plan.porRegla.get(r.tanda == null ? null : String(r.tanda)) || null }));
-    if (con.get(r)) lines.push(...miradasQueCorren(r.copia));
+    if (con.get(r)) lines.push(...queMiroLaRevision(r, { aceptados, revision: plan.revision }));
     else lines.push(...[noCorreDe(r.copia)].filter(Boolean), ...faltaDelArreglo({ repo: real(o.repo || process.cwd()), casa: casaDe(o), reg: r }));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
@@ -996,15 +997,72 @@ function casillasQueNoTiene(copia, { porRegla = null, conHistoria, loAproboUna =
   return out;
 }
 
-/** «Qué miró la revisión del plan: …», las casillas de mirada prendidas de un modo con «Revisar el plan». */
-function miradasQueCorren(copia) {
-  const RM = require(path.join(LIB, 'run-mode.js'));
+/** Los nombres de las miradas prendidas en la copia de un modo, separados por comas. */
+function miradasDe(copia) {
   const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  return require(path.join(LIB, 'run-mode.js')).checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre).join(', ') || 'nada';
+}
+
+/**
+ * «Qué miró la revisión del plan: …», de un modo con «Revisar el plan»: sus miradas sólo si la revisión corrió; si no
+ * corrió, no terminó o no se sabe, lo dice. `revision(tanda)` es la de registroDelPlan; sin ella no hay registro que leer.
+ * Las miradas son las del modo que valía cuando corrió: la rama pudo cambiar de modo después.
+ */
+function queMiroLaRevision(r, { aceptados, revision }) {
   // «Revisar el plan» no es un paso de la corrida: es una parte del modo, prendida en `steps['plan-review'].on`
-  const revisa = !!(copia && copia.steps && copia.steps['plan-review'] && copia.steps['plan-review'].on === true);
-  if (!mirada.size || !revisa) return [];
-  const corren = RM.checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre);
-  return [`Qué miró la revisión del plan: ${corren.length ? corren.join(', ') : 'nada'}`];
+  const parte = r.copia && r.copia.steps && r.copia.steps['plan-review'];
+  if (!parte || parte.on !== true) return [];
+  const deLaTanda = (x) => (x.tanda == null ? null : String(x.tanda));
+  const noMedido = `no medido en esta máquina; el modo pide ${miradasDe(r.copia)}`;
+  const dice = ({ estado, en }) => {
+    if (estado === 'no') return 'nada, la revisión no corrió';
+    if (estado === 'sin-veredicto') return 'no terminó, quedó sin veredicto';
+    const deEntonces = estado === 'si' && vigentesDe(aceptados.filter((x) => Date.parse(x.en) <= Date.parse(en))).find((x) => deLaTanda(x) === deLaTanda(r));
+    const copia = deEntonces && withFullCopy(deEntonces).copia;
+    // al modo de entonces la revisión se la sumó una regla: qué miró no lo dice el modo
+    return copia && copia.steps['plan-review'].on === true ? miradasDe(copia) : noMedido;
+  };
+  const historias = revision ? revision(deLaTanda(r)) : [];
+  if (!historias.length) return [`Qué miró la revisión del plan: ${noMedido}`];
+  return historias.map((h) => `Qué miró la revisión del plan${historias.length > 1 && h.story ? ` (historia ${una(h.story, 40)})` : ''}: ${dice(h)}`);
+}
+
+// la apertura de una corrida (`run-open`) se anota hasta unos segundos después de su inicio
+const DEMORA_DE_LA_APERTURA_MS = 60000;
+/**
+ * Si corrió la revisión del plan que aprobó `a` (su renglón `plan-approval`), con los renglones de la máquina de cada
+ * revisión, lanzada (`plan-review-launch`) y anotada (`plan-review`), y las aperturas de corridas (`run-open`):
+ * `{ story, estado: 'si' | 'no' | 'sin-veredicto' | 'no-medido', en }`. Las revisiones no llevan el repo ni la rama: se atan
+ * por la sesión, la historia y la corrida, que empezó antes de esta aprobación y después de la de otra tanda. No se sabe, y se
+ * dice así, si la corrida se volvió a abrir después de la revisión (puede ser otra o la misma retomada), si la revisión de
+ * esa historia es de otra sesión desde que se eligió el modo (`desde`: la corrida pudo cambiar de sesión), si un renglón de
+ * la historia tiene una fecha ilegible, o si falta el veredicto y hay un renglón cortado que podía serlo (`cortado`) o el de
+ * un retoque, que supone una revisión anterior.
+ */
+function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado }) {
+  const t = (x) => Date.parse(x);
+  const empezo = (v) => t((v.corrida && v.corrida.startedAt) || v.ts);
+  const sinFecha = [a, ...aprobadas, ...revisiones, ...aperturas].some((x) => String(x.story) === String(a.story) && Number.isNaN(empezo(x)));
+  const antes = Math.max(0, ...aprobadas.filter((x) => x.sessionId === a.sessionId && x.story === a.story && x.tanda !== a.tanda && t(x.ts) < t(a.ts)).map((x) => t(x.ts)));
+  const deLaHistoria = revisiones.filter((v) => String(v.story) === String(a.story) && empezo(v) <= t(a.ts) && empezo(v) >= antes);
+  const propias = deLaHistoria.filter((v) => a.sessionId && v.destino === a.sessionId);
+  const ultima = Math.max(0, ...propias.map(empezo));
+  const deLaCorrida = propias.filter((v) => empezo(v) === ultima);
+  const abierta = Math.max(0, ...aperturas.filter((x) => x.sesion === a.sessionId && String(x.story) === String(a.story) && t(x.ts) <= t(a.ts)).map((x) => t(x.ts)));
+  const da = (estado, en = null) => ({ story: a.story || null, estado, en });
+  // un retoque del plan ya revisado anota otro renglón (`cambio`), con su hora: las miradas son las de la revisión que corrió
+  const conVeredicto = deLaCorrida.filter((v) => v.name === 'plan-review' && !v.cambio && v.veredicto !== 'sin-veredicto'
+    // la que aprobó el plan es de antes de la aprobación; a la persona que no esperó, la suya le termina después
+    && !(a.aprobador === 'revision' && t(v.ts) > t(a.ts))).pop();
+  // sus miradas quedaron fijas al lanzarla: el modo que vale es el de esa hora. Sin el renglón del lanzamiento, la del veredicto
+  const corrio = (v) => da('si', (deLaCorrida.filter((x) => x.name === 'plan-review-launch' && t(x.ts) <= t(v.ts)).pop() || v).ts);
+  // la que aprobó el plan corrió, aunque su renglón no esté
+  if (a.aprobador === 'revision') return corrio(conVeredicto || a);
+  if (sinFecha || (propias.length && ultima < abierta - DEMORA_DE_LA_APERTURA_MS)) return da('no-medido');
+  if (conVeredicto) return corrio(conVeredicto);
+  if (cortado || deLaCorrida.some((v) => v.cambio)) return da('no-medido');
+  if (propias.length) return da('sin-veredicto');
+  return da(!a.sessionId || deLaHistoria.some((v) => !(t(v.ts) < desde)) ? 'no-medido' : 'no');
 }
 
 // por qué aprobó quien aprobó, en palabras de la persona que lee el pedido (la `fuente` de approverOf, plan-review.js)
@@ -1027,7 +1085,8 @@ function porQueAprobo(l) {
  * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
  * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
  * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
- * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
+ * `sumados`, por tanda, los pasos que sumó una regla, y `revision(tanda)`, si corrió la revisión de cada plan aprobado
+ * (revisionDelPlan). Sin registro legible, estos dos no vienen.
  */
 /**
  * El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js lineasDelPedido), con las palabras de
@@ -1049,7 +1108,7 @@ function lineasDelPlanSinHistoria({ repo, base, casa }) {
   }
 }
 
-function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false }) {
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false, desde = 0 }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion && !hayArreglo ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
@@ -1075,10 +1134,19 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
   const sumados = new Map();
   // por tanda, si lo último de la Revisión a fondo fue saltearla con una firma
   const salteada = new Map();
+  const revisiones = [];
+  const aperturas = [];
+  // un renglón que no se puede leer no dice de cuándo es: lo dice el que le sigue. `cortado`, si hay uno desde que se eligió el modo
+  let cortado = false;
+  let ilegible = false;
   for (const t of texto.split('\n')) {
     let l;
-    try { l = JSON.parse(t); } catch (_) { continue; }
+    try { l = JSON.parse(t); } catch (_) { ilegible = ilegible || t.trim() !== ''; continue; }
     l = nativeRecord(l);
+    if (ilegible && l && !(Date.parse(l.ts) < desde)) cortado = true;
+    ilegible = false;
+    if (l && ['plan-review', 'plan-review-launch'].includes(l.name) && l.status === 'ok') revisiones.push(l);
+    if (l && l.name === 'run-open') aperturas.push(l);
     if (!l || !l.repo || real(l.repo) !== repo) continue;
     // una regla que sumó sin poder anotar la rama sale igual, marcada: callarla escondería un control
     const sinRama = l.name === 'rule-added' && l.rama == null;
@@ -1125,7 +1193,9 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
     if (!r.nota && r.pasos.includes('adversarial-pass') && [...r.tandas].every((t) => salteada.get(t))) r.nota = r.pasos.length > 1 ? `${nombreDelPaso.get('adversarial-pass')} no corrió` : 'no corrió';
     out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}${r.nota ? ` · ${r.nota}` : ''}`);
   }
-  return { lineas: out, porRegla, sumados };
+  const aprobadas = [...aprobaciones.values()];
+  const revision = (tanda) => aprobadas.filter((a) => (a.tanda == null ? null : String(a.tanda)) === tanda).map((a) => revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado: cortado || ilegible }));
+  return { lineas: out, porRegla, sumados, revision };
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
