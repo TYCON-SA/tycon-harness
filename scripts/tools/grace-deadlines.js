@@ -124,14 +124,14 @@ global.Date = Adelantado;
 {
   const os = require('os');
   const path = require('path');
-  const pieza = ${JSON.stringify(CAMBIO_DE_CASA)};
+  const CAMBIO_DE_CASA = ${JSON.stringify(CAMBIO_DE_CASA)};
   const pedida = process.env.TYCON_TEST_ACCOUNT_HOME;
   const cuenta = pedida || path.join(__dirname, 'cuenta');
   const temporal = os.tmpdir;
-  delete require.cache[pieza];
+  delete require.cache[CAMBIO_DE_CASA];
   os.tmpdir = () => path.dirname(cuenta);
   process.env.TYCON_TEST_ACCOUNT_HOME = cuenta;
-  try { require(pieza); } finally {
+  try { require(CAMBIO_DE_CASA); } finally {
     os.tmpdir = temporal;
     if (!pedida) delete process.env.TYCON_TEST_ACCOUNT_HOME;
   }
