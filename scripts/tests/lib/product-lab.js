@@ -216,6 +216,8 @@ function entornoDe(c, extra = {}) {
     TMP: c.tmp,
     LAB_CALLS: c.llamadas,
     TYCON_TEST_ACCOUNT_HOME: c.cuenta,
+    // los repos del equipo son los del caso: sin esto el arnés toma los que tiene al lado, los de la máquina
+    TYCON_REPOS_ROOT: path.join(c.dir, 'repos'),
     NODE_OPTIONS: cargasDe(c),
     GIT_CONFIG_GLOBAL: c.gitconfig,
     GIT_CONFIG_NOSYSTEM: '1',

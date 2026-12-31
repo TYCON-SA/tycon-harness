@@ -145,9 +145,9 @@ the box apply. The organization can:
 - choose which one is the default;
 - archive one: it is no longer offered and keeps what already happened with it.
 
-With work modes on, maintainers change them from the organization site, without writing the file: under "How it works",
-the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Adding one, archiving it or picking the
-default is still written by hand.
+With work modes on, maintainers do all of that from the organization site, without writing the file: under "How it
+works", the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Whether a mode has a story and its
+extra actions are still written by hand.
 
 **Only in the Claude cloud.** With `"modes_in_cloud": true` in `team-repos.json`, the products use work modes in the
 sessions that run in the Claude cloud, without waiting for their date. On the team's machines nothing changes. With a

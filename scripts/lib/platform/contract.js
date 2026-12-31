@@ -214,4 +214,18 @@ function approvalFaults(a) {
   return out;
 }
 
-module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };
+// lo que llega de la plataforma va al contexto de un agente: en una línea, sin invisibles ni `<>` (como el aviso de arranque)
+const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
+
+/**
+ * Por qué el título de un pedido no deja encolarlo ni traerle main solo, `{ codigo, texto }`, o null. Con «No encolar» al
+ * principio, siga lo que siga, alguien lo retiene a propósito: todo lo que toca un pedido sin que se lo pidan, o propone
+ * encolarlo, pregunta acá. Sin poder leer el título no se sabe si está retenido, y tampoco.
+ */
+function retenidoPorTitulo(p) {
+  const titulo = p && typeof p.title === 'string' ? limpio(p.title, 200) : '';
+  if (!titulo) return { codigo: 'sin-titulo', texto: 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo' };
+  return /^no encolar/i.test(titulo) ? { codigo: 'no-encolar', texto: 'su título dice «No encolar»' } : null;
+}
+
+module.exports = { limpio, retenidoPorTitulo, OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };
