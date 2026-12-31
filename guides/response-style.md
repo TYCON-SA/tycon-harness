@@ -119,7 +119,8 @@ vez por infracción, y re-inyecta la regla en compacto junto con la ruta del tex
 `install-tycon-hooks.sh` en cada máquina; casos en `scripts/controls-bench/cases/hooks/02-meters.json`.
 
 - **Qué cuenta**: caracteres de prosa FUERA de bloques de código; las tablas y el código no cuentan (un
-  artefacto que el user pidió no es verbosidad). También líneas de prosa y títulos de sección.
+  artefacto que el user pidió no es verbosidad). También líneas de prosa y títulos de sección. Tampoco cuenta la lista
+  de modos de trabajo que el arnés le pidió escribir a esa sesión en las últimas 12 horas.
 - **Umbrales**: `TYCON_RESPONSE_MAX_PROSE_CHARS` (el que gatea; sin la variable, `response.max_chars` del perfil del
   equipo o el tope del estilo elegido: **1300** ≈13 renglones en `executive`) ·
   `TYCON_RESPONSE_MAX_LINES` (15) · `TYCON_RESPONSE_MAX_HEADERS` (1) ·

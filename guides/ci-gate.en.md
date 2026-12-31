@@ -96,7 +96,7 @@ run here**, and pretending it can would be worse than not having it.
 | **Authorship record** (2026-08-30) | A story that moves to `done` without saying **who implemented it and who reviewed it** — or saying it wrong. It is the harness's answer to the playbook's *play* "have an AI reviewer look at each PR in CI": here the review already happens before the PR and with more context, so instead of re-reviewing on the server it **verifies** that someone else did it. It blocks if: the run's `review-roster.json` is missing (from the cutoff on), if whoever implemented shows up as a reviewer, or if the file cannot be read. **An advisor with findings the record does not list WARNS and does not block since 2026-09-22**: in its two appearances it was the rule that failed and not what it watches —once with the sources the pipeline itself writes; another, with the round or the model stuck to the reviewer's name, blocking 5 healthy stories of a pull request—, and zero real catches. It is lowered and not deleted because a control whose only failures are its own ends up turned off whole with the `advisors_exempt` exemption, and then the three that do work are lost. It blocks again with `TYCON_ROSTER_NAMES=block`; the cause is tackled by choosing the reviewers' signer from the reviewers that ran, instead of typing it, and with that it is checked whether it blocks again or is superfluous. Escape: the same `advisors_exempt: true` + reason. |
 | **Approvals record** (2026-10-19) | A story that moves to `review`/`done` with an **agent's approval recorded as a person's**. Each run leaves `approvals.jsonl`: what was approved (the plan, the mockup, each AC impossible to verify, the exemption of a CRITICAL), when, the commit, the type and who. Two types: **manual** (a named person, `--approved-by <email or user>`) and **automatic** (an agent with which one and its model, or a rule). What an agent approves on behalf of a person is automatic and names the delegation (`--delegated-by <person> --agent "<name> (<model>)"`); without a type or without a who, automatic «sin nombrar» (unnamed). It always blocks if a manual line names an agent, a rule, a delegation or nobody, or if the record cannot be read. It also blocks if a run that reached the reviewers **and declares recording approvals** (its `review-roster.json` carries `registro_aprobaciones`, which the harness sets since it records approvals) does not bring the record, or brings it without the plan's line. Without that mark —a dev with the older harness, whose CI gate is already the new one— the absence warns and does not block: the date does not say which harness ran on the machine. It lists how many were manual and how many automatic. When in doubt, automatic: whoever is a person is named with their email. **Limit**: the record tells types apart, it does not prove identity — an agent that writes a person's email in `--approved-by` stays manual; the only thing truly signed is what goes through the terminal (the matrix, `runtime-waiver`). The `advisors_exempt` exemption with its reason, which the person signs on the story, forgives a missing record, not a bad line. |
 | **Records with their dialog** | A new record a person signs (a control change, an exemption, a runtime exemption, a manual approval) without the record of the dialog the owner approved it with, or with one that is not that line's (`constancia-sin-cuadro`). In `aviso` it lists it and passes; in `freno` it blocks (§«New records and the owner's dialog»). |
-| **Work mode** | A pull request without the record of the mode it was made with (`modo-sin-registro`), with a record that does not count (`modo-registro-rechazado`), that changes one from the base (`modo-registro-cambiado`) or whose «Modo de trabajo» line is not the record's (`modo-linea-distinta`). It shows the mode and what it lacked. It goes by phases according to a date: today it is off and reads nothing (§«The pull request's work mode»). |
+| **Work mode** | A pull request whose mode records cannot be read (`modo-sin-registro`), with a record that does not count (`modo-registro-rechazado`), that changes one from the base (`modo-registro-cambiado`) or whose «Modo de trabajo» line is not the record's (`modo-linea-distinta`). It shows the mode and what it lacked. A pull request with no chosen mode is not blocked for that. It goes by phases according to the date of the repo's group: off, it reads nothing (§«The pull request's work mode»). |
 | **Tests without machine paths** (2026-12-02) | A test the pull request adds that loads something from a machine path (`/home/…`, `/Users/…`, `C:\Users\…`) or from the installed harness folder (`prueba-con-ruta-de-maquina`, with `scripts/ci/check-test-machine-paths.js`). It passes on the dev's machine and fails in this CI with «Cannot find module». The layer helper is copied into the repo with `qa-guide.js vendor-layer-probe --to <path>`. Server only: on commit, the global commit brake runs it. Verified by the server; «not measured», with the reason, without the control, in the harness repo, or when git does not answer. |
 
 🔴 **The date cutoff is mechanical and has no configuration**: the run dir's name carries its timestamp
@@ -580,7 +580,9 @@ The full list is in `guides/owner-signatures.md`.
 
 The gate compares each pull request's work mode with its record (`scripts/lib/work-mode-gate.js`). The
 harness writes the record with the person's click when the task is assigned, one file per choice in
-`.tycon/work-mode-choices/` of the change's repo.
+`.tycon/work-mode-choices/` of the change's repo. In a repo whose `.gitignore` ignores that folder, like the harness's
+public one, the record stays on the machine: the harness reads it from there, and the pull request reaches CI with no
+chosen mode.
 
 ### The three phases
 
@@ -589,14 +591,20 @@ products. A repo that is not recognized goes with the products. The day starts a
 
 | The group's date | Phase | What it does |
 |---|---|---|
-| `null` (today), or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
-| three days away or less (products only) | aviso (warn) | It shows the mode and what it lacked, and warns about what is missing; it neither blocks over the mode nor forgives anything |
-| today is that day or later | freno (block) | It blocks what is missing and stops asking for what the mode does not have |
+| `null` (today, the products' one), or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
+| three days away or less (products only) | aviso (warn) | It shows the mode and what it lacked, and warns about what is wrong in the record; it neither blocks over the mode nor forgives anything |
+| today is that day or later | freno (block) | It blocks a record that is wrong and stops asking for what the mode does not have |
 
-A pull request that only brings documents does not ask for a mode: everything it changes is in `specs/`, `.specs/` or
-`docs/`, with a document, image or data extension. A moved file counts on both sides.
+A pull request with no chosen mode is not blocked for that. The gate says «Sin modo elegido: se le piden los mismos
+controles que siempre» (no chosen mode: the same checks as always), and forgives nothing. If the records cannot be read
+it does block: that is not the same as having none.
 
-The date is set by a commit with its control-change record. No variable or command-line option changes the phase.
+The date is set by a commit with its control-change record. No variable or command-line option changes it.
+
+**In the Claude cloud.** If the team profile turns modes on there (`modes_in_cloud`,
+[work-modes.en.md](work-modes.en.md)), the check before the commit, which runs in that cloud, is already in «freno». CI
+does not run there and still goes by the date. Until that day, it asks a story being closed for the evidence and the
+authorship record even if its mode does not have them, and the pull request comes out red.
 
 ### What counts in CI
 
@@ -614,7 +622,9 @@ A record the base already had is neither changed nor deleted: to change modes, c
 ### The pull request's line and the summary
 
 «Prepare the pull request» puts first, in the pull request's text, the lines from `work-mode-choice.js pr-line` (the
-time, in the time zone of whoever chose, which is kept in the record; one without a zone shows UTC). If the branch
+time, with the UTC offset of the machine that chose: `2026-12-06 18:30 (+05:30)`). The record keeps only that offset, never
+the name of the time zone, which carries a city; one without an offset shows UTC, and an older one that names the zone is
+still valid and shows the offset. If the branch
 changed modes, the text also names the previous one; only the one in force decides what is asked. Each platform's template passes that text to the gate (`--pr-body`) and publishes the summary
 (`--summary`). Without the text, the gate says «el texto del pedido no llegó al portón: la línea no se comparó» (the
 line was not compared), and does not block over it. When the run changed more than one repo, the same step copies the
@@ -629,15 +639,20 @@ Only in freno, and only if every mode in force in the pull request has the step 
 | Live check | The closing evidence and the evidence tied to the change |
 | Reviewers and Deep review, both | The authorship record |
 | Make the plan | The approvals record and its plan line |
+| The same two review steps, and the story brings the record of the mode it ran with | The reviewers' record |
+
+A story is also judged by the mode it ran with, and by the steps added to it: the mode of a later fix on the same branch
+lowers nothing for it.
 
 It forgives that something is MISSING. What is there and is bad blocks in every mode: an authorship record where
 whoever implemented reviews, an agent's approval recorded as manual, evidence that declares FAIL, a record without its
-dialog. The readable frontmatter, the records with their dialog, the memory index, the tests without machine paths and
-the pipeline run for `done` never depend on the mode.
+dialog. The readable frontmatter, the records with their dialog, the memory index and the tests without machine paths
+never depend on the mode.
 
 ### A change made outside the harness
 
-A pull request without a record (made from the web, from another machine or with the hooks skipped) is fixed from a
+A pull request without a record (made from the web, from another machine or with the hooks skipped) goes through the
+same checks as always. If you still want to choose a mode for it, do it from a
 Claude Code session on the pull request's branch: `node <harness>/scripts/lib/work-mode-choice.js choose --repo <repo>
 --base origin/<target>`. It first measures the data core over what the branch changes: if it touches where a piece of
 data comes from, it offers only the modes with reviewers. From Codex, the person signs it in their own terminal with

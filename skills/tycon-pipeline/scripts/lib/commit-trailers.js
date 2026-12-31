@@ -9,7 +9,7 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *   Harness-Run: <carpeta de la ejecución> (pipeline: `<clave>-<sello>`; camino rápido: `fast-path-<sello>`)
  *   Harness-Lane: fast-path               (sólo en el camino rápido)
  *   Harness-Model-Level: economy | balanced | strong | max
- *   Harness-Model: <modelo concreto>      (sólo si la herramienta lo da, no un apodo)
+ *   Harness-Model: <modelo concreto>      (sólo si la herramienta lo da, no un apodo; en la nube de Claude, nunca)
  *
  * Todo sale del estado de la ejecución de la sesión (su marcador o su carril rápido firmado), nunca de lo que escriba el
  * agente: una línea de rastro falsa es peor que ninguna. Sin ejecución en ese repo, no hay líneas. Sin modelo conocido,
@@ -51,8 +51,8 @@ const sello = (iso) => {
   return Number.isNaN(t) ? null : new Date(t).toISOString().replace(/[-:T]/g, '').slice(0, 14);
 };
 
-/** El nivel y, si es concreto, el modelo. Un apodo (opus) da sólo el nivel; algo desconocido, nada. */
-function modelLines(model) {
+/** El nivel y, si es concreto y se puede nombrar acá, el modelo. Un apodo (opus) da sólo el nivel; algo desconocido, nada. */
+function modelLines(model, env = process.env) {
   if (typeof model !== 'string' || !model.trim()) return [];
   const M = MODELS();
   const crudo = model.trim();
@@ -60,8 +60,9 @@ function modelLines(model) {
   const nivel = familia ? M.levelOf(familia) : null;
   if (!nivel) return [];
   const out = [[KEYS.level, nivel]];
-  const sinCorchetes = crudo.replace(/\[[^\]]*\]$/, '');
-  if (!M.MODELS.includes(sinCorchetes.toLowerCase()) && !M.LEVELS.includes(sinCorchetes.toLowerCase())) out.push([KEYS.model, sinCorchetes]);
+  // sin los corchetes, y como se puede nombrar acá: donde no se puede vuelve el nivel, que ya tiene su línea
+  const nombre = M.publicName(crudo.replace(/\[[^\]]*\]$/, ''), env);
+  if (!M.MODELS.includes(nombre.toLowerCase()) && !M.LEVELS.includes(nombre.toLowerCase())) out.push([KEYS.model, nombre]);
   return out;
 }
 
@@ -76,7 +77,7 @@ function trailersFrom({ marker, adhoc, repo, env = {}, sameRepo = (a, b) => path
   if (marker && marker.storyId && marker.repoPath && sameRepo(marker.repoPath, repo)) {
     const t = [[KEYS.story, String(marker.storyId)]];
     if (typeof marker.runDir === 'string' && marker.runDir.trim()) t.push([KEYS.run, path.basename(marker.runDir.replace(/[\\/]+$/, ''))]);
-    t.push(...modelLines(marker.sessionModel || env.ANTHROPIC_MODEL));
+    t.push(...modelLines(marker.sessionModel || env.ANTHROPIC_MODEL, env));
     return { trailers: t, source: 'run' };
   }
   if (adhoc && adhoc.declaredAt) {
@@ -85,7 +86,7 @@ function trailersFrom({ marker, adhoc, repo, env = {}, sameRepo = (a, b) => path
     const repos = [...deBases, adhoc.cwd].filter((x) => typeof x === 'string' && x);
     const s = sello(adhoc.declaredAt);
     if (s && repos.some((r) => sameRepo(r, repo))) {
-      return { trailers: [[KEYS.lane, FAST_PATH], [KEYS.run, `${FAST_PATH}-${s}`], ...modelLines(env.ANTHROPIC_MODEL)], source: FAST_PATH };
+      return { trailers: [[KEYS.lane, FAST_PATH], [KEYS.run, `${FAST_PATH}-${s}`], ...modelLines(env.ANTHROPIC_MODEL, env)], source: FAST_PATH };
     }
   }
   return ninguna;
@@ -242,10 +243,15 @@ function messageFromCommitArgs(words, dir) {
   return { message, file, known: true };
 }
 
+// sólo espacios y tabuladores: con `\s`, un mensaje de miles de renglones en blanco tarda segundos
+const NOMBRA_UN_MODELO = new RegExp(`^[ \\t]*${KEYS.model}[ \\t]*[:=]`, 'im');
+
 /**
  * El veredicto del freno del commit para un `git commit` de la sesión: `{ block, warn }` (textos o null).
  * Con una ejecución del pipeline en ese repo y el mensaje sin sus líneas (o con otro valor), frena y dice el comando que
- * las agrega. En el camino rápido sólo avisa. Sin ejecución, nada.
+ * las agrega. Si lo único que falta es el nombre del modelo, avisa y el commit sigue: el nivel ya lo describe, y hay
+ * lugares donde no se puede nombrar. Eso vale sólo con el mensaje leído y sin otro `Harness-Model` escrito en ninguna
+ * forma (git acepta un espacio antes de los dos puntos): si no, frena. En el camino rápido sólo avisa. Sin ejecución, nada.
  */
 function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir } = {}) {
   const repo = dir ? gitTop(dir) : null;
@@ -262,6 +268,10 @@ function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir }
   else { faltan = missingIn(m.message, esperado.trailers); porque = 'al mensaje le faltan sus líneas de rastro'; }
   if (!faltan.length) return { block: null, warn: null, source: esperado.source };
   const como = `Escribí el mensaje en un archivo, agregale las líneas con: ${addCommand(m.file, repo)} — y commiteá con git commit -F <ese archivo>.`;
+  const faltaSoloElModelo = m.known && faltan.every(([k]) => k === KEYS.model) && !NOMBRA_UN_MODELO.test(m.message);
+  if (esperado.source === 'run' && faltaSoloElModelo) {
+    return { block: null, warn: `rastro: el commit sigue sin nombrar el modelo (${lista(faltan)}). Para sumarlo: ${addCommand(m.file, repo)}`, source: 'run' };
+  }
   if (esperado.source === 'run') {
     return { block: `🔒 rastro: este commit es de una ejecución y ${porque} (${lista(faltan)}). ${como}`, warn: null, source: 'run' };
   }

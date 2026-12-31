@@ -723,10 +723,13 @@ medir, dice «no medido».
 
 ## La prioridad de un modo
 
-**Apagada hasta que salgan los modos de trabajo.** Un modo del perfil con `priority: true` (de fábrica, Urgencia) hace
-que su trabajo pase primero. La prioridad sale de la elección del dev: el registro del modo de cada cambio, o el click en
-el cuadro de `propose-modes` para una tarea que todavía no tiene sesión. Vale 12 horas desde la elección. Manda en
-cuatro lugares:
+**Rige donde los modos de trabajo están prendidos:** en los repos del arnés ya lo están; en los productos, todavía no
+(la fecha se avisa antes). Cuenta el repo de la tarea, no el de la coordinadora: por eso `propose-modes` lleva
+`--repo <carpeta>` en cada tarea. Si ahí los modos no están prendidos, no propone ninguna, no anota nada y dice por qué;
+`open` con `--mode-choice` o `--proposal` tampoco abre, y esa sesión se abre sin el modo. Un modo del perfil con
+`priority: true` (de fábrica, Urgencia) hace que su trabajo pase primero. La prioridad sale de la elección del dev: el
+registro del modo de cada cambio, o el click en el cuadro de `propose-modes` para una tarea que todavía no tiene sesión.
+Vale 12 horas desde la elección. Manda en cuatro lugares:
 
 - **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
   que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
