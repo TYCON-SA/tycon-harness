@@ -110,6 +110,18 @@ test('T1 GraceDeadlines_List_FindsTheCoreDeadlines — encuentra los plazos de v
   assert.ok(p.every((x) => !/(^|\/)tests?\//.test(x.archivo)), 'las pruebas no tienen plazos');
 });
 
+// 🔴 Falla con: la fecha que sólo se anuncia vuelve a medirse (la noche corre por ella 190 pruebas y se corta por tiempo), sale
+//    de la lista, o la excepción se ensancha y tapa la que prende los productos u otra con un nombre parecido.
+test('T12 GraceDeadlines_AnnouncedDate_ListedAndNotMeasured — la prevista se lista y no se mide; la que prende los productos, sí', async (t) => {
+  const dir = repoDeJuguete(t);
+  const nombres = ['MODES_FROM_PRODUCTS', 'MODES_PLANNED_PRODUCTS', 'MODES_PLANNED_PRODUCTS_FROM'];
+  fs.writeFileSync(path.join(dir, 'scripts', 'lib', 'toy-launch.js'), nombres.map((n) => `const ${n} = '2030-01-05';\n`).join(''));
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  assert.deepStrictEqual(G.plazos(dir).map((x) => x.nombre).sort(), [...nombres, 'TOY_FROM']);
+  const r = await G.revisar({ root: dir, hoy: '2030-01-01', dias: 7 });
+  assert.deepStrictEqual(r.plazos.map((x) => x.nombre).sort(), ['MODES_FROM_PRODUCTS', 'MODES_PLANNED_PRODUCTS_FROM']);
+});
+
 // 🔴 Falla con: el programa se toma a sí mismo por un corte sin reponer (la fecha lejana es una constante suya) y no mide
 //    nada; o, para no verse, saltea su archivo entero. Con una copia: `check` corre fechas en el árbol de verdad.
 test('T11 GraceDeadlines_ItsOwnFile_IsNotAMovedCutoff — su propia constante no cuenta, y un corte corrido ahí sí', (t) => {
