@@ -168,9 +168,9 @@ function avisar({ stateDir, session, storyId, resultado, origen = null, encabeza
   const t = texto({ storyId, resultado, encabezado });
   const deDonde = origen ? { origen } : {};
   try {
-    const dir = path.join(stateDir, 'pr-build-wait');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${session}${sufijo ? `-${sufijo}` : ''}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
+    // aparte y con un renombre: quien espera el archivo lo lee apenas aparece, y nunca lo ve a medio escribir
+    const { writeAtomic } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'state.js'));
+    writeAtomic(path.join(stateDir, 'pr-build-wait', `${session}${sufijo ? `-${sufijo}` : ''}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
   } catch (_) { /* el aviso sale igual */ }
   try {
     fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, ...deDonde, estado: resultado.estado,

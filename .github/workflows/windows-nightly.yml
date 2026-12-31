@@ -13,9 +13,10 @@
 # podido correr un escenario entero también es rojo. El ensayo del instalador es rojo si no se pudo ensayar o
 # si encontró algo que rompe el trabajo del dev o pierde un control; lo demás va en su resumen.
 #
-# Sólo lee el repo: no usa secretos y el checkout no deja la credencial guardada. Lo único que sube es el resumen de cada
-# parte de las suites (qué dio rojo y cuánto tardó), que ya sale entero en su registro. Corre a la hora fija y
-# a mano (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.
+# Sólo lee el repo: no usa secretos y el checkout no deja la credencial guardada. Sube dos cosas de cada parte de las
+# suites: su resumen (qué dio rojo y cuánto tardó), que ya sale entero en su registro, y mientras corre, cada 5 minutos, una
+# foto de qué suites corren, la memoria libre y cuántos procesos hay de cada programa. Corre a la hora fija y a mano
+# (`workflow_dispatch`, sólo quien puede escribir en el repo), nunca en un pedido.
 #
 # Lo controla scripts/ci/check-public-workflow.js (`--windows-nightly`): cuándo corre, los permisos y el checkout. Qué partes
 # corren y con qué modo lo miran las pruebas: scripts/tests/windows-nightly-workflow.test.js.
@@ -95,6 +96,8 @@ jobs:
           fi
       # las suites del lint necesitan ESLint: sin él salen «no medido», que cuenta como roja
       - name: Un escenario de Windows
+        id: parte
+        background: true
         env:
           SCENARIO: ${{ matrix.scenario }}
           WORK: ${{ runner.temp }}\windows-pr
@@ -102,6 +105,155 @@ jobs:
           if ("$env:SCENARIO" -like 'suites-*') { npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint }
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block
           exit $LASTEXITCODE
+      # La parte corre de fondo, y al lado, cada 5 minutos, una foto de lo que corre se sube en el momento. Si la plataforma
+      # pierde la máquina, el registro se pierde entero y la última foto dice qué corría. Una foto que falla no cambia el
+      # color: el que manda es «El veredicto de la parte», que espera a la parte y toma el suyo
+      - name: Foto 1 de lo que corre
+        id: foto-1
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 1
+        if: ${{ !cancelled() && steps.foto-1.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-1
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 2 de lo que corre
+        id: foto-2
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 2
+        if: ${{ !cancelled() && steps.foto-2.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-2
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 3 de lo que corre
+        id: foto-3
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 3
+        if: ${{ !cancelled() && steps.foto-3.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-3
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 4 de lo que corre
+        id: foto-4
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 4
+        if: ${{ !cancelled() && steps.foto-4.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-4
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 5 de lo que corre
+        id: foto-5
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 5
+        if: ${{ !cancelled() && steps.foto-5.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-5
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 6 de lo que corre
+        id: foto-6
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 6
+        if: ${{ !cancelled() && steps.foto-6.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-6
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 7 de lo que corre
+        id: foto-7
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 7
+        if: ${{ !cancelled() && steps.foto-7.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-7
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 8 de lo que corre
+        id: foto-8
+        if: startsWith(matrix.scenario, 'suites-')
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 8
+        if: ${{ !cancelled() && steps.foto-8.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-8
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: El veredicto de la parte
+        wait: parte
       # la plataforma publica el registro y las anotaciones recién cuando el trabajo cierra: si la máquina se traba en la
       # limpieza del checkout, se pierde qué prueba dio rojo. Este archivo queda guardado antes. A un archivo subido nadie le
       # tapa los secretos: va sólo el resumen de las suites, que ya sale entero en el registro (el de brakes-by-shell trae de
@@ -234,6 +386,8 @@ jobs:
             echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"
           fi
       - name: Las suites nombradas
+        id: parte
+        background: true
         env:
           SCENARIO: ${{ matrix.scenario }}
           SUITES: ${{ inputs.suites }}
@@ -242,6 +396,43 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint
           node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block --suites "$env:SUITES"
           exit $LASTEXITCODE
+      # las mismas fotos y el mismo veredicto que en `scenarios`, con dos fotos: una parcial los prueba sin la noche entera
+      - name: Foto 1 de lo que corre
+        id: foto-1
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 1
+        if: ${{ !cancelled() && steps.foto-1.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-1
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Foto 2 de lo que corre
+        id: foto-2
+        env:
+          WORK: ${{ runner.temp }}\windows-pr
+        run: |
+          node scripts/ci/windows-pr.js --snapshot 5 --work "$env:WORK"
+          exit 0
+      - name: Subir la foto 2
+        if: ${{ !cancelled() && steps.foto-2.outputs.live == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-2
+          path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: El veredicto de la parte
+        wait: parte
       # el mismo paso que en `scenarios`: una parcial lo prueba igual que la noche
       - name: El resumen de esta parte, antes de la limpieza
         if: ${{ !cancelled() }}
