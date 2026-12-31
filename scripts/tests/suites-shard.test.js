@@ -445,11 +445,12 @@ function partsWeight(weights, suite) {
 
 test('SuitesWeights_NightlySetMeasuredAndCapped', () => {
   // El tope por suite rige también en el nocturno. Sus pesos son lo medido (harness-update tarda ~350 s: con un peso
-  // viejo de 96 s, su tope la cortaría todas las noches). Ninguna suite lleva tope propio en el nocturno: el tope de
-  // todas es el doble de su peso.
+  // viejo de 96 s, su tope la cortaría todas las noches). Los topes propios del nocturno son estos dos y ninguno más
+  // (T-2701): el de una suite cuyas noches sin medir cuentan 1 s para la mediana, y el de una que tarda 826 s en Azure.
   const real = JSON.parse(fs.readFileSync(REAL_WEIGHTS, 'utf8'));
   // Con su regla de los tiempos medidos: el nocturno baja lo que midieron sus últimas noches.
-  assert.deepStrictEqual(real.suite_cap, { factor: 2, floor: 180, measured: { runs: 5, scan: 14, last: 5, min: 3, max: 1500 } });
+  assert.deepStrictEqual(real.suite_cap, { factor: 2, floor: 180, measured: { runs: 5, scan: 14, last: 5, min: 3, max: 1500 },
+    per_suite: { 'modes-launch-update.test.sh': 900, 'signature-model.test.sh': 1653 } });
   assert.strictEqual(real.job_warn_minutes, 50, 'el umbral del trabajo más cargado: 10 min de margen al tope de 60 de Azure');
   assert.ok(typeof real.__job_warn_minutes === 'string' && /16213/.test(real.__job_warn_minutes), 'el umbral dice de qué medición sale');
   assert.ok(typeof real.__suite_cap_measured === 'string' && real.__suite_cap_measured.length > 0, 'la regla medida del nocturno dice por qué');
