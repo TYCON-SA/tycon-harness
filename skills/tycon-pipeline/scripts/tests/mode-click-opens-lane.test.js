@@ -105,9 +105,10 @@ function brake(w, fix, { on = true, args = '', permission = 'default', event = {
   }), on).decision;
 }
 /** El guion, sin ninguna firma dada: lo que no abre el modo se niega. */
-function run(w, fix, sid = SID) {
+function run(w, fix, sid = SID, extra = {}) {
   const env = { ...sinLaMaquina(process.env, w.home), CLAUDE_CODE_SESSION_ID: sid, TYCON_TEST_ACCOUNT_HOME: w.home, TYCON_LANE_LLM: '0', TYCON_REPOS_ROOT: path.join(w.home, 'repos'),
-    NODE_OPTIONS: [ACCOUNT_STUB, path.join(w.home, 'modes-on.js')].map((f) => `--require "${f.replace(/\\/g, '/')}"`).join(' ') };
+    NODE_OPTIONS: [ACCOUNT_STUB, path.join(w.home, 'modes-on.js')].map((f) => `--require "${f.replace(/\\/g, '/')}"`).join(' '), ...extra };
+  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
   return spawnSync(process.execPath, [MARKER, 'adhoc', 'set', JSON.stringify(fix)], { cwd: w.dir, encoding: 'utf8', env, windowsHide: true, input: '' });
 }
 /** Lo que hace la sesión: el freno mira el comando y, si lo suelta, corre. */
@@ -141,7 +142,14 @@ const edit = (w, rel) => evaluate(w, rel).verdict;
 const byShell = (w, command) => { const r = bashGate.handle({ session_id: SID, tool_name: 'Bash', hook_event_name: 'PreToolUse', cwd: w.dir, tool_input: { command } }, { stateDir: w.state, home: w.home }); return (r && r.block) || null; };
 const save = (w) => { const r = saveBrake.decidir({ command: 'git commit -m x', cwd: w.dir, sid: SID, home: w.home }); return String((r && r.texto) || ''); };
 
-test('T1 LoDelicado_SiguePidiendoSuFirma_ConElModoElegido @story-9.21 @ac-4', () => {
+/** Con el portón del repo apagado, lo que abrió una persona viendo la lista pasa; lo que abrió el click del modo, no. */
+function gateOff(w) {
+  write(w.dir, '.tycon/advisors.yaml', 'pipeline:\n  story_gate: false\n');
+  git(w.dir, 'add', '.');
+  git(w.dir, 'commit', '-qm', 'el portón apagado');
+}
+
+test('T1 LoDelicado_SiguePidiendoSuFirma_ConElModoElegido @story-9.21 @ac-4', (t) => {
   const nine = Array.from({ length: 9 }, (_, i) => `src/n${i}.js`);
   const asks = {
     'una ruta delicada': { ...FIX, allowedFiles: ['src/a.js', HIGH_RISK] },
@@ -151,6 +159,7 @@ test('T1 LoDelicado_SiguePidiendoSuFirma_ConElModoElegido @story-9.21 @ac-4', ()
     'un cupo mayor que el tope': { ...FIX, maxFiles: 9 },
     'una maqueta que aprobar': { ...FIX, mockup: 'maqueta.html', mockupApproved: 'la persona, en el chat' },
     'sin decir qué hace con los datos': { reason: FIX.reason, allowedFiles: FIX.allowedFiles },
+    'un cambio de datos, que va por historia': { ...FIX, datos: 'cambia' },
     'un archivo fuera de todo repo': { ...FIX, allowedFiles: ['../suelto.js'] },
   };
   for (const chosen of [false, true]) {
@@ -189,6 +198,18 @@ test('T1 LoDelicado_SiguePidiendoSuFirma_ConElModoElegido @story-9.21 @ac-4', ()
   write(dirtyLate.dir, SENSITIVE_NOT_GRAVE, 'cambiado\n');
   assert.notEqual(run(dirtyLate, FIX).status, 0);
   assert.equal(laneOf(dirtyLate), null, 'sensible desde que el freno lo miró');
+  // uno nuevo, sin versionar y que la lista no nombra, no impide abrir: nadie lo va a subir
+  const loose = world();
+  choose(loose);
+  write(loose.dir, 'scripts/lib/owner-window.js', 'nuevo\n');
+  assert.equal(brake(loose, FIX), 'none');
+  // sin poder medir lo que la rama ya cambió, pide su firma
+  const base = require(path.join(SCRIPTS, 'lib', 'adhoc-base.js'));
+  const real = base.medirLoPropio;
+  t.after(() => { base.medirLoPropio = real; });
+  base.medirLoPropio = (...a) => ({ ...real(...a), fallas: ['git no contesta'] });
+  assert.equal(ow.ramaConAlgoSensible([path.join(loose.dir, 'src/a.js')]), true);
+  assert.notEqual(brake(loose, FIX), 'none');
 });
 
 test('T2 ElCaminoEntero_UnSoloClick_YLoSensibleSigueCerrado @story-9.21 @ac-8 @ac-20 @ac-26', () => {
@@ -236,10 +257,7 @@ test('T3a Freno_Editar_LoTrataComoDelegado @story-9.21 @ac-26', () => {
   const kinds = () => [SENSITIVE, 'src/b.js', HIGH_RISK].map((f) => [edit(w, f).action, edit(w, f).kind]);
   const closed = [['block', 'adhoc-sensitive'], ['block', 'adhoc-out-of-list'], ['block', 'adhoc-out-of-list']];
   assert.deepEqual(kinds(), closed);
-  // con el portón del repo apagado, lo que abrió una persona viendo la lista pasa; esto no
-  write(w.dir, '.tycon/advisors.yaml', 'pipeline:\n  story_gate: false\n');
-  git(w.dir, 'add', '.');
-  git(w.dir, 'commit', '-qm', 'el portón apagado');
+  gateOff(w);
   assert.deepEqual(kinds(), closed);
   fs.writeFileSync(laneFile(w), JSON.stringify({ ...laneOf(w), via: 'click' }));
   assert.equal(edit(w, 'src/b.js').action, 'pass', 'la misma lista, vista por una persona');
@@ -247,17 +265,23 @@ test('T3a Freno_Editar_LoTrataComoDelegado @story-9.21 @ac-26', () => {
 
 test('T3b Freno_Consola_LoTrataComoDelegado @story-9.21 @ac-26', () => {
   const w = opened();
-  assert.equal(byShell(w, 'echo y > src/a.js'), null);
-  for (const f of [SENSITIVE, 'src/b.js', HIGH_RISK]) assert.ok(byShell(w, `echo y > ${f}`), f);
+  for (const gate of ['prendido', 'apagado']) {
+    if (gate === 'apagado') gateOff(w);
+    assert.equal(byShell(w, 'echo y > src/a.js'), null, `con el portón ${gate}`);
+    for (const f of [SENSITIVE, 'src/b.js', HIGH_RISK]) assert.ok(byShell(w, `echo y > ${f}`), `${f}, con el portón ${gate}`);
+  }
 });
 
 test('T3c Freno_Guardar_LoTrataComoDelegado @story-9.21 @ac-26', () => {
   const w = opened();
-  for (const [f, says] of [[SENSITIVE, /sensible/], ['src/b.js', /lista/], [HIGH_RISK, /lista/]]) {
-    write(w.dir, f, 'y\n');
-    git(w.dir, 'add', f);
-    assert.match(save(w), says, f);
-    git(w.dir, 'restore', '--staged', '--worktree', f);
+  for (const gate of ['prendido', 'apagado']) {
+    if (gate === 'apagado') gateOff(w);
+    for (const [f, says] of [[SENSITIVE, /sensible/], ['src/b.js', /lista/], [HIGH_RISK, /lista/]]) {
+      write(w.dir, f, 'y\n');
+      git(w.dir, 'add', f);
+      assert.match(save(w), says, `${f}, con el portón ${gate}`);
+      git(w.dir, 'restore', '--staged', '--worktree', f);
+    }
   }
 });
 
@@ -279,6 +303,10 @@ test('T3d Freno_LaLista_LoComunCreceYLoDelicadoPideSuCuadro @story-9.21 @ac-25',
     assert.notEqual(run(w, more).status, 0, f);
     assert.equal(laneOf(w).allowedFiles.length, 2, f);
   }
+  // hasta el tope, sin otro click; pasarlo es otra firma
+  const upTo = (n) => ({ ...FIX, allowedFiles: ['src/a.js', 'src/b.js', ...Array.from({ length: n - 2 }, (_, i) => `src/n${i}.js`)] });
+  assert.equal(brake(w, upTo(8)), 'none', 'ocho archivos');
+  assert.notEqual(brake(w, upTo(9)), 'none', 'nueve');
   // la elección que lo abrió ya no está en la rama (entró a la base, o se borró): vuelve a mostrar el cuadro, y no se traba
   for (const f of choices(w)) fs.rmSync(path.join(w.dir, '.tycon', 'work-mode-choices', f));
   const again = ask(w, FIX);
@@ -304,6 +332,8 @@ test('T4 UnClick_UnArreglo_ElSegundoDeLaRamaPideSuCuadro @story-9.21 @ac-25', ()
   choose(w, { name: 'Urgencia', fix: null });
   assert.equal(laneOf(w).workMode.id, 'urgent');
   assert.equal(brake(w, FIX), 'none', 'el mismo arreglo, abierto');
+  const after = ask(w, grown);
+  assert.equal(after.status, 0, `sumarle un archivo común: ${after.decision} ${after.stderr}`);
   assert.notEqual(brake(w, other), 'none', 'el modo que se eligió para el arreglo abierto');
   // cerrado, el click ya se usó: ni el mismo motivo lo vuelve a abrir
   fs.rmSync(laneFile(w));
@@ -317,17 +347,40 @@ test('T4 UnClick_UnArreglo_ElSegundoDeLaRamaPideSuCuadro @story-9.21 @ac-25', ()
   assert.equal(laneOf(w).reason, other.reason);
 });
 
+test('T4 ElRegistroReescrito_NoDevuelveElClick @story-9.21 @ac-25', () => {
+  // el registro de la elección está en el repo y se puede reescribir: lo gastado es el click, no el archivo
+  const w = opened();
+  fs.rmSync(laneFile(w));
+  const [name] = choices(w);
+  const file = path.join(w.dir, '.tycon', 'work-mode-choices', name);
+  const original = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const versions = {
+    'como quedó': original,
+    'con las claves en otro orden': Object.fromEntries(Object.entries(original).reverse()),
+    'con otra nota': { ...original, nota: 'otra' },
+  };
+  for (const [what, reg] of Object.entries(versions)) {
+    const huella = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-approval.js')).huella(reg);
+    fs.writeFileSync(file, JSON.stringify({ ...reg, cuadro: { ...reg.cuadro, huella } }));
+    assert.ok(WMC.read({ repo: w.dir, casa: w.home }).vigente, `${what}: el registro vale`);
+    assert.notEqual(brake(w, FIX), 'none', what);
+  }
+});
+
 test('T4b DosSesiones_ElMismoClick_AbreUnaSola @story-9.21 @ac-25', () => {
   const w = opened();
   const other = { ...FIX, reason: 'el botón de guardar queda gris', allowedFiles: ['src/b.js'] };
   choose(w, { fix: other.reason });
   assert.equal(brake(w, other), 'none');
+  assert.notEqual(brake(w, other, { event: { session_id: 's2' } }), 'none', 'el click es de la sesión que mostró el cuadro');
   // la otra sesión gasta el click después de que el freno soltó éste
   WMC.markOpened({ repo: w.dir, casa: w.home, fix: other.reason });
   assert.throws(() => WMC.markOpened({ repo: w.dir, casa: w.home, fix: other.reason }), /EEXIST/);
   const r = run(w, other);
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stderr, /no hace falta otra firma\. Repetí este mismo comando/, 'no hay un cuadro que mostrar');
+  assert.match(r.stderr, /Repetí este mismo comando/, 'no hay un cuadro que mostrar');
+  assert.match(r.stderr, /--terminal/, 'y si se repite, cómo lo abre la persona');
+  assert.doesNotMatch(r.stderr, /no hace falta otra firma/, 'al repetir sí la pide');
   assert.equal(laneOf(w).reason, FIX.reason);
   assert.notEqual(brake(w, other), 'none', 'repetido, pide su firma');
 });
@@ -411,6 +464,9 @@ test('T5 LoQueNoAbreElModo_SigueComoHoy @story-9.21 @ac-4', (t) => {
     const w = world();
     const codex = { event: { turn_id: 'turno-1' } };
     asks(w, 'en Codex, con el modo sin elegir', codex);
+    const alone = run(w, FIX, SID, { CLAUDE_CODE_SESSION_ID: undefined, CODEX_SESSION_ID: SID });
+    assert.notEqual(alone.status, 0);
+    assert.doesNotMatch(alone.stderr, /no hace falta otra firma/);
     // elegido en la terminal de la persona, que es como se elige en Codex
     const o = { live: true, casa: w.home, sesion: SID, cambio: 'wt/arreglo', tanda: null, historia: null, repo: w.dir, fix: FIX.reason };
     const signed = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js')).workMode({ casa: w.home, session: SID, seal: WMC.askFor(o).sello, live: true, signer: 'el-dev',
@@ -418,6 +474,22 @@ test('T5 LoQueNoAbreElModo_SigueComoHoy @story-9.21 @ac-4', (t) => {
     assert.equal(signed.code, 0, signed.lines.join('\n'));
     assert.equal(WMC.record(o).registro.como, 'terminal');
     asks(w, 'en Codex, con el modo elegido en la terminal', codex);
+  }
+  {
+    // un solo modo activo: no hay nada que elegir
+    const w = world();
+    const real = WM.readModes;
+    t.after(() => { WM.readModes = real; });
+    WM.readModes = (...a) => { const m = real(...a); return { ...m, active: [m.default] }; };
+    asks(w, 'con un solo modo activo');
+    WM.readModes = real;
+    assert.equal(brake(w, FIX), 'none', 'con los de siempre, sí');
+  }
+  {
+    // la carpeta del registro no se deja leer: pide la firma, en vez de mandar a repetir un comando que no va a abrir
+    const w = world();
+    write(w.dir, '.tycon/work-mode-choices', 'no es una carpeta\n');
+    asks(w, 'con el registro del modo ilegible');
   }
   // una pestaña sin permisos ya lo abre sin cuadro («hecho y avisado»): no espera un click
   assert.equal(brake(world(), FIX, { permission: 'bypassPermissions' }), 'allow');
@@ -457,9 +529,9 @@ test('T7 ElPedido_DiceQueFirmasNoPidioElModo @story-9.21 @ac-20', () => {
   assert.deepEqual(count(w), ['Firmas que este modo no pidió: no medido en esta máquina']);
   assert.equal(ask(w, FIX).status, 0);
   assert.equal(ask(w, { ...FIX, allowedFiles: ['src/a.js', 'src/b.js'] }).status, 0);
-  // lo de otra rama no cuenta
   const row = lines(path.join(w.state, 'gates.log')).find((l) => l.name === 'adhoc-opened-by-mode');
-  fs.appendFileSync(path.join(w.state, 'gates.log'), `${JSON.stringify({ ...row, rama: 'wt/otra' })}\n`);
+  // lo de otra rama no cuenta, ni lo de otro repo
+  for (const other of [{ rama: 'wt/otra' }, { repo: path.dirname(w.dir) }]) fs.appendFileSync(path.join(w.state, 'gates.log'), `${JSON.stringify({ ...row, ...other })}\n`);
   assert.deepEqual(count(w), ['Firmas que este modo no pidió: 1 (abrir el arreglo sin historia)'], 'agrandar la lista no es otro arreglo');
 });
 
@@ -507,6 +579,9 @@ test('T9 LosFrenos_DicenQueLoAbrioElClickDelModo @story-9.21 @ac-24', () => {
   byMode(evaluate(w, 'tests/auth/a.test.js').message, 'el riesgo alto, al editar en un producto');
   const highRisk = { kind: 'adhoc-high-risk', regla: 'rutas-sensibles', archivo: 'tests/auth/a.test.js' };
   byMode(gate.blockMessage({ ...highRisk, porElModo: true }, { filePath: 'tests/auth/a.test.js', harness: true }), 'el riesgo alto, al editar en el arnés');
+  assert.notEqual(brake(w, { ...FIX, allowedFiles: ['src/a.js', 'tests/auth/a.test.js'] }), 'none', 'el comando que dice el texto muestra el cuadro');
+  // sin la lista de lo sensible no se sabe si el archivo lo es: el texto dice eso, y no que sea sensible
+  assert.match(gate.blockMessage({ kind: 'adhoc-sensitive', porElModo: true, reason: 'el arreglo rápido delegado no encuentra la lista de lo sensible del arnés' }, { filePath: 'x' }), /FALTA LA LISTA DE LO SENSIBLE/);
   write(w.dir, SENSITIVE, 'y\n');
   git(w.dir, 'add', '.');
   byMode(save(w), 'lo sensible, al guardar');
@@ -595,8 +670,8 @@ test('T10 ElCuadroConElSugerido_AbreConCualquierModo @story-9.21 @ac-8 @ac-25', 
 test('T11 Guias_CuentanElSoloClick @story-9.21 @ac-17', () => {
   const guide = (name) => fs.readFileSync(path.join(ROOT, 'guides', name), 'utf8').replace(/\s+/g, ' ');
   const says = {
-    'work-modes.md': [/, un solo click\.\*\*/, /\*\*El modo sugerido\.\*\*/, /cuadro de la coordinadora/],
-    'work-modes.en.md': [/, a single click\.\*\*/, /\*\*The suggested mode\.\*\*/, /coordinator's box/],
+    'work-modes.md': [/, un solo click\.\*\*/, /\*\*El modo sugerido\.\*\*/, /cuadro de la coordinadora/, /El que muestra la lista de archivos sigue saliendo si/, /una sola vez/],
+    'work-modes.en.md': [/, a single click\.\*\*/, /\*\*The suggested mode\.\*\*/, /coordinator's box/, /The one that shows the list of files still comes up if/, /only once/],
     'owner-signatures.md': [/un arreglo común no pide `adhoc-lane`/, /cuadro de la coordinadora/],
     'owner-signatures.en.md': [/an ordinary fix does not ask for `adhoc-lane`/, /coordinator's box/],
   };

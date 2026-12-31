@@ -1383,8 +1383,10 @@ function cmdAdhoc(sub, payloadJson) {
       if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual });
       if (!abre) {
         // con la lista entera en el chat, el texto de arriba ya dice cómo sigue: repetir ahora no elige nada
-        const sigueAsi = porElModo.conLista ? '' : /— cuadro: /.test(porElModo.texto || '') ? ' Mostrale el cuadro de arriba tal cual y, con su respuesta, repetí este mismo comando.' : ' Repetí este mismo comando.';
-        console.error(`marker.js adhoc set: Todavía no abrí el arreglo: lo abre el click con que la persona elige el modo, y no hace falta otra firma.${sigueAsi}`);
+        const sigueAsi = porElModo.conLista ? ', y no hace falta otra firma.'
+          : /— cuadro: /.test(porElModo.texto || '') ? ', y no hace falta otra firma. Mostrale el cuadro de arriba tal cual y, con su respuesta, repetí este mismo comando.'
+            : '. Repetí este mismo comando; si vuelve a salir esto, lo abre la persona en su terminal, con --terminal.';
+        console.error(`marker.js adhoc set: Todavía no abrí el arreglo: lo abre el click con que la persona elige el modo${sigueAsi}`);
         process.exit(3);
       }
       if (abre === 'ya') {

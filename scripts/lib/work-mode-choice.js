@@ -1092,30 +1092,36 @@ function conHistoria({ aceptados, rechazados }) {
 /** Con la persona ausente, lo que le impide a una delegación abrir en una rama que ya tiene un modo sin historia. Sólo lee. */
 const delegacionNoBaja = (o = {}) => (on(o) && sinPersonaDe({ casa: casaDe(o), sesion: sesionDe(o), ahora: ahoraDe(o) }) === 'owner-away' ? conHistoria(read({ repo: o.repo, casa: casaDe(o) })) : null);
 
-// la elección del modo que ya abrió un arreglo, en el estado de esta máquina: un click abre uno, una sola vez
-const openedPath = (casa, reg) => path.join(estadoModos(casa), 'opened', require(path.join(LIB, 'signed-record-folder.js')).nombreDe(JSON.stringify(reg)));
-/** La elección vigente de la rama, la haya hecho una persona o no, o undefined sin ninguna. */
-const currentChoice = ({ repo, casa }) => vigentesDe(read({ repo, casa, tanda: null }).aceptados.filter((r) => r.cambio === ramaDe(repo)))[0];
-/** ¿La persona hizo esta elección viendo el arreglo `fix`? Su cuadro lo nombra; el de la coordinadora nombra su encargo, no éste. */
-const sawTheFix = (casa, reg, fix) => reg.como === 'click'
-  && String((aprobacionEnLaMaquina(casa, reg.cuadro.aprobacion) || {}).pregunta).startsWith(`${PREGUNTA} el cambio ${reg.cambio}? ${forFix(fix)}. `);
+// la elección del modo que ya abrió un arreglo, en el estado de esta máquina: un click abre uno, una sola vez. La nombra el id
+// de la aprobación: el registro está en el repo, y reescribirlo no devuelve el click
+const openedPath = (casa, reg) => path.join(estadoModos(casa), 'opened', require(path.join(LIB, 'signed-record-folder.js')).nombreDe(reg.cuadro.aprobacion));
+/** De lo que da `read`, la elección vigente de la rama, la haya hecho una persona o no, o undefined sin ninguna. */
+const currentChoice = (repo, { aceptados }) => vigentesDe(aceptados.filter((r) => r.cambio === ramaDe(repo)))[0];
+/** ¿La persona eligió en un cuadro de `sesion` que nombra el arreglo `fix`? El de la coordinadora nombra su encargo, no éste. */
+function sawTheFix(casa, reg, fix, sesion) {
+  const a = reg.como === 'click' && aprobacionEnLaMaquina(casa, reg.cuadro.aprobacion);
+  return Boolean(a) && a.sesion === sesion && String(a.pregunta).startsWith(`${PREGUNTA} el cambio ${reg.cambio}? ${forFix(fix)}. `);
+}
 
 /**
  * ¿El click del modo abre el arreglo `fix` (su motivo) sin otra firma? `ya`: la persona eligió el modo viendo ese arreglo, y
  * ese click no abrió ninguno. `usado`: ya abrió uno, y vale sólo para seguir con ése mientras está abierto (lo mira quien
  * llama). `falta`: nadie eligió y la persona está para contestar. null: sigue la firma de siempre (los modos apagados, un
- * solo modo, el de una historia, uno que se puso sin una persona o uno que se eligió sin ver este arreglo, como en el cuadro
- * de la coordinadora, esté registrado o no). Sólo lee.
+ * solo modo, el de una historia, uno que se puso sin una persona, uno que se eligió sin ver este arreglo, como en el cuadro
+ * de la coordinadora, esté registrado o no, o en el de otra sesión, o un registro que no se puede leer). Sólo lee.
  */
 function modeOpens(o = {}) {
   if (!on(o) || modosDe(o.tree).activos.length < 2) return null;
   const casa = casaDe(o);
   const repo = real(o.repo);
-  const vig = currentChoice({ repo, casa });
+  const leido = read({ repo, casa, tanda: null });
+  // el guion no registra un modo con uno ilegible en la rama: soltarle el comando lo dejaría repitiendo sin abrir
+  if (leido.rechazados.some((x) => x.ilegible)) return null;
+  const vig = currentChoice(repo, leido);
   if (vig) {
     if (vig.como === 'sin-persona' || vig.historia) return null;
     if (fs.existsSync(openedPath(casa, vig))) return 'usado';
-    return sawTheFix(casa, vig, o.fix) ? 'ya' : null;
+    return sawTheFix(casa, vig, o.fix, sesionDe(o)) ? 'ya' : null;
   }
   const p = leerJson(pendientePath(casa, repo));
   if (p && p.sinPersona !== true && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts), o.tree).ok) return null;
@@ -1128,7 +1134,8 @@ function modeOpens(o = {}) {
  */
 function markOpened(o = {}) {
   const casa = casaDe(o);
-  const f = openedPath(casa, currentChoice({ repo: real(o.repo), casa }));
+  const repo = real(o.repo);
+  const f = openedPath(casa, currentChoice(repo, read({ repo, casa, tanda: null })));
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, `${JSON.stringify({ fix: o.fix })}\n`, { flag: 'wx' });
   return () => soltar(f);
