@@ -308,7 +308,10 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y sumarlo al commit: no mira qué modo es ni decide nada por él
   const cierre = ['skills/tycon-pipeline/scripts/lib/marker-complete-step.js', 'skills/tycon-pipeline/scripts/lib/undeclared-changes.js'];
   for (const rel of cierre) assert.deepEqual(fs.readFileSync(path.join(ROOT, rel), 'utf8').match(/'work-mode-choice\.js'\)\)\S*/g).map((x) => x.replace(/^.*\)\)/, '').replace(/\(.*$/, '')), ['.read'], `${rel} sólo pregunta si el registro es bueno`);
-  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, ...cierre, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el portón del modo y el cierre de una historia');
+  // y la lista de lo que la rama ya traía, que sólo usa `una` para limpiar un nombre de archivo en un aviso: no lee el registro
+  const limpia = 'skills/tycon-pipeline/scripts/lib/branch-files.js';
+  assert.deepEqual(fs.readFileSync(path.join(ROOT, limpia), 'utf8').match(/work-mode-choice\.js'\)[^\s(]*/g), ["work-mode-choice.js').una"], `${limpia} sólo limpia nombres`);
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, ...cierre, limpia, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el portón del modo, el cierre de una historia y la lista de lo que la rama ya traía');
   // la elección en la terminal de Codex anda también con los modos apagados: el sello sólo lo da una sesión que la pide
   // las entradas que saben el repo no pasan `live`: decide la fecha de su grupo
   for (const rel of entradas.slice(1)) assert.deepEqual([...new Set(fs.readFileSync(path.join(ROOT, rel), 'utf8').match(/\blive:\s*WMC\.\w+/g))], rel.endsWith('coordination.js') ? ['live: WMC.LIVE'] : [], rel);
