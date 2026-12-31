@@ -2969,7 +2969,7 @@ async function openLive(home = os.homedir()) {
     let start = 0;
     try { start = fs.statSync(log).size; } catch { /* sin registro todavía */ }
     const out = fs.openSync(log, 'a', 0o600);
-    const child = spawn(process.execPath, [path.join(__dirname, 'office', 'server.js')], { detached: true, stdio: ['ignore', 'ignore', out], windowsHide: true });
+    const child = spawn(process.execPath, require('./office/site-link.js').SERVER_ARGS, { detached: true, stdio: ['ignore', 'ignore', out], windowsHide: true });
     fs.closeSync(out);
     let exited = null;
     child.on('exit', (code) => { exited = code; });
