@@ -251,6 +251,15 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
 }
 
 /**
+ * El commit de la rama principal o de `dev` que una unión sin guardar puso en la carpeta de `raiz` (batch-scope.js
+ * `baseDelRepo`, sin usar la red). null sin unión, o si no se puede saber: ahí cuenta todo lo que cambió.
+ */
+function traidoPorLaUnion(raiz) {
+  if (require('./path-resolver.js').spawnGit(raiz, ['rev-parse', '--verify', '-q', 'MERGE_HEAD'], { timeout: 60000 }).status !== 0) return null;
+  try { return require('./batch-scope.js').baseDelRepo(raiz, { traer: false }).traido; } catch (_) { return null; }
+}
+
+/**
  * Los archivos que cambió la corrida contra `marker.baseSha` (pruebas incluidas, también lo sin guardar), o `{ error }`:
  * `{ files, historiaCambio }`. git da las rutas desde la raíz del repo, y la corrida puede estar en una subcarpeta: se
  * leen desde la raíz y salen relativas a la carpeta de la corrida (lo de afuera, con su ruta real). Como en el cierre de
@@ -274,8 +283,10 @@ function archivosDeLaCorrida(marker, story) {
       return { error: `la base ${String(marker.baseSha).slice(0, 8)} no es anterior a HEAD` };
     }
     const lista = (args) => correr(raiz, args).split('\0').filter(Boolean);
-    const rels = [...new Set([...lista(['diff', '-z', '--name-only', '--no-renames', marker.baseSha, '--']),
-      ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])];
+    const entre = (rango) => lista(['diff', '-z', '--name-only', '--no-renames', rango, '--']);
+    const enLaCarpeta = (sha) => [...new Set([...entre(sha), ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])];
+    // lo que puso en la carpeta una unión con la rama principal sin guardar no es de la corrida (batch-scope.js)
+    const rels = require('./batch-scope.js').sinLoTraido({ archivos: enLaCarpeta(marker.baseSha), base: marker.baseSha, traido: traidoPorLaUnion(raiz), enLaCarpeta, entre });
     const { esPapeleo } = require('./adhoc-list.js');
     // con la ruta real: git da la raíz resuelta y la historia puede venir por un enlace (en macOS, /var y /private/var)
     const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };

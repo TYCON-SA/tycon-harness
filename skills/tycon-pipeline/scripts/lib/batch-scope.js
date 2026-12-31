@@ -266,44 +266,75 @@ function principalDe(repo, git) {
 }
 
 /**
- * Los archivos que cambió un repo: todo lo de su rama contra el merge-base más cercano con la rama principal o con `dev`,
- * pruebas incluidas, más lo que está sin guardar. `{ archivos }`, o `{ problema }` si no se pudo medir (sin red, git que
- * no contesta). Las dos ramas se traen antes; con `traer: false` no usa la red, y valen las que ya están en esta copia.
+ * Contra qué se mide lo que cambió un repo: `{ sha, traido }`. `sha`, el punto en común más cercano de la rama con la
+ * principal o con `dev`. `traido`, sólo con una unión sin guardar (`MERGE_HEAD`): el commit de esas dos ramas que la unión
+ * ya puso en la carpeta (open-merge-base.js), o null si no trae nada de ellas. Las dos ramas se traen antes; con
+ * `traer: false` no usa la red, y valen las que ya están en esta copia. Tira si no se puede saber.
+ */
+function baseDelRepo(repo, { git = gitDe, traer = true } = {}) {
+  // la rama principal del remoto: la que dice su HEAD, o main, o master; el remoto, origin o el único que hay
+  const { remoto, rama } = principalDe(repo, git);
+  const deLaCopia = (r) => `refs/remotes/${remoto}/${r}`;
+  const probar = (args) => { try { return { ok: true, out: git(repo, args) }; } catch (e) { return { ok: false, err: e.message }; } };
+  const uniendo = probar(['rev-parse', '--verify', '-q', 'MERGE_HEAD']).ok;
+  const comun = (r) => {
+    if (traer) git(repo, ['fetch', '--quiet', '--no-tags', '--', remoto, r]);
+    const punta = traer ? 'FETCH_HEAD' : deLaCopia(r);
+    const sha = git(repo, ['merge-base', 'HEAD', punta]);
+    const mb = uniendo ? require('./open-merge-base.js').mergeBaseWithOpenMerge(punta, probar) : {};
+    return { sha, traido: mb.enMezcla ? mb.sha : null };
+  };
+  // la rama exacta: `for-each-ref` también contesta las que cuelgan de ella (`dev/x`)
+  const hayDeTrabajo = () => (traer ? git(repo, ['ls-remote', '--heads', '--', remoto, `refs/heads/${RAMA_DE_TRABAJO}`])
+    : git(repo, ['for-each-ref', '--format=%(refname)', deLaCopia(RAMA_DE_TRABAJO)]).split('\n').includes(deLaCopia(RAMA_DE_TRABAJO)));
+  const candidatas = [comun(rama)];
+  // una rama que sale de `dev` se mide contra dev si está más cerca: lo que dev tiene de otras historias y todavía no
+  // llegó a la principal no es de esta rama. Sin `dev` en el remoto, sólo la principal
+  if (rama !== RAMA_DE_TRABAJO && hayDeTrabajo()) {
+    try { candidatas.push(comun(RAMA_DE_TRABAJO)); } catch (e) {
+      // exit 1: dev no tiene historia en común con la rama, y no sirve de base
+      if (e.status !== 1) throw e;
+    }
+  }
+  // el más cercano a `punta`: el que le deja menos commits afuera
+  const masCercano = (shas, punta) => shas.map((sha) => ({ sha, adelante: Number(git(repo, ['rev-list', '--count', `${sha}..${punta}`])) }))
+    .sort((x, y) => x.adelante - y.adelante)[0].sha;
+  const traidos = candidatas.map((c) => c.traido).filter(Boolean);
+  return { sha: masCercano(candidatas.map((c) => c.sha), 'HEAD'), traido: traidos.length ? masCercano(traidos, 'MERGE_HEAD') : null };
+}
+
+/**
+ * `archivos` (lo que cambió contra `base`) sin lo que puso en la carpeta una unión sin guardar con la rama principal o con
+ * `dev` (`traido`, de `baseDelRepo`; null, tal cual). Cuenta lo que tocó un commit de la rama, aunque ya esté empujado en
+ * la que se une; lo que difiere de lo traído; y lo traído que se borró o volvió a como estaba, que contra `base` no se ve.
+ * `enLaCarpeta(sha)`: lo que difiere de ese commit, con lo sin seguimiento. `entre(rango)`: lo que cambió entre commits.
+ */
+function sinLoTraido({ archivos, base, traido, enLaCarpeta, entre }) {
+  if (!traido) return archivos;
+  const distintos = enLaCarpeta(traido);
+  const unidos = new Set(entre(`HEAD...${traido}`));
+  const suyos = new Set([...entre(`${base}..HEAD`), ...distintos]);
+  return [...new Set([...archivos.filter((f) => suyos.has(f)), ...distintos.filter((f) => unidos.has(f))])];
+}
+
+/**
+ * Los archivos que cambió un repo contra su base (`baseDelRepo`), pruebas incluidas, más lo que está sin guardar:
+ * `{ archivos }`, o `{ problema }` si no se pudo medir (sin red, git que no contesta). `traer`, como en `baseDelRepo`.
  */
 function cambiosDelRepo(repo, { git = gitDe, traer = true } = {}) {
   let base;
-  try {
-    // la rama principal del remoto: la que dice su HEAD, o main, o master; el remoto, origin o el único que hay
-    const { remoto, rama } = principalDe(repo, git);
-    const deLaCopia = (r) => `refs/remotes/${remoto}/${r}`;
-    const punta = (r) => {
-      if (!traer) return deLaCopia(r);
-      git(repo, ['fetch', '--quiet', '--no-tags', '--', remoto, r]);
-      return 'FETCH_HEAD';
-    };
-    // la rama exacta: `for-each-ref` también contesta las que cuelgan de ella (`dev/x`)
-    const hayDeTrabajo = () => (traer ? git(repo, ['ls-remote', '--heads', '--', remoto, `refs/heads/${RAMA_DE_TRABAJO}`])
-      : git(repo, ['for-each-ref', '--format=%(refname)', deLaCopia(RAMA_DE_TRABAJO)]).split('\n').includes(deLaCopia(RAMA_DE_TRABAJO)));
-    const candidatas = [{ sha: git(repo, ['merge-base', 'HEAD', punta(rama)]) }];
-    // una rama que sale de `dev` se mide contra dev si está más cerca: lo que dev tiene de otras historias y todavía no
-    // llegó a la principal no es de esta rama. Sin `dev` en el remoto, sólo la principal
-    if (rama !== RAMA_DE_TRABAJO && hayDeTrabajo()) {
-      const deTrabajo = punta(RAMA_DE_TRABAJO);
-      try { candidatas.push({ sha: git(repo, ['merge-base', 'HEAD', deTrabajo]) }); } catch (e) {
-        // exit 1: dev no tiene historia en común con la rama, y no sirve de base
-        if (e.status !== 1) throw e;
-      }
-    }
-    for (const c of candidatas) c.adelante = Number(git(repo, ['rev-list', '--count', `${c.sha}..HEAD`]));
-    base = candidatas.sort((a, b) => a.adelante - b.adelante)[0].sha;
-  } catch (e) { return { problema: `no pude ${traer ? 'traer' : 'leer'} la rama principal para medir el diff entero (${String(e.message || e).split('\n')[0]})` }; }
+  try { base = baseDelRepo(repo, { git, traer }); } catch (e) {
+    return { problema: `no pude ${traer ? 'traer' : 'leer'} la rama principal para medir el diff entero (${String(e.message || e).split('\n')[0]})` };
+  }
   let archivos;
   try {
     // separadas por NUL: sin eso git pone entre comillas y escapa una ruta con tildes o eñes, y las reglas no la reconocen
     const lista = ([sub, ...resto]) => git(repo, [sub, '-z', ...resto]).split('\0').filter(Boolean);
     // sin detección de renombres: un archivo movido cuenta por sus dos rutas (la vieja puede ser la delicada)
-    archivos = [...new Set([...lista(['diff', '--name-only', '--no-renames', base]), ...lista(['diff', '--name-only', '--no-renames', '--cached', base]),
+    const entre = (rango) => lista(['diff', '--name-only', '--no-renames', rango]);
+    const enLaCarpeta = (sha) => [...new Set([...entre(sha), ...lista(['diff', '--name-only', '--no-renames', '--cached', sha]),
       ...lista(['ls-files', '--others', '--exclude-standard'])])];
+    archivos = sinLoTraido({ archivos: enLaCarpeta(base.sha), base: base.sha, traido: base.traido, enLaCarpeta, entre });
   } catch (e) { return { problema: `no pude listar el diff entero (${String(e.message || e).split('\n')[0]})` }; }
   // sólo se descuenta el papeleo del arnés: la evidencia de `.advisors/` y los trozos de memoria
   const { esPapeleo } = require('./adhoc-list.js');
@@ -657,4 +688,4 @@ function gitDe(repo, args) {
   return require('./path-resolver.js').gitOrThrow(repo, ['-c', 'core.fsmonitor=false', ...args], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 
-module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, QUE_TOCA, queToca, cierreDelPlanDelegado, cambiosDeLosOtros, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };
+module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, QUE_TOCA, queToca, cierreDelPlanDelegado, baseDelRepo, sinLoTraido, cambiosDeLosOtros, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };

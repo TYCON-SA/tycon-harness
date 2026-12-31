@@ -52,6 +52,7 @@ function makeRepo(root, name, { companions = [], branch = BRANCH, remote = true,
   fs.mkdirSync(at, { recursive: true });
   git(at, 'init', '-q', '-b', 'main');
   write(path.join(at, 'src', 'index.ts'), 'export const a = 1;\n');
+  write(path.join(at, 'src', 'auth', 'rules.ts'), 'export const v = 1;\n');
   write(path.join(at, '.tycon', 'advisors.yaml'), `${companions.length ? `evidence:\n  companion_repos:\n${companions.map((c) => `    - ../${c}\n`).join('')}` : ''}deep_review_always_paths:\n  - ${surface}/**\n`);
   git(at, 'add', '-A');
   git(at, 'commit', '-qm', 'base');
@@ -366,4 +367,115 @@ test('T17 ElMonitorDeArchivosDelSegundo_NoCorre', { skip: process.platform === '
   const count = () => (fs.existsSync(ran) ? fs.readFileSync(ran, 'utf8').split('\n').filter(Boolean).length : 0);
   BS.cambiosDeLosOtros({ marker: markerOf(P), story: P.story, traer: true, otros: [{ repo: P.other, nombre: 'formularios' }] });
   assert.equal(count(), 0);
+});
+
+/** Deja en `repo` una unión con `from` sin guardar. Antes, otra historia empuja `files` a `from` (sale de `main`). */
+function openMerge(repo, files, { from = 'main' } = {}) {
+  const mine = git(repo, 'symbolic-ref', '--short', 'HEAD');
+  if (from === 'main') git(repo, 'checkout', '-q', 'main'); else git(repo, 'checkout', '-q', '-b', from, 'main');
+  for (const [rel, text] of Object.entries(files)) write(path.join(repo, rel), text);
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-qm', 'de otra historia');
+  git(repo, 'push', '-q', 'origin', from);
+  git(repo, 'checkout', '-q', mine);
+  git(repo, 'merge', '-q', '--no-commit', '--no-ff', from);
+}
+const FROM_OTHERS = { 'src/payments.ts': 'export const b = 1;\n', 'database/0099.sql': 'ALTER TABLE t DROP COLUMN x;\n', 'src/auth/rules.ts': 'export const v = 2;\n' };
+const asksReview = (r) => r.steps.includes('reviewers') && r.steps.includes('adversarial-pass');
+
+// 🔴 Falla con: la base que sale de HEAD, que en plena unión es la de antes y cuenta como propio lo que trajo main.
+test('T18 UnaUnionSinGuardar_LoQueTrajoMain_NoCuenta', () => {
+  for (const where of ['first', 'other']) {
+    for (const from of ['main', 'dev']) {
+      const P = product();
+      openMerge(P[where], FROM_OTHERS, { from });
+      assert.equal(save(P).texto, null, `${where}, ${from}`);
+      assert.deepEqual(close(P).steps, SHORT, `${where}, ${from}`);
+    }
+  }
+});
+
+// 🔴 Falla con: descontar de más, y que lo propio pase sin que lo mire nadie por estar en medio de una unión.
+test('T19 EnPlenaUnion_LoDelicadoPropio_SigueFrenando', () => {
+  const OWN = [
+    ['un archivo nuevo, editado durante la unión', (at) => write(path.join(at, 'src', 'auth', 'session.ts'), 'export const c = 1;\n'), 'src/auth/session.ts'],
+    ['uno que trajo main, cambiado encima', (at) => write(path.join(at, 'src', 'payments.ts'), 'export const b = 2;\n'), 'src/payments.ts'],
+    ['uno que trajo main, borrado', (at) => fs.rmSync(path.join(at, 'src', 'payments.ts')), 'src/payments.ts'],
+    ['uno que main cambió, devuelto a como estaba', (at) => write(path.join(at, 'src', 'auth', 'rules.ts'), 'export const v = 1;\n'), 'src/auth/rules.ts'],
+  ];
+  for (const where of ['first', 'other']) {
+    const label = (rel) => (where === 'other' ? `(formularios) ${rel}` : rel);
+    for (const [name, edit, rel] of OWN) {
+      const P = product();
+      openMerge(P[where], FROM_OTHERS);
+      edit(P[where]);
+      assert.match(save(P).texto || '', new RegExp(`delicado — .*${rel}`), `${where}: ${name}`);
+      const r = close(P);
+      assert.ok(asksReview(r), `${where}: ${name}: ${r.steps}`);
+      assert.ok(r.added.every((a) => a.archivo === label(rel)), `${where}: ${name}: ${JSON.stringify(r.added)}`);
+    }
+    // lo guardado en la rama antes de unir
+    const P = product();
+    write(path.join(P[where], 'src', 'auth', 'session.ts'), 'export const c = 1;\n');
+    git(P[where], 'add', '-A');
+    git(P[where], 'commit', '-qm', 'propio');
+    openMerge(P[where], FROM_OTHERS);
+    assert.match(save(P).texto || '', /delicado — .*session\.ts/, `${where}: guardado antes`);
+    assert.ok(asksReview(close(P)), `${where}: guardado antes`);
+  }
+});
+
+// 🔴 Falla con: tomar por revisado lo de cualquier rama que se una, esté o no en la principal.
+test('T20 UnirUnaRamaQueNoEstaEnMain_Cuenta', () => {
+  for (const where of ['first', 'other']) {
+    const P = product();
+    openMerge(P[where], FROM_OTHERS, { from: 'feature/story-7.9-otra' });
+    assert.match(save(P).texto || '', /diff entero sale delicado/, where);
+    assert.ok(asksReview(close(P)), where);
+  }
+});
+
+// 🔴 Falla con: lo propio ya empujado a `dev` descontado como si lo hubiera traído la unión.
+test('T21 LoPropioYaEmpujadoADev_ConUnaUnionAbierta_SigueContandoEnElPrimero', () => {
+  const P = product();
+  git(P.first, 'checkout', '-q', '-b', 'dev');
+  write(path.join(P.first, 'src', 'auth', 'session.ts'), 'export const c = 1;\n');
+  git(P.first, 'add', '-A');
+  git(P.first, 'commit', '-qm', 'propio');
+  git(P.first, 'push', '-q', 'origin', 'dev');
+  // otra persona sigue sobre `dev`, y se une lo suyo
+  git(P.first, 'checkout', '-q', '-b', 'otra');
+  write(path.join(P.first, 'src', 'payments.ts'), 'export const b = 1;\n');
+  git(P.first, 'add', '-A');
+  git(P.first, 'commit', '-qm', 'de otra historia');
+  git(P.first, 'push', '-q', 'origin', 'HEAD:dev');
+  git(P.first, 'checkout', '-q', 'dev');
+  git(P.first, 'merge', '-q', '--no-commit', '--no-ff', 'otra');
+  const r = close(P);
+  assert.ok(asksReview(r), String(r.steps));
+  assert.ok(r.added.every((a) => a.archivo === 'src/auth/session.ts'), JSON.stringify(r.added));
+});
+
+// 🔴 Falla con: una sola base para la rama y para lo que se une. Es la unión de todos los días en un producto con `dev`.
+test('T22 UnaRamaQueSaleDeDev_ConMainUnidoSinGuardar_NoCuentaNiLoDeDevNiLoDeMain', () => {
+  for (const where of ['first', 'other']) {
+    const P = product();
+    const at = P[where];
+    // `dev` tiene lo de otra historia, que todavía no llegó a main; la rama sale de ahí
+    git(at, 'checkout', '-q', '-b', 'dev', 'main');
+    write(path.join(at, 'database', '0050.sql'), 'ALTER TABLE t ADD y int;\n');
+    git(at, 'add', '-A');
+    git(at, 'commit', '-qm', 'de otra historia, en dev');
+    git(at, 'push', '-q', 'origin', 'dev');
+    git(at, 'checkout', '-q', BRANCH);
+    git(at, 'merge', '-q', '--no-edit', 'dev');
+    if (where === 'first') P.baseSha = git(at, 'rev-parse', 'HEAD');
+    openMerge(at, FROM_OTHERS);
+    assert.equal(save(P).texto, null, where);
+    assert.deepEqual(close(P).steps, SHORT, where);
+    // y lo propio, ahí mismo, sigue contando
+    write(path.join(at, 'src', 'auth', 'session.ts'), 'export const c = 1;\n');
+    assert.match(save(P).texto || '', /delicado — .*session\.ts/, where);
+    assert.ok(asksReview(close(P)), where);
+  }
 });
