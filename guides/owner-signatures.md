@@ -292,7 +292,8 @@ firmar, y en la columna tu situación:
   propia sesión (`marker.js plan-review`, sin `--for-session`), y con «aprobado» sobre ese mismo plan `complete-step
   approve-plan` cierra sin click: el mismo aprobado alcanza con y sin coordinadora. Con
   `plan_review.routine_approval: person` (o su nombre viejo, `plan_review.coordinator_approves: false`) un plan de rutina
-  lo aprueba siempre una persona. Rechazado o sin veredicto, el plan espera a una persona. Una revisión informativa (la
+  lo aprueba siempre una persona, con cualquier modo de trabajo. Sin esa opción, si alcanza con la revisión lo dice el
+  modo elegido (`guides/work-modes.md`). Rechazado o sin veredicto, el plan espera a una persona. Una revisión informativa (la
   de la propia sesión en una historia delicada o con `person`) sólo informa y nunca firma
   (`steps/step-04-approve-plan.md`).
 - **Con tu aprobación escrita, la firma es tuya, también en lo delicado.** Donde la ventana no llega, o cuando la coordinadora
