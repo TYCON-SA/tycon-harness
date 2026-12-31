@@ -472,6 +472,75 @@ test('12.1-T16d Inicio_LaUltimaBuenaDeCadaUna @story-12.1 @ac-16: la que falló 
   } finally { await h.cerrar(); }
 });
 
+// 🔴 Falla con: un Inicio que dice «al día» con la mitad de las tarjetas, porque la herramienta del equipo no se pudo
+// elegir en esa máquina y nadie lo dice.
+test('12.1-T16f Inicio_LaPrincipalSinElegir @story-12.1 @ac-15 @ac-16: si no se sabe cuál es la herramienta del equipo, el Inicio lo dice, y la otra lleva su nombre', async () => {
+  const reloj = { t: Date.parse(`${HOY}T14:00:00Z`) };
+  const h = await montar({ reloj });
+  const pagina = (idioma = 'es', vivas = guardadas(h, A)) => views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: { pedidos: NOCHE }, asignadosEnVivo: vivas, ahora: reloj.t, idioma, pestanas: [], sesion: { email: A } });
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    const en = () => new Date(reloj.t).toISOString();
+    const primera = en();
+    // en la segunda vuelta la principal espera: su falla queda con la hora de antes, y la otra se leyó después
+    for (const vuelta of [1, 2]) {
+      ma.mandar({ v: 1, estado: 'no_medido', motivo: 'sin_plataforma', plataforma: null, medido_en: primera, recortado: false, otras: [otra([tarjeta('a41', `LA-OTRA-${vuelta}`)], { medido_en: en(), recortado: true })] });
+      await hasta(() => guardadas(h, A).some((g) => (g.pedidos || []).some((p) => p.titulo === `LA-OTRA-${vuelta}`)), 3000, `la vuelta ${vuelta}`);
+      const html = pagina();
+      assert.ok(html.includes(`LA-OTRA-${vuelta}`));
+      assert.match(html, /La herramienta del equipo: tu máquina no pudo leer lo asignado a las [^<]+\(sin_plataforma\)/, `vuelta ${vuelta}: la falla y su motivo`);
+      assert.ok(html.includes(`${t('es', 'inicio.asignadoDeHerramienta', { herramienta: 'ClickUp', min: 0 })} ${t('es', 'inicio.asignadoCortado')}`), `vuelta ${vuelta}: la otra, con su nombre y que le falta una parte`);
+      assert.match(pagina('en'), /The team(?:'|&#\w+;)s tool: your machine could not read/);
+      reloj.t += 5 * 60000;
+    }
+    // sin otra herramienta, la línea es la de siempre, sin nombrar ninguna
+    const sinElegir = () => ({ v: 1, estado: 'no_medido', motivo: 'sin_plataforma', plataforma: null, medido_en: en(), recortado: false });
+    ma.mandar(sinElegir());
+    await hasta(() => guardadas(h, A).length === 1, 3000, 'la falla sola');
+    assert.match(pagina(), />Tu máquina no pudo leer lo asignado a las [^<]+\(sin_plataforma\)/);
+    assert.ok(!pagina().includes('La herramienta del equipo'));
+    // otra máquina de la misma persona leyó después la del equipo: no falta nada, y la falla de la primera no se dice
+    reloj.t += 5 * 60000;
+    ma.mandar({ ...sinElegir(), otras: [otra([tarjeta('a41', 'LA-OTRA')], { medido_en: en() })] });
+    await hasta(() => guardadas(h, A).length === 2, 3000, 'las dos de la primera');
+    assert.ok(pagina().includes('La herramienta del equipo'));
+    const conLaSegunda = (min) => pagina('es', [...guardadas(h, A), vivo([fila(5, 'LA-DEL-EQUIPO')], { medido_en: new Date(reloj.t + min * 60000).toISOString() })]);
+    assert.ok(conLaSegunda(1).includes('LA-DEL-EQUIPO') && conLaSegunda(1).includes('LA-OTRA') && !conLaSegunda(1).includes('La herramienta del equipo'));
+    assert.ok(conLaSegunda(-1).includes('La herramienta del equipo'), 'leída antes, la falla es más nueva');
+  } finally { await h.cerrar(); }
+});
+
+// 🔴 Falla con: buscar la última lista buena por el lugar que tenía y no por su herramienta.
+test('12.1-T16g Inicio_CambiaLaPrincipal @story-12.1 @ac-16: si la organización cambia cuál es la principal y una falla justo después, su última lista sigue a la vista', async () => {
+  const reloj = { t: Date.parse(`${HOY}T14:00:00Z`) };
+  const h = await montar({ reloj });
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    const en = () => new Date(reloj.t).toISOString();
+    const caida = (plataforma) => ({ estado: 'no_medido', motivo: 'red', plataforma, medido_en: en(), recortado: false });
+    const deLaOtra = () => otra([tarjeta('a41', 'DE-CLICKUP')], { medido_en: en() });
+    const deAzure = () => { const { v, ...lista } = vivo([fila(5, 'DE-AZURE')], { medido_en: en() }); void v; return lista; };
+    const vueltas = [
+      ['las dos', () => ({ ...deAzure(), otras: [deLaOtra()] }), []],
+      ['dadas vuelta, y falla la nueva principal', () => ({ ...caida('clickup'), otras: [deAzure()] }), ['clickup']],
+      ['dadas vuelta, y falla la que era principal', () => ({ ...deLaOtra(), otras: [caida('azure-devops')] }), ['azure-devops']],
+      ['no se pudo elegir la principal', () => ({ ...caida(null), motivo: 'sin_plataforma', otras: [caida('azure-devops')] }), [null, 'azure-devops']],
+      ['y vuelve a elegirse, caída', () => ({ ...caida('clickup'), otras: [caida('azure-devops')] }), ['clickup', 'azure-devops']],
+    ];
+    for (const [que, datos, fallas] of vueltas) {
+      reloj.t += 5 * 60000;
+      const hora = en();
+      ma.mandar({ v: 1, ...datos() });
+      await hasta(() => guardadas(h, A).some((g) => g.medido_en === hora), 3000, que);
+      const g = guardadas(h, A);
+      assert.deepStrictEqual(g.filter((x) => x.estado === 'medido').map((x) => [x.plataforma, x.pedidos[0].titulo]).sort(), [['azure-devops', 'DE-AZURE'], ['clickup', 'DE-CLICKUP']], que);
+      assert.deepStrictEqual(g.filter((x) => x.estado === 'no_medido').map((x) => x.plataforma), fallas, que);
+    }
+    const html = views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: {}, asignadosEnVivo: guardadas(h, A), ahora: reloj.t, idioma: 'es', pestanas: [], sesion: { email: A } });
+    assert.ok(html.includes('DE-AZURE') && html.includes('DE-CLICKUP'));
+  } finally { await h.cerrar(); }
+});
+
 // 🔴 Falla con: un sitio que cierra la conexión por un campo que no conoce o por una lista mal formada, o que pierde la
 // principal por la otra.
 test('12.1-T17 Versiones_Cruzadas @story-12.1 @ac-17: una máquina de hoy, un sitio de hoy y una lista rara dejan siempre la principal', async () => {
@@ -555,6 +624,27 @@ test('12.1-T20 Also_SoloLaOrganizacion @story-12.1 @ac-20: mal escrita en el per
       assert.strictEqual(r.estado, 'roto', que);
       assert.deepStrictEqual(r.errores.map((e) => e.clave), ['assigned.also'], `${que}: el error la nombra`);
     }
+    // un lugar que la herramienta no usa, o que le falta: ninguna máquina podría leerla, o leería otra lista
+    for (const [malo, dice] of [[{ platform: 'azure-devops', org: 'acme' }, /azure-devops.*no lleva org/], [{ platform: 'github', org: 'acme' }, /github.*no lleva org/], [{ platform: 'github', host: 'github.example.com' }, /no lleva host/],
+      [{ platform: 'gitlab', org: 'git.acme.example' }, /gitlab.*no lleva org/], [{ platform: 'clickup' }, /clickup.*falta org.*número/], [{ platform: 'clickup', org: 'mi-espacio' }, /org.*número.*mi-espacio/], [{ platform: 'clickup', org: '1', host: 'x.example' }, /no lleva host/]]) {
+      const r = perfil({ also: [malo] });
+      assert.deepStrictEqual([r.estado, r.errores.map((e) => e.clave)], ['roto', ['assigned.also']], JSON.stringify(malo));
+      assert.match(JSON.stringify(r.errores), dice);
+    }
+    // el conector propio de una organización que declara mal su regla: un error que lo nombra, no un perfil que no se lee
+    const ints = path.join(arbol, 'conectores');
+    fs.cpSync(path.join(__dirname, 'lib', 'fake-platform'), path.join(ints, 'fake-platform'), { recursive: true });
+    const manifiesto = path.join(ints, 'fake-platform', 'integration.json');
+    const suyo = JSON.parse(fs.readFileSync(manifiesto, 'utf8'));
+    process.env.TYCON_INTEGRATIONS_DIR = ints;
+    try {
+      for (const [regla, dice] of [[{ org: { pattern: '(' } }, /declara mal la forma de org/], [{ org: { required: true } }, /el que pide su conector/], [{ org: 'si' }, /no lleva org/], [{ org: {} }, null]]) {
+        fs.writeFileSync(manifiesto, JSON.stringify({ ...suyo, capabilities: { ...suyo.capabilities, assignedPlace: regla } }));
+        const r = perfil({ also: [{ platform: 'fake-platform', ...(regla.org.required ? {} : { org: '1' }) }] });
+        assert.strictEqual(r.estado, dice ? 'roto' : 'leido', JSON.stringify([regla, r.errores]));
+        if (dice) assert.match(JSON.stringify(r.errores), dice);
+      }
+    } finally { delete process.env.TYCON_INTEGRATIONS_DIR; }
     // en el archivo de la máquina no cuenta, ni bien ni mal escrita: ni error, ni valor, ni lo asignado apagado
     perfil({ live: 'on' });
     const archivo = TC.rutaMaquina(casa);

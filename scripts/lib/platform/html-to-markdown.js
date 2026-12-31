@@ -12,11 +12,13 @@
 //
 // Casos: scripts/tests/platform-cards.test.js (T3).
 
-// las que dicen que un texto es HTML: `List<string>` o `<https://…>` no lo son
-const CONOCIDAS = new Set(('a b big blockquote br center code col dd del div dl dt em font h1 h2 h3 h4 h5 h6 hr i img ins li ol p pre s small span '
-  + 'strike strong style script sub sup table tbody td tfoot th thead tr u ul').split(' '));
 // las que cortan el renglón; el número, cuántos saltos piden
 const CORTES = { p: 2, blockquote: 2, center: 2, dl: 2, div: 1, dt: 1, dd: 1, article: 1, section: 1, header: 1, footer: 1, address: 1 };
+// las que dicen que un texto es HTML: `List<string>` o `<https://…>` no lo son
+const CONOCIDAS = new Set([...Object.keys(CORTES), ...('a b big body br code col del em font h1 h2 h3 h4 h5 h6 hr html i iframe img ins kbd label li mark ol pre s '
+  + 'small span strike strong style script sub sup table tbody td tfoot th thead tr u ul').split(' ')]);
+// adentro de un bloque de código, las que empiezan o terminan un renglón
+const RENGLONES = new Set([...Object.keys(CORTES), 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'table', 'tr', 'ul']);
 const FORMATO = { b: '**', strong: '**', i: '*', em: '*', code: '`' };
 const SIN_CONTENIDO = new Set(['script', 'style']);
 // una lista más honda que esto se escribe sin más sangría: la sangría de miles de niveles no entraría en memoria
@@ -79,57 +81,90 @@ function atributo(atributos, nombre) {
 /** Una dirección web o de correo, con lo que cortaría el enlace escrito con %; null si es de otra clase (`javascript:`, `data:`). */
 function direccion(valor) {
   if (!valor || !/^(?:https?:\/\/|mailto:)/i.test(valor)) return null;
-  return valor.replace(/[()\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+  return valor.replace(/[()\s|]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
 }
+
+const enUno = (s) => s.replace(/\s+/g, ' ');
+const sinBarras = (s) => s.replace(/\|/g, '\\|');
+/** Cuántos saltos de línea trae `s`, hasta dos: más no separan más. */
+const saltosEn = (s) => Math.min(2, s.split('\n').length - 1);
 
 /** Escribe el markdown a medida que llegan los trozos: acá viven los saltos pendientes, las listas, las tablas y el formato. */
 function escritor() {
   const out = [];
   const listas = [];     // { ordenada, n, ancho }
   const abiertas = [];   // el formato abierto: { marca, cierre, escrita }
-  const tablas = [];     // { filas, celdas }
+  const tablas = [];     // { filas, celdas, enCelda, plana }
   let saltos = 0;        // los renglones que faltan antes del próximo texto
   let vacio = true;      // todavía no se escribió nada
   let inicio = true;     // el próximo texto abre un renglón o una celda: sin espacios adelante
-  let espacio = false;   // un espacio que va sólo si después hay texto
+  let espacio = '';      // lo que separa del texto que venga, y va sólo si viene: un espacio, o los saltos del texto
   let marca = '';        // el `- ` o el `1. ` del ítem que viene
   let titular = '';      // el `## ` del título que viene
+  let enTitulo = false;  // un título es un renglón solo
   let literal = false;   // adentro de un <pre>
+  let limpio = true;     // en un <pre>, el renglón abierto no tiene nada todavía
+  let cortado = false;   // en un <pre>, lo que venga va en otro renglón
+  let primera = '';      // la primera letra del renglón abierto
   const enCelda = () => tablas.length > 0 && tablas[tablas.length - 1].enCelda;
 
+  const poner = (s) => {
+    const k = s.lastIndexOf('\n');
+    if (k >= 0) primera = '';
+    if (!primera) primera = s.slice(k + 1).trimStart().charAt(0);
+    out.push(s);
+  };
   const saltar = (n) => {
     // en una celda no hay renglones, y en una lista no hay renglones en blanco
-    if (enCelda()) { espacio = !inicio; return; }
+    if (enCelda()) { espacio = inicio ? '' : ' '; return; }
     saltos = Math.max(saltos, listas.length ? 1 : n);
     inicio = true;
-    espacio = false;
+    espacio = '';
+    if (!titular) enTitulo = false;
   };
   // el renglón de un ítem va bajo los de afuera; los que le siguen, bajo su texto
   const sangria = () => ' '.repeat(listas.slice(0, Math.min(MAX_NIVEL, listas.length - (marca ? 1 : 0))).reduce((s, l) => s + l.ancho, 0));
   /** Abre el renglón que toque y escribe `x` sin mirarlo. */
   const crudo = (x) => {
     if (saltos || vacio) {
-      if (!vacio) out.push('\n'.repeat(saltos || 1));
-      out.push(sangria());
+      if (!vacio) poner('\n'.repeat(saltos || 1));
+      poner(sangria());
       saltos = 0;
     }
-    if (marca || titular) { out.push(marca, titular); marca = ''; titular = ''; }
-    if (espacio) { out.push(' '); espacio = false; }
-    for (const a of abiertas) if (!a.escrita) { out.push(a.marca); a.escrita = true; }
-    out.push(x);
+    poner(espacio);
+    espacio = '';
+    if (marca || titular) { poner(marca + titular); marca = ''; titular = ''; }
+    for (const a of abiertas) if (!a.escrita) { poner(a.marca); a.escrita = true; }
+    poner(x);
     vacio = false;
     inicio = false;
   };
+  /** El blanco del borde de un trozo: va sólo si hay texto de los dos lados. Sus saltos quedan: en un markdown que nombra una etiqueta son sus renglones. */
+  const separar = (blanco) => {
+    if (!blanco || inicio) return;
+    const n = saltosEn(blanco);
+    // los de `espacio` están adelante: contarlos no vuelve a mirar una sangría larga
+    if (n < (espacio.startsWith('\n\n') ? 2 : Number(espacio.startsWith('\n')))) return;
+    espacio = n ? '\n'.repeat(n) + blanco.slice(blanco.lastIndexOf('\n') + 1) : ' ';
+  };
+  const alLiteral = (x) => {
+    if (!x) return;
+    crudo(cortado && x[0] !== '\n' ? `\n${x}` : x);
+    cortado = false;
+    limpio = x.endsWith('\n');
+  };
   const texto = (t) => {
-    const x = traducir(t);
-    if (literal) { if (x) crudo(x); return; }
+    let x = traducir(t);
+    if (literal) { alLiteral(x); return; }
+    // en una celda o en un título, un salto del texto vale un espacio; y una barra abriría otra celda
+    if (enCelda()) x = sinBarras(enUno(x));
+    else if (enTitulo) x = enUno(x);
     const adelante = x.trimStart();
-    // los espacios del borde de un trozo van sólo si hay texto de los dos lados
-    if (adelante.length !== x.length && !inicio) espacio = true;
+    separar(x.slice(0, x.length - adelante.length));
     if (!adelante) return;
     const sinBordes = adelante.trimEnd();
     crudo(sinBordes);
-    espacio = sinBordes.length !== adelante.length;
+    separar(adelante.slice(sinBordes.length));
   };
   const abrir = (marcaDe, cierreDe) => { abiertas.push({ marca: marcaDe, cierre: cierreDe, escrita: false }); };
   const cerrar = (cierreDe) => {
@@ -137,13 +172,21 @@ function escritor() {
     if (i < 0) return;
     const [a] = abiertas.splice(i, 1);
     // sin nada adentro, la marca no se escribe; con algo, el cierre va pegado al texto
-    if (a.escrita) out.push(a.cierre);
+    if (a.escrita) poner(a.cierre);
   };
   return {
     texto, abrir, cerrar, saltar, crudo,
     estaAbierta: (cierreDe) => abiertas.some((a) => a.cierre === cierreDe),
-    corte() { if (enCelda()) saltar(1); else { saltos = Math.min(saltos + 1, 2); inicio = true; espacio = false; } },
-    titulo(n) { saltar(2); if (!enCelda()) titular = `${'#'.repeat(n)} `; },
+    corte() {
+      if (literal) { if (cortado) alLiteral('\n'); alLiteral('\n'); return; }
+      // lo que es un renglón solo no se parte: una celda, un título, o la fila de una tabla escrita en markdown
+      if (enCelda() || enTitulo || (primera === '|' && !inicio)) { espacio = inicio ? '' : ' '; return; }
+      saltos = Math.min(saltos + 1, 2);
+      inicio = true;
+      espacio = '';
+    },
+    imagen(alt, url) { const a = enCelda() ? sinBarras(alt) : alt; if (url || a) crudo(url ? `![${a}](${url})` : a); },
+    titulo(n) { saltar(2); if (!enCelda()) { titular = `${'#'.repeat(n)} `; enTitulo = true; } },
     finTitulo() { titular = ''; saltar(2); },
     abrirLista(ordenada) { saltar(2); listas.push({ ordenada, n: 0, ancho: 0 }); },
     cerrarLista() { if (!listas.length) return; listas.pop(); marca = ''; saltar(2); },
@@ -155,13 +198,15 @@ function escritor() {
       marca = l.ordenada ? `${l.n}. ` : '- ';
       l.ancho = marca.length;
     },
-    abrirTabla() { saltar(2); tablas.push({ filas: 0, celdas: 0, enCelda: false }); },
+    // una tabla adentro de una celda (`plana`) no se dibuja: sus celdas van seguidas, en la de afuera
+    abrirTabla() { saltar(2); tablas.push({ filas: 0, celdas: 0, enCelda: enCelda(), plana: enCelda() }); },
     cerrarTabla() { this.finFila(); tablas.pop(); saltar(2); },
     fila() { this.finFila(); saltar(1); },
     celda() {
       const t = tablas[tablas.length - 1];
-      if (!t) { saltar(1); return; }
-      espacio = false;
+      if (!t || t.plana) { saltar(1); return; }
+      espacio = '';
+      if (t.celdas) marca = '';
       crudo(t.celdas ? ' | ' : '| ');
       t.celdas += 1;
       t.enCelda = true;
@@ -169,8 +214,9 @@ function escritor() {
     },
     finFila() {
       const t = tablas[tablas.length - 1];
-      if (!t || !t.celdas) return;
-      espacio = false;
+      if (!t || t.plana || !t.celdas) return;
+      espacio = '';
+      marca = '';
       crudo(' |');
       t.enCelda = false;
       // markdown reconoce una tabla por el renglón de guiones debajo de la primera fila
@@ -179,8 +225,25 @@ function escritor() {
       t.celdas = 0;
       saltar(1);
     },
-    abrirLiteral() { if (literal) return; saltar(2); crudo('```'); saltos = 1; literal = true; },
-    cerrarLiteral() { if (!literal) return; literal = false; saltos = 1; crudo('```'); saltar(2); },
+    // en una celda no entra un bloque: es código en el mismo renglón
+    abrirLiteral() {
+      if (literal) return;
+      saltar(2);
+      if (enCelda()) { abrir('`', '`'); return; }
+      crudo('```');
+      saltos = 1;
+      literal = true;
+      limpio = true;
+      cortado = false;
+    },
+    cerrarLiteral() {
+      if (!literal) { if (enCelda()) { cerrar('`'); saltar(1); } return; }
+      literal = false;
+      if (!limpio) saltos = 1; else if (!saltos) poner(sangria());
+      crudo('```');
+      saltar(2);
+    },
+    renglonLiteral() { if (!limpio) cortado = true; },
     enLiteral: () => literal,
     terminar() {
       this.cerrarLiteral();
@@ -193,9 +256,9 @@ function escritor() {
 /** Lo que hace una etiqueta sobre el escritor. */
 function aplicar(w, { nombre, cierra, atributos }) {
   if (nombre === 'pre') { if (cierra) w.cerrarLiteral(); else w.abrirLiteral(); return; }
-  if (w.enLiteral()) { if (nombre === 'br') w.texto('\n'); return; }
-  if (nombre === 'br') w.corte();
-  else if (nombre === 'hr') { w.saltar(2); w.crudo('---'); w.saltar(2); }
+  if (nombre === 'br') { w.corte(); return; }
+  if (w.enLiteral()) { if (RENGLONES.has(nombre)) w.renglonLiteral(); return; }
+  if (nombre === 'hr') { w.saltar(2); w.crudo('---'); w.saltar(2); }
   else if (/^h[1-6]$/.test(nombre)) { if (cierra) w.finTitulo(); else w.titulo(Number(nombre[1])); }
   else if (nombre === 'ul' || nombre === 'ol') { if (cierra) w.cerrarLista(); else w.abrirLista(nombre === 'ol'); }
   else if (nombre === 'li') { if (!cierra) w.item(); }
@@ -214,11 +277,8 @@ function aplicar(w, { nombre, cierra, atributos }) {
       w.enlace = url ? `](${url})` : '';
       if (url) w.abrir('[', w.enlace);
     }
-  } else if (nombre === 'img') {
-    const url = direccion(atributo(atributos, 'src'));
-    const alt = atributo(atributos, 'alt') || '';
-    if (url || alt) w.crudo(url ? `![${alt}](${url})` : alt);
-  } else if (Object.hasOwn(CORTES, nombre)) w.saltar(CORTES[nombre]);
+  } else if (nombre === 'img') w.imagen(enUno(atributo(atributos, 'alt') || ''), direccion(atributo(atributos, 'src')));
+  else if (Object.hasOwn(CORTES, nombre)) w.saltar(CORTES[nombre]);
 }
 
 /** El texto en markdown: igual si no trae ninguna etiqueta conocida; si las trae, convertido y sin ninguna etiqueta. */
@@ -241,7 +301,7 @@ function leerHtml(texto) {
     if (t[i] !== '<') { i += 1; continue; }
     let fin = -1;
     if (t.startsWith('<!--', i)) { const k = t.indexOf('-->', i + 4); fin = k < 0 ? t.length - 1 : k + 2; }
-    else if (t[i + 1] === '!' || t[i + 1] === '?') fin = t.indexOf('>', i);
+    else if ((t[i + 1] === '!' || t[i + 1] === '?') && i < ultimoCierre) fin = t.indexOf('>', i);
     const e = fin < 0 ? etiquetaEn(t, i, ultimoCierre) : null;
     if (fin < 0 && !e) { i += 1; continue; }
     hasta(i);

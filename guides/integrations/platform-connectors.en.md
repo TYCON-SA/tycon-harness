@@ -78,6 +78,7 @@ an operation without asking it anything: `node scripts/lib/platform/platform.js 
   | `workItemType` | `native` · `label` | the work item's type (story, bug) is native or goes as a label |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | the change request goes in by itself, or the connector waits for the checks and merges it |
   | `draftChangeRequest` | `native` | the connector opens the change request as a draft, without going in by itself, when the layer asks for it (`draft: true`). The layer asks for it in a repo that goes in only with the owner's yes (the maintainers repo, or one with `merge.owner_approval: true`); without this key, the layer does not open the change request there |
+  | `assignedPlace` | `{ "org": … }` · `{ "host": … }` | which place its tool accepts in the profile's `assigned.also`. Each key says whether it is mandatory (`required`), its form (`pattern`) and how to name it (`hint`). A place that is not here, or a mandatory one that is missing, is an error of the profile |
 
 - `rawCommands` are the platform's raw commands that are not run by hand because there is an operation that replaces
   them (create a pull request, close one). The guards read them from here (`platform.js raw-command '<comando>'`): a new
@@ -289,9 +290,9 @@ for the whole organization. Each connector answers for the token's person, acros
   category of each type, as in the nightly read. If a project cannot be measured, the whole answer is `no_medido`.
   Without `mine` it answers `no_soportado`: everyone's is read at night with its own code.
 - **GitLab**: the open issues assigned to the token's user across the whole server (`issues?scope=assigned_to_me`),
-  without merge requests; `proyecto` is `group/project`. The server is the one in `host` if it comes; if not, the only one
-  where the organization declares GitLab repos, or the public one if it declares none. With more than one it answers
-  `sin_plataforma`.
+  without merge requests; `proyecto` is `group/project` and `host`, its server. The server is the one in `host` if it comes
+  in the request; if not, the only one where the organization declares GitLab repos, or the public one if it declares
+  none. With more than one it answers `sin_plataforma`.
 
 A connector that cannot read the person's items answers `no_soportado`: it never uses the per-repo read as if it were the
 person's.

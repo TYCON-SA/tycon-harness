@@ -76,6 +76,7 @@ operación sin pedirle nada: `node scripts/lib/platform/platform.js choose <oper
   | `workItemType` | `native` · `label` | el tipo del pedido (historia, error) es nativo o va como etiqueta |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | el pedido de cambio entra solo, o el conector espera los controles y lo mergea |
   | `draftChangeRequest` | `native` | el conector abre el pedido en borrador y sin entrada automática cuando la capa se lo pide (`draft: true`). La capa lo pide en un repo que entra sólo con el sí del dueño (el de mantenimiento, o uno con `merge.owner_approval: true`); sin esta clave, ahí no abre el pedido |
+  | `assignedPlace` | `{ "org": … }` · `{ "host": … }` | qué lugar admite su herramienta en `assigned.also` del perfil. Cada clave dice si es obligatoria (`required`), qué forma tiene (`pattern`) y cómo se nombra (`hint`). Un lugar que no está acá, o uno obligatorio que falta, es un error del perfil |
 
 - `rawCommands` son los comandos crudos de la plataforma que no se corren a mano porque hay una operación que los
   reemplaza (crear un pedido, cerrar uno). Los frenos los leen de acá (`platform.js raw-command '<comando>'`): un
@@ -285,8 +286,9 @@ credencial de toda la organización. Cada conector contesta lo de la persona del
   del estado de cada tipo, como la lectura de la noche. Si un proyecto no se puede medir, la respuesta entera es
   `no_medido`. Sin `mine` contesta `no_soportado`: lo de todos lo lee la noche con su propio código.
 - **GitLab**: los issues abiertos asignados al usuario del token en todo el servidor (`issues?scope=assigned_to_me`), sin
-  los merge requests; `proyecto` es `grupo/proyecto`. El servidor es el de `host` si viene; si no, el único en que la
-  organización declara repos de GitLab, o el público si no declara ninguno. Con más de uno contesta `sin_plataforma`.
+  los merge requests; `proyecto` es `grupo/proyecto` y `host`, su servidor. El servidor es el de `host` si viene en el
+  pedido; si no, el único en que la organización declara repos de GitLab, o el público si no declara ninguno. Con más de
+  uno contesta `sin_plataforma`.
 
 Un conector que no sabe leer lo de la persona contesta `no_soportado`: nunca usa la lectura por repo como si fuera la de
 la persona.

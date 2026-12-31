@@ -671,8 +671,10 @@ function main(argv) {
       args = { ...args, [k]: n };
     }
   }
-  // `--connector` sin su nombre no se toma por «sin nombrarlo»: leería de otra herramienta sin decirlo
-  const nombrado = rest.includes('--connector') ? opt('--connector') || '' : undefined;
+  // `--connector` sin su nombre no se toma por «sin nombrarlo», y con el signo igual vale lo mismo: ignorarlo leería de
+  // otra herramienta sin decirlo
+  const conIgual = rest.find((a) => a.startsWith('--connector='));
+  const nombrado = conIgual ? conIgual.slice('--connector='.length) : (rest.includes('--connector') ? opt('--connector') || '' : undefined);
   return run(operation, args, { repo: opt('--repo'), connector: nombrado }).then((r) => {
     const texto = operation !== 'work-item.read' || rest.includes('--with-text');
     process.stdout.write(`${JSON.stringify(texto ? r : sinElTexto(r))}\n`);

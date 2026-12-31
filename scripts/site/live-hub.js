@@ -687,16 +687,18 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     }
     const { otras = [], ...principal } = r.datos;
     const persona = String(m.person).trim().toLowerCase();
-    const antes = previa && previa.persona === persona ? previa.listas : [];
-    const listas = [principal, ...otras].map((datos, i) => {
+    const buenaDe = (l) => (l.datos.estado === 'medido' ? l.datos : l.buena);
+    const antes = previa && previa.persona === persona ? previa.listas.map(buenaDe) : [];
+    const listas = [principal, ...otras].map((datos) => {
       // una hora del futuro (un reloj adelantado) no puede hacerla ganarle a la noche: se baja a la de recepción
       const medido = Date.parse(datos.medido_en);
       datos.medido_en = new Date(Number.isFinite(medido) && medido <= t ? medido : t).toISOString();
       // una lectura que falló no borra la última buena de la misma herramienta, la misma máquina y la misma persona: se
-      // guardan las dos, y la página muestra la buena con la línea de la falla
-      const suya = i === 0 ? antes[0] : antes.slice(1).find((l) => l.datos.plataforma === datos.plataforma);
-      const buena = datos.estado === 'medido' || !suya ? null : (suya.datos.estado === 'medido' ? suya.datos : suya.buena);
-      return { datos, buena };
+      // guardan las dos, y la página muestra la buena con la línea de la falla. Se busca por la herramienta y no por el
+      // lugar, que cambia si la organización elige otra; una principal que no se pudo elegir guarda la de la que era
+      const deLaQueEra = antes[0] && !otras.some((o) => o.plataforma === antes[0].plataforma) ? antes[0] : null;
+      const suya = datos.plataforma ? antes.find((b) => b && b.plataforma === datos.plataforma) || null : deLaQueEra;
+      return { datos, buena: datos.estado === 'medido' ? null : suya };
     });
     asignadas.set(conn.id, { persona, listas, recibido: t, avisado: false });
     const cuantos = ({ datos }) => { const n = Array.isArray(datos.pedidos) ? datos.pedidos.length : 0; return `${n} ${n === 1 ? 'pedido' : 'pedidos'}, ${datos.estado}`; };
@@ -708,7 +710,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   /**
    * Las listas en vivo de quien pide, una por herramienta de cada máquina: sólo para una persona, y sólo de una máquina que hoy sigue
    * confirmada a esa misma persona (con la configuración de ahora) y que era suya cuando la mandó. Una máquina que pasó a
-   * otra persona no le muestra la lista vieja a nadie.
+   * otra persona no le muestra la lista vieja a nadie. Las que no son de la herramienta del equipo llevan `deMas`.
    */
   function asignadosDe(quien) {
     if (!quien || quien.rol !== 'person') return [];
@@ -720,7 +722,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
       const m = reglas.maquina(id);
       const persona = m && m.person ? String(m.person).trim().toLowerCase() : null;
       if (m.estado !== 'confirmada' || !persona || persona !== a.persona || !suyos.has(persona)) continue;
-      for (const { buena, datos } of a.listas) out.push(...[buena, datos].filter(Boolean).map((l) => JSON.parse(JSON.stringify(l))));
+      for (const [i, { buena, datos }] of a.listas.entries()) out.push(...[buena, datos].filter(Boolean).map((l) => ({ ...JSON.parse(JSON.stringify(l)), ...(i ? { deMas: true } : {}) })));
     }
     return out;
   }

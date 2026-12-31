@@ -1266,6 +1266,26 @@ const cleanTool = (h) => Object.fromEntries(['platform', 'org', 'host'].filter((
   .map((k) => [k, k === 'org' ? String(h[k]).trim() : String(h[k]).trim().toLowerCase()]));
 
 /**
+ * null si el lugar de una herramienta de `assigned.also` es el que su conector usa; si no, el motivo. Lo dice su manifiesto
+ * en `capabilities.assignedPlace`: por cada clave que admite, si es obligatoria (`required`), la forma (`pattern`) y cómo
+ * se la nombra (`hint`). Sin esto, un lugar que nadie usa se aceptaría callado, y la máquina leería la lista de otro lado.
+ */
+function problemWithPlace(m, h) {
+  const place = esObjeto(m.capabilities.assignedPlace) ? m.capabilities.assignedPlace : {};
+  for (const k of ['org', 'host']) {
+    const rule = esObjeto(place[k]) ? place[k] : null;
+    const hint = (rule && rule.hint) || 'el que pide su conector';
+    if (!rule && h[k] !== undefined) return `«${m.name}» no lleva ${k}`;
+    if (rule && rule.required && h[k] === undefined) return `a «${m.name}» le falta ${k}: ${hint}`;
+    if (!rule || !rule.pattern || h[k] === undefined) continue;
+    let bien = false;
+    try { bien = new RegExp(rule.pattern).test(h[k]); } catch { return `el conector «${m.name}» declara mal la forma de ${k} (assignedPlace, en su integration.json): la clave no se puede validar`; }
+    if (!bien) return `${k} de «${m.name}» es ${hint}, no ${JSON.stringify(h[k])}`;
+  }
+  return null;
+}
+
+/**
  * null si `valor` es la lista de `assigned.also`; si no, el motivo. Cada una nombra un conector de plataforma instalado
  * que lee lo asignado y, si su herramienta lo pide, el espacio de trabajo (`org`) o el servidor (`host`), que son nombres:
  * una dirección podría mandar la credencial de la persona a otro lado.
@@ -1285,6 +1305,8 @@ function problemWithTools(valor) {
     try { m = integ && integ.find(limpia.platform, { kind: 'platform' }); } catch (e) { return `no se pudieron leer los conectores (${e.code || e.message}): la clave no se puede validar`; }
     if (!m) return `«${h.platform}» no es un conector de plataforma instalado`;
     if (!m.operations.includes('assigned.list')) return `el conector «${limpia.platform}» no lee lo asignado a una persona`;
+    const lugar = problemWithPlace(m, limpia);
+    if (lugar) return lugar;
     const id = JSON.stringify(limpia);
     if (vistas.has(id)) return `la lista repite una herramienta: ${id}`;
     vistas.add(id);

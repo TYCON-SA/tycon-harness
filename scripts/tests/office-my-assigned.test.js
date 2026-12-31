@@ -292,6 +292,56 @@ test('12.1-T12b MyAssigned_PerfilRotoNoEsNinguna @story-12.1 @ac-12: si no se sa
   assert.deepStrictEqual([despues.medido_en, despues.otras], [new Date(T0 + 5 * MINUTO).toISOString(), antes.otras], 'la principal se lee; la otra queda con su lista y su hora');
   const r = spawnSync(process.execPath, [MY, '--refresh'], { env: { ...m.env, TYCON_GH_CMD: '/no/existe', TYCON_ADO_CMD: '/no/existe' }, encoding: 'utf8', timeout: 30000 });
   assert.match(r.stderr, /otras herramientas.*perfil del equipo/, 'y se dice');
+  // la que quedó de antes no se leyó en esta vuelta: ni se cuenta como leída ni tapa la falla de la principal
+  assert.deepStrictEqual([leerArchivo(m).estado, leerArchivo(m).otras[0].estado], ['no_medido', 'medido']);
+  assert.deepStrictEqual([r.status, r.stdout], [1, ''], r.stderr);
+});
+
+// 🔴 Falla con: la espera o la última lista de una herramienta que pasan a otra porque cambió cuál es la del equipo.
+test('12.1-T16e MyAssigned_CadaUnaConLoSuyo @story-12.1 @ac-16: si la organización cambia cuál es la principal, cada una sigue con su espera y su última lista', async () => {
+  const m = conMas([{ platform: 'clickup', org: '111' }]);
+  const r = { principal: una(5, 'de la primera'), 'clickup:111': una('a1', 'de la segunda') };
+  await leerEn(m, capa('github', r), T0);
+  // las dos se dan vuelta, y las dos fallan: cada una con su lista y su primera espera
+  fs.writeFileSync(path.join(m.tree, 'team-profile.json'), JSON.stringify({ assigned: { also: [{ platform: 'github' }] } }));
+  const alReves = await leerEn(m, capa('clickup', { principal: caida, github: caida }), T0 + 5 * MINUTO);
+  const loSuyo = (d) => [d.plataforma, d.espera_ms / MINUTO, d.ultimo_medido.plataforma, d.ultimo_medido.pedidos.map((x) => x.titulo)];
+  assert.deepStrictEqual([alReves, ...alReves.otras].map(loSuyo), [['clickup', 10, 'clickup', ['de la segunda']], ['github', 10, 'github', ['de la primera']]]);
+
+  // una principal que venía fallando no le deja su espera de una hora a la que la reemplaza
+  const n = conMas([{ platform: 'gitlab' }]);
+  for (const min of [0, 10, 30, 70]) await leerEn(n, capa('github', { principal: caida, gitlab: una(7, 'x') }), T0 + min * MINUTO);
+  assert.strictEqual(leerArchivo(n).espera_ms, 60 * MINUTO);
+  const nueva = await leerEn(n, capa('azure-devops', { principal: caida, gitlab: una(7, 'x') }), T0 + 75 * MINUTO);
+  assert.deepStrictEqual([nueva.plataforma, nueva.espera_ms / MINUTO], ['azure-devops', 10], 'su primera falla, su primera espera');
+  assert.ok(!('ultimo_medido' in nueva), 'ni una lista ajena');
+  // una que no se pudo elegir conserva la de la principal de antes, y se la devuelve cuando vuelve
+  const o = conMas([{ platform: 'gitlab' }]);
+  await leerEn(o, capa('github', { principal: una(5, 'mía'), gitlab: una(7, 'x') }), T0);
+  const sinElegir = { ...capa(null, { gitlab: una(7, 'x') }), choose: () => ({ ok: false, reason: 'sin_plataforma', detail: 'no instalada' }) };
+  assert.strictEqual((await leerEn(o, sinElegir, T0 + 5 * MINUTO)).ultimo_medido.pedidos[0].titulo, 'mía');
+  const volvio = await leerEn(o, capa('github', { principal: caida, gitlab: una(7, 'x') }), T0 + 20 * MINUTO);
+  assert.deepStrictEqual(loSuyo(volvio), ['github', 10, 'github', ['mía']]);
+});
+
+// 🔴 Falla con: un issue de un proyecto con subgrupos tomado por un número de toda la herramienta: la oficina diría
+// «asignada a vos» en las historias de otro proyecto con ese número.
+test('12.1-T13b Oficina_ProyectoConSubgrupos @story-12.1 @ac-13: lo asignado de un proyecto con subgrupos cuenta para ese proyecto y para ningún otro', async () => {
+  // la fila guarda de qué servidor es, para volver a leerla ahí; al sitio no viaja
+  const m = maquina({ perfil: { assigned: { live: 'on' } } });
+  const [suya, otra] = [{ id: 5, proyecto: 'producto/plataforma/servicio', host: 'gitlab.acme.example', titulo: 'x' }, { id: 6, proyecto: 'producto/web', titulo: 'y' }];
+  const doc = await leerEn(m, capa('gitlab', { principal: { ok: true, value: [suya, otra] } }), T0);
+  assert.deepStrictEqual(doc.pedidos.map((p) => p.host), ['gitlab.acme.example', undefined]);
+  assert.ok(!('host' in doc.pedidos[1]), 'sin servidor, la fila es la de siempre');
+  assert.doesNotMatch(require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js')).fitAsignados(MA().forSite(doc), m.home), /gitlab\.acme/);
+
+
+  const es = PS().assignedMatcher({ estado: 'medido', plataforma: 'gitlab', recortado: false, pedidos: [{ id: '5', proyecto: 'Producto/Plataforma/servicio' }] }, 'gitlab');
+  for (const [project, esperado] of [
+    [{ remoto: 'gitlab/producto/plataforma/servicio' }, 'yes'], [{ remoto: 'gitlab/producto/otra/web' }, 'no'], [{ remoto: 'gitlab/producto/servicio' }, 'no'],
+    [{ remoto: 'gitlab/otro/repo', repoPedidos: 'producto/plataforma/servicio' }, 'yes'], [{ remoto: null, repoPedidos: null }, null],
+  ]) assert.strictEqual(es({ trabajo: '5' }, project), esperado, JSON.stringify(project));
+  assert.strictEqual(es({ trabajo: '9' }, { remoto: 'gitlab/producto/plataforma/servicio' }), 'no');
 });
 
 // 🔴 Falla con: un pedido, un campo o una espera de más para quien no agregó ninguna herramienta.

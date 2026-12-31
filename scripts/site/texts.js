@@ -323,6 +323,7 @@ const TEXTOS = {
   'inicio.asignadoDeTuMaquina': { es: 'Al día hace {min} min, desde tu máquina.', en: 'Up to date {min} min ago, from your machine.' },
   'inicio.asignadoDeHerramienta': { es: '{herramienta}, al día hace {min} min, desde tu máquina.', en: '{herramienta}, up to date {min} min ago, from your machine.' },
   'inicio.asignadoCortado': { es: 'Falta una parte de la lista.', en: 'Part of the list is missing.' },
+  'inicio.herramientaDelEquipo': { es: 'La herramienta del equipo', en: "The team's tool" },
   'inicio.asignadoFalloDeHerramienta': { es: '{herramienta}: tu máquina no pudo leer lo asignado a las {hora} ({motivo}).', en: '{herramienta}: your machine could not read your assigned work at {hora} ({motivo}).' },
   'inicio.asignadoDeLaNoche': { es: 'De la noche del {fecha}.', en: 'From the night of {fecha}.' },
   'inicio.asignadoFallo': { es: 'Tu máquina no pudo leer lo asignado a las {hora} ({motivo}).', en: 'Your machine could not read your assigned work at {hora} ({motivo}).' },

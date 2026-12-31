@@ -607,6 +607,19 @@ function nombreDeHerramienta(plataforma) {
 }
 
 /**
+ * La falla de una máquina que no supo cuál es la herramienta del equipo (llega sin `plataforma`), si no está ya en
+ * `fallas`: la lista de otra herramienta leída a la misma hora, o después, no la tapa. Sí la tapa una lista de la del
+ * equipo leída más tarde.
+ */
+function sinElegir(vivas, fallas) {
+  if (fallas.some((f) => !f.plataforma)) return [];
+  const cuando = (v) => Date.parse(v.medido_en) || 0;
+  const delEquipo = vivas.filter((v) => !v.deMas);
+  const leida = Math.max(-Infinity, ...delEquipo.filter((v) => v.estado === 'medido').map(cuando));
+  return delEquipo.filter((v) => !v.plataforma && v.estado === 'no_medido' && cuando(v) > leida).sort((a, b) => cuando(b) - cuando(a)).slice(0, 1);
+}
+
+/**
  * Las líneas de debajo de «Lo que tenés asignado» cuando hay listas en vivo (`vivas`): de dónde sale cada parte («al día
  * hace N min, desde tu máquina» o «de la noche del dd/mm»), la lectura de la máquina que falló, con su hora y su motivo, y
  * la cuenta de la plataforma que no es de la persona. Con más de una herramienta, cada línea dice de cuál es, y si le falta
@@ -615,7 +628,8 @@ function nombreDeHerramienta(plataforma) {
 function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO, vivas = []) {
   const T = (k, v) => t(idioma, k, v);
   const out = [];
-  const varias = new Set(vivas.map((v) => v.plataforma).filter(Boolean)).size > 1;
+  const varias = vivas.some((v) => v.deMas) || new Set(vivas.map((v) => v.plataforma).filter(Boolean)).size > 1;
+  const fallas = [...(j.fallas || []), ...(varias ? sinElegir(vivas, j.fallas || []) : [])];
   const deUna = (o, min) => {
     const falta = vivas.some((v) => v.plataforma === o.plataforma && v.medido_en === o.medido_en && v.recortado === true);
     return `${T('inicio.asignadoDeHerramienta', { herramienta: nombreDeHerramienta(o.plataforma), min })}${falta ? ` ${T('inicio.asignadoCortado')}` : ''}`;
@@ -625,9 +639,9 @@ function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO, vivas = [
     if (o.tipo === 'maquina') out.push(varias ? deUna(o, min) : T('inicio.asignadoDeTuMaquina', { min }));
     else if (o.tipo === 'noche') out.push(T('inicio.asignadoDeLaNoche', { fecha: W.fechaDeLaFuente(o.fecha, o.momento, idioma) }));
   }
-  for (const f of j.fallas || []) {
-    const deCual = varias && f.plataforma ? { herramienta: nombreDeHerramienta(f.plataforma) } : null;
-    out.push(T(deCual ? 'inicio.asignadoFalloDeHerramienta' : 'inicio.asignadoFallo', { ...deCual, hora: hora(f.medido_en, idioma), motivo: f.motivo }));
+  for (const f of fallas) {
+    const deCual = varias ? { herramienta: f.plataforma ? nombreDeHerramienta(f.plataforma) : T('inicio.herramientaDelEquipo') } : null;
+    out.push(T(deCual ? 'inicio.asignadoFalloDeHerramienta' : 'inicio.asignadoFallo', { ...deCual, hora: hora(f.medido_en, idioma), motivo: f.motivo || 'no_medido' }));
   }
   for (const c of j.cuentas || []) out.push(T('inicio.asignadoOtraCuenta', { cuenta: c }));
   return out;

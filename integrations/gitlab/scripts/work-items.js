@@ -23,8 +23,8 @@ function identidadDe(ruta) {
 }
 
 /**
- * El lugar de una fila de lo asignado, si quien llama nombró el conector: su `proyecto` y, si lo trae, su `host`. Sin
- * `host`, el servidor que la organización declara para ese proyecto o, si no lo declara, el mismo de donde salió la lista.
+ * El lugar de una fila de lo asignado, si quien llama nombró el conector: su `proyecto` y su `host`. Sin `host`, el
+ * servidor que la organización declara para ese proyecto o, si no lo declara, el único que usa (`servidorUnico`).
  */
 function destinoNombrado(args, ctx) {
   const id = identidadDe(args.proyecto);

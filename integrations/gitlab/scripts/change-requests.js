@@ -312,8 +312,9 @@ async function listarPedidos(args, ctx) {
 
 /**
  * Con `mine`: los issues abiertos asignados al usuario del token en todos los proyectos del servidor que el token ve;
- * `asignado` es ese usuario y `proyecto`, `grupo/proyecto` de cada uno. Sin los merge requests: no son tarjetas. Si no se
- * sabe quién es el usuario, o una página falla, es el «no» de esa falla: nunca una lista más corta.
+ * `asignado` es ese usuario, y el lugar de cada uno es `proyecto` (`grupo/proyecto`) con su `host`: el mismo proyecto puede
+ * estar en dos servidores. Sin los merge requests: no son tarjetas. Si no se sabe quién es el usuario, o una página falla,
+ * es el «no» de esa falla: nunca una lista más corta.
  */
 function asignadosMios(args, ctx) {
   const s = servidorUnico(ctx, args.host);
@@ -324,7 +325,7 @@ function asignadosMios(args, ctx) {
   if (!asignado) return no('no_medido', 'GitLab no dijo quién es el usuario del token');
   const l = todas(ctx, s.host, 'issues?scope=assigned_to_me&state=opened');
   if (l.problem) return l.problem;
-  const value = l.value.filter((i) => i && i.state === 'opened').map((i) => ({ tipo: 'issue', id: Number(i.iid), proyecto: proyectoDe(i) || null,
+  const value = l.value.filter((i) => i && i.state === 'opened').map((i) => ({ tipo: 'issue', id: Number(i.iid), proyecto: proyectoDe(i) || null, host: s.host,
     titulo: String(i.title || ''), estado: 'open', asignado, enlace: String(i.web_url || '') }));
   return { ok: true, value };
 }

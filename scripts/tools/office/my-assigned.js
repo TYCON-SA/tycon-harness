@@ -134,9 +134,12 @@ function normalize(rows) {
     if (!r || typeof r !== 'object') continue;
     const id = (typeof r.id === 'number' && Number.isFinite(r.id)) || typeof r.id === 'string' ? String(r.id).trim().slice(0, 40) : '';
     if (!id) continue;
+    const host = oneLine(r.host, TITLE);
     out.push({
       id,
       proyecto: oneLine(r.proyecto, TITLE),
+      // de qué servidor es, si la herramienta puede tener más de uno: la tarjeta se vuelve a leer ahí. No viaja al sitio
+      ...(host ? { host } : {}),
       tipo: oneLine(r.tipo, 40),
       estado: oneLine(r.estado, 40),
       asignado: typeof r.asignado === 'string' && r.asignado.trim() ? r.asignado.trim().toLowerCase().slice(0, 200) : null,
@@ -245,6 +248,18 @@ async function rowsOf(tool, plat) {
 }
 
 /**
+ * Lo que el archivo (`principal` y sus `anteriores`) decía de una herramienta, o null. Se busca por su nombre y no por su
+ * lugar: la organización puede cambiar cuál es la del equipo, y cada una sigue con su espera y su última lista. Mientras
+ * la del equipo no se pudo elegir (`plataforma` null), su documento guarda la última lista de la que era.
+ */
+function before({ plataforma }, principal, anteriores) {
+  const suyo = [principal, ...anteriores].find((d) => d.plataforma === plataforma);
+  if (suyo) return suyo;
+  const ultima = principal.estado === 'medido' ? principal : principal.ultimo_medido;
+  return plataforma === null || (principal.plataforma === null && ultima && ultima.plataforma === plataforma) ? { ...principal, espera_ms: undefined } : null;
+}
+
+/**
  * El documento de una herramienta, de lo que contestó. Si falló: su motivo, su última lista buena (de `antes`, lo que decía
  * el archivo) y, con `everyMs`, su propia espera: `proximo`, la hora antes de la cual no se la vuelve a pedir, y
  * `espera_ms`, que la próxima falla duplica.
@@ -291,15 +306,15 @@ async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home 
   const everyMs = more.length ? everyMinutes({ env, home, tree }) * MIN : null;
   const { otras: escritas, ...principal } = readFile(sdir) || {};
   const anteriores = (Array.isArray(escritas) ? escritas : []).filter((o) => o && typeof o === 'object');
-  const docs = tools.map((tool, i) => (i === 0 ? principal : anteriores.find((o) => o.plataforma === tool.plataforma) || null));
+  // lo de cada una, hasta que se la lea: lo suyo del archivo
+  const docs = tools.map(({ plataforma }) => [principal, ...anteriores].find((d) => d.plataforma === plataforma) || null);
   const junto = () => {
-    const otras = unread ? anteriores : docs.slice(1).filter(Boolean);
+    const otras = unread ? anteriores.filter((o) => o.plataforma !== docs[0].plataforma) : docs.slice(1).filter(Boolean);
     return { v: 1, ...docs[0], ...(otras.length ? { otras } : {}) };
   };
   for (const [i, tool] of tools.entries()) {
-    const antes = docs[i];
-    const espera = everyMs !== null && antes && antes.plataforma === tool.plataforma ? Date.parse(antes.proximo) : NaN;
-    if (now + WAIT_SLACK_MS < espera) continue;
+    if (everyMs !== null && docs[i] && now + WAIT_SLACK_MS < Date.parse(docs[i].proximo)) continue;
+    const antes = before(tool, principal, anteriores);
     docs[i] = docOf(tool, await rowsOf(tool, plat), { antes, now, varios: i === 0 && trabajo.varios, everyMs });
     write(sdir, junto());
   }
@@ -310,8 +325,10 @@ async function main(argv) {
   if (argv[0] !== '--refresh' || argv.length !== 1) { process.stderr.write('uso: my-assigned.js --refresh\n'); return 2; }
   const doc = await refresh();
   if (doc.apagado) { process.stdout.write(`lo asignado en vivo está apagado: ${doc.porque}\n`); return 0; }
-  const docs = [doc, ...(doc.otras || [])];
-  if (moreTools().unread) process.stderr.write('lo asignado: no sé qué otras herramientas agregó la organización (el perfil del equipo está roto): quedan como estaban\n');
+  const { unread } = moreTools();
+  // las que quedaron de antes porque no se sabe cuáles son no se leyeron en esta vuelta: no cuentan ni como bien ni como mal
+  const docs = unread ? [doc] : [doc, ...(doc.otras || [])];
+  if (unread) process.stderr.write('lo asignado: no sé qué otras herramientas agregó la organización (el perfil del equipo está roto): quedan como estaban\n');
   for (const d of docs) {
     // de una falla, sólo el código: el detalle es de la máquina y queda en el archivo, limpio
     if (d.estado === 'medido') process.stdout.write(`lo asignado: ${d.pedidos.length} ${d.pedidos.length === 1 ? 'pedido' : 'pedidos'} de ${d.plataforma}\n`);

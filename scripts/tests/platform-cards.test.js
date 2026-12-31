@@ -215,7 +215,9 @@ test('T3 Read_ElHtmlLlegaEnMarkdown @story-12.1 @ac-3 — el HTML llega en markd
   // un texto de afuera no puede trabar la lectura: el costo crece con el largo, no con su cuadrado
   const { tiempoDeProcesador, vecesMas } = require('./lib/time-budget.js');
   const MALOS = { saltos: (n) => `<p>${'\n'.repeat(n)}x`, negritas: (n) => '<b>'.repeat(n), espacios: (n) => `<p>a${' '.repeat(n)}b</p>`, 'a medias': (n) => `<p>${'<a x=">"'.repeat(n)}>`,
-    comillas: (n) => `<p>${'<a x="'.repeat(n + 1)}>`, listas: (n) => '<ul><li>x'.repeat(n), menores: (n) => `<p>${'<'.repeat(n)}`, comentarios: (n) => `<p>${'<!-- '.repeat(n)}` };
+    comillas: (n) => `<p>${'<a x="'.repeat(n + 1)}>`, listas: (n) => '<ul><li>x'.repeat(n), menores: (n) => `<p>${'<'.repeat(n)}`, comentarios: (n) => `<p>${'<!-- '.repeat(n)}`,
+    declaraciones: (n) => `<p>${'<!'.repeat(3 * n)}`, instrucciones: (n) => `<p>${'<?'.repeat(3 * n)}`, 'tablas adentro de tablas': (n) => '<table><tr><td>x'.repeat(n), renglones: (n) => `<pre>${'<div>x</div>'.repeat(n)}`,
+    barras: (n) => `<table><tr><td>${'|\n'.repeat(n)}`, 'una sangría larga': (n) => `<p>a\n${' '.repeat(n)}${'<b> </b>'.repeat(n)}b` };
   for (const [que, malo] of Object.entries(MALOS)) {
     const [chico, grande] = [25000, 100000].map((n) => { const t = malo(n); return tiempoDeProcesador(() => leerHtml(t)); });
     assert.ok(vecesMas(grande, chico) < 8, `${que}: ${Math.round(chico)} ms, y con cuatro veces más, ${Math.round(grande)} ms`);
@@ -228,6 +230,41 @@ test('T3 Read_ElHtmlLlegaEnMarkdown @story-12.1 @ac-3 — el HTML llega en markd
   ]);
   assert.strictEqual((await m.leer(41)).value.descripcion, 'Lo que pide\n\n## Criterios de aceptación\n\n- uno');
   assert.strictEqual((await m.leer(42)).value.descripcion, '## Pasos para reproducirlo\n\nabrir\ntocar');
+});
+
+// 🔴 Falla con: dos renglones de un comando pegados, una tabla partida o con columnas de más, ítems que no se distinguen,
+// o los renglones de un texto escrito en markdown que nombra una etiqueta.
+test('T3b Read_ElHtmlDificil @story-12.1 @ac-3 — un bloque de código por renglones, lo que va adentro de una celda y un markdown con etiquetas sueltas', () => {
+  const { leerHtml } = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'html-to-markdown.js'));
+  const tabla = (celdas, filas = '') => `<table><tr>${celdas.map((c) => `<td>${c}</td>`).join('')}</tr>${filas}</table>`;
+  const fila = (...celdas) => `| ${celdas.join(' | ')} |\n|${' --- |'.repeat(celdas.length)}`;
+  const casos = [
+    // cada división de un bloque de código es un renglón
+    ['código en divisiones', '<p>Pasos:</p><pre><div>npm install</div><div>npm test</div></pre>', 'Pasos:\n\n```\nnpm install\nnpm test\n```'],
+    ['código en párrafos', '<pre>a<p>b</p>c</pre>', '```\na\nb\nc\n```'],
+    ['código en divisiones con sus saltos', '<pre><code><div>uno</div>\n<div>  dos</div>\n</code></pre>fin', '```\nuno\n  dos\n```\n\nfin'],
+    ['código en ítems', '<pre><ul><li>uno</li><li>dos</li></ul></pre>', '```\nuno\ndos\n```'],
+    ['código con un renglón vacío', '<pre>uno<br><br>dos</pre>', '```\nuno\n\ndos\n```'],
+    // una celda es un renglón solo, y su texto no abre columnas
+    ['un salto adentro de una celda', tabla(['Campo\n  largo', 'Valor']), fila('Campo largo', 'Valor')],
+    ['una barra adentro de una celda', tabla(['a | b', 'dos']), fila('a \\| b', 'dos')],
+    ['código adentro de una celda', tabla(['<pre>uno\ndos</pre>', 'x']), fila('`uno dos`', 'x')],
+    ['código en divisiones, en una celda', tabla(['antes<pre><code><div>uno</div><div>dos</div></code></pre>después', 'x']), fila('antes `uno dos` después', 'x')],
+    ['una lista adentro de una celda', tabla(['<ul><li>u</li><li>v</li></ul>', 'x']), fila('- u - v', 'x')],
+    ['una lista numerada adentro de una celda', tabla(['Pasos:<ol><li>uno</li><li>dos</li></ol>', 'x']), fila('Pasos: 1. uno 2. dos', 'x')],
+    ['una tabla adentro de una celda', tabla([`antes${tabla(['a', 'b'], '<tr><td>c</td></tr>')}después`, 'x'], '<tr><td>1</td><td>2</td></tr>'), `${fila('antes a b c después', 'x')}\n| 1 | 2 |`],
+    ['una imagen con una barra en su texto', tabla(['<img src="https://acme.example/a|b.png" alt="uno | dos\ntres">', 'x']), fila('![uno \\| dos tres](https://acme.example/a%7Cb.png)', 'x')],
+    ['un salto adentro de un título', '<h2>Un título\n  <b>muy</b>\nlargo<br>de verdad</h2><p>texto</p>', '## Un título **muy** largo de verdad\n\ntexto'],
+    // un texto escrito en markdown que nombra una etiqueta pierde la etiqueta y nada más
+    ['markdown con una negrita suelta', 'Primer párrafo.\n\n<b>Nota</b>\n\nSegundo párrafo.', 'Primer párrafo.\n\n**Nota**\n\nSegundo párrafo.'],
+    ['una lista en markdown', '- uno\n- <b>dos</b>\n- tres\n  - <i>cuatro</i>\n  - cinco', '- uno\n- **dos**\n- tres\n  - *cuatro*\n  - cinco'],
+    ['una imagen antes de un título', '<img src="https://acme.example/x.png">\n\n## Notas', '![](https://acme.example/x.png)\n\n## Notas'],
+    ['un corte adentro de una fila en markdown', '| a | b |\n| --- | --- |\n| uno<br>dos | tres |\n\nfin<br>de verdad', '| a | b |\n| --- | --- |\n| uno dos | tres |\n\nfin\nde verdad'],
+    // las que cortan el renglón también dicen que es HTML
+    ['secciones', '<section>Hola</section><section>usar a &lt; b</section>', 'Hola\nusar a < b'],
+    ['una página entera', '<html><body><article>uno</article><kbd>dos</kbd></body></html>', 'uno\ndos'],
+  ];
+  for (const [que, html, esperado] of casos) assert.strictEqual(leerHtml(html), esperado, que);
 });
 
 // Un conector propio de la organización, o uno de una versión anterior: contesta lo que le digan en FAKE_PLATFORM_ANSWERS.
@@ -387,6 +424,8 @@ test('T14 Connector_SoloParaLeer @story-12.1 @ac-14 — la fila de cada herramie
     // por la línea de comandos, igual
     const cli = await correr(PLATFORM, ['work-item', 'read', '--connector', plataforma, '--args', JSON.stringify({ id: fila.id, proyecto: fila.proyecto, repoDir: ajena })], m.env);
     assert.strictEqual(JSON.parse(cli.out).value.enlace, enlaceDe(m, 41), `${plataforma}: ${cli.out}${cli.err}`);
+    const conIgual = await correr(PLATFORM, ['work-item', 'read', `--connector=${plataforma}`, '--args', JSON.stringify({ id: fila.id, proyecto: fila.proyecto, repoDir: ajena })], m.env);
+    assert.strictEqual(conIgual.out, cli.out, `${plataforma}: con el signo igual, lo mismo`);
     const suya = await correr(PLATFORM, ['assigned.list', '--connector', plataforma, '--args', JSON.stringify({ mine: true, repoDir: ajena, ...(plataforma === 'clickup' ? { org: ESPACIO } : {}) })], m.env);
     assert.deepStrictEqual(JSON.parse(suya.out), lista, `${plataforma}: la lista también`);
     const cierre = await correr(PLATFORM, ['work-item', 'close', '--connector', plataforma, '--args', JSON.stringify({ id: fila.id, hours: 1, repoDir: m.repo })], m.env);
@@ -415,6 +454,11 @@ test('T14 Connector_SoloParaLeer @story-12.1 @ac-14 — la fila de cada herramie
       const otro = await P().run('work-item.read', { id: 41, proyecto: fila.proyecto, host: 'gitlab.example.com' }, opts);
       assert.strictEqual(otro.value.enlace, 'https://gitlab.example.com/Grupo/Portal/-/issues/41', JSON.stringify(otro));
       assert.strictEqual((await P().run('work-item.read', { id: 41, proyecto: fila.proyecto, host: 'https://x/y' }, opts)).reason, 'rechazado');
+      // y la fila lo trae: la de un servidor que la organización no declara no se lee en el público
+      const [propia] = (await P().run('assigned.list', { mine: true, host: 'gitlab.example.com' }, opts)).value;
+      assert.deepStrictEqual([fila.host, propia.host], ['gitlab.com', 'gitlab.example.com']);
+      const suTarjeta = await P().run('work-item.read', { ...propia, repoDir: ajena }, opts);
+      assert.strictEqual(suTarjeta.value.enlace, propia.enlace, 'la misma de la fila');
     }
   }
 });
