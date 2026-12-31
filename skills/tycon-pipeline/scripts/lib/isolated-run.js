@@ -303,7 +303,8 @@ function arranqueDeLaRed(lleva) {
     fs.renameSync(parcial, archivo);
   }
   try {
-    const ahora = Date.now();
+    // la carpeta es de todas las sesiones, y una prueba puede correr esto con el reloj adelantado
+    const ahora = require('../hunter-lab.js').horaDelDisco(dir);
     for (const n of fs.readdirSync(dir)) {
       const p = path.join(dir, n);
       try { if (p !== archivo && ahora - fs.statSync(p).mtimeMs > ARRANQUE_VIEJO_MS) fs.rmSync(p, { force: true }); } catch (_) { /* otro lo borró */ }

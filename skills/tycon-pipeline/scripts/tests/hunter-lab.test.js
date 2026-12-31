@@ -28,6 +28,9 @@ const { spawnSync, execFileSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const LAB_JS = path.join(SCRIPTS, 'hunter-lab.js');
 const lab = require(LAB_JS);
+// el reloj corrido con el que la noche corre las pruebas
+const { relojAdelantado } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tools', 'grace-deadlines.js'));
+const { casaDePrueba } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 // la carpeta de la prueba de una lente, como la arma el pase: <carpeta de la ejecución>/step-05b-probes/caza-<lente>
@@ -978,6 +981,60 @@ test('T33 BarrerViejos_SinPoderMedirNoBorra — una carpeta de adentro que no de
     assert.deepEqual(r.borrados, []);
     assert.ok(fs.existsSync(tapado.lab));
   } finally { if (fs.existsSync(cerrada)) fs.chmodSync(cerrada, 0o700); }
+});
+
+/**
+ * `barrerViejos` en otro proceso, con el reloj corrido `dias` como lo corre la noche (grace-deadlines.js). `viejo` es un
+ * laboratorio que el disco da por quieto hace tres días: su marca se reescribe y sus fechas se leen corridas, porque el
+ * ctime no se puede atrasar. La marca se fecha con la hora del disco, para que la prueba dé lo mismo si la noche la corre a
+ * ella con el reloj adelantado. El otro proceso va con una casa propia. Con `sinHora`, no se puede crear nada en la raíz.
+ */
+function barrerConReloj({ root, viejo, dias, sinHora = false }) {
+  const tres = 3 * 24 * 3600 * 1000;
+  const marca = path.join(viejo, lab.MARCA);
+  fs.writeFileSync(marca, JSON.stringify({ ...JSON.parse(fs.readFileSync(marca, 'utf8')), at: new Date(lab.horaDelDisco(root) - tres).toISOString() }));
+  const reloj = relojAdelantado(Date.now() + dias * 24 * 3600 * 1000);
+  const casa = casaDePrueba('hunter-lab-reloj');
+  const codigo = `
+    const fs = require('fs');
+    const { root, viejo, sinHora } = ${JSON.stringify({ root, viejo: fs.realpathSync(viejo), sinHora })};
+    const leer = fs.lstatSync;
+    fs.lstatSync = (p, ...r) => { const st = leer(p, ...r); if (String(p).startsWith(viejo)) { st.mtimeMs -= ${tres}; st.ctimeMs -= ${tres}; } return st; };
+    if (sinHora) fs.mkdtempSync = () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); };
+    console.log(JSON.stringify(require(${JSON.stringify(LAB_JS)}).barrerViejos({ root })));`;
+  try {
+    const r = spawnSync(process.execPath, ['--require', reloj.require, '-e', codigo], { encoding: 'utf8', env: casa.env });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  } finally { casa.limpiar(); fs.rmSync(reloj.dir, { recursive: true, force: true }); }
+}
+
+// La noche corre pruebas con el reloj adelantado, y el cierre de una corrida barre la temporal de la máquina
+// 🔴 Falla con: el barrido comparando las fechas del disco con el reloj del proceso. Adelantado, se lleva los
+// laboratorios recién armados de las otras sesiones; atrasado, no se lleva ninguno.
+test('T34 BarrerViejos_ElRelojDelProcesoNoCuenta — adelantado, en hora o atrasado: se va el viejo y queda el recién armado', () => {
+  for (const dias of [3, 0, -3]) {
+    const { root, src, ctx } = corral();
+    const nuevo = lab.nuevo({ from: src }, ctx);
+    const viejo = lab.nuevo({ from: src }, ctx);
+    const esperado = fs.realpathSync(viejo.lab);
+    const r = barrerConReloj({ root, viejo: viejo.lab, dias });
+    assert.deepEqual(r, { borrados: [esperado], fallas: [] }, `reloj corrido ${dias} días`);
+    assert.ok(fs.existsSync(nuevo.lab), `reloj corrido ${dias} días: el recién armado queda`);
+    assert.deepEqual(fs.readdirSync(root), [path.basename(nuevo.lab)], 'lo que crea para saber la hora no queda');
+  }
+});
+
+// Sin la hora del disco no se sabe qué es viejo
+// 🔴 Falla con: un barrido que, sin poder crear nada en la raíz, vuelve al reloj del proceso y borra, o se calla.
+test('T35 BarrerViejos_SinLaHoraDelDiscoNoBorraYLoDice — ni el viejo se va, y la falla dice por qué', () => {
+  const { root, src, ctx } = corral();
+  const viejo = lab.nuevo({ from: src }, ctx);
+  const r = barrerConReloj({ root, viejo: viejo.lab, dias: 0, sinHora: true });
+  assert.deepEqual(r.borrados, []);
+  assert.equal(r.fallas.length, 1);
+  assert.match(r.fallas[0], /hora del disco.*EACCES/);
+  assert.ok(fs.existsSync(viejo.lab));
 });
 
 // Lo que pesa un laboratorio: el índice de código era 491 de sus 603 MB
