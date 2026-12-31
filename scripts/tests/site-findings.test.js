@@ -597,7 +597,7 @@ test('T71 Mantenimiento_QuePasoYMeta @story-2.79 @ac-72 — cada tarjeta cuenta 
     // sin casos, la cuenta y las fechas de la ficha
     const e1 = fila(j, 'ejecuciones', EJ1.id);
     assert.strictEqual(e1.meta, '4 veces · última vez 24/10');
-    assert.strictEqual(e1.que_paso, 'Entre el 21/10 y el 24/10, 4 ejecuciones terminaron sin el pase adversarial, la revisión que intenta romper lo que ya se aprobó.');
+    assert.strictEqual(e1.que_paso, 'Entre el 21/10 y el 24/10, 4 ejecuciones terminaron sin la revisión a fondo, la que intenta romper lo que ya se aprobó.');
     // el vigilante: sus números, su regla en llano, que ya había aparecido y cuánto tardó
     const v = fila(j, 'vigilante', 'vig-tres');
     assert.strictEqual(v.meta, 'acme · producción · 22/10');
@@ -1467,7 +1467,7 @@ test('T41 2.79-Mantenimiento_EnInglesSinCastellano @story-2.79 @ac-35 — los bl
     const es = (await lista()).json;
     const filasEs = es.espera.flatMap((x) => x.filas);
     assert.strictEqual(filasEs.find((x) => x.id === 'dep-uno').nombre, 'pkg-uno (alta)', 'la severidad traducida, no su código');
-    assert.strictEqual(filasEs.find((x) => x.id === EJ1.id).nombre, 'pase adversarial salteado', 'en castellano, el nombre que escribió la noche');
+    assert.strictEqual(filasEs.find((x) => x.id === EJ1.id).nombre, 'revisión a fondo salteada', 'en castellano, el nombre que escribió la noche');
     const en = (await h.pedir('/api/hallazgos', { cookie: EN })).json;
     const filasEn = en.espera.flatMap((x) => x.filas);
     assert.strictEqual(filasEn.find((x) => x.id === 'dep-uno').nombre, 'pkg-uno (high)');
@@ -1485,7 +1485,7 @@ test('T41 2.79-Mantenimiento_EnInglesSinCastellano @story-2.79 @ac-35 — los bl
     const en = (await h.pedir('/api/hallazgos', { cookie: `${lead}; sitio-idioma=en` })).json;
     assert.strictEqual(en.decididas.find((x) => x.id === EJ1.id).nombre, 'adversarial pass skipped');
     const es = (await h.pedir('/api/hallazgos', { cookie: lead })).json;
-    assert.strictEqual(es.decididas.find((x) => x.id === EJ1.id).nombre, 'pase adversarial salteado');
+    assert.strictEqual(es.decididas.find((x) => x.id === EJ1.id).nombre, 'revisión a fondo salteada');
   });
 });
 

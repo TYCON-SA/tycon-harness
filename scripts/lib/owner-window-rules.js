@@ -45,14 +45,22 @@ const UNALIAS = "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} 
 // el tramo con que una sesión sin foto vuelve a su carpeta de trabajo si el arranque de la consola la cambió, tal cual
 const VUELTA_A_LA_CARPETA = '${BASH_VERSINFO+false}${ZSH_VERSION+false} || { \\builtin [ "$PWD" = "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ ! -d "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin cd -P -- "$__CLAUDE_CC_RETURN_TO" >/dev/null || \\builtin exit 126; \\builtin unset -v __CLAUDE_CC_RETURN_TO; }; ';
 
+// el bloque con que la consola de Linux saca de LD_LIBRARY_PATH las carpetas relativas, tal cual
+const LIMPIA_LD_LIBRARY_PATH = "{ 'eval' 'case \":${LD_LIBRARY_PATH:-/}:\" in *[:\\;[:cntrl:]][!/]*) __cc_lib_rest=\"${LD_LIBRARY_PATH}:\"; __cc_lib_kept=; __cc_lib_drop=; while :; do case \"$__cc_lib_rest\" in '\"'\"''\"'\"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry=\"${__cc_lib_rest%%[:;[:cntrl:]]*}\"; __cc_lib_rest=\"${__cc_lib_rest#\"$__cc_lib_entry\"?}\"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case \"$__cc_lib_entry\" in /*|'\"'\"'$ORIGIN'\"'\"'|'\"'\"'$ORIGIN/'\"'\"'*|'\"'\"'${ORIGIN}'\"'\"'|'\"'\"'${ORIGIN}/'\"'\"'*) __cc_lib_kept=\"${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry\";; *) __cc_lib_drop=1;; esac; done; case \"$__cc_lib_drop\" in '\"'\"''\"'\"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH=\"${__cc_lib_kept:-/dev/null/none}\";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; } && ";
+// el export con que la herramienta achica la memoria de Bun en la nube, tal cual
+const BUN_CHICO = '\\builtin export BUN_OPTIONS="--smol${BUN_OPTIONS:+ $BUN_OPTIONS}" && ';
+
 /**
  * Una entrada por forma medida. `lugar` dice dónde va su pieza en la línea:
  * - `arranque`: cómo empieza lo que corre la consola (la foto del ambiente, o `-l` con el bloque propio); si hay más de
  *   uno, la línea empieza con cualquiera;
  * - `prefijo`: una palabra que la forma suma delante del bloque propio de la consola (`b` en `piezas`);
  * - `tras-el-l`: un tramo opcional entre `-l` y el bloque propio, en una sesión sin foto (`vuelta` en `piezas`);
- * - `antes-del-eval`: un bloque opcional justo antes del `eval`.
- * `piezas(ctx)` devuelve la expresión de su lugar (`ctx`: `{ casa, msys, temp, guardia, b, vuelta }`), o null si en esta
+ * - `antes-del-eval`: un bloque opcional justo antes del `eval`;
+ * - `opciones-de-bash`: lo que la forma suma detrás de `shopt -u extglob` (`o` en `piezas`);
+ * - `tras-la-foto`: un tramo opcional entre la foto del ambiente y el bloque propio (`tras` en `piezas`);
+ * - `cierre`: cómo se envuelve el `eval` y se guarda la carpeta final, en lugar de la forma de siempre. Su comando es `otro`.
+ * `piezas(ctx)` devuelve la expresión de su lugar (`ctx`: `{ casa, msys, temp, guardia, b, o, tras, vuelta }`), o null si en esta
  * máquina no se puede armar (el bloque de `rm` sin poder leer la carpeta de la herramienta). Una entrada con `medida:
  * false` no suma nada: dice qué no se midió y por qué.
  */
@@ -61,15 +69,15 @@ const FORMAS_DE_CONSOLA = Object.freeze([
     id: 'mac-foto', sistema: 'mac', version: '2.1.310', medidaEl: '2026-10-27', lugar: 'arranque',
     que: 'la foto del ambiente (source de shell-snapshots), el bloque propio de la consola y los bloques que borran atajos',
     ejemplo: "/bin/zsh -c source <casa>/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true && setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-b725-cwd",
-    piezas: ({ casa, b }) => `source ${escRe(casa)}/\\.claude/shell-snapshots/snapshot-(?:zsh|bash)-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && `
+    piezas: ({ casa, b, o = '', tras = '' }) => `source ${escRe(casa)}/\\.claude/shell-snapshots/snapshot-(?:zsh|bash)-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && ${tras}`
       + `(?:${b}setopt(?: [A-Z_]+)+ 2>/dev/null \\|\\| true && )?`
-      + `(?:${b}shopt -u extglob 2>/dev/null \\|\\| true && )?`,
+      + `(?:${b}shopt -u extglob${o} 2>/dev/null \\|\\| true && )?`,
   },
   {
     id: 'mac-sin-foto', sistema: 'mac', version: '2.1.312', medidaEl: '2026-11-03', lugar: 'arranque',
     que: 'una sesión que arrancó sin foto del ambiente: `-c -l` y el bloque propio de la consola en su lugar',
     ejemplo: "/bin/zsh -c -l setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL 2>/dev/null || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-9890-cwd",
-    piezas: ({ b, vuelta = '' }) => `-l ${vuelta}${b}(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob) 2>/dev/null \\|\\| true && `,
+    piezas: ({ b, o = '', vuelta = '' }) => `-l ${vuelta}${b}(?<propio>setopt(?: [A-Z_]+)+|shopt -u extglob${o}) 2>/dev/null \\|\\| true && `,
   },
   {
     id: 'mac-sin-foto-vuelta', sistema: 'mac', version: '2.1.354', medidaEl: '2026-12-22', lugar: 'tras-el-l',
@@ -84,6 +92,24 @@ const FORMAS_DE_CONSOLA = Object.freeze([
     piezas: () => BUILTIN,
   },
   {
+    id: 'linux-failglob', sistema: 'mac', version: '2.1.358', medidaEl: '2026-12-29', lugar: 'opciones-de-bash',
+    que: 'en bash, el bloque propio apaga también failglob',
+    ejemplo: "/bin/bash -c source <casa>/.claude/shell-snapshots/snapshot-bash-hnmxiupztivr.sh 2>/dev/null || true && \\builtin shopt -u extglob failglob 2>/dev/null || true && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-08df-cwd",
+    piezas: () => '(?: failglob)?',
+  },
+  {
+    id: 'linux-nube', sistema: 'mac', version: '2.1.358', medidaEl: '2026-12-29', lugar: 'tras-la-foto',
+    que: 'con CLAUDE_CODE_REMOTE=true (la nube), el export que achica la memoria de Bun, detrás de la foto',
+    ejemplo: "/bin/bash -c source <casa>/.claude/shell-snapshots/snapshot-bash-hnmxiupztivr.sh 2>/dev/null || true && " + BUN_CHICO + "\\builtin shopt -u extglob failglob 2>/dev/null || true && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-ddc2-cwd",
+    piezas: () => escRe(BUN_CHICO),
+  },
+  {
+    id: 'linux-ld-library-path', sistema: 'mac', version: '2.1.358', medidaEl: '2026-12-29', lugar: 'antes-del-eval',
+    que: 'en Linux, el bloque que saca de LD_LIBRARY_PATH las carpetas relativas',
+    ejemplo: "/bin/bash -c source <casa>/.claude/shell-snapshots/snapshot-bash-hnmxiupztivr.sh 2>/dev/null || true && \\builtin shopt -u extglob failglob 2>/dev/null || true && " + LIMPIA_LD_LIBRARY_PATH + "eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-08df-cwd",
+    piezas: () => escRe(LIMPIA_LD_LIBRARY_PATH),
+  },
+  {
     id: 'mac-rm-guard', sistema: 'mac', version: '2.1.351', medidaEl: '2026-12-17', lugar: 'antes-del-eval',
     que: 'antes del eval, un bloque que protege rm con la carpeta rm-guard/<hash> de la herramienta en la cuenta',
     ejemplo: "/bin/zsh -c source <casa>/.claude/shell-snapshots/snapshot-zsh-1793030721191-z5n7vi.sh 2>/dev/null || true && \\builtin setopt NO_EXTENDED_GLOB 2>/dev/null || true && { { \\builtin test -x <casa>/.claude/rm-guard/0123456789abcdef/rm && PATH=\"/bin:${PATH-}\" <casa>/.claude/rm-guard/0123456789abcdef/rm -f >/dev/null && \\builtin test -x /bin/sh && \\builtin export PATH=<casa>/.claude/rm-guard/0123456789abcdef\"${PATH:+:$PATH}\" && \\builtin shopt -s checkhash; } 2>/dev/null || :; } && eval '<comando>' < /dev/null && pwd -P >| /tmp/claude-b725-cwd",
@@ -95,9 +121,9 @@ const FORMAS_DE_CONSOLA = Object.freeze([
     id: 'windows-bash', sistema: 'windows', version: '2.1.317', medidaEl: '2026-11-02', lugar: 'arranque',
     que: 'la consola Bash de Git: la foto del ambiente, el export TEMP, el shopt y los bloques que borran atajos',
     ejemplo: "source <msys>/.claude/shell-snapshots/snapshot-bash-1793640180323-vwupfx.sh 2>/dev/null || true && export TEMP='<casa>\\AppData\\Local\\Temp' TMP='<casa>\\AppData\\Local\\Temp' && shopt -u extglob 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && eval '<comando>' < /dev/null && pwd -P >| <msys>/AppData/Local/Temp/claude-e33b-cwd",
-    piezas: ({ msys, temp, b }) => `source ${escRe(msys)}/\\.claude/shell-snapshots/snapshot-bash-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && `
+    piezas: ({ msys, temp, b, o = '' }) => `source ${escRe(msys)}/\\.claude/shell-snapshots/snapshot-bash-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && `
       + `export TEMP='${temp}' TMP='${temp}' && `
-      + `(?:${b}shopt -u extglob 2>/dev/null \\|\\| true && )?`,
+      + `(?:${b}shopt -u extglob${o} 2>/dev/null \\|\\| true && )?`,
   },
   {
     id: 'windows-builtin', sistema: 'windows', version: '2.1.331', medidaEl: '2026-12-03', lugar: 'prefijo',
@@ -106,8 +132,23 @@ const FORMAS_DE_CONSOLA = Object.freeze([
     piezas: () => BUILTIN,
   },
   {
-    id: 'windows-2.1.351', sistema: 'windows', version: '2.1.351', medida: false,
-    motivo: 'no medida: en la Mac la 2.1.351 sumó el bloque que protege rm, y en Windows no se midió todavía. Se mide en una máquina Windows con esa versión; mientras tanto, una línea con una forma nueva no firma y queda anotada',
+    id: 'windows-failglob', sistema: 'windows', version: '2.1.341', medidaEl: '2026-12-29', lugar: 'opciones-de-bash',
+    que: 'el bloque propio apaga también failglob',
+    ejemplo: "source <msys>/.claude/shell-snapshots/snapshot-bash-vuhcewologon.sh 2>/dev/null || true && export TEMP='<casa>\\AppData\\Local\\Temp' TMP='<casa>\\AppData\\Local\\Temp' && \\builtin shopt -u extglob failglob 2>/dev/null || true && { eval '<comando>' < /dev/null; } && { case ${PWD-} in /?|/?/*|//*) false;; esac && pwd -PW 2>/dev/null >| <msys>/AppData/Local/Temp/claude-1ffa-cwd || pwd -P >| <msys>/AppData/Local/Temp/claude-1ffa-cwd; }",
+    piezas: () => '(?: failglob)?',
+  },
+  {
+    id: 'windows-cierre', sistema: 'windows', version: '2.1.337', medidaEl: '2026-12-29', lugar: 'cierre',
+    que: 'el eval entre llaves y la carpeta final con pwd -PW',
+    ejemplo: "source <msys>/.claude/shell-snapshots/snapshot-bash-vuhcewologon.sh 2>/dev/null || true && export TEMP='<casa>\\AppData\\Local\\Temp' TMP='<casa>\\AppData\\Local\\Temp' && \\builtin shopt -u extglob failglob 2>/dev/null || true && { eval '<comando>' < /dev/null; } && { case ${PWD-} in /?|/?/*|//*) false;; esac && pwd -PW 2>/dev/null >| <msys>/AppData/Local/Temp/claude-17f7-cwd || pwd -P >| <msys>/AppData/Local/Temp/claude-17f7-cwd; }",
+    piezas: ({ msys }) => `\\{ eval '(?<otro>[\\s\\S]*)' < /dev/null; \\} && `
+      + `${escRe('{ case ${PWD-} in /?|/?/*|//*) false;; esac && pwd -PW 2>/dev/null >| ')}(?<final>${escRe(msys)}/AppData/Local/Temp/claude-[0-9a-f]+-cwd) \\|\\| pwd -P >\\| \\k<final>; \\}`,
+  },
+  {
+    id: 'windows-2.1.351', sistema: 'windows', version: '2.1.351', medidaEl: '2026-12-29', lugar: 'antes-del-eval',
+    que: 'delante del eval, la palabra _cc_keep con la carpeta AppData de la cuenta',
+    ejemplo: "source <msys>/.claude/shell-snapshots/snapshot-bash-vuhcewologon.sh 2>/dev/null || true && export TEMP='<casa>\\AppData\\Local\\Temp' TMP='<casa>\\AppData\\Local\\Temp' && \\builtin shopt -u extglob failglob 2>/dev/null || true && _cc_keep=<msys>/AppData && { eval '<comando>' < /dev/null; } && { case ${PWD-} in /?|/?/*|//*) false;; esac && pwd -PW 2>/dev/null >| <msys>/AppData/Local/Temp/claude-6f73-cwd || pwd -P >| <msys>/AppData/Local/Temp/claude-6f73-cwd; }",
+    piezas: ({ msys }) => `_cc_keep=${escRe(msys)}/AppData && `,
   },
 ].map((f) => Object.freeze(f)));
 
@@ -116,9 +157,10 @@ function piezasDe(sistema, ctx, formas) {
   const delSistema = formas.filter((f) => f.sistema === sistema && f.medida !== false && typeof f.piezas === 'function');
   const b = delSistema.some((f) => f.lugar === 'prefijo') ? BUILTIN : '';
   const de = (lugar, con) => delSistema.filter((f) => f.lugar === lugar).map((f) => f.piezas(con)).filter((p) => typeof p === 'string');
-  const tramos = de('tras-el-l', { ...ctx, b });
-  const con = { ...ctx, b, vuelta: tramos.length ? `(?:${tramos.join('|')})?` : '' };
-  return { arranques: de('arranque', con), antesDelEval: de('antes-del-eval', con) };
+  const o = de('opciones-de-bash', ctx).join('');
+  const opcional = (l) => (l.length ? `(?:${l.join('|')})?` : '');
+  const con = { ...ctx, b, o, tras: opcional(de('tras-la-foto', ctx)), vuelta: opcional(de('tras-el-l', { ...ctx, b })) };
+  return { arranques: de('arranque', con), antesDelEval: de('antes-del-eval', con), cierres: de('cierre', con) };
 }
 
 /**
@@ -131,11 +173,11 @@ function expresionDe(sistema, ctx, formas = FORMAS_DE_CONSOLA) {
     const { slashPath } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js'));
     const msys = slashPath(String(ctx.casa), 'win32').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
     const temp = escRe(`${ctx.casa}\\AppData\\Local\\Temp`);
-    const { arranques, antesDelEval } = piezasDe('windows', { ...ctx, msys, temp }, formas);
+    const { arranques, antesDelEval, cierres } = piezasDe('windows', { ...ctx, msys, temp }, formas);
     if (!arranques.length) return null;
     return new RegExp(`^${arranques.length === 1 ? arranques[0] : `(?:${arranques.join('|')})`}${UNALIAS}`
       + antesDelEval.map((p) => `(?:${p})?`).join('')
-      + `eval '([\\s\\S]*)'(?: < /dev/null)? && pwd -P >\\| ${escRe(msys)}/AppData/Local/Temp/claude-[0-9a-f]+-cwd$`);
+      + (cierres.length ? `(?:${cierres.join('|')}|` : '') + `eval '([\\s\\S]*)'(?: < /dev/null)? && pwd -P >\\| ${escRe(msys)}/AppData/Local/Temp/claude-[0-9a-f]+-cwd${cierres.length ? ')' : ''}$`);
   }
   const { arranques, antesDelEval } = piezasDe('mac', ctx, formas);
   if (!arranques.length) return null;
@@ -171,7 +213,9 @@ function reconocerConsola(linea, { casa, sistema = 'mac', formas = FORMAS_DE_CON
   const m = re.exec(String(linea || ''));
   if (!m) return null;
   if (sistema === 'windows') {
-    const comando = sinComillasDelEval(m[1]);
+    // el comando de la forma de siempre, o el de un `cierre` de la tabla
+    const { otro } = m.groups || {};
+    const comando = sinComillasDelEval(otro === undefined ? m[m.length - 1] : otro);
     return comando === null ? null : { comando };
   }
   const { consola, propio, comando } = m.groups;

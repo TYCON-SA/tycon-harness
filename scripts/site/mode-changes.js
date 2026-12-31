@@ -1,0 +1,208 @@
+'use strict';
+/**
+ * mode-changes.js — un cambio de un modo de trabajo hecho en la página «Modos de trabajo»: lo pasa a la sección
+ * `work_modes` de team-repos.json y dice en palabras qué cambia. Lo usa Configuración (tabs/config.js), que es quien
+ * revisa y propone; acá no se lee ni se escribe ningún archivo.
+ *
+ * Se escribe sobre la sección tal como está en el archivo, y sólo lo que cambió: los comentarios, los modos rotos y las
+ * claves que esta versión no conoce quedan igual, y lo que la organización no tocó sigue mejorando con el arnés.
+ *
+ * Lo que el lector completa depende de qué está prendido: en «Mejora», escribir sólo que se revisa el plan sacaría a la
+ * persona que lo aprueba. Por eso, después de escribir, se vuelve a leer el modo y se escribe también cada dato que no
+ * quedó como se ve en la página.
+ *
+ *   applyEdits(section, edits)            { section } o { problems: [<texto>] }; `edits`: { <modo>: { name, purpose, priority, steps } }
+ *   describe(before, after, lang, added)  { lines, removes, names }: las frases, primero las que sacan un control (`removes` dice
+ *                                         cuántas); `added`: los controles que suman las reglas a cada modo si toca algo delicado
+ *   conflictInWords(conflict, doc, lang)  un valor que cambiaron dos personas: { what, mine, theirs }
+ *   newProblems(before, after)            lo que el cambio agrega y el lector de los modos no marca: ningún modo con Revisores,
+ *                                         o un plan que se revisa y no se aprueba (esa revisión no correría)
+ *   editable(section, mode)               ¿este modo de la lista se puede cambiar desde la página?
+ */
+const WM = require('../lib/work-modes.js');
+const TX = require('./texts.js');
+
+const PURPOSE_MAX = 160;
+const MODE_FIELDS = ['name', 'purpose', 'priority'];
+const STEP_FIELDS = ['on', 'max_rounds', 'level', 'effort'];
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const own = (o, k) => isObject(o) && Object.prototype.hasOwnProperty.call(o, k);
+const copy = (v) => JSON.parse(JSON.stringify(v));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const at = (o, keys) => keys.reduce((x, k) => (own(x, k) ? x[k] : undefined), o);
+const factory = (id) => WM.FACTORY_MODES.find((m) => m.id === id);
+const M = (key, values) => TX.t('es', key, values);
+
+/** Los datos de un modo que esta versión conoce, cada uno con su ruta: los del modo y, por paso, los suyos y sus casillas. */
+const PATHS = [...WM.MODE_KEYS.filter((k) => k !== 'steps').map((k) => [k]),
+  ...WM.STEP_IDS.flatMap((id) => [...STEP_FIELDS, 'actions'].map((k) => ['steps', id, k])),
+  ...WM.MODE_CHECKS.map((c) => ['steps', c.step, 'checks', c.id])];
+
+function put(o, keys, value) {
+  let x = o;
+  for (const k of keys.slice(0, -1)) { if (!own(x, k)) x[k] = {}; x = x[k]; }
+  x[keys[keys.length - 1]] = copy(value);
+}
+
+/** Lo que trae un pedido y la página no sabe cambiar (la historia, el predeterminado, un paso inventado), o null. */
+function unknownField(edit) {
+  if (!isObject(edit) || (own(edit, 'steps') && !isObject(edit.steps))) return '?';
+  const rest = Object.keys(edit).find((k) => k !== 'steps' && !MODE_FIELDS.includes(k));
+  if (rest) return rest;
+  if (own(edit, 'purpose') && (typeof edit.purpose !== 'string' || [...edit.purpose].length > PURPOSE_MAX)) return 'purpose';
+  for (const [id, step] of Object.entries(edit.steps || {})) {
+    if (!WM.STEP_IDS.includes(id) || !isObject(step) || (own(step, 'checks') && !isObject(step.checks))) return id;
+    const odd = Object.keys(step).find((k) => k !== 'checks' && !STEP_FIELDS.includes(k))
+      || Object.keys(step.checks || {}).find((c) => !WM.MODE_CHECKS.some((x) => x.id === c && x.step === id));
+    if (odd) return `${id}.${odd}`;
+  }
+  return null;
+}
+
+/** De un paso apagado, sus casillas y sus acciones no se escriben: se sacan, y el lector las da por apagadas. */
+const goesOff = (seen, [first, id, field]) => first === 'steps' && seen.steps[id].on !== true && ['checks', 'actions'].includes(field);
+
+/** El modo como se ve en la página: el de ahora con lo tocado encima. Un paso apagado no lleva casillas ni acciones. */
+function asSeen(current, edit) {
+  const out = copy(current);
+  for (const k of MODE_FIELDS) if (own(edit, k)) out[k] = edit[k];
+  for (const [id, step] of Object.entries(edit.steps || {})) {
+    for (const k of STEP_FIELDS) if (own(step, k)) out.steps[id][k] = step[k];
+    Object.assign(out.steps[id].checks, step.checks);
+  }
+  for (const id of WM.STEP_IDS.filter((x) => out.steps[x].on !== true)) {
+    out.steps[id].actions = { before: [], after: [] };
+    for (const c of WM.MODE_CHECKS) if (c.step === id) out.steps[id].checks[c.id] = false;
+  }
+  return out;
+}
+
+function applyEdits(section, edits) {
+  if ((section !== undefined && !isObject(section)) || !isObject(edits) || !Object.keys(edits).length) return { problems: [M('config.modosSinCambio')] };
+  const out = section === undefined ? {} : copy(section);
+  const problems = [];
+  for (const [id, edit] of Object.entries(edits)) {
+    const written = own(out, id) ? WM.completeMode(out[id], { key: id }) : null;
+    if (written ? written.problems.length : !factory(id)) { problems.push(M('config.modoNoSeEdita', { modo: id })); continue; }
+    const odd = unknownField(edit);
+    if (odd) { problems.push(M('config.modoDatoRaro', { modo: id, dato: odd })); continue; }
+    const current = written ? written.mode : copy(factory(id));
+    const seen = asSeen(current, edit);
+    // lo pedido sobre un paso que mientras tanto se apagó no entra callado
+    const dropped = PATHS.find((p) => at(edit, p) !== undefined && !same(at(edit, p), at(seen, p)));
+    if (dropped) { problems.push(M('config.modoNoQueda', { modo: id, dato: dropped.join('.') })); continue; }
+    const raw = own(out, id) ? out[id] : {};
+    let missing = PATHS.filter((p) => !same(at(current, p), at(seen, p)));
+    if (!missing.length) continue;
+    // escribir un dato puede cambiar lo que el lector completa en otro: se vuelve a leer hasta que dé lo que se ve
+    for (let round = 0; missing.length && round <= PATHS.length; round += 1) {
+      for (const p of missing) if (goesOff(seen, p)) delete (at(raw, p.slice(0, -1)) || {})[p[p.length - 1]]; else put(raw, p, at(seen, p));
+      const read = WM.completeMode(raw, { key: id }).mode;
+      missing = PATHS.filter((p) => !same(at(read, p), at(seen, p)));
+    }
+    if (missing.length) { problems.push(M('config.modoNoQueda', { modo: id, dato: missing[0].join('.') })); continue; }
+    out[id] = raw;
+  }
+  return problems.length ? { problems } : { section: out };
+}
+
+/** Un modo de la lista de la página se cambia si es el del archivo, o el de fábrica sin nada escrito con su id. */
+const editable = (section, mode) => mode.key === mode.id && (mode.source === 'organization' || !own(section, mode.id));
+
+const modesOf = (doc) => WM.readModes({ text: JSON.stringify(isObject(doc) ? doc : {}) });
+function newProblems(before, after) {
+  const [was, is] = [before, after].map((doc) => modesOf(doc).active);
+  const reviewed = (list) => list.some((m) => m.steps.reviewers.on === true);
+  const idle = (m) => m.steps['plan-review'].on === true && m.steps['approve-plan'].on !== true;
+  return [...(reviewed(was) && !reviewed(is) ? [M('config.modosSinRevisores')] : []),
+    ...is.filter((m) => idle(m) && !was.some((x) => x.id === m.id && idle(x))).map((m) => M('config.modosSinAprobar', { modo: m.name }))];
+}
+
+// ── en palabras ──
+
+/** Un texto de la página adentro de una frase: sin la mayúscula del principio. */
+const inside = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** Qué es un dato de un modo y cómo se dice un valor suyo, con los nombres de la página. */
+function inWords(path, lang) {
+  const T = (k, v) => TX.t(lang, k, v);
+  const named = (k, v) => (TX.TEXTOS[k] ? T(k, v) : null);
+  const raw = (v) => (v === undefined ? T('pantalla.sacado') : isObject(v) ? T('editorModos.conCambios') : String(v));
+  const either = (yes, no) => (v) => (v === true ? T(yes) : v === false ? T(no) : raw(v));
+  const [first, id, field, check] = path;
+  if (first === undefined) return { what: T('editorModos.elModo'), say: raw };
+  if (first === 'name') return { what: T('editorModos.nombre'), say: (v) => (v === undefined ? raw(v) : `«${v}»`) };
+  if (first === 'purpose') return { what: T('editorModos.paraQue'), say: (v) => (v ? `«${v}»` : T('editorModos.vacio')) };
+  if (first === 'priority') return { what: T('editorModos.pasaPrimero'), say: either('modos.si', 'modos.no') };
+  const step = first === 'steps' && id ? named(`paso.${id}`) || id : null;
+  if (!step || !field) return { what: step || path.join('.'), say: raw };
+  if (field === 'on') return { what: step, say: either('editorModos.valor.prendido', 'editorModos.valor.apagado') };
+  if (check === 'by_person') return { what: T('editorModos.quienAprueba'), say: either('editorModos.aprueba.persona', 'editorModos.aprueba.revision') };
+  if (field === 'checks' && check) return { what: `${step}: ${inside(named(`editorModos.casilla.${check}`) || check)}`, say: either('editorModos.si', 'editorModos.no') };
+  if (field === 'max_rounds') return { what: `${step}: ${T('editorModos.vueltas')}`, say: raw };
+  if (field === 'level') return { what: `${step}: ${T('editorModos.nivelDe')}`, say: (v) => named(`pantalla.nivel.${v}`) || raw(v) };
+  if (field === 'effort') return { what: `${step}: ${T('editorModos.esfuerzoDe')}`, say: (v) => named(`editorModos.esfuerzo.${v}`) || raw(v) };
+  return { what: `${step}: ${T('editorModos.accionesDe')}`, say: raw };
+}
+
+/** ¿Este cambio saca un control? Un paso que revisa o la aprobación del plan que se apagan, o una casilla de un paso que sigue. */
+function isRemoval([, id, field, check], was, is) {
+  if (was !== true || is !== false) return false;
+  if (field === 'on') return id === 'approve-plan' || WM.CONTROL_STEPS.includes(id);
+  // las casillas de «Arranque» y de «Preparar el pull request» avisan y arman el pedido: no controlan el cambio
+  return Boolean(check) && !['start', 'prepare-commit'].includes(id);
+}
+
+/** Qué se pierde al apagar el paso `id`, en una frase; si una regla lo vuelve a sumar en lo delicado, también se dice. */
+function loss(id, mode, added, T) {
+  const deep = mode.steps['adversarial-pass'].on === true;
+  const text = id === 'reviewers' && deep ? T('editorModos.pierde.reviewersConFondo', { paso: T('paso.adversarial-pass') }) : T(`editorModos.pierde.${id}`);
+  // la regla que pide una persona para el plan trae también su revisión (plan-review.js, `sumaRevision`)
+  const back = id === 'plan-review' ? added.includes('human-plan') && mode.steps['approve-plan'].on === true
+    : added.includes(id) || (id === 'reviewers' && !deep && added.includes('adversarial-pass'));
+  return back ? T('editorModos.salvoDelicado', { frase: text }) : `${text}.`;
+}
+
+/** Las frases de lo que cambia en los modos entre dos archivos ya leídos: lo que de verdad cambia, no lo que se escribió. */
+function describe(before, after, lang, added = {}) {
+  const T = (k, v) => TX.t(lang, k, v);
+  const old = new Map(modesOf(before).all.map((m) => [m.id, m]));
+  const removes = [];
+  const others = [];
+  const names = [];
+  for (const mode of modesOf(after).all) {
+    const was = old.get(mode.id);
+    const changed = was ? PATHS.filter((p) => !same(at(was, p), at(mode, p))) : [];
+    if (!changed.length) continue;
+    names.push(mode.name);
+    for (const p of changed) {
+      const [first, id, field] = p;
+      const turned = first === 'steps' && was.steps[id].on !== mode.steps[id].on;
+      // las casillas de un paso que se prende o se apaga van con el paso; sus acciones que se sacan, aparte
+      if (turned && field === 'checks') continue;
+      const { what, say } = inWords(p, lang);
+      if (field === 'actions') {
+        for (const a of Object.values(at(was, p)).flat()) others.push(T('editorModos.cambioSacaAccion', { modo: was.name, accion: a.action, que: inWords(['steps', id, 'on'], lang).what }));
+        continue;
+      }
+      let line = T('editorModos.cambio', { modo: was.name, que: what, antes: say(at(was, p)), despues: say(at(mode, p)) });
+      if (field === 'on' && mode.steps[id].on === true) {
+        const checks = WM.MODE_CHECKS.filter((c) => c.step === id && mode.steps[id].checks[c.id] === true).map((c) => inside(T(`editorModos.casilla.${c.id}`)));
+        if (checks.length) line = T('editorModos.cambioCon', { frase: line, casillas: checks.join('; ') });
+      }
+      if (field === 'on' && mode.steps[id].on !== true) line = `${line}. ${loss(id, mode, added[mode.id] || [], T)}`;
+      (isRemoval(p, at(was, p), at(mode, p)) ? removes : others).push(line);
+    }
+  }
+  return { lines: [...removes, ...others], removes: removes.length, names };
+}
+
+function conflictInWords({ camino, tuyo, ahora }, doc, lang) {
+  const [, id, ...path] = camino;
+  const mode = modesOf(doc).all.find((m) => m.id === id);
+  const { what, say } = inWords(path, lang);
+  // sin modo, el choque es sobre la sección entera
+  return { what: id ? `${mode ? mode.name : id}: ${what}` : TX.t(lang, 'pantalla.modosTitulo'), mine: say(tuyo), theirs: say(ahora) };
+}
+
+module.exports = { applyEdits, describe, conflictInWords, newProblems, editable };

@@ -6,9 +6,9 @@ prende en un modo. En inglés: [extra-actions.en.md](extra-actions.en.md).
 
 ## Qué es una acción extra
 
-Un comando que corre en un momento fijo de la corrida: antes o después de un paso, en la raíz del repo, sin consola en el
-medio. No decide nada de la corrida: no aprueba, no salta pasos, no cambia el código. Si falla, se anota; si el modo dice
-«frena si falla», la corrida espera a que salga bien.
+Un comando que corre en un momento fijo de la ejecución: antes o después de un paso, en la raíz del repo, sin consola en
+el medio. Es para avisar o para hablar con otro sistema, no para tocar el código. Tampoco decide nada de la ejecución: no
+aprueba y no salta pasos. Si falla, se anota; si el modo dice «frena si falla», la ejecución espera a que salga bien.
 
 ## Dónde vive
 
@@ -16,6 +16,10 @@ En un paquete revisado, nunca en la pantalla ni en el repo. La acción se escrib
 paquete del perfil del equipo, pasa por el mismo pedido y la misma revisión que un paquete de revisores, y corre sólo en
 los repos donde ese paquete está activo (`packs.default` y la lista `packs:` de `.tycon/advisors.yaml`). Un repo no
 suma acciones propias. El modo, en `work_modes` de `team-repos.json`, sólo la nombra.
+
+En una ejecución corre siempre lo instalado: el paquete que está en la carpeta `packs` del arnés de esa máquina. Ni
+`TYCON_PACKS_DIR` ni `TYCON_PACKS_DEFAULT` cambian qué acción corre, y la lista `packs:` del repo se lee de lo
+commiteado.
 
 Un paquete que trae acciones no necesita revisores. El perfil del equipo no lleva programas sueltos: el comando va en el
 mismo `pack.json` (`node -e "…"`), o llama a un guion que ya está en el arnés o en el repo.
@@ -54,10 +58,12 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 
 ## En qué pasos va
 
-En los pasos que hacen el trabajo: Arranque, Armar el plan, Aprobar el plan, Programar y Guardar el cambio. No en los
-de control (Revisar la historia, Revisar el plan, Correr las pruebas, Revisores automáticos, Revisión a fondo y Probar
-en vivo): una acción ahí podría tocar lo que el control mide. Un modo con una acción en un paso de control es un modo
-roto; una copia vieja que la traiga igual no la corre y lo anota (`extra-action-ignored`).
+En cualquiera de los once pasos, de cualquier modo. También en los de control: Validar la historia, Revisar el plan,
+Correr las pruebas, Revisores, Revisión a fondo y Probar en vivo.
+
+En un paso que el modo tiene apagado, la acción queda puesta y no corre: corre el día que el modo prende ese paso. Al
+arrancar se dice cuáles son, y quedan anotadas (`extra-action-ignored`). Tampoco corren si el paso vuelve sólo en ese
+trabajo, porque el cambio toca algo delicado.
 
 Cuándo corre cada una:
 
@@ -65,6 +71,14 @@ Cuándo corre cada una:
 - **Después de un paso**: al cerrarlo, con sus propios controles ya pasados, antes de anotarlo hecho.
 - **Antes de un paso**: al cerrar el anterior, una sola vez por corrida. Si no salió bien, vuelve a correr al cerrar
   ese paso.
+
+Tres pasos no se cierran como los demás:
+
+- **Revisar el plan** es parte de «Aprobar el plan»: las de antes corren con el plan armado, y las de después, al
+  aprobarlo.
+- **Revisión a fondo**: las de antes corren justo antes de preparar lo que va a mirar, y las de después, con su resultado.
+  Si la revisión se saltea porque el cambio no la necesita, no corren.
+- **Probar en vivo**: las de antes corren cuando se cierra todo lo anterior, y las de después, cuando la prueba pasó.
 
 Si la corrida cambia de modo a mitad, corren las de la copia vigente; las que ya salieron bien no se repiten.
 
@@ -102,15 +116,28 @@ Con `"stop_on_fail": true`, una falla no deja seguir:
 
 - antes del Arranque, la corrida no arranca y no queda marcador;
 - después del Arranque, el Arranque queda abierto con el marcador puesto, y ningún otro paso se cierra hasta que salga
-  bien (se destraba volviendo a correr `pipeline.js start`);
+  bien;
 - después de un paso, el paso no se cierra;
-- antes de Programar, no se puede editar código.
+- antes de Implementar, no se puede editar código.
 
 Las siguientes del mismo momento no corren («no corrió: frenó <nombre>»). Para destrabar, se arregla la acción y se
 vuelve a cerrar el paso (o a correr `pipeline.js start`), o se corre `marker.js extra-actions retry`, que vuelve a
 correr las de los momentos ya pasados que no salieron bien, sin cerrar ni abrir pasos. Sin «frena si falla», la falla
-se anota y la corrida sigue. Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo
-con esa misma carpeta: con otra (`TYCON_PACKS_DIR`), la acción vuelve a contar como pendiente.
+se anota y la corrida sigue.
+
+**Después del Arranque**, `retry` levanta el freno y no cierra el Arranque: los demás pasos ya se pueden cerrar, y falta
+correr `pipeline.js start`, que lo cierra. El mismo `retry` lo dice.
+
+**La aprobación del plan se conserva.** Si una persona ya aprobó el plan escrito y falla una acción de después de
+«Aprobar el plan», la aprobación queda guardada para esa ejecución. Con la acción arreglada, el paso se cierra otra vez
+sin `--approved`. Se vuelve a pedir si cambia el plan o la maqueta, o si una revisión posterior del plan lo rechaza.
+
+Una acción de antes de «Aprobar el plan» corre antes de guardar la aprobación: si falla, el plan se vuelve a aprobar. La
+excepción es el click en el cuadro, que guarda la aprobación primero y deja las acciones para cuando la sesión cierra el
+paso.
+
+Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo con esa misma carpeta: si la
+ejecución sigue con un arnés instalado en otra carpeta, la acción vuelve a contar como pendiente.
 
 ## Qué queda en el pedido
 
@@ -125,6 +152,35 @@ renglón. Sin el registro de esta máquina, dice «Acciones extra: no medido en 
 - No aprueba, no firma y no salta pasos.
 - No corre en un gancho de la herramienta: corre dentro de los comandos de la corrida, igual en Windows, Linux y Mac,
   en Claude Code y en Codex.
+
+## Las integraciones no son acciones extra
+
+Cuatro cosas que el arnés ya hace con las herramientas de tu organización se prenden o se apagan en cada modo, como sus
+demás opciones ([work-modes.md](work-modes.md)):
+
+| Opción del modo | Paso |
+|---|---|
+| Abrir el registro de horas | Arranque |
+| Pasar la tarjeta a activa | Arranque |
+| Avisar el cierre | Preparar el pull request |
+| Comentario con el estado en el pull request | Preparar el pull request |
+
+- El modo dice si corren. Con qué herramienta, plataforma o canal lo dice la organización, como siempre.
+- Lo que una máquina apaga sigue apagado ahí, aunque el modo lo prenda.
+- Si una falla, el trabajo sigue y se cierra igual: no llevan «frena si falla».
+- Todavía corren sólo en un trabajo con historia.
+
+Las demás no dependen del modo, porque no corren antes ni después de un paso:
+
+| Integración | Cuándo corre |
+|---|---|
+| Crear la tarjeta | Al escribir la historia, antes de arrancar |
+| Cerrar la tarjeta y las horas | Al cerrar la historia, después del merge |
+| Compilar el SQL | En cada commit |
+| El control de las pruebas de los formularios | En la CI del producto |
+| La memoria del proyecto | La usa el agente al armar el plan y al terminar |
+| El aviso de que una sesión espera a una persona | Cuando la sesión espera, en cualquier momento |
+| Los avisos de firmas, de la CI y de la coordinadora | Cuando pasa lo que avisan |
 
 ## Cómo se prueba
 

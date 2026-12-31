@@ -558,7 +558,7 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     // 🔴 sale rojo si se pierde el `iter` que trae el hallazgo: sin él `repeatedFindings` no sabe qué volvió. Gana la
     // anotación del firmante («… (iter 2)»); si no hay, el campo `iter` del propio hallazgo.
     ...(firmante.iter !== undefined ? { iter: firmante.iter } : (Number.isInteger(raw.iter) && raw.iter >= 1 ? { iter: raw.iter } : {})),
-    ...(firmante.model ? { model: firmante.model } : {}),
+    ...(firmante.model ? { model: MODELOS.publicName(firmante.model) } : {}),
     ...(firmante.nota ? { nota: firmante.nota } : {}),
     ...(firmante.tramo ? { tramo: firmante.tramo } : {}),
     ...(prueba ? { test: prueba } : {}),
@@ -629,6 +629,33 @@ function projectRunToStoryRepo(runDir, storyPath) {
   return { projected: copied.length > 0, dest, copied };
 }
 
+/**
+ * El modo de la corrida no tiene el plan: el texto para la persona si el portón pide igual su aprobación (`regla`), con el
+ * porqué y la salida, o null. Qué modo la pide lo dice run-mode.js `modoQuePide`.
+ */
+function porQueElPortonPideElPlan({ marker, storyPath, regla }) {
+  const RM = require('./run-mode.js');
+  const pide = RM.modoQuePide({ marker, storyPath, regla });
+  if (!pide) return null;
+  const parte = !pide.propio && pide.tanda != null ? `la parte «${pide.tanda}» de ${pide.otraHistoria ? `la historia ${pide.otraHistoria}` : 'esta historia'}` : null;
+  const noLoPide = `«${marker.workMode.nombre}» no lo pide, pero`;
+  const pantalla = require('./ui-signal.js').storyTouchesUi(readText(storyPath), RM.stampPath({ storyPath }).repo);
+  const aprobar = `apruebe el plan con el comando de abajo.${pantalla ? ' Con su maqueta.' : ''}`;
+  const porOtro = (causa) => `falta aprobar el plan. ${noLoPide} ${causa}, y el pedido saldría en rojo. Salida: que la persona ${aprobar}`;
+  if (pide.ilegible) return porOtro(`no se puede leer la constancia de un modo (${pide.ilegible})`);
+  if (!pide.faltaLaPersona) {
+    const sumado = (pide.sumados || []).includes('plan');
+    if (parte) return porOtro(sumado ? `a ${parte} se le sumó el plan` : `${parte} va con «${pide.nombre}», que sí`);
+    return porOtro(`en la misma rama también está «${pide.nombre}», ${sumado ? 'con el plan sumado' : 'que sí'}`);
+  }
+  if (!pide.propio) return porOtro(`${parte ? `el modo de ${parte}` : 'otro modo de la rama'} lo puso el arnés y no una persona`);
+  // `choose` elige para la corrida en marcha
+  const guiones = path.join(require('./state-dir.js').installedSkillsDir(), 'scripts', 'lib');
+  const salida = !pide.hayQueElegir ? 'Salida: que la persona'
+    : `Dos salidas: que la persona elija el modo (la sesión corre \`node "${path.join(guiones, 'work-mode-choice.js')}" choose --repo "${marker.repoPath}"\` y muestra el cuadro) o que`;
+  return `falta aprobar el plan. El modo ${noLoPide} lo puso el arnés y no una persona: así, el pedido saldría en rojo. ${salida} ${aprobar}`;
+}
+
 // ── El cierre mira las aprobaciones donde las mira el portón ────────────────
 // Antes de «Preparar el pull request»: proyecta la corrida abierta y revisa, en el repo de la STORY, cada carpeta de corrida
 // de la story con la regla del portón (lib/approvals.js → problemasDelRegistro, su primer problema, y la exención de
@@ -636,8 +663,13 @@ function projectRunToStoryRepo(runDir, storyPath) {
 // vuelve a proyectar y se vuelve a mirar: así se ponen al día las corridas que anotaron sólo en el repo del código. Con
 // la maqueta aprobada, la corrida abierta trae además su línea, también con un solo repo. Las carpetas son las que mira
 // el portón (`carpetasDeCorrida`: la raíz y las subcarpetas de primer nivel).
-// Devuelve { medido, motivo?, storyRepo, mismo, proyecciones, faltas: [{ corrida, dir, regla, detalle, abierta }] }.
-function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, maquetaAprobada, ref = 'origin/main' }) {
+// Con `marker`, el de la corrida abierta: si su modo de trabajo no tiene el paso del plan ni se le sumó, a ella no se le
+// pide el registro ni la aprobación del plan (`noLoTieneElModo`), salvo que el portón los pida igual
+// (`porQueElPortonPideElPlan`). Sin él, o sin modo, se piden siempre. A una corrida vieja, también, aunque el portón
+// se las perdone.
+// Devuelve { medido, motivo?, storyRepo, mismo, proyecciones, faltas: [{ corrida, dir, regla, detalle, abierta }],
+// perdonadas: [regla] }.
+function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, maquetaAprobada, marker = null, ref = 'origin/main' }) {
   const ec = require('./evidence-config.js');
   const approvals = require('./approvals.js');
   const storyRepo = storyPath ? ec.discoverRepoRoot(storyPath) : null;
@@ -671,6 +703,25 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
   const exenta = (() => {
     try { return /^advisors_exempt:\s*true\b/m.test((fs.readFileSync(storyPath, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || ''); } catch { return false; }
   })();
+  // Qué pasos apagados perdonan cada falta lo dice la tabla del portón (work-mode-gate.js `PERDONES`); si la corrida los
+  // tiene, `has`, que cuenta los sumados. Si la carpeta del marcador no está, `resolveRunDir` da otra de la historia: ésa
+  // no es la abierta y no se le perdona nada. Lo perdonado sale en `perdonadas`; lo que el portón pide igual, con su porqué
+  // en `detalle`.
+  const perdonadas = new Set();
+  const noLoTieneElModo = (falta) => {
+    const { regla } = falta;
+    if (!marker || !marker.workMode || !approvals.POR_FALTA.has(regla)) return false;
+    const suya = require('./run-dir.js').carpetaDelMarcador(marker, storyId, codeRepo, { create: false }).dir;
+    if (!suya || !same(suya, runDir)) return false;
+    const { PERDONES } = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-gate.js'));
+    const fila = PERDONES.find((x) => x.reglas.includes(regla));
+    if (!fila || !fila.apagados.every((paso) => !require('./run-mode.js').has(marker, paso))) return false;
+    const porque = porQueElPortonPideElPlan({ marker, storyPath, regla });
+    // trae nombres de archivos de la rama: sin caracteres de control
+    if (porque) { falta.detalle = porque.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' '); return false; }
+    perdonadas.add(regla);
+    return true;
+  };
   const juzgar = (dir, abiertaAca) => {
     let roster = null;
     const rosterPath = path.join(dir, 'review-roster.json');
@@ -683,7 +734,8 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     const registro = approvals.leer(dir);
     // `advisors_exempt` perdona que falte el registro o el plan, como en el portón; un registro malo frena igual.
     const anterior = approvals.anteriorAlControl(dir, path.basename(dir), ref);
-    const p = approvals.problemasDelRegistro({ registro, roster, anterior }).filter((x) => !(exenta && approvals.POR_FALTA.has(x.regla))).slice(0, 1);
+    const p = approvals.problemasDelRegistro({ registro, roster, anterior })
+      .filter((x) => !(exenta && approvals.POR_FALTA.has(x.regla)) && !(abiertaAca && noLoTieneElModo(x))).slice(0, 1);
     if (maquetaAprobada && abiertaAca && !p.length) {
       const m = approvals.faltaLaMaqueta(registro);
       if (m) p.push(m);
@@ -711,7 +763,7 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     faltas.push({ corrida: abierta || '(sin carpeta de la corrida)', dir: null, regla: 'sin-aprobacion-de-la-maqueta',
       detalle: 'la maqueta se aprobó y la corrida no está en el repo de la story', abierta: true });
   }
-  return { medido: true, storyRepo, mismo, proyecciones, faltas };
+  return { medido: true, storyRepo, mismo, proyecciones, faltas, perdonadas: [...perdonadas] };
 }
 
 // Lo que la corrida no pudo medir, para que el informe de «Hallazgos» lo diga: el chequeo de dependencias

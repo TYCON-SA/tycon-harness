@@ -925,21 +925,20 @@ function planEnLaConversacion(planTxt, opts = {}) {
  */
 function planParaLaPersona(planTxt) {
   console.log([
-    'Mostrale esto a la persona, en un mensaje tuyo o en la pregunta que le hagas, antes de seguir (el plan entero, tal cual):',
+    'Mostrale esto a la persona, en la pregunta que le hagas o como último mensaje de un turno tuyo, sin ningún comando después (el plan entero, tal cual):',
     '',
     planTxt.trim(),
     '',
-    'Si creés que ya se lo mostraste: no alcanza, el control no lo encontró en lo que ella ve. Escribilo de nuevo tal cual.',
+    'Si creés que ya se lo mostraste: no alcanza, el control no lo encontró en lo que ella ve. De un texto largo escrito antes de un comando le llega sólo un resumen. Escribilo de nuevo tal cual y pedí la aprobación en el turno siguiente.',
   ].join('\n'));
 }
 
 /**
  * ¿La persona vio el plan? En lo que le escribió el agente, o porque se lo mostró el arnés en pantalla antes de este
- * comando (la constancia `plan-shown` de lib/plan-display.js: la misma sesión, la misma historia y el mismo plan).
+ * comando (la constancia `plan-shown` de lib/plan-display.js: la misma sesión, la misma historia y el mismo plan). La
+ * conversación se lee al final, sólo si lo demás no alcanza: puede pesar cientos de MB, y esto corre antes de cada firma.
  */
 function planVisto(marker, planTxt, { porElCuadro = false } = {}) {
-  const visto = planEnLaConversacion(planTxt);
-  if (!visto.legible || visto.mostrado) return visto;
   // el cuadro de la firma muestra «Qué hace», cuántos archivos toca y de qué zonas, y dónde está el plan completo
   // (owner-approvals.js `cuadroDe`; las rutas van a su detalle): con esas dos secciones legibles, el click en el cuadro es
   // aprobar viéndolo: la cantidad y las zonas de los archivos alcanzan para decidir. Un «aprobado» escrito, la ventana o
@@ -949,10 +948,10 @@ function planVisto(marker, planTxt, { porElCuadro = false } = {}) {
     try { secciones = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signature-sources.js')).seccionesDelPlan(planTxt); } catch (e) {
       appendLog('gates.log', { name: 'plan-approval', status: 'skipped', story: marker.storyId, motivo: 'no pude leer las secciones del plan para el cuadro', error: String(e.code || e.message).slice(0, 200) });
     }
-    if (secciones && !secciones.error) return { ...visto, mostrado: true, porElCuadro: true };
+    if (secciones && !secciones.error) return { legible: true, mostrado: true };
   }
   const pd = require('./plan-display.js');
-  return pd.mostradoPorElArnes({ stateDir: STATE_DIR, sessionId: estado.SID, storyId: marker.storyId, planTxt }) ? { ...visto, mostrado: true, porElArnes: true } : visto;
+  return pd.mostradoPorElArnes({ stateDir: STATE_DIR, sessionId: estado.SID, storyId: marker.storyId, planTxt }) ? { legible: true, mostrado: true } : planEnLaConversacion(planTxt);
 }
 
 function anotarAprobacion(marker, entrada) {

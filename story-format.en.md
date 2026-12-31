@@ -794,7 +794,7 @@ The Dev Agent Record is **mandatory** before committing. It is the evidence that
 
 ### Agent Model Used
 
-Modelo exacto usado para implementar, tal como lo informa la sesión (el mismo que va en el `Co-Authored-By` del commit).
+Modelo exacto usado para implementar, tal como lo informa la sesión (el mismo que va en el `Co-Authored-By` del commit). En la nube de Claude, sólo su nivel.
 
 ### Debug Log References
 

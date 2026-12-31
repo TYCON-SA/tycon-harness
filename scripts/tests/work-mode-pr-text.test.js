@@ -4,8 +4,8 @@
 //
 // Lo que no se puede perder:
 //   · un paso sin dato no ocupa un renglón, pero lo que no se pudo leer se dice siempre;
-//   · la hora sale en la zona de quien eligió, y da el mismo texto en cualquier máquina: la CI corre en otra;
-//   · un registro escrito antes de guardar la zona sigue valiendo y sale en UTC;
+//   · la hora sale en el huso de quien eligió, sin nombrar su zona, y da el mismo texto en cualquier máquina: la CI corre en otra;
+//   · un registro escrito antes de guardar el huso sigue valiendo y sale en UTC;
 //   · si la rama tuvo dos modos, el texto nombra los dos, y el portón no pide menos por eso.
 //
 // stable-data: horas fijas, pasadas como argumento; repos y casas temporales, sin red.
@@ -43,7 +43,7 @@ const inZone = (zone, reg) => {
 test('PrText_ModeloYEsfuerzo_SinRenglonesVacios', () => {
   assert.deepEqual(SR.prBlock({ copia: improvement, rows: [] }), [], 'sin ningún dato no sale el bloque');
   const row = SR.launchRow({ paso: 'reviewers', agente: 'tycon-plugin-security-basics', herramienta: 'claude', disponible: true, nivel: 'balanced', model: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' });
-  assert.deepEqual(SR.prBlock({ copia: improvement, rows: [row] }), ['Modelo y esfuerzo:', '  · Revisores automáticos: equilibrado, esfuerzo medio'], 'sólo el paso con dato');
+  assert.deepEqual(SR.prBlock({ copia: improvement, rows: [row] }), ['Modelo y esfuerzo:', '  · Revisores: equilibrado, esfuerzo medio'], 'sólo el paso con dato');
 });
 
 test('PrText_ModeloYEsfuerzo_LoQueNoSePudoLeerSeDice', () => {
@@ -51,18 +51,17 @@ test('PrText_ModeloYEsfuerzo_LoQueNoSePudoLeerSeDice', () => {
   assert.match(none, /Modelo y esfuerzo: no medido \(archivo cortado\)/);
   const row = SR.launchRow({ paso: 'reviewers', agente: 'x', herramienta: 'claude', disponible: true, nivel: 'balanced', model: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' });
   const some = SR.prBlock({ copia: improvement, rows: [row], problem: 'un renglón cortado' }).join('\n');
-  assert.match(some, /Revisores automáticos: equilibrado/);
+  assert.match(some, /Revisores: equilibrado/);
   assert.match(some, /un renglón cortado; puede faltar algún lanzamiento/);
 });
 
 test('PrText_LaHora_EnLaZonaDeQuienEligio_YElMismoTextoEnCualquierMaquina', () => {
   const E = MR.entorno();
   const reg = chosen(E, 'Mejora');
-  // la misma zona con su nombre de antes o el de ahora, según la versión de Node
-  assert.match(reg.zona, /^America\/(Argentina\/)?Buenos_Aires$/, 'la zona queda en el registro');
+  assert.equal(reg.zona, '-03:00', 'queda el huso en el registro, sin el nombre de la zona');
   const local = { ...reg, en: '2026-12-28T21:54:00.000Z' };
   const line = WMC.renglonDe(local);
-  assert.match(line, /^Modo de trabajo: Mejora · .* · 2026-12-28 18:54 \(hora de Buenos Aires\)$/);
+  assert.match(line, /^Modo de trabajo: Mejora · .* · 2026-12-28 18:54 \(-03:00\)$/);
   for (const zone of ['UTC', 'Asia/Tokyo', ZONE]) assert.equal(inZone(zone, local), line, zone);
 });
 

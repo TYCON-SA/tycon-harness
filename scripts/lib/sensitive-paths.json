@@ -266,6 +266,7 @@
         "skills/tycon-pipeline/scripts/lib/comment-only.js",
         "skills/tycon-pipeline/scripts/runtime-matrix.js",
         "skills/tycon-pipeline/scripts/smoke-run.sh",
+        "skills/tycon-pipeline/scripts/lane-live-check.js",
         "skills/tycon-pipeline/scripts/lib/evidence-vs-commit.js",
         "skills/tycon-pipeline/scripts/lib/commit-story.js",
         "skills/tycon-pipeline/scripts/lib/story-requests.js",
@@ -396,6 +397,12 @@
       "paths": [
         "**/team-repos.json",
         "team-repos.json"
+      ]
+    },
+    {
+      "why": "el plan de un cambio sin historia (storyless-plan.js): decide si el camino corto deja escribir código y quién aprueba su plan; editarlo dejaría al agente aprobarse el plan o saltearlo",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/storyless-plan.js"
       ]
     }
   ],

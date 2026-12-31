@@ -180,7 +180,7 @@ The table's values are levels; in `team-repos.json` they are written with their 
 |---|---|---|
 | Reviewers (all / one by one) | balanced (and `tycon-spec-first-checker` on strong; a layer reviewer, the `model:` of its `.md`) | `reviewers` / `reviewer: { "<reviewer>": … }` |
 | Following reviewer rounds (a cap) | balanced | `reviewers_reloop` |
-| Adversarial pass (common / heavy story) | balanced / strong | `adversarial.model` / `adversarial.heavy` |
+| Deep review (common / heavy story) | balanced / strong | `adversarial.model` / `adversarial.heavy` |
 | The story reviewer, before programming (one pass, only in normal-risk stories) | balanced | `adversarial.story` — before declaring it, raise the profile's `requires.harness` to the version that brings it: the previous reader rejects the whole file |
 | Loose search helpers (SPAWN-1) | economy | `helpers` |
 | Session suggestion (light / common / heavy) | balanced / strong / strong (the harness does not suggest max on its own: the organization chooses it in `session.heavy`) | `session.low` / `session.normal` / `session.heavy` |
@@ -236,7 +236,7 @@ What changes in a light run:
 | Implement | the story's batches go together, in a single run |
 | Tests | `test-gate.sh` runs only the suites that read some touched file; the rest stay «diferidas por corrida liviana» (deferred by light run), with the list |
 | Reviewers | all on the cheap model; the completeness ones run anyway |
-| Adversarial pass | does not run (the gate says «corrida liviana») |
+| Deep review | does not run (the gate says «corrida liviana») |
 | Close | the repo's heavy validation is not asked for, unless the dev names it (`marker.js set-flag heavyValidationRequested true`) |
 
 These stay the same: validating the story, approving the plan, the completeness reviewers and the guide's test.
@@ -247,7 +247,7 @@ Without any, a fixed number (45 min the light one, 180 the full one), said as «
 history).
 
 **Forcing it by hand**: `marker.js set-size liviana|completa --reason "<why>"`. Without a reason nothing is written.
-Forcing to light a story that declares code turns the adversarial pass off knowingly: it stays in `bypass.log`
+Forcing to light a story that declares code turns the deep review off knowingly: it stays in `bypass.log`
 (`SIZE_FORCED_LIGHT_WITH_CODE`).
 
 ---

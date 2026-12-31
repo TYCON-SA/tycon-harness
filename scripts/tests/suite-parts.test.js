@@ -256,8 +256,8 @@ test('T42 SuiteParts_RealSuites_AllPartsRegisteredAndUnderLimit — cada suite p
 });
 
 // Las suites partidas de la carpeta de tycon-pipeline, con su propio suite-parts.json: que cada parte exista, sea la línea
-// de siempre y esté en suites.json. Sin pesos: las partes de esa carpeta no tienen los suyos en la validación ni en la
-// noche, y eso va aparte (T-2249).
+// de siempre y esté en suites.json. Sin pesos: a las partes de adhoc-high-risk y adhoc-list les faltan los suyos en la
+// validación y en la noche (T-2361).
 const PIPE_TESTS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests');
 const pipelineContext = () => ({
   ...realContext(),

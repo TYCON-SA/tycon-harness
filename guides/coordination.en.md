@@ -280,6 +280,19 @@ unless asked. What they are: `guides/git-worktrees.md` §8.
 
 ## Closing a session
 
+**What is finished is closed right then.** When a session's work got into `main` or was discarded, the coordinator closes
+it on the spot with `coordination.js close`. The one that handed its pull request off to the keeper does not wait for it
+to get in (below, «The pull request is handed off when opened»). `stop` is only for the one that will be resumed soon: a
+stopped session leaves its temporary files on the disk and stays in the app's list.
+
+- **On closing, what was left unpushed is decided.** What is already in `main` is cleaned up without asking. What is
+  not is pushed or discarded. Discarding it is decided by the person, seeing what it contains: the coordinator proposes it
+  with its reason and deletes nothing before their yes. With the yes, the reason is written in the task and it is deleted,
+  the branch too, because with the branch not in, `close` does not close. No old folder is left without a decision.
+- **Stopped sessions are reviewed at the start of a coordination shift and at every change of coordinator.**
+  `claude agents --json --all` shows them. Each one is closed with `coordination.js close --id <background id>`, or the
+  reason not to is stated.
+
 The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`, or with
 `--id <background id>` one Claude Code already closed, which has no session file. Before
 closing it checks five things, and if one is missing it does not close and says which:
@@ -395,7 +408,7 @@ Six rules for the coordinator, for any organization:
   follows the same order as `coordination.max_working`: the variable (`TYCON_COORDINATION_MAX_STORIES_IN_CYCLE`), the
   machine (`tycon-config.js set`) and the team profile. `coordination.js status` shows it with its origin. Today it is a
   rule the coordinator follows: no brake measures it.
-- **Sessions launch the heavy work directly, and the harness decides.** A session that has to run the tests or the pass
+- **Sessions launch the heavy work directly, and the harness decides.** A session that has to run the tests or the deep review
   launches them without asking the coordinator: the harness says whether there is room (the machine's turn) and, if not,
   when to come back. The coordinator does not hand out turns: she only tells when the place frees up.
 - **To the owner, one message per hour with what is theirs; what blocks, at once.** What waits for their signature or
@@ -414,7 +427,7 @@ Six rules for the coordinator, for any organization:
   reports it, not the coordinator's memory: when a session notes that it waits for its pull request (the CI, the queue,
   that it lands or that it gets queued), the notice of each turn says once «dejó su ficha en un pedido: no le des otra;
   cuando entre, cerrala». If that session later notes another task (another T-n number in `marker.js doing`), it says so
-  too. That session is not offered light work, and the nobody-idle brake does not count it. Waiting for a turn, a pass,
+  too. That session is not offered light work, and the nobody-idle brake does not count it. Waiting for a turn, a deep review (a pass),
   the reviewers, the draft or the push line does not count, because the task is not ready yet; neither does waiting for
   a signature, the owner or a decision, even if it names the pull request. If the session later waits for a signature
   or goes back to work (the CI came out red), it counts again like the others. It warns, it does not brake. It reads the `marker.js
@@ -457,7 +470,7 @@ and says so. Below the cap it says nothing about that, and no other session sees
 The same notice carries two more things:
 
 - **Background sessions sitting idle.** A background session that has gone more than 15 minutes without working shows up
-  as "X has been idle for N min: close it or give it work". Not one waiting for its adversarial pass, one that recently
+  as "X has been idle for N min: close it or give it work". Not one waiting for its deep review (its pass), one that recently
   noted what it is doing (`marker.js doing`), or the one holding the machine's full suite.
 - **The session that says it is working and does not write.** A "working" session that has not taken a step of its own in an
   hour (a message reaching it does not count), has no background command running and runs no agent (none wrote in 20 minutes) shows up as "X dice que trabaja, pero no escribe hace N min y no
@@ -507,9 +520,9 @@ the reason, for example `Congelada: se retoma después del cierre de año, hasta
 until the line is removed; with a date, it stops counting the day after. While it lasts, neither the brake nor
 `keep-free` names its stories.
 
-## Heavy work takes turns: the full suite and adversarial passes
+## Heavy work takes turns: the full suite and deep reviews
 
-The machine runs **several adversarial passes at once, by its memory** (below, "Several passes at once: the extra
+The machine runs **several deep reviews at once, by its memory** (each one is a pass; below, "Several passes at once: the extra
 pass"), and never beside a large test run (the full gate, of 100 suites or
 more, or the portable run). Up to **two large runs** go at once, the second only with free memory (below). The pass's
 hunters and verifiers run their probes on the machine, not in the cloud: a pass and a large suite together used up the
@@ -601,7 +614,7 @@ The harness controls this, not anyone's memory:
   asking for the turn, and with the turn taken the push goes out without measuring them. If the coordinator closes or stops
   being designated, everything goes back to as always: the waiting gate takes the free turn.
 - **The reservation, for what asks for no turn.** What loads the machine takes a turn: the pipeline's round of
-  reviewers, the adversarial pass, the bench and the suites. A lone Fable review does not: it is a single agent with a
+  reviewers, the deep review, the bench and the suites. A lone Fable review does not: it is a single agent with a
   remote model and does not load the machine, so it is launched directly, with no reservation and without asking the
   coordinator. It is launched with `subagent_type: tycon-single-review`, which starts without the `CLAUDE.md` (about
   15 thousand tokens instead of 65 thousand). The round of reviewers and the pass are launched by the coordinator and have no process that takes the
@@ -702,7 +715,7 @@ waiting for (its `marker.js doing --waiting-for` note) and since when, above the
 ### The user's processes
 
 Each user has a process cap (on macOS, `kern.maxprocperuid`; on the Mac mini, 2666). At the cap no command starts: not
-the hooks, not the brakes. It happened on 23/11 at 05:45, with several adversarial passes at
+the hooks, not the brakes. It happened on 23/11 at 05:45, with several deep reviews at
 once and a hung test, and the Telegram MCP went down. `coordination.js status` counts the user's processes (`ps -U`): from 70 % of the cap it says how
 many there are and what the cap is. What to do: before launching anything heavy (a pass, mutants, a suite), ask for the
 passes and background scripts that are not needed to stop. If they cannot be counted (another platform, a command that
@@ -718,9 +731,13 @@ count. If they can't be measured, it says «no medido».
 
 ## The priority of a mode
 
-**Off until the work modes ship.** A profile mode with `priority: true` (out of the box, Urgent) makes its work go
-first. The priority comes from the dev's choice: the mode record of each change, or the click in the `propose-modes`
-box for a task that has no session yet. It lasts 12 hours from the choice. It applies in four places:
+**It applies where work modes are on:** in the harness repos they already are; in the products, not yet (the date
+is announced beforehand). What counts is the task's repo, not the coordinator's: that is why `propose-modes` takes
+`--repo <folder>` for each task. If modes are not on there, it proposes none of them, records nothing and says why;
+`open` with `--mode-choice` or `--proposal` does not open either, and that session is opened without the mode. A
+profile mode with `priority: true` (out of the box, Urgent) makes its work go first. The priority comes from the dev's
+choice: the mode record of each change, or the click in the `propose-modes` box for a task that has no session yet. It
+lasts 12 hours from the choice. It applies in four places:
 
 - **The next session.** `open` only opens the oldest task with priority (`open --mode-choice <id>`); at the cap, it
   says that task goes first when a slot frees up. The notice names it. A task that is no longer needed is dropped with
@@ -729,7 +746,7 @@ box for a task that has no session yet. It lasts 12 hours from the choice. It ap
   relay: one the owner chose in an earlier coordinator's tab belongs to the newly designated one, who opens it; the
   earlier one no longer does. With no designated coordinator, none holds anyone back and they expire on their own.
 - **The heavy turn.** The «arrancá» and the reservation only go to the oldest session with priority in the queue; so
-  does the adversarial pass turn. A session with priority that owes its pass and has been idle for an hour gives up the
+  does the deep review turn. A session with priority that owes its pass and has been idle for an hour gives up the
   turn, like the other waits: it keeps its priority, and when it moves again it gets first place back. The hour only
   runs while the turn is free for it: waiting for another session to finish does not count.
 - **The main queue** (the repos the harness declares). A ready pull request with priority is reported right away,
@@ -770,7 +787,7 @@ the coordinator:
   **The plan she approves is a part's plan**: if the run recorded its batch (`set-batch`) and the part is valid
   (with its `files:` or, without `files:`, with the files the story ties to it plus those it ties to no batch),
   «delicate» is measured on the part, and the plan stays tied to its list: editing code outside it stops, and at the
-  close the whole diff is measured; if it comes out delicate, the plan goes back to the owner. The adversarial pass
+  close the whole diff is measured; if it comes out delicate, the plan goes back to the owner. The deep review
   still goes by the whole story.
 - **Gives the code pass its turn.** She launches nothing for the code: with the owner away, she answers on the owner's
   behalf the question whose cell says `review` (`review-answer --for-session`, with «owner away» as the reason), and the
@@ -1126,12 +1143,12 @@ count toward the quota.
 
 **One session, one copy at a time.** Each session has a single quick fix. Opening it in another copy (another worktree of
 the same repo, or another repo) replaces the previous one, and what was done there is lost: the files touched, the
-tests, the reviewers and the pass. So a second fix goes to another session, or waits until the first one is saved and
+tests, the reviewers and the deep review. So a second fix goes to another session, or waits until the first one is saved and
 closed. One after the other works fine; interleaving them means redoing everything. `adhoc set` warns before the
 signature when it changes copy, with what is lost.
 
 **With a run open, what was signed later wins.** If the session has its pipeline run open and the person opens a quick
-fix for it, signed afterwards, in the run's repo, the quick fix wins: saving, the reviewers and the pass with
+fix for it, signed afterwards, in the run's repo, the quick fix wins: saving, the reviewers and the deep review with
 `--adhoc`, and the commit's trace lines are judged by the lane, without closing the steps the run will no longer
 close. This is what happens when a batch switches to the agile mode. It is not replaced by a quick fix from before the
 run, from another repo (its story's repo included), or by one opened without a person's signature (by delegation, by
@@ -1181,8 +1198,8 @@ signature: a person approves it, or you do if the profile has it in `delegated_s
 request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
 sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
 delegation: migrations and `.sql`, keys, authorization, payments, production, installer and hooks; not even with a
-person's click: that goes through the common short path, with reviewers and the adversarial pass), and with the failed
-check declared to run locally (without it, it goes through the usual short path). It asks for no plan, reviewers or pass:
+person's click: that goes through the common short path, with reviewers and the deep review), and with the failed
+check declared to run locally (without it, it goes through the usual short path). It asks for no plan, reviewers or deep review:
 before saving, every CI check the repo declares locally runs again, and the touched tests. A request has up to 2 fixes
 through this lane (opening it again over the open lane also counts) and up to 3 files among all of them; a record per
 request counts them and outlives the close, and if it cannot be read, the lane does not open. A common fix and the red
@@ -1253,12 +1270,12 @@ asking for reviewers, because fixing it afterwards changes what was reviewed. In
 test that stops new platform names in the core.
 
 **On a high-risk short path, Fable reviews first.** In the harness repo, Fable's review runs before the reviewers and
-the pass, and what it asks for is fixed then. A fix made after the two records expires them, and no signature lets it be
-saved without another round of reviewers and pass. A later fix in another lane, once the first one is saved, is measured
-from what was already reviewed, even if the pass left its paperwork uncommitted in the folder.
+the deep review, and what it asks for is fixed then. A fix made after the two records expires them, and no signature lets it be
+saved without another round of reviewers and deep review. A later fix in another lane, once the first one is saved, is measured
+from what was already reviewed, even if the deep review left its paperwork uncommitted in the folder.
 
 **A foreign save, while the lane waits for its reviewers, asks for the click.** While a high-risk short path waits for its
-reviewers and the pass, the session saves nothing, not in another repo or another worktree either. If what it saves is
+reviewers and the deep review, the session saves nothing, not in another repo or another worktree either. If what it saves is
 not part of the lane and can be seen whole, the brake writes down the request and gives the session `marker.js adhoc
 allow-foreign-save`. That command asks for the signature `adhoc-lane:guardado-ajeno`. The box says which server, repo
 and branch it pushes to, how many hooks and machine settings run on saving, and the commit. The whole of it (the
@@ -1751,8 +1768,8 @@ They come from a whole day of coordinating several sessions. Each says what to d
   turn is asked from the coordinator. The full suite and the full gate ask for a turn too, and up to two run at once when
   free memory is at the floor (40 % unless changed) or above; below it, or when it cannot be measured, one at a time. The
   coordinator gives the second one its "go" when her notice says there is room, also beside another session's reservation. The harness also stops the full suite and
-  the pass, which do not go together (above, "Heavy work takes turns"). A gate of 40 suites or fewer asks for no turn: the
-  harness lets it run beside the pass, or makes it wait. The story the owner marked as a priority goes first in the line.
+  the deep review, which do not go together (above, "Heavy work takes turns"). A gate of 40 suites or fewer asks for no turn: the
+  harness lets it run beside the deep review, or makes it wait. The story the owner marked as a priority goes first in the line.
   Why: more than the memory can hold saturates the machine, everything takes longer and Claude Code closes sessions.
 - **Before approving someone else's request, look at the diff.** And an ok covering sensitive files nobody reviewed is
   not given: separate them first. Why: approving without looking is signing what was not seen.
@@ -1790,7 +1807,8 @@ They come from a whole day of coordinating several sessions. Each says what to d
   check whether it already exists. Why: taking the long road without analyzing it is the most repeated mistake.
 - **A session that finishes is closed, and the next approved thing goes to a new session in that turn.** Always within
   the cap. Why: a free session is wasted machine time, the owner should not have to watch the board to assign, and a
-  chained task rereads all the context of the previous one (above, «One task per session»).
+  chained task rereads all the context of the previous one (above, «One task per session»). How it is closed and what is
+  decided first: above, «Closing a session».
 - **A session that waits for a signature does not sit idle.** The coordinator gives it the light work from the board:
   paperwork, conflicts, drafts. The one that left its task in a pull request (it waits for the CI, the queue or the
   landing) gets nothing: it hands it to the keeper and is closed; if the handoff was not recorded, it watches its pull
@@ -1805,7 +1823,7 @@ They come from a whole day of coordinating several sessions. Each says what to d
   «The cap»).
 - **With a long suite queue, no session is opened to program.** If more than two sessions are waiting for the suite or
   gate turn, a new session is opened only for work that does not need the suite: writing a story, reviewing or
-  researching. Those that only wait for their turn can be closed and resumed with the same conversation when their turn
+  researching. Those that only wait for their turn can be stopped and resumed with the same conversation when their turn
   comes (`coordination.js relaunch --id <id>`), with the order written down. Why: the suite runs one at a time; one more session does not
   speed anything up, it lengthens the queue and takes memory.
 - **A red is not left behind, even if it is not from your own change.** Report it and fix it before going on. Why: tolerated
@@ -1822,7 +1840,7 @@ They come from a whole day of coordinating several sessions. Each says what to d
   and the owner sees what it found along with the plan. Why: whoever builds the plan does not see their own assumptions.
 - **A session's and its reviewers' temporary files go with `mktemp` inside its own scratchpad.** The request to the
   reviewer says so (if the tool gives no scratchpad, a plain `mktemp -d`): never a shared prefix in `/tmp`, never an
-  `rm -rf` with a wildcard. The adversarial pass's lab follows its own rule. Why: a reviewer that cleaned
+  `rm -rf` with a wildcard. The deep review's lab follows its own rule. Why: a reviewer that cleaned
   `/tmp/rev-*/` deleted the folders of another session's review.
 - **What the coordinator states, it checked; if not, it says «I did not check it».** Before proposing to remove or
   change something, it measures whether it is used. Why: a false statement costs the owner a badly made decision.
@@ -1831,7 +1849,7 @@ They come from a whole day of coordinating several sessions. Each says what to d
 - **When in doubt, the work is done in the same session.** A subagent is launched only with a named reason: real
   parallel work, or a large search whose result is enough as a summary. A task is never split into tests,
   documentation and code. It applies to the coordinator and to every session, and a request to a session does not ask
-  it to split its work that way. Reviews stay the same: Fable's, the adversarial pass and the pipeline reviewers. Why:
+  it to split its work that way. Reviews stay the same: Fable's, the deep review and the pipeline reviewers. Why:
   each subagent loads the whole startup instructions before reading anything, and a task split into three agents
   pays that startup three times and loses the thread between the parts. The detail of the reasons:
   `workflow-orchestration.en.md` §2.2.
@@ -1896,7 +1914,7 @@ product's. Each one, with its why.
 | Do not open more when what waits for the person's review reaches its cap | aviso | `open` and the background-session brake still open, say so and log the `review-cap` line; what was not measured does not stop anything. It becomes a brake with a commit, when the lines justify it. |
 | With a long suite queue, no sessions are opened to program | nadie | Which work needs the suite is a judgment call; `status` shows who is waiting for the turn. |
 | One full suite at a time | freno | The suite runner and the whole portable run do not start with the turn held by another live process, and they say who holds it. A suite someone runs another way is not seen. |
-| Adversarial passes one at a time | freno | The pass's gate exits 3 and `next` asks to wait with another in flight. In a run, nothing stops launching the pass without asking the gate. A session without a run (a quick fix) is blocked by `agile-pass-turn.js` without the turn, but its pass is not noted as in flight. After an hour, it only warns. |
+| Deep reviews one at a time | freno | The review's gate exits 3 and `next` asks to wait with another in flight. In a run, nothing stops launching it without asking the gate. A session without a run (a quick fix) is blocked by `agile-pass-turn.js` without the turn, but its review is not noted as in flight. After an hour, it only warns. |
 | Idle background sessions get closed or given work | aviso | The coordinator's notice on each turn, after 15 minutes. |
 | A session closes with nothing pending | freno | `close` does not close if something is missing or it could not look. `claude stop` and `claude rm` by hand do not go through it, and it does not see another worktree the session left behind. |
 | A ready request does not stay unqueued | aviso | The coordinator's notice on each turn, after 10 minutes, and the startup one. GitHub only. |
@@ -1913,7 +1931,7 @@ product's. Each one, with its why.
 | A story number never alone | nadie | It goes in the messages, which do not go through a text check. |
 | A tab that does not ask for permissions does not sign through the window | freno | The window's guard refuses the signature and says how to approve it with a click or an «aprobado»; what does not accept them, with the terminal command. That the path says «delegación» is confirmed by the coordinator. |
 | A quick fix with a screen carries a mockup and a screenshot | freno | The save guard does not pass without the three things, or if it could not measure. It looks at the screenshot's date, not at what it shows. |
-| Heavy things one at a time, with a turn | nadie | The full suite, the adversarial pass, the scoped gate beside the pass and the second large run (with its memory floor) have their stop (above); the bench, the exam and the full gate without a pass do not. |
+| Heavy things one at a time, with a turn | nadie | The full suite, the deep review, the scoped gate beside it and the second large run (with its memory floor) have their stop (above); the bench, the exam and the full gate without a deep review do not. |
 | Look at the diff before approving someone else's request | nadie | It is the approver's judgment call. |
 | A waiting session writes what it is doing | nadie | The session writes it with `marker.js doing`; nothing forces it. |
 | Check that a request is still in the queue | nadie | Checking on every turn would mean asking the network all the time. |

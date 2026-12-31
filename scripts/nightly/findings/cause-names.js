@@ -10,8 +10,8 @@ const NOMBRES_CAUSA = {
   'RR-ESCAPE': {
     _: 'otro freno salteado',
     TYCON_PR_BY_HAND: 'pedido armado a mano', PR_A_MANO: 'pedido armado a mano',
-    TYCON_NO_DEEP_REVIEW: 'pase adversarial salteado', ADVERSARIAL_SKIP_FORZADO: 'pase adversarial salteado',
-    ADVERSARIAL_RELAUNCH: 'pase adversarial relanzado',
+    TYCON_NO_DEEP_REVIEW: 'revisión a fondo salteada', ADVERSARIAL_SKIP_FORZADO: 'revisión a fondo salteada',
+    ADVERSARIAL_RELAUNCH: 'revisión a fondo relanzada',
     TYCON_FULL_SUITE: 'suite completa forzada', FULL_SUITE_RUN: 'suite completa forzada',
     GIT_NO_VERIFY: 'commit sin controles', '--no-verify': 'commit sin controles',
     ATDD_BYPASS: 'pruebas primero salteadas', atddBypass: 'pruebas primero salteadas', ATDD_PREEDIT_BYPASS: 'pruebas primero salteadas',
@@ -33,7 +33,7 @@ const NOMBRES_CAUSA = {
     'GIT_NO_VERIFY/laboratorio': 'commit sin controles en un laboratorio',
     'FULL_SUITE_RUN/laboratorio': 'suite completa en un laboratorio',
     'PR_A_MANO/sobra': 'pedido a mano con el escape de más',
-    'ADVERSARIAL_RELAUNCH/dato': 'pase adversarial relanzado, sin esquivar nada',
+    'ADVERSARIAL_RELAUNCH/dato': 'revisión a fondo relanzada, sin esquivar nada',
     'SIZE_FORCED_LIGHT_WITH_CODE/con-motivo': 'pipeline liviano con código y su motivo',
   },
   'RR-NODE': {
@@ -86,7 +86,10 @@ const nombreCausa = (c) => {
   if (!codigo) throw new TypeError(`regla sin nombre: ${c.regla}`);
   return nombreDelCodigo(codigo);
 };
-const NOMBRES_VALIDOS = new Set([HOOK_TIEMPO, ...Object.values(NOMBRES_CAUSA).flatMap((t) => Object.values(t))]);
+// los nombres que la tabla escribía antes: los traen las fichas y la constancia de una noche ya guardada, y el resumen
+// los sigue reconociendo (sin ellos, su sección sale «?»). La tabla no los vuelve a escribir
+const NOMBRES_DE_ANTES = ['pase adversarial salteado', 'pase adversarial relanzado', 'pase adversarial relanzado, sin esquivar nada'];
+const NOMBRES_VALIDOS = new Set([HOOK_TIEMPO, ...Object.values(NOMBRES_CAUSA).flatMap((t) => Object.values(t)), ...NOMBRES_DE_ANTES]);
 
 const TOPE = 120;
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/g;
@@ -115,7 +118,7 @@ const APARTE = Object.freeze({
   'RR-ESCAPE:GIT_NO_VERIFY/laboratorio': 'un commit sin los hooks de git en una carpeta de laboratorio: pruebas y ensayos, no trabajo de un producto',
   'RR-ESCAPE:PR_A_MANO/sobra': 'el pedido armado con el escape cumplía la regla del freno: el prefijo estaba de más',
   'RR-CIERRE:derivada/arnes-anterior': 'la ejecución se archivó antes de que el arnés dejara la constancia del cierre (8.92)',
-  'RR-ESCAPE:ADVERSARIAL_RELAUNCH/dato': 'relanzar el pase adversarial no esquiva nada: el pase corre igual',
+  'RR-ESCAPE:ADVERSARIAL_RELAUNCH/dato': 'relanzar la revisión a fondo no esquiva nada: la revisión corre igual',
   'RR-ESCAPE:SIZE_FORCED_LIGHT_WITH_CODE/con-motivo': 'la ejecución liviana con código trae su motivo: es una decisión anotada',
   'RR-ESCAPE:FULL_SUITE_RUN/laboratorio': 'la suite completa en una carpeta de laboratorio no es la de un repo',
   'RR-NODE:en-obra': 'el guion que no cargó es una prueba del arnés en obra (el clon o un worktree), no una pieza instalada',

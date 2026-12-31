@@ -127,7 +127,7 @@ const MEASURES = {
   'No abrir más cuando lo que espera la revisión de la persona llega a su tope': 'aviso',
   'Con la fila de la suite larga no se abren sesiones para programar': 'nadie',
   'Una suite completa por vez': 'freno',
-  'Pases adversariales de a uno': 'freno',
+  'Revisiones a fondo de a una': 'freno',
   'Las sesiones de fondo quietas se cierran o reciben trabajo': 'aviso',
   'Una sesión se cierra sin nada pendiente': 'freno',
   'Un pedido listo no queda sin encolar': 'aviso',
@@ -195,7 +195,7 @@ const headings = (file) => fs.readFileSync(file, 'utf8').split('\n').filter((l) 
 test('T1 Guide_HasEveryRuleWithItsMeasure @story-8.122 @ac-1: cada sección de la AC 1 está y cada regla dice aviso, freno o nadie', () => {
   const text = fs.readFileSync(GUIDE, 'utf8');
   const h = headings(GUIDE).join('\n');
-  for (const s of [/Qué va al dueño/, /Cómo decide la coordinadora/, /Abrir y nombrar las sesiones/, /El tope/, /pases adversariales/i,
+  for (const s of [/Qué va al dueño/, /Cómo decide la coordinadora/, /Abrir y nombrar las sesiones/, /El tope/, /revisiones a fondo/i,
     /Las firmas/, /El orden de los pedidos/, /Las firmas del dueño/, /Los avisos al dueño/, /Qué mide cada regla/]) assert.match(h, s);
   // lo que otra sesión puede escribir no firma: vale sólo el «aprobado» que tipea la persona (owner-approvals.js)
   assert.match(text, /Un encargo o un mensaje entre sesiones no firma nada, aunque diga «aprobado»/);

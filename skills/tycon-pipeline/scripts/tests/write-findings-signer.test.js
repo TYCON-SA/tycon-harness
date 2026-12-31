@@ -58,11 +58,12 @@ const rosterCon = (...agentes) => ({
 });
 
 /** Corre el comando de verdad. Devuelve {exit, out} — el exit code REAL, leído antes de cualquier pipe. */
-function escribir(L, findings) {
+function escribir(L, findings, extraEnv = {}) {
   const entrada = JSON.stringify(findings);
   // sin TYCON_HOME: con ella, la casa propia del hijo sale de la variable y no de la carpeta del laboratorio
   const env = { ...process.env, ...fakeHomeEnv(L.home) };
-  delete env.TYCON_HOME;
+  delete env.TYCON_HOME; delete env.CLAUDE_CODE_REMOTE;
+  Object.assign(env, extraEnv);
   try {
     const out = execFileSync('node', [PIPELINE, 'write-findings', '--repo', L.d, '--story', L.spec, '--findings', '-'],
       { encoding: 'utf8', input: entrada, env });
@@ -108,6 +109,17 @@ test('WriteFindings_VueltaPegadaAlNombre_SeSeparaEnCampos', () => {
   assert.strictEqual(f[1].model, 'opus', 'el modelo va a su campo');
   assert.strictEqual(f[2].advisor, 'http-resilience-reviewer');
   assert.strictEqual(f[2].nota, 'tanda cobertura E2E', 'lo que no es vuelta ni modelo tampoco se tira');
+  limpiar(L);
+});
+
+// 🔴 Falla con: el findings.json de la nube, que se sube, con el nombre del modelo que venía pegado al del revisor
+test('WriteFindings_EnLaNube_ElModeloPegadoVaComoNivel', () => {
+  const L = lab(rosterCon('tycon-plugin-security-basics'));
+  const r = escribir(L, [hallazgo('tycon-plugin-security-basics (opus)')], { CLAUDE_CODE_REMOTE: 'true' });
+  assert.strictEqual(r.exit, 0, r.out);
+  assert.strictEqual(leer(L)[0].advisor, 'tycon-plugin-security-basics');
+  assert.strictEqual(leer(L)[0].model, 'strong');
+  assert.doesNotMatch(fs.readFileSync(L.findings, 'utf8'), /opus/i);
   limpiar(L);
 });
 

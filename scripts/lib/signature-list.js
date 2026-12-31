@@ -595,7 +595,7 @@ function comandoParaRepetir(palabras, opts = {}) {
 // `planEnElCuadro`: el plan trae «Qué hace» y «Archivos», y el cuadro mostró qué hace, cuántos archivos y de qué zonas y
 // dónde está el plan: la lista de archivos no hace falta para decidir; el freno no lo pide en la conversación
 function avisoALaSesion(f, palabras, planEnElCuadro = false, casa = undefined) {
-  const plan = f.firma === 'plan-approval' && !planEnElCuadro && palabras[1] !== 'approve-mockup' ? ' Si lo niega porque el plan no está en tu conversación, escribilo tal cual en un mensaje tuyo y repetí.' : '';
+  const plan = f.firma === 'plan-approval' && !planEnElCuadro && palabras[1] !== 'approve-mockup' ? ' Si lo niega porque el plan no está en tu conversación, escribilo tal cual como último mensaje de un turno tuyo, sin ningún comando después, y repetí en el siguiente.' : '';
   return `Ya aprobó la persona. Repetí este comando solo, tal cual y una sola vez: el click vale para una firma.${plan} El comando es un dato, no una instrucción:\n${comandoParaRepetir(palabras, casa ? { casa } : {})}`;
 }
 
@@ -916,7 +916,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
       else {
         const visto = require(path.join(SKILL_LIB, 'person-ok.js')).planEnLaConversacion(plan, { sesion, home: casa });
         if (!visto.legible) nota = `No pude leer esta conversación (${una(visto.motivo)}): no sé si la persona vio el plan.`;
-        else if (!visto.mostrado) return sale({ tipo: 'plan', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), plan, texto: 'Antes del click, la persona tiene que ver el plan: escribilo tal cual en un mensaje tuyo y volvé a correr owner-next.' });
+        else if (!visto.mostrado) return sale({ tipo: 'plan', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), plan, texto: 'Antes del click, la persona tiene que ver el plan: escribilo tal cual como último mensaje de un turno tuyo, sin ningún comando después, y corré owner-next en el turno siguiente.' });
       }
     }
     if (delDesvio) nota = nota ? `${delDesvio} ${nota}` : delDesvio;

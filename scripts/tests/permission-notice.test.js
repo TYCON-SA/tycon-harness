@@ -116,9 +116,14 @@ test('T3 PermissionRequest_SaleCeroSinImprimir @story-8.202 @ac-2', () => {
     input: JSON.stringify(ev(OTRA, { tool_name: 'Write', tool_input: { file_path: '/r/a.md' } })),
     env: { ...process.env, HOME: t.home, USERPROFILE: t.home, TYCON_HOME: '' }, encoding: 'utf8',
   });
+  const ms = Date.now() - t0;
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, '', 'nada en la salida: el cuadro sigue como siempre');
-  assert.ok(Date.now() - t0 < 1000 || process.env.CI, `tardó ${Date.now() - t0} ms`);
+  // El tope sigue a la máquina: 1 s más cinco arranques de node sin nada que correr, medidos ahora. En Windows, arrancar
+  // node ya se lleva buena parte de un tope fijo.
+  const bareStart = () => { const s = Date.now(); spawnSync(process.execPath, ['-e', '0'], { windowsHide: true }); return Date.now() - s; };
+  const cap = 1000 + 5 * Math.min(bareStart(), bareStart());
+  assert.ok(ms < cap, `el gancho tardó ${ms} ms (tope ${cap} ms)`);
   assert.strictEqual(readState(t, OTRA).permission.detail, '/r/a.md');
 });
 
@@ -347,13 +352,15 @@ test('T13 OwnerWait_EsperaPrevia_TerminaEnseguida @story-8.202 @ac-8', async () 
   assert.ok(r.ms < 8000, `tardó ${r.ms} ms`);
 });
 
-/** owner-wait como proceso, desde la sesión `sid`; lo corta a los `max` ms. */
+/** owner-wait como proceso, desde la sesión `sid`; lo corta a los `max` ms, o antes con `.cortar()` de la promesa. */
 function runOwnerWait(t, sid, max, envExtra = {}) {
-  return new Promise((resolve) => {
+  let cortar;
+  const fin = new Promise((resolve) => {
     const t0 = Date.now();
     const child = spawn(process.execPath, [COORD_SCRIPT, 'owner-wait'], {
       env: { ...process.env, HOME: t.home, USERPROFILE: t.home, TYCON_HOME: '', CLAUDE_CODE_SESSION_ID: sid, TYCON_GUIDES_DIR: t.arnes, TYCON_OWNER_WAIT_POLL_MS: '200', ...envExtra },
     });
+    cortar = () => child.kill();
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -361,6 +368,7 @@ function runOwnerWait(t, sid, max, envExtra = {}) {
     const kill = setTimeout(() => child.kill(), max);
     child.on('close', (code) => { clearTimeout(kill); resolve({ code, out, err, ms: Date.now() - t0, killed: code === null }); });
   });
+  return Object.assign(fin, { cortar });
 }
 
 test('T14 OwnerWait_CoordinadoraMuertaOOtra_SaleConElMotivo @story-8.202 @ac-9', async () => {
@@ -456,11 +464,14 @@ test('T14c OwnerWait_ArchivoAjenoSinSesion_NoEsDuda @story-10.34', () => {
 
 test('T15 OwnerWait_Segundo_SaleCeroYLoDice @story-8.202 @ac-9', async () => {
   const t = toy();
-  const first = runOwnerWait(t, COORD, 4000);
-  await new Promise((r) => setTimeout(r, 1200));
-  const second = await runOwnerWait(t, COORD, 4000);
-  assert.strictEqual(second.code, 0);
+  const first = runOwnerWait(t, COORD, 60000);
+  // el segundo arranca cuando el primero ya dejó su número: con un reloj fijo, en una máquina lenta arrancaban a la vez
+  const pid = path.join(t.state, 'coordination', 'owner-wait.pid');
+  for (let i = 0; i < 300 && !fs.existsSync(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+  const second = await runOwnerWait(t, COORD, 30000);
+  assert.strictEqual(second.code, 0, second.err);
   assert.match(second.out, /ya hay uno/);
+  first.cortar();
   const f = await first;
   assert.ok(f.killed, 'el primero seguía esperando');
 });

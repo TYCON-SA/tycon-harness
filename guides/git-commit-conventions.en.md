@@ -59,7 +59,8 @@ EOF
 2. First line: a short conventional-commit title (`feat|fix|refactor|docs|test|chore|perf|style(scope): descripción`). At most ~72 characters.
 3. A blank line, then a body with bullets describing **what + why**.
 4. A blank line, then the `Co-Authored-By:` trailer with the exact model that did the implementation, as the
-   session reports it (under Codex, the matching gpt model) — never the one from an example.
+   session reports it (under Codex, the matching gpt model) — never the one from an example. In Claude's cloud the
+   session may not name the model in anything it pushes: the line goes as the tool gives it, without the model.
 5. Close with `EOF` and `)"`.
 
 ---
@@ -363,7 +364,7 @@ make you immune to repeating it. Fresh adversarial eyes are the only layer that 
 catches that kind of problem so far.
 
 **Why the story pipeline does NOT need this**: it already has it — the Step 5 advisors and the
-pipeline's adversarial pass are exactly this layer. The hole this rule closes is touching the
+pipeline's deep review are exactly this layer. The hole this rule closes is touching the
 HARNESS outside the pipeline, which is how work is done in these two repos.
 
 How it runs: the round runs in the background (6-8 min), the confirmed findings are applied before the

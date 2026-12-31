@@ -752,6 +752,38 @@ lacks "T-1694 …pero no cada suite verde" "${R}.out" "verde.test.js"
 # 🔴 mutación: dejar en verde sólo los renglones ⏭ y el resumen → la medida que se acerca a su tope no se ve
 has "T-1739 una verde con lo que midió sube con su nombre" "${R}.out" "     ✅ mide.test.js (2s)"
 has "T-1739 …y con lo que midió" "${R}.out" "          ℹ peor comando: 412 ms de un tope de 1000"
+# T-2448: mientras corren las portables, el registro dice cuáles, sin esperar al final (una parte cortada a mano no dejaba
+# nada). El sleep de juguete anota cada siesta y duerme 0,1 s: la portable espera dos avisos (doce siestas cada uno), no un reloj
+# Va la ejecución entera, con un paso de 3 s después (el banco): un aviso sin cortar escribe cada 1,2 s, también ahí.
+# 🔴 mutación: sacar el bucle que lee running.txt → no aparece; no cortarlo al terminar el paso → sigue saliendo en los otros
+variant partalive; mkdir -p "${T}/shortsleep"; REAL_SLEEP="$(command -v sleep)"; : > "${R}.naps"
+printf '#!/bin/sh\necho x >> "%s"\nexec "%s" 0.1\n' "${R}.naps" "${REAL_SLEEP}" > "${T}/shortsleep/sleep"; chmod +x "${T}/shortsleep/sleep"
+{ echo "NAPS='${R}.naps'; REAL_SLEEP='${REAL_SLEEP}'"; cat <<'SH'
+echo "3 de 9 · corren: lenta.test.js (312s) ::error::no" > "${TYCON_PUBLIC_CI_OUT}/running.txt"
+naps() { wc -l < "${NAPS}" | tr -d ' '; }
+from="$(naps)"; tries=0
+while [ "$(naps)" -lt "$((from + 25))" ] && [ "${tries}" -lt 600 ]; do "${REAL_SLEEP}" 0.1; tries=$((tries + 1)); done
+SH
+} >> "${R}/scripts/tests/portable-suites.test.sh"
+echo 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);' >> "${R}/scripts/controls-bench/runner.js"; commit_all "portables que tardan"
+PATH_PREFIX="${T}/shortsleep:" run_ci
+is "T-2448 una ejecución que tarda sale 0" 0 "${RC}"
+has "T-2448 …y mientras corre dice cuántas van y cuáles corren" "${R}.out" "     … 3 de 9 · corren: lenta.test.js (312s)"
+lacks "T-2448 …sin que su texto arme una orden de la CI" "${R}.out" "::error::"
+is "T-2448 …y el aviso termina con el paso: después del suyo no sale más" "" "$(sed '1,/^✅ public-ci: portable-suites /d' "${R}.out" | grep -F '3 de 9')"
+is "T-2448 …con los otros pasos corridos y el resumen al final" "✅ public-ci: 9 pasos verdes" "$(tail -n 1 "${R}.out")"
+# …y si matan al guion sin aviso, el proceso del aviso no queda dando vueltas ni reteniendo la salida de quien llama
+# 🔴 mutación: sacar el `kill -0 $$` del bucle → las siestas siguen sumando
+: > "${R}.naps"; rm -f "${R}.stop"; mkdir -p "${T}/killed-tmp"
+printf '%s\n' "tries=0; while [ ! -f '${R}.stop' ] && [ \"\${tries}\" -lt 600 ]; do '${REAL_SLEEP}' 0.1; tries=\$((tries + 1)); done" > "${R}/scripts/tests/portable-suites.test.sh"
+( cd "${T}/elsewhere" && TMPDIR="${T}/killed-tmp" PATH="${T}/shortsleep:${T}/fakebin:${PATH}" TYCON_PUBLIC_CI_OUT="${R}.ci" TYCON_SKILLS_DIR="${T}/no-skills" \
+    TYCON_PUBLIC_CI_PART=suites-1-of-1 exec bash "${SCRIPT}" --root "${R}" ) > "${R}.out" 2>&1 &
+KILLED=$!; tries=0
+while [ ! -s "${R}.naps" ] && [ "${tries}" -lt 600 ]; do "${REAL_SLEEP}" 0.1; tries=$((tries + 1)); done
+if [ -s "${R}.naps" ]; then ok "T-2448 el aviso arrancó antes de matar al guion"; else no "T-2448 el aviso no arrancó: el caso de abajo no mide nada"; fi
+kill -9 "${KILLED}"; wait "${KILLED}" 2>/dev/null; "${REAL_SLEEP}" 0.5; NAPS_AFTER="$(wc -l < "${R}.naps")"; "${REAL_SLEEP}" 0.5
+is "T-2448 …y muerto el guion, el aviso termina solo" "${NAPS_AFTER}" "$(wc -l < "${R}.naps")"
+: > "${R}.stop"
 # sin parte, la corrida entera corre TODAS las portables aunque quien llama tenga puesta una parte de las portables
 variant partnone; export TYCON_PORTABLE_SHARD=1/3; run_ci; unset TYCON_PORTABLE_SHARD
 is "T24 (a) sin TYCON_PUBLIC_CI_PART corre los ocho pasos" "${SEVEN}" "$(steps_of "${R}.out")"
@@ -1275,7 +1307,7 @@ else
   altered "clase 15: un tabulador" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes:\t90");'
   altered "clase 15: un carácter de control" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes: 90\u0007");'
   altered "clase 16: el job public-ci con los textos sueltos y sin fallar" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "echo \"${r} success exit 1\"");'
-  altered "clase 17: fetch-depth 0 fuera de with" "permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "        env:\n          fetch-depth: 0\n");'
+  altered "clase 17: fetch-depth 0 fuera de with" "permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "          fetch-depth: 0\n");'
   altered "clase 20: exit 1 sólo dentro de un echo" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || echo \"exit 1\"");'
   # lo que el pase dejó «a verificar aparte» (otra regla u otro mecanismo que el de su clase)
   altered "aparte: un uses por rama dentro de una lista en estilo flujo" "plain-form uses-by-sha" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'

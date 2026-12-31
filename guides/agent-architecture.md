@@ -59,7 +59,7 @@ Qué autoridad tiene su output:
 | Severity | Semántica | Comportamiento |
 |---|---|---|
 | `CRITICAL` | Violación dura de seguridad / correctitud / invariantes | **Bloquea merge**. Override requiere comentario justificativo en PR + approval de otro dev |
-| `WARNING` | Regla importante que puede tener excepciones legítimas | Advisory. Reportado en consolidado, humano decide |
+| `WARNING` | Regla importante que puede tener excepciones legítimas | No frena: se anota en la historia y se sigue, sin tocar código. Se arregla en el momento sólo si es de seguridad, de quién ve qué dato o de producción |
 | `INFO` | Información útil, telemetría, sugerencias | No interrumpe. Se consume bajo pedido o en retros |
 
 **El bloqueo es al merge, no al commit local.** Los devs pueden commitear libremente. El CRITICAL se aplica cuando el PR intenta mergear a main.
@@ -488,13 +488,13 @@ Todo dev nuevo al equipo debe:
 
 ---
 
-## El pase adversarial — evidencia observada de qué capa encuentra qué (2026-08-27)
+## La revisión a fondo — evidencia observada de qué capa encuentra qué (2026-08-27)
 
-Cuatro corridas en tres repos donde el pase adversarial reproduce-or-refute (el paso «Pase adversarial» del
+Cuatro corridas en tres repos donde la revisión a fondo reproduce-or-refute (el paso «Revisión a fondo» del
 `tycon-pipeline`: hunters que EJECUTAN el código + skeptics que refutan) encontró bugs de
 comportamiento que el set completo de advisors single-pass, en una o más iteraciones, no vio:
 
-| Dónde | Qué encontró el pase adversarial | Qué encontraron los advisors single-pass |
+| Dónde | Qué encontró la revisión a fondo | Qué encontraron los advisors single-pass |
 |---|---|---|
 | un backend .NET | 4 bugs de correctitud | 0 CRITICAL |
 | un repo del equipo | bug real | forma/trazabilidad |
@@ -502,15 +502,15 @@ comportamiento que el set completo de advisors single-pass, en una o más iterac
 | el mismo backend, otra corrida | corrimiento de 3h por `ToUniversalTime()` sobre `Kind=Unspecified`, reproducido contra la DB real | 21 invocaciones en 3 iteraciones: sólo forma/trazabilidad |
 
 **Cómo leer esto (y cómo NO leerlo).** Es evidencia observada con sesgo de selección conocido —
-las ejecuciones se anotan cuando el pase adversarial encuentra algo; las que no encuentran nada no dejan
+las ejecuciones se anotan cuando la revisión a fondo encuentra algo; las que no encuentran nada no dejan
 rastro equivalente. NO dice "los advisors single-pass sobran": encuentran la deuda de forma,
-trazabilidad y spec que el pase adversarial no busca. Tampoco lo convierte en obligatorio universal: cuándo
+trazabilidad y spec que la revisión a fondo no busca. Tampoco la convierte en obligatoria universal: cuándo
 corre lo decide el gate `deep-review-gate` (risk-class + `deep_review_always_paths`), que ya se
 recalibró con estos mismos casos.
-Lo que SÍ dice: si una ejecución va a recortar capas por costo, el pase adversarial es la última que conviene
+Lo que SÍ dice: si una ejecución va a recortar capas por costo, la revisión a fondo es la última que conviene
 recortar — la diferencia práctica entre ambas capas es que una LEE el diff y la otra EJECUTA el
 código, y los cuatro bugs de la tabla sólo eran visibles ejecutando.
 
-No se declara al pase adversarial "capa primaria" con "ratio 100% vs 0%": esa formulación
+No se declara a la revisión a fondo "capa primaria" con "ratio 100% vs 0%": esa formulación
 no vale por el sesgo de selección, y porque esa métrica exige juicio
 humano (clasificar "bug de comportamiento") en un dashboard determinista.

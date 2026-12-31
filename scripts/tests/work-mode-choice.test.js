@@ -41,8 +41,16 @@ const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
-/** Un repo con `origin` local, la rama `wt/<rama>` desde main y el nombre del dev. */
-function repo({ rama = 'wt/a' } = {}) {
+/** `git` a la hora `hora`: la que anota en el commit y en el historial de la rama. */
+function gitA(hora, dir, ...args) {
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...ENV_GIT, GIT_COMMITTER_DATE: `${Math.floor(hora / 1000)} +0000` } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+/** Crea `rama` en `dir` y se para en ella, nacida en `hora`. */
+const nacer = (dir, rama, hora) => gitA(hora, dir, 'checkout', '-q', '-b', rama);
+/** Un repo con `origin` local, la rama `wt/<rama>` desde main (nacida en `nace`, o ahora) y el nombre del dev. */
+function repo({ rama = 'wt/a', nace = null } = {}) {
   const origin = tmp('wmc-origin-');
   git(origin, 'init', '-q', '--bare', '-b', 'main');
   const dir = tmp('wmc-repo-');
@@ -55,7 +63,7 @@ function repo({ rama = 'wt/a' } = {}) {
   git(dir, 'commit', '-q', '-m', 'base');
   git(dir, 'remote', 'add', 'origin', origin);
   git(dir, 'push', '-q', 'origin', 'main');
-  git(dir, 'checkout', '-q', '-b', rama);
+  if (nace == null) git(dir, 'checkout', '-q', '-b', rama); else nacer(dir, rama, nace);
   return dir;
 }
 
@@ -114,20 +122,51 @@ test('T1 WorkModeChoice_Cuadro_ModosYSello @story-9.5 @ac-1', () => {
   // la misma elección pedida otra vez da el mismo sello; otro cambio, otro código
   assert.equal(WMC.askFor(base({ casa, tree: perfil(), sesion: 'ses-1', cambio: 'wt/a' })).sello, c.sello);
   assert.notEqual(WMC.askFor(base({ casa, tree: perfil(), sesion: 'ses-1', cambio: 'wt/b' })).sello, c.sello);
-  // con un solo modo activo no hay nada que elegir: ni cuadro ni registro, y los dos dicen por qué
+  // con un solo modo activo no hay cuadro, y se dice por qué: queda registrado ése
   const archivado = (id) => ({ ...fabrica(id), archived: true });
   const uno = perfil({ improvement: archivado('improvement'), 'small-change': archivado('small-change'), urgent: archivado('urgent') });
   const solo = WMC.askFor(base({ casa, tree: uno, sesion: 'ses-1', cambio: 'wt/a' }));
   assert.equal(solo.questions, undefined, 'sin cuadro');
   assert.match(solo.motivo, /menos de dos modos activos/);
   const dir = repo();
-  const r = WMC.record(base({ casa, repo: dir, tree: uno, sesion: 'ses-1', cambio: 'wt/a', presencia: { causa: 'proceso' } }));
-  assert.equal(r.ok, false);
-  assert.match(r.motivo, /menos de dos modos activos/);
-  assert.equal(archivos(dir).length, 0);
   const e = WMC.atEntry(base({ casa, repo: dir, tree: uno, sesion: 'ses-1', cambio: 'wt/a' }));
-  assert.equal(e.ok, false);
+  assert.equal(e.ok, true, e.motivo);
   assert.equal(e.cuadro, undefined, 'la entrada no pide un cuadro que no existe');
+  assert.deepEqual([e.registro.nombre, e.registro.como, e.registro.eligio, e.registro.sin_persona_por], ['Funcionalidad nueva', 'sin-persona', null, 'only-mode']);
+  assert.equal(archivos(dir).length, 1);
+});
+
+/** El perfil con un solo modo activo, `id`, que es el predeterminado. */
+const soloUno = (id) => perfil(Object.fromEntries(WM.FACTORY_MODES.map((m) => [m.id, { ...fabrica(m.id), archived: m.id !== id, default: m.id === id }])));
+
+test('WorkModeChoice_UnSoloModoActivo_NoCambiaElDeLaRama', () => {
+  const UNICO = /· único modo activo en la máquina que lo registró; no hubo nada que elegir · /;
+  const chico = soloUno('small-change');
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const o = (extra = {}) => base({ casa, repo: dir, tree: chico, sesion: 'ses-1', cambio: 'wt/a', ...extra });
+  // `choose` y la entrada dan lo mismo, y no se escribe dos veces
+  assert.equal(choose(o()).registro.nombre, 'Cambio chico');
+  assert.equal(WMC.atEntry(o()).ok, true);
+  assert.equal(archivos(dir).length, 1);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], UNICO);
+  // después se activan los otros: sigue valiendo, y el renglón también
+  const despues = WMC.atEntry(o({ tree: perfil() }));
+  assert.equal(despues.ok, true, despues.motivo);
+  assert.equal(archivos(dir).length, 1);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], UNICO);
+
+  // la rama que ya tenía otro lo conserva cuando se archivan los demás, con una persona, sin ella y con `choose`
+  const c2 = tmp('wmc-casa-');
+  const d2 = repo();
+  assert.ok(elegir({ casa: c2, dir: d2, tree: perfil(), respuesta: 'Mejora' }).ok);
+  for (const r of [WMC.atEntry(base({ casa: c2, repo: d2, tree: chico, sesion: 'ses-1', cambio: 'wt/a' })), choose(base({ casa: c2, repo: d2, tree: chico, sesion: 'ses-1', cambio: 'wt/a' })),
+    WMC.atEntry(base({ casa: c2, repo: d2, tree: chico, sesion: 'ses-1', cambio: 'wt/a', presencia: { causa: 'owner-away' } }))]) {
+    assert.equal(r.ok, true, r.motivo);
+    assert.equal(r.registro.nombre, 'Mejora');
+  }
+  assert.equal(archivos(d2).length, 1);
+  assert.doesNotMatch(WMC.prLine({ repo: d2, casa: c2 }).lines[0], UNICO);
 });
 
 test('T3 WorkModeChoice_Record_Click @story-9.5 @ac-2', () => {
@@ -394,7 +433,7 @@ test('T9 WorkModeChoice_SinPersona_Predeterminado @story-9.5 @ac-8', () => {
   assert.equal(archivos(dir6).length, 0);
   assert.equal(fs.existsSync(op6.pendiente), false, 'la propuesta sin persona vencida se descarta');
   // por la línea de comandos de la coordinadora: apagado, no abre nada
-  const coordCli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'open', '--cwd', dir4, '--proposal', 'small-change', '--why', 'x', '--', 'encargo'], { encoding: 'utf8', env: { ...process.env, HOME: casa4 } });
+  const coordCli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'coordination.js'), 'open', '--cwd', dir4, '--proposal', 'small-change', '--why', 'x', '--', 'encargo'], { encoding: 'utf8', env: { ...process.env, HOME: casa4, ...MR13().llave({ dir: casa4, prendida: false }) } });
   assert.notEqual(coordCli.status, 0);
   assert.match(`${coordCli.stdout}${coordCli.stderr}`, /--proposal: los modos de trabajo todavía están apagados/);
 });
@@ -524,7 +563,8 @@ test('T15 WorkModeChoice_DosRegistros_ValeElUltimo @story-9.5 @ac-14', () => {
   assert.equal(archivos(dir).length, 2, 'ningún registro se borra');
 });
 
-test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', () => {
+test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', (t) => {
+  MR13().modesOff(t);
   const firma = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js'));
   assert.equal(typeof firma.workMode, 'function', 'el subcomando sign work-mode');
   const casa = tmp('wmc-casa-');
@@ -560,8 +600,8 @@ test('T16 HarnessSign_WorkMode_Terminal @story-9.5 @ac-19', () => {
 const PRECIOS = {
   'Funcionalidad nueva': '11 pasos',
   Mejora: '9 pasos · no trae Revisar el plan, Revisión a fondo ni Probar en vivo',
-  'Cambio chico': '4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
-  Urgencia: 'pasa primero en la fila · 4 pasos · no trae Revisar la historia, Revisar el plan, Revisores automáticos, Revisión a fondo ni Probar en vivo',
+  'Cambio chico': '4 pasos · no trae Validar la historia, Revisar el plan, Revisores, Revisión a fondo ni Probar en vivo',
+  Urgencia: 'pasa primero en la fila · 4 pasos · no trae Validar la historia, Revisar el plan, Revisores, Revisión a fondo ni Probar en vivo',
 };
 
 // el precio de «Urgencia» cuando trae la frase de fábrica, que ya dice que pasa primero
@@ -577,40 +617,41 @@ const FRASES = {
 test('T18 Cuadro_Precio @story-9.18 @ac-20 — cada opción dice lo que cuesta el modo y, si la trae, primero para qué conviene', () => {
   const casa = tmp('wmc-casa-');
   const opciones = (tree) => Object.fromEntries(WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' })).questions[0].options.map((o) => [o.label, o.description]));
-  // los de fábrica traen su frase primero; lo que ella ya dice no se repite («sin historia» en «Cambio chico», «pasa primero
-  // en la fila» en «Urgencia»)
+  // los de fábrica traen su frase primero; lo que ella ya dice no se repite («pasa primero en la fila» en «Urgencia»). Un cambio
+  // sin historia ve los mismos modos y, en los de fábrica, el mismo texto: todos sus pasos corren también sin ella
   assert.deepEqual(opciones(perfil()), {
-    'Funcionalidad nueva': `${FRASES['Funcionalidad nueva']} · (predeterminado) · con historia completa · ${PRECIOS['Funcionalidad nueva']}`,
-    Mejora: `${FRASES.Mejora} · con historia corta · ${PRECIOS.Mejora}`,
+    'Funcionalidad nueva': `${FRASES['Funcionalidad nueva']} · (predeterminado) · ${PRECIOS['Funcionalidad nueva']}`,
+    Mejora: `${FRASES.Mejora} · ${PRECIOS.Mejora}`,
     'Cambio chico': `${FRASES['Cambio chico']} · ${PRECIOS['Cambio chico']}`,
-    Urgencia: `${FRASES.Urgencia} · sin historia · ${SIN_LA_FILA}`,
+    Urgencia: `${FRASES.Urgencia} · ${SIN_LA_FILA}`,
   });
+  // para una historia, los mismos y en el mismo orden, sin lo que falta por no tenerla
+  const paraHistoria = WMC.askFor(base({ casa, tree: perfil(), sesion: 'ses-1', cambio: 'wt/a', historia: '9.9' })).questions[0].options;
+  assert.deepEqual(paraHistoria.map((o) => o.label), Object.keys(opciones(perfil())));
+  assert.ok(paraHistoria.every((o) => !/Sin historia no corre/.test(o.description)));
   // con la frase de fábrica, «pasa primero en la fila» no se repite (la frase ya lo dice) y la opción entra en el teléfono
   for (const [nombre, d] of Object.entries(opciones(perfil()))) assert.ok(d.length <= 200, `${nombre}: ${d.length} letras`);
   // con la frase de la organización, el precio lo sigue diciendo: su frase puede no contarlo
   const urgenciaPropia = perfil({ urgent: { ...fabrica('urgent'), purpose: 'Para lo que no espera' } });
-  assert.equal(opciones(urgenciaPropia).Urgencia, `Para lo que no espera · sin historia · ${PRECIOS.Urgencia}`);
-  // y la de «Cambio chico» de la organización no se come el «sin historia»
-  const chicoPropio = perfil({ 'small-change': { ...fabrica('small-change'), purpose: 'Para un arreglo sin historia' } });
-  assert.equal(opciones(chicoPropio)['Cambio chico'], `Para un arreglo sin historia · sin historia · ${PRECIOS['Cambio chico']}`);
+  assert.equal(opciones(urgenciaPropia).Urgencia, `Para lo que no espera · ${PRECIOS.Urgencia}`);
   // y sin frase, también
   const urgenciaSinFrase = { ...fabrica('urgent') };
   delete urgenciaSinFrase.purpose;
-  assert.equal(opciones(perfil({ urgent: urgenciaSinFrase })).Urgencia, `sin historia · ${PRECIOS.Urgencia}`);
+  assert.equal(opciones(perfil({ urgent: urgenciaSinFrase })).Urgencia, PRECIOS.Urgencia);
   // un modo propio sin frase no toma la de fábrica: sale sólo el precio
   const sinFrase = { ...fabrica('improvement') };
   delete sinFrase.purpose;
-  assert.equal(opciones(perfil({ improvement: sinFrase })).Mejora, `con historia corta · ${PRECIOS.Mejora}`);
+  assert.equal(opciones(perfil({ improvement: sinFrase })).Mejora, PRECIOS.Mejora);
   // con la frase del perfil, va antes del precio, en un solo renglón
   const conFrase = perfil({ improvement: { ...fabrica('improvement'), purpose: 'Para cambiar algo\nque ya anda' } });
-  assert.equal(opciones(conFrase).Mejora, `Para cambiar algo que ya anda · con historia corta · ${PRECIOS.Mejora}`);
+  assert.equal(opciones(conFrase).Mejora, `Para cambiar algo que ya anda · ${PRECIOS.Mejora}`);
   // una frase que no es texto no sale, y una con caracteres de control sale sin ellos: también va a la terminal
   assert.equal(WMC.precioDe({ ...fabrica('improvement'), purpose: { a: 1 } }), PRECIOS.Mejora);
   assert.equal(WMC.precioDe({ ...fabrica('improvement'), purpose: 'Para\u001b[31m algo' }), `Para [31m algo · ${PRECIOS.Mejora}`);
   // el cuadro de una propuesta dice lo mismo, y lo lee del mismo perfil
   const p = WMC.proposeModes(base({ casa, tree: conFrase, sesion: 'coord', tasks: [{ task: 'Una tarea', mode: 'improvement', why: 'porque sí' }] }));
   assert.equal(p.ok, true, p.motivo);
-  assert.equal(p.cuadros[0].questions[0].options[0].description, `Para cambiar algo que ya anda · Propuesto: porque sí · con historia corta · ${PRECIOS.Mejora}`);
+  assert.equal(p.cuadros[0].questions[0].options[0].description, `Para cambiar algo que ya anda · Propuesto: porque sí · ${PRECIOS.Mejora}`);
   // apagado: ni cuadro ni precio
   assert.equal(WMC.askFor(base({ live: false, casa, tree: perfil(), sesion: 'ses-1', cambio: 'wt/a' })), null);
 });
@@ -664,8 +705,8 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   assert.equal(elegir({ casa, dir, tree }).ok, true);
   const c = WMC.prLine({ repo: dir, casa });
   assert.equal(c.code, 0);
-  // la hora, en la zona que guardó el registro: la máquina que arma el pedido y la CI que lo compara pueden estar en otras
-  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
+  // la hora, en el huso que guardó el registro: la máquina que arma el pedido y la CI que lo compara pueden estar en otros
+  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\([+-]\d{2}:\d{2}\))$/);
   // propuesta
   const casaP = tmp('wmc-casa-');
   const p = propuestaContestada({ casa: casaP, tree, respuestas: ['Mejora'] });
@@ -696,8 +737,9 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   assert.equal(vacio.stdout.trim(), 'Modo de trabajo: sin registro');
 });
 
-test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
-  assert.equal(WMC.LIVE, false, 'apagado de fábrica hasta la salida de los modos');
+test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', (t) => {
+  MR13().modesOff(t);
+  assert.equal(WMC.LIVE, false, 'sin fechas, apagado');
   const casa = tmp('wmc-casa-');
   const dir = repo();
   const tree = perfil();
@@ -710,9 +752,10 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
   assert.equal(archivos(dir).length, 0);
   assert.ok(!fs.existsSync(path.join(stateDir(casa), 'work-mode-choices')));
   // ninguna variable de la máquina lo prende
-  const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true' } });
+  const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true', ...MR13().llave({ dir: casa, prendida: false }) } });
   assert.equal(r.stdout, 'false');
-  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`.
+  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`,
+  // después de mirar la fecha del repo de la tarea (coordination-mode-choice.test.js).
   // Ninguna, con algo de la línea de comandos
   for (const rel of ['skills/tycon-pipeline/scripts/lib/pipeline-start.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'scripts/tools/coordination.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -726,13 +769,14 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', () => {
   assert.match(o.message, /apagad/);
 });
 
-// La versión que corre de la T23 de los modos, que mira en el código quién los carga: con los modos apagados de fábrica y
+// La versión que corre de la T23 de los modos, que mira en el código quién los carga: con los modos apagados y
 // sin registro en la rama, ningún lector abre los modos de la organización. Es lo que cuida que un dev de producto no
 // vea nada distinto hasta el día de salida.
 // 🔴 mutación: leer los modos antes de mirar si el cuadro está prendido (`modosDe` antes de `on` en askFor, record o
 // atEntry), dejar la ficha de una tarea sin mirar LIVE en el gancho, o que la corrida tome el modo predeterminado cuando
 // la rama no tiene registro: cualquiera abre los modos con todo apagado.
 test('T18b WorkModes_LectoresDetrasDelRegistro_SinRegistroNadieLee @story-9.5 @ac-21', (t) => {
+  MR13().modesOff(t);
   const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
   const GANCHO = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
   const leidas = [];
@@ -901,6 +945,25 @@ test('CambioChicoAUrgencia_ConCodigo_SePuede @story-9.11 @ac-4', () => {
   assert.equal(WMC.read({ repo: dir, casa }).vigente.nombre, 'Urgencia');
 });
 
+test('Choose_ParaUnArreglo_DiceQueLaHistoriaSigueConElSuyo_TambienConLosMismosPasos', () => {
+  const avisoDe = (deLaHistoria, delArreglo) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    const o = { casa, repo: dir, tree: perfil(), sesion: 'ses-1', ahora: AHORA };
+    assert.equal(elegir({ casa, dir, tree: o.tree, historia: '9.9', respuesta: deLaHistoria, ahora: hace(20) }).ok, true);
+    clickear(casa, 'ses-1', choose(o).cuadro.pregunta, delArreglo);
+    const r = choose(o);
+    assert.equal(r.ok, true, r.motivo);
+    assert.equal(r.registro.nombre, delArreglo);
+    return r.aviso;
+  };
+  assert.match(avisoDe('Urgencia', 'Cambio chico'), /^la historia 9\.9 sigue con «Urgencia», que tiene los mismos pasos: para cambiarle el modo, corré choose desde la sesión que la lleva$/);
+  assert.match(avisoDe('Mejora', 'Cambio chico'), /^la historia 9\.9 sigue con «Mejora», que pide más: /);
+  // el que pide más se lo cambia, y con el mismo modo no hay nada que decir
+  assert.doesNotMatch(String(avisoDe('Cambio chico', 'Mejora')), /sigue con/);
+  assert.doesNotMatch(String(avisoDe('Mejora', 'Mejora')), /sigue con/);
+});
+
 test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
   const tree = perfil();
@@ -1008,8 +1071,8 @@ test('T29 WorkModeChoice_AtEntry_VigenteSinHistoria', () => {
   const dir = repo();
   assert.equal(elegir({ casa, dir, tree, tanda: 'b1', historia: '9.9', respuesta: 'Cambio chico', ahora: hace(20) }).ok, true);
   const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', tanda: 'b1', ...o }));
-  // para arrancar una historia no sirve: se vuelve a preguntar por esa tanda; para el camino corto, sí
-  assert.match(entrar({ historia: '9.9' }).cuadro.pregunta, /tanda b1/);
+  // lo eligió una persona: vale para la historia y para el camino corto, y no se vuelve a preguntar
+  assert.equal(entrar({ historia: '9.9' }).registro.nombre, 'Cambio chico');
   assert.equal(entrar().registro.nombre, 'Cambio chico');
   // con la persona ausente no hay a quién preguntarle: queda lo que eligió, nunca el predeterminado encima
   require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: stateDir(casa), quien: 'coord', frase: 'me voy', ahora: hace(2) });
@@ -1036,7 +1099,7 @@ test('T30 WorkModeChoice_AtEntry_RespuestaInvalidaOPendienteVencida_VuelveElCuad
   clickear(casa, 'ses-1', pregunta, 'Mejora', { ahora: hace(3) });
   for (const vez of ['primera', 'segunda']) assert.equal(entrar().registro.nombre, 'Mejora', vez);
   assert.equal(archivos(dir).length, 1);
-  // y la respuesta inválida de antes no vuelve a leerse, tampoco cuando el modo elegido no sirve para la historia y se pregunta otra vez
+  // y la respuesta inválida de antes no vuelve a leerse después de elegir para una historia
   const casa3 = tmp('wmc-casa-');
   const dir3 = repo();
   const conHistoria = () => WMC.atEntry(base({ casa: casa3, repo: dir3, tree, sesion: 'ses-1', historia: '9.9' }));
@@ -1044,9 +1107,7 @@ test('T30 WorkModeChoice_AtEntry_RespuestaInvalidaOPendienteVencida_VuelveElCuad
   clickear(casa3, 'ses-1', c3.pregunta, 'Rapidito', { ahora: hace(6) });
   clickear(casa3, 'ses-1', c3.pregunta, 'Cambio chico', { ahora: hace(5) });
   assert.equal(conHistoria().registro.nombre, 'Cambio chico');
-  const otraVez = conHistoria();
-  assert.ok(otraVez.cuadro.questions);
-  assert.match(otraVez.motivo, /^el modo no quedó elegido/);
+  assert.equal(conHistoria().registro.nombre, 'Cambio chico', 'no vuelve a preguntar');
   // contestó mal y se fue: el predeterminado, como sin respuesta
   const casa2 = tmp('wmc-casa-');
   const dir2 = repo();
@@ -1244,7 +1305,7 @@ test('RecordDelegado_DuenoAusente_ModoSinHistoria', () => {
   assert.deepEqual(Object.keys(reg).sort(), CLAVES.filter((k) => k !== 'cuadro').sort());
   assert.deepEqual([reg.modo, reg.como, reg.eligio, reg.propuso, reg.sin_persona_por, reg.sesion, reg.nota],
     ['small-change', 'sin-persona', null, 'coordinadora', 'delegacion', 'ses-trabajo', 'el freno lee mal una ruta']);
-  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-0[67] \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-0[67] \d{2}:\d{2} (UTC|\([+-]\d{2}:\d{2}\))$/);
   // el segundo arreglo de la rama usa el que ya está
   firmarCarril(casa, { ahora: AHORA + 59000 });
   const otra = abrirDelegado({ casa, repo: dir, tree, ahora: AHORA + 60000 });
@@ -1272,6 +1333,352 @@ test('RecordDelegado_FirmaDeTramite_DiceLaSesion', () => {
   assert.equal(r.ok, true, r.motivo);
   assert.deepEqual([r.registro.modo, r.registro.propuso, r.registro.sesion], ['small-change', null, 'ses-1']);
   assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /Cambio chico · lo abrió la sesión con la delegación del perfil · /);
+});
+
+/** Un repo que se publica: su árbol trae la señal del control de nombres (new-names.js), ya en la base. */
+function repoPublicado() {
+  const dir = repo();
+  fs.mkdirSync(path.join(dir, 'scripts', 'setup'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'scripts', 'setup', 'public-remotes.json'), '{"remotes":[]}\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'la copia publicada');
+  git(dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(dir, 'fetch', '-q', 'origin');
+  return dir;
+}
+/** El control de nombres reales sobre lo preparado, con una lista inventada que tiene ese nombre. */
+function controlDeNombres(dir, patron) {
+  const lista = path.join(tmp('wmc-lista-'), 'denylist.json');
+  fs.writeFileSync(lista, JSON.stringify({ terminos: [{ patron, categoria: 'persona', palabra: true }], permitidos: [] }));
+  const env = { ...process.env, HOME: tmp('wmc-home-'), TYCON_HOME: tmp('wmc-tycon-'), TYCON_PUBLISH_DENYLIST: lista };
+  const r = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'publishing', 'new-names.js'), '--repo', dir], { cwd: dir, env, encoding: 'utf8', windowsHide: true });
+  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+}
+
+test('Record_RepoQueSePublica_SaleSinNombreNiSesion_YElControlDeNombresLoDejaPasar', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repoPublicado();
+  const r = elegir({ casa, dir, tree: perfil() });
+  assert.equal(r.ok, true, r.motivo);
+  const texto = fs.readFileSync(r.archivo, 'utf8');
+  assert.ok(!texto.includes('Dev Uno') && !texto.includes('ses-1'), texto);
+  const reg = leerUno(dir);
+  assert.deepEqual(Object.keys(reg).sort(), [...CLAVES].sort(), 'las claves son las de siempre');
+  assert.deepEqual([reg.eligio, reg.sesion, reg.como], [null, null, 'click']);
+  // el registro vale en la máquina y en la CI, y el pedido dice que eligió una persona
+  assert.equal(WMC.read({ repo: dir, casa }).vigente.modo, 'improvement');
+  assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).verificarRegistro({ texto }).ok, true);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Mejora · eligió la persona \(click\) · /);
+  // la ficha de la prioridad es de la máquina: sigue con la sesión verdadera
+  const fichas = path.join(stateDir(casa), 'work-mode-choices', 'vigentes');
+  assert.deepEqual(fs.readdirSync(fichas).map((f) => JSON.parse(fs.readFileSync(path.join(fichas, f), 'utf8')).sesion), ['ses-1']);
+  git(dir, 'add', '-A');
+  const bien = controlDeNombres(dir, 'Dev Uno');
+  assert.equal(bien.code, 0, bien.out);
+  // el control mira de verdad ese archivo: con el nombre adentro, frena
+  fs.writeFileSync(r.archivo, texto.replace('"eligio":null', '"eligio":"Dev Uno"'));
+  git(dir, 'add', '-A');
+  const mal = controlDeNombres(dir, 'Dev Uno');
+  assert.equal(mal.code, 1, mal.out);
+});
+
+test('Record_RepoQueNoSePublica_SaleConElNombreYLaSesion_ComoSiempre', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  const reg = leerUno(dir);
+  assert.deepEqual([reg.eligio, reg.sesion], ['Dev Uno', 'ses-1']);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /· eligió Dev Uno \(click\) · /);
+  assert.equal(fs.existsSync(path.join(stateDir(casa), 'work-mode-choices', 'sessions')), false);
+});
+
+test('Record_RepoQueSePublica_UnRegistroViejoConNombre_SeSigueLeyendo', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  fs.mkdirSync(path.join(dir, 'scripts', 'setup'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'scripts', 'setup', 'public-remotes.json'), '{"remotes":[]}\n');
+  git(dir, 'add', '.');
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /· eligió Dev Uno \(click\) · /);
+});
+
+// la misma respuesta que el control de nombres reales, que es quien no deja commitear uno: si cambia sus señales, esto cae
+test('IsPublishedRepo_ContestaLoMismoQueElControlDeNombres', () => {
+  const { isPublishedForm } = require(path.join(ROOT, 'scripts', 'publishing', 'new-names.js'));
+  const senales = ['scripts/setup/public-remotes.json', 'scripts/publishing/denylist.json'];
+  for (const [trae, espera] of [[[], false], [[0], true], [[1], false], [[0, 1], false]]) {
+    const dir = repo();
+    for (const f of trae.map((i) => senales[i])) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.writeFileSync(path.join(dir, f), '{}\n');
+    }
+    git(dir, 'add', '.');
+    assert.equal(WMC.isPublishedRepo(dir), espera, trae.join());
+    assert.equal(isPublishedForm(dir, []), espera, trae.join());
+  }
+  assert.equal(WMC.isPublishedRepo(tmp('wmc-sin-git-')), true, 'si no se puede mirar, sin nombres');
+});
+
+test('RecordDelegado_RepoQueSePublica_LaFirmaSeBuscaConLaSesionQueQuedoEnLaMaquina', () => {
+  const { casa, tree } = deNoche();
+  const dir = repoPublicado();
+  const r = abrirDelegado({ casa, repo: dir, tree, why: 'lo pidió Dev Dos' });
+  assert.equal(r.ok, true, r.motivo);
+  // la nota es texto libre y puede traer un nombre: tampoco sale
+  assert.ok(!/ses-trabajo|Dev Dos/.test(fs.readFileSync(r.archivo, 'utf8')));
+  assert.equal(leerUno(dir).nota, null);
+  assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).verificarRegistro({ texto: fs.readFileSync(r.archivo, 'utf8') }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  // en otra máquina no está, y sin lo que quedó en ésta la firma tampoco se encuentra: no se da por buena
+  assert.match(WMC.read({ repo: dir, casa: tmp('wmc-otra-casa-') }).rechazados[0].motivo, /la firma delegada no está en esta máquina/);
+  fs.rmSync(path.join(stateDir(casa), 'work-mode-choices', 'sessions'), { recursive: true });
+  assert.match(WMC.read({ repo: dir, casa }).rechazados[0].motivo, /la firma delegada no está en esta máquina/);
+});
+
+test('CopyTo_DeUnRepoConNombresAUnoQueSePublica_LlegaSinElNombre', () => {
+  const elegido = (casa, dir) => elegir({ casa, dir, tree: perfil() });
+  const delegado = (casa, dir, tree) => abrirDelegado({ casa, repo: dir, tree, why: 'lo pidió Dev Dos' });
+  for (const [caso, abrir] of [['con click', elegido], ['por delegación', delegado]]) {
+    const { casa, dir, tree } = deNoche({ ausente: caso !== 'con click' });
+    const r = abrir(casa, dir, tree);
+    assert.equal(r.ok, true, r.motivo);
+    const original = fs.readFileSync(r.archivo, 'utf8');
+    const hacia = repoPublicado();
+    fs.writeFileSync(path.join(hacia, 'a.js'), 'x\n');
+    const copiar = () => WMC.copyTo({ from: dir, repo: hacia, casa, fase: 'aviso' });
+    assert.equal(copiar().code, 0, caso);
+    const texto = fs.readFileSync(path.join(hacia, '.tycon', 'work-mode-choices', archivos(hacia)[0]), 'utf8');
+    const reg = JSON.parse(texto);
+    assert.deepEqual([reg.eligio, reg.sesion, reg.nota], [null, null, null], caso);
+    assert.ok(!/Dev Uno|Dev Dos|ses-/.test(texto), caso);
+    // vale en el portón y en esta máquina, y repetirlo no deja otro
+    assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).verificarRegistro({ texto }).ok, true, caso);
+    assert.equal(WMC.read({ repo: hacia, casa }).aceptados.length, 1, caso);
+    assert.deepEqual(copiar().copiados, [], caso);
+    assert.equal(archivos(hacia).length, 1, caso);
+    assert.equal(fs.readFileSync(r.archivo, 'utf8'), original, 'el de la corrida no cambia');
+  }
+});
+
+test('CopyTo_ElOtroRepoIgnoraLaCarpeta_QuedaEnElDiscoYSigue_YEnUnoQueNoSeCommitea', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  for (const ignora of [true, false]) {
+    const hacia = repo({ nace: hace(60) });
+    fs.writeFileSync(path.join(hacia, '.gitignore'), ignora ? '/.tycon/\n' : '*.log\n');
+    git(hacia, 'add', '.');
+    git(hacia, 'commit', '-q', '-m', 'lo propio de la rama');
+    const punta = git(hacia, 'rev-parse', 'HEAD');
+    // dos veces: la segunda no puede decir otra cosa que la primera
+    for (const vez of [1, 2]) {
+      const r = WMC.copyTo({ from: dir, repo: hacia, casa, fase: 'aviso' });
+      assert.equal(r.code, 0, `ignora ${ignora}, vez ${vez}: ${r.motivo}`);
+      if (ignora) assert.match(r.motivo, /ignora esa carpeta.*queda en el disco/);
+    }
+    // el arnés lo lee en los dos, y el texto del pedido lleva su renglón
+    assert.equal(WMC.read({ repo: hacia, casa }).aceptados.length, 1);
+    assert.match(WMC.prLine({ repo: hacia, casa }).lines[0], /^Modo de trabajo: Mejora · /);
+    assert.equal(git(hacia, 'ls-tree', '-r', '--name-only', 'HEAD', '--', '.tycon') === '', ignora, 'en el commit, sólo donde no se ignora');
+    assert.equal(git(hacia, 'rev-parse', 'HEAD') === punta, ignora);
+    assert.equal(git(hacia, 'status', '--porcelain'), '');
+  }
+});
+
+test('Read_CarpetaIgnorada_ElRegistroDeOtraRamaDeLaMismaCopiaNoCuenta', () => {
+  // ignorado, un registro queda en el disco al cambiar de rama: git no dice de cuál es, lo dice el registro
+  const casa = tmp('wmc-casa-');
+  const dir = repo({ nace: hace(60) });
+  fs.writeFileSync(path.join(dir, '.gitignore'), '/.tycon/\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'ignora la carpeta');
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  git(dir, 'checkout', '-q', '-b', 'wt/b');
+  fs.writeFileSync(path.join(dir, 'a.js'), 'x\n');
+  assert.equal(archivos(dir).length, 1, 'sigue en el disco');
+  assert.deepEqual(WMC.read({ repo: dir, casa }).aceptados, []);
+  assert.equal(WMC.prLine({ repo: dir, casa }).lines[0], 'Modo de trabajo: sin registro');
+  irse(casa);
+  assert.equal(WMC.delegacionNoBaja({ live: true, repo: dir, casa, sesion: 'ses-1', ahora: AHORA }), null, 'no frena una delegación por el modo de otra rama');
+  // uno que no se puede leer no se sabe de quién es: se dice
+  fs.writeFileSync(path.join(dir, '.tycon', 'work-mode-choices', 'roto.json'), '{');
+  assert.equal(WMC.read({ repo: dir, casa }).rechazados.length, 1);
+  // de vuelta en la suya, vale
+  git(dir, 'checkout', '-q', 'wt/a');
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  // con la cabeza suelta (un rebase a medias) no se sabe la rama: no se descarta ninguno
+  git(dir, 'checkout', '-q', '--detach');
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  // un proceso arma el pedido de una rama parado en otra: ve lo que una persona eligió para ésa, y no lo tapa
+  git(dir, 'checkout', '-q', 'wt/b');
+  const r = WMC.recordProcess({ fase: 'freno', repo: dir, casa, cambio: 'wt/a', destino: tmp('wmc-destino-'), ahora: AHORA });
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /una persona ya eligió «Mejora» para wt\/a/);
+  // la rama entró, se borró y nace otra con el mismo nombre: el trabajo nuevo no hereda el modo del viejo
+  git(dir, 'branch', '-q', '-D', 'wt/a');
+  nacer(dir, 'wt/a', AHORA + 60000);
+  assert.deepEqual(WMC.read({ repo: dir, casa }).aceptados, [], 'el registro es de antes de esta rama');
+  assert.equal(elegir({ casa, dir, tree: perfil(), ahora: AHORA + 180000 }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1, 'el que se elige en ella, sí');
+});
+
+test('Read_CarpetaIgnorada_ElModoValeHastaQueSuTrabajoEntra', () => {
+  const min = (n) => AHORA + n * 60000;
+  /** Una rama igual a main, con la carpeta ignorada o no, y el modo elegido. */
+  const armar = (ignora) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo({ nace: hace(60) });
+    fs.writeFileSync(path.join(dir, '.gitignore'), ignora ? '/.tycon/\n' : '*.log\n');
+    git(dir, 'add', '.');
+    gitA(hace(50), dir, 'commit', '-q', '-m', 'la base');
+    git(dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(dir, 'fetch', '-q', 'origin');
+    assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+    const cuantos = () => WMC.read({ repo: dir, casa }).aceptados.length;
+    const hacer = (hora, archivo) => { fs.writeFileSync(path.join(dir, archivo), 'x\n'); git(dir, 'add', '-A'); gitA(hora, dir, 'commit', '-q', '-m', archivo); };
+    /** Otra persona avanza main, y la rama lo trae. */
+    const traerMain = (hora, archivo) => {
+      git(dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+      hacer(hora, archivo);
+      git(dir, 'push', '-q', 'origin', 'HEAD:main');
+      git(dir, 'fetch', '-q', 'origin');
+      git(dir, 'checkout', '-q', 'wt/a');
+      gitA(hora + 1000, dir, 'merge', '-q', '--no-edit', 'origin/main');
+    };
+    return { casa, dir, cuantos, hacer, traerMain };
+  };
+  const A = armar(true);
+  assert.equal(A.cuantos(), 1, '1: recién elegido, sin commits');
+  A.traerMain(min(1), 'uno.md');
+  assert.equal(git(A.dir, 'rev-parse', 'HEAD'), git(A.dir, 'rev-parse', 'origin/main'), 'la rama quedó igual a main');
+  assert.equal(A.cuantos(), 1, '2: trajo main antes de su primer commit');
+  A.hacer(min(2), 'a.js');
+  assert.equal(A.cuantos(), 1, '3: con un commit sin entrar');
+  A.traerMain(min(3), 'dos.md');
+  assert.equal(A.cuantos(), 1, '3: y después de traer main');
+  // su trabajo entra a main, y se sigue en la misma rama
+  git(A.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(A.dir, 'fetch', '-q', 'origin');
+  assert.equal(A.cuantos(), 0, '4: ya entró');
+  assert.equal(WMC.prLine({ repo: A.dir, casa: A.casa }).lines[0], 'Modo de trabajo: sin registro');
+  const otro = WMC.atEntry(base({ casa: A.casa, repo: A.dir, tree: perfil(), sesion: 'ses-2', ahora: min(5) }));
+  assert.ok(otro.ok === false && otro.cuadro, 'el trabajo siguiente vuelve a preguntar');
+  A.hacer(min(6), 'b.js');
+  assert.equal(A.cuantos(), 0, '4: tampoco vuelve con un commit nuevo');
+  // git borra lo viejo del historial local de la rama (a los 90 días): un registro de antes de lo que queda no se da por bueno
+  const V = armar(true);
+  V.hacer(min(1), 'a.js');
+  git(V.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(V.dir, 'fetch', '-q', 'origin');
+  V.traerMain(min(200), 'uno.md');
+  git(V.dir, 'reflog', 'expire', `--expire=${new Date(min(100)).toISOString()}`, 'refs/heads/wt/a');
+  assert.ok(!/commit|Created/.test(git(V.dir, 'log', '-g', '--format=%gs', 'refs/heads/wt/a', '--')), 'no queda ni su commit ni su nacimiento');
+  assert.equal(V.cuantos(), 0);
+  // traer main con un rebase, sin nada propio, tampoco es trabajo: el modo sigue con el primer commit
+  const S = armar(true);
+  git(S.dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+  S.hacer(min(1), 'uno.md');
+  git(S.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(S.dir, 'fetch', '-q', 'origin');
+  git(S.dir, 'checkout', '-q', 'wt/a');
+  gitA(min(2), S.dir, 'rebase', '-q', 'origin/main');
+  assert.equal(S.cuantos(), 1, 'rebase sin commits propios');
+  S.hacer(min(3), 'a.js');
+  assert.equal(S.cuantos(), 1, 'y con el primero');
+  // elegido con el trabajo ya hecho: termina cuando ese trabajo entra con el merge de su pedido, aunque no haya otro commit
+  const M = armar(true);
+  M.hacer(hace(5), 'a.js');
+  assert.equal(M.cuantos(), 1);
+  git(M.dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+  gitA(min(4), M.dir, 'merge', '-q', '--no-ff', '--no-edit', 'wt/a');
+  git(M.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(M.dir, 'fetch', '-q', 'origin');
+  git(M.dir, 'checkout', '-q', 'wt/a');
+  assert.equal(M.cuantos(), 0, 'entró con el merge del pedido');
+  assert.equal(elegir({ casa: M.casa, dir: M.dir, tree: perfil(), ahora: min(8) }).ok, true);
+  assert.equal(M.cuantos(), 1, 'el del trabajo siguiente, solo');
+  // con un rebase en el medio, lo mismo: antes de entrar vale, después no
+  for (const orden of [['rebase', '-q', 'origin/main'], ['pull', '-q', '--rebase', 'origin', 'main']]) {
+    const R = armar(true);
+    R.hacer(min(1), 'a.js');
+    git(R.dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+    R.hacer(min(2), 'uno.md');
+    git(R.dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(R.dir, 'fetch', '-q', 'origin');
+    git(R.dir, 'checkout', '-q', 'wt/a');
+    gitA(min(3), R.dir, ...orden);
+    assert.equal(R.cuantos(), 1, `${orden[0]}: sin entrar`);
+    git(R.dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(R.dir, 'fetch', '-q', 'origin');
+    assert.equal(R.cuantos(), 0, `${orden[0]}: ya entró`);
+  }
+  // un repo que no la ignora, como un producto: el registro entra con el trabajo, también aplastado en un solo commit
+  const P = armar(false);
+  P.hacer(min(1), 'a.js');
+  assert.equal(P.cuantos(), 1);
+  git(P.dir, 'checkout', '-q', '-B', 'main', 'origin/main');
+  git(P.dir, 'merge', '-q', '--squash', 'wt/a');
+  gitA(min(2), P.dir, 'commit', '-q', '-m', 'aplastado');
+  git(P.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(P.dir, 'fetch', '-q', 'origin');
+  git(P.dir, 'checkout', '-q', 'wt/a');
+  assert.equal(P.cuantos(), 0);
+});
+
+// el renglón del modo va en el texto del pedido, que es público, y el nombre de una zona horaria trae una ciudad
+test('Record_LaZonaHoraria_GuardaElHusoYNuncaSuNombre', (t) => {
+  const deAntes = process.env.TZ;
+  t.after(() => { if (deAntes === undefined) delete process.env.TZ; else process.env.TZ = deAntes; });
+  const enJulio = Date.parse('2026-07-06T13:00:00Z');
+  for (const [nombre, ahora, huso, hora] of [
+    ['Asia/Kolkata', AHORA, '+05:30', '2026-12-06 18:30 (+05:30)'], ['America/St_Johns', AHORA, '-03:30', '2026-12-06 09:30 (-03:30)'],
+    ['Europe/Madrid', AHORA, '+01:00', '2026-12-06 14:00 (+01:00)'], ['Europe/Madrid', enJulio, '+02:00', '2026-07-06 15:00 (+02:00)'], ['UTC', AHORA, '+00:00', '2026-12-06 13:00 UTC'],
+    // vacía, Node informa una zona que él mismo no acepta: elegir el modo sigue andando
+    ['', AHORA, '+00:00', '2026-12-06 13:00 UTC'],
+  ]) {
+    process.env.TZ = nombre;
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    const r = elegir({ casa, dir, tree: perfil(), ahora });
+    assert.equal(r.ok, true, r.motivo);
+    assert.equal(leerUno(dir).zona, huso, nombre);
+    assert.ok(!nombre.includes('/') || !fs.readFileSync(r.archivo, 'utf8').includes(nombre.split('/')[1]), nombre);
+    assert.ok(WMC.renglonDe(leerUno(dir)).endsWith(` · ${hora}`), WMC.renglonDe(leerUno(dir)));
+  }
+});
+
+test('PrLine_UnRegistroViejoConElNombreDeLaZona_ValeYDiceElHuso', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  // como los de antes: con el nombre de la zona, y la huella del cuadro sobre eso
+  const viejo = { ...leerUno(dir), zona: 'Asia/Kolkata' };
+  viejo.cuadro = { ...viejo.cuadro, huella: SRA.huella(viejo) };
+  const texto = JSON.stringify(viejo);
+  const carpeta = path.join(dir, '.tycon', 'work-mode-choices');
+  fs.rmSync(path.join(carpeta, archivos(dir)[0]));
+  fs.writeFileSync(path.join(carpeta, `${sha(texto)}.json`), `${texto}\n`);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).verificarRegistro({ texto }).ok, true);
+  const { lines } = WMC.prLine({ repo: dir, casa });
+  assert.match(lines[0], / · 2026-12-06 18:30 \(\+05:30\)$/);
+  assert.doesNotMatch(lines.join('\n'), /Asia|Kolkata/);
+  // en el borde de lo que una fecha puede decir, no tira
+  assert.match(WMC.renglonDe({ ...viejo, en: '+275760-09-13T00:00:00.000Z', zona: '+01:00' }), / · sin hora$/);
+  // una zona o un huso que no existen no valen
+  for (const zona of ['Marte/Olimpo', '+99:00', '+20:00', '-3', '', null, ['UTC']]) assert.match(WMC.malOpcional({ zona }) || '', /la zona horaria no es una que exista/, String(zona));
+  for (const zona of ['-03:00', '+05:30', 'UTC', 'Asia/Kolkata']) assert.equal(WMC.malOpcional({ zona }), null, zona);
+});
+
+test('Record_RepoQueSePublica_CambiarDeModoSigueSiendoDeUnaPersona', () => {
+  // sin el nombre, «no lo dice» no es «no eligió nadie»: bajar con código se niega y dice qué se eligió
+  const casa = tmp('wmc-casa-');
+  const dir = repoPublicado();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  fs.writeFileSync(path.join(dir, 'a.js'), 'x\n');
+  const r = elegir({ casa, dir, tree: perfil(), respuesta: 'Cambio chico', ahora: AHORA + 120000 });
+  assert.deepEqual([r.ok, r.elegido], [false, 'Cambio chico'], r.motivo);
 });
 
 test('RecordDelegado_DuenoPresente_PideElCuadro', () => {
@@ -1518,12 +1925,12 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     assert.match(lines[0], /^Modo de trabajo: Funcionalidad nueva/);
     const i = lines.indexOf('Modelo y esfuerzo:');
     assert.ok(i > 0, texto);
-    assert.match(texto, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(texto, /Revisores: equilibrado, esfuerzo medio/);
     assert.match(texto, /Revisión a fondo: potente, esfuerzo alto \(el modo pedía máximo\)/);
-    assert.match(texto, /Revisar la historia: equilibrado, esfuerzo medio \(lo vio el gancho; el arnés había dado económico, esfuerzo bajo\)/);
+    assert.match(texto, /Validar la historia: equilibrado, esfuerzo medio \(lo vio el gancho; el arnés había dado económico, esfuerzo bajo\)/);
     assert.doesNotMatch(texto, /Revisar el plan:/, 'un paso sin lanzamientos no ocupa un renglón');
-    assert.doesNotMatch(texto, /Probar en vivo:|Programar:/, 'lo que hizo la sesión no tiene dato');
-    assert.ok(!/Arranque|Aprobar el plan|Guardar el cambio|Correr las pruebas/.test(lines.slice(i).join('\n')), 'ni la máquina ni la persona');
+    assert.doesNotMatch(texto, /Probar en vivo:|Implementar:/, 'lo que hizo la sesión no tiene dato');
+    assert.ok(!/Arranque|Aprobar el plan|Preparar el pull request|Correr las pruebas/.test(lines.slice(i).join('\n')), 'ni la máquina ni la persona');
     assert.ok(!/corrió con/.test(texto));
     // un revisor en dos vueltas con modelos distintos: cada renglón se cruza con el lanzamiento de su vuelta
     const SR = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'step-runners.js'));
@@ -1534,28 +1941,28 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     const hooks = [{ ts: t(2), advisor: 'tycon-spec-first-checker', model: 'opus', esfuerzo: 'medium', paso: 'reviewers' },
       { ts: t(11), advisor: 'tycon-spec-first-checker', model: 'haiku', esfuerzo: 'medium', paso: 'reviewers' }];
     const bloque = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1, r2], hookLines: hooks }).join('\n');
-    assert.match(bloque, /Revisores automáticos: potente, esfuerzo medio; económico, esfuerzo medio/);
+    assert.match(bloque, /Revisores: potente, esfuerzo medio; económico, esfuerzo medio/);
     assert.ok(!/lo vio el gancho/.test(bloque), bloque);
     // Codex lanzó sin -m (reviewers-run lo anota después): ese renglón reemplaza el nivel que había dado `advisors`
     const cx = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', herramienta: 'codex', nivel: 'balanced', modelo: 'sonnet', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), ts: t(20) };
     const cxSin = { ...fila13({ paso: 'reviewers', agente: 'tycon-spec-first-checker', herramienta: 'codex', esfuerzo_pedido: 'medium', esfuerzo_lanzado: 'medium' }), lanzado_sin_modelo: true, ts: t(21) };
     const sinM = SR.prBlock({ copia: nf, tool: 'codex', rows: [cx, cxSin], hookLines: [] }).join('\n');
-    assert.match(sinM, /Revisores automáticos: modelo del perfil de Codex, esfuerzo medio$/m);
+    assert.match(sinM, /Revisores: modelo del perfil de Codex, esfuerzo medio$/m);
     assert.ok(!/equilibrado/.test(sinM), sinM);
     // renglones de dos herramientas: cada uno con la suya, nunca «true»
     const nd = { ...fila13({ paso: 'validate-story', agente: 'tycon-story-validator', herramienta: 'codex', disponible: 'no disponible en Codex' }), ts: t(30) };
     const cl = { ...fila13({ paso: 'validate-story', agente: 'tycon-story-validator', nivel: 'economy', modelo: 'haiku', esfuerzo_pedido: 'low', esfuerzo_lanzado: 'low' }), ts: t(31) };
     const mixto = SR.prBlock({ copia: nf, tool: 'claude', rows: [nd, cl], hookLines: [] }).join('\n');
-    assert.match(mixto, /Revisar la historia: no disponible en Codex: modelo del despliegue, esfuerzo de Codex; económico, esfuerzo bajo/);
+    assert.match(mixto, /Validar la historia: no disponible en Codex: modelo del despliegue, esfuerzo de Codex; económico, esfuerzo bajo/);
     assert.ok(!/: true\b/.test(mixto), mixto);
     // el marcador de otra tanda, o de otra historia que la rama no tocó, no presta sus lanzamientos
     const m0 = E.leer('s-prline');
     E.escribir('s-prline', { ...m0, workMode: { ...m0.workMode, tanda: 'otra-tanda' } });
-    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md') });
-    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     E.escribir('s-prline', m0);
-    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: equilibrado, esfuerzo medio/);
     // T-796: en un hermano que la corrida tocó, con el registro copiado, el renglón ve los lanzamientos de la corrida
     const hermano = MR13().repoDePrueba({ rama: 'wt/hermano' });
     fs.writeFileSync(path.join(hermano.dir, 'src', 'a.js'), 'module.exports = 2;\n');
@@ -1565,26 +1972,26 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     assert.ok(cp.copiados.length > 0, JSON.stringify(cp));
     E.escribir('s-prline', { ...m0, filesTouched: [...(m0.filesTouched || []), path.join(hermano.dir, 'src', 'a.js')] });
     const enHermano = WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n');
-    assert.match(enHermano, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(enHermano, /Revisores: equilibrado, esfuerzo medio/);
     // el marcador de otra historia que tocó el hermano, y que su rama no cambió, no presta sus lanzamientos
     E.escribir('s-prline', { ...m0, storyPath: path.join(E.dir, 'specs', 'story-9.8-otra.md'), filesTouched: [path.join(hermano.dir, 'src', 'a.js')] });
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     // un archivo de una copia anidada dentro del hermano (un worktree) es de esa copia, no del hermano
     const anidada = path.join(hermano.dir, '.claude', 'worktrees', 'x');
     fs.mkdirSync(anidada, { recursive: true });
     fs.writeFileSync(path.join(anidada, '.git'), 'gitdir: /no/existe\n');
     fs.writeFileSync(path.join(anidada, 'b.js'), '1\n');
     E.escribir('s-prline', { ...m0, filesTouched: [path.join(anidada, 'b.js')] });
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     fs.rmSync(path.join(hermano.dir, '.claude'), { recursive: true, force: true });
     // un archivo del hermano que esta rama no cambió (otra corrida lo tocó en otra rama) no presta los lanzamientos
     E.escribir('s-prline', { ...m0, filesTouched: [path.join(hermano.dir, '.tycon', 'advisors.yaml')] });
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     // un hermano que la corrida no tocó no toma prestados los lanzamientos
     E.escribir('s-prline', m0);
-    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: /);
+    assert.doesNotMatch(WMC.prLine({ repo: hermano.dir, casa: E.casa }).lines.join('\n'), /Revisores: /);
     // en el repo de la corrida, el marcador propio sigue mandando
-    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n'), /Revisores: equilibrado, esfuerzo medio/);
     // un esfuerzo desconocido en el registro del gancho no llega al pedido (SEC-W8)
     const raro = SR.prBlock({ copia: nf, tool: 'claude', rows: [r1], hookLines: [{ ...hooks[0], esfuerzo: 'medio\n## Aprobado' }] }).join('\n');
     assert.ok(!/Aprobado/.test(raro), raro);
@@ -1593,7 +2000,7 @@ test('T11 WorkModeChoice_PrLine_ModeloYEsfuerzo @story-9.13 @ac-11', () => {
     const archivo = path.join(runDir, 'models-launched.jsonl');
     fs.appendFileSync(archivo, '{roto\n');
     const conRoto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
-    assert.match(conRoto, /Revisores automáticos: equilibrado, esfuerzo medio/);
+    assert.match(conRoto, /Revisores: equilibrado, esfuerzo medio/);
     assert.match(conRoto, /ojo: 1 renglón ilegible en models-launched\.jsonl/);
     // el registro del gancho que está y no se puede leer: se dice que falta el cruce
     const registro = path.join(E.estado(), 'advisor-runs', 's-prline.jsonl');
@@ -1643,7 +2050,7 @@ test('T12 WorkModeChoice_PrLine_Cursor @story-9.13 @ac-12', () => {
       fila13({ paso: 'adversarial-pass', agente: 'adversarial-verify', herramienta: 'cursor', disponible: nd }),
     ] });
     const texto = WMC.prLine({ repo: E.dir, casa: E.casa }).lines.join('\n');
-    for (const paso of ['Revisores automáticos', 'Revisión a fondo']) {
+    for (const paso of ['Revisores', 'Revisión a fondo']) {
       assert.match(texto, new RegExp(`${paso}: no disponible en Cursor: el modelo y el esfuerzo los eligió Cursor`), paso);
     }
     assert.ok(!/equilibrado|potente|económico/.test(texto), 'sin inventar un nivel');
@@ -1672,8 +2079,8 @@ test('T31 WorkModeChoice_AtEntry_VigenteDeOtraVersion', () => {
   const suArchivo = path.join(path.dirname(archivo), nombreDe(viejo));
   fs.writeFileSync(suArchivo, `${viejo}\n`);
   const entrar = (o = {}) => WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', ...o }));
-  // se lee completo: no lleva historia, así que para arrancar una se vuelve a preguntar
-  assert.ok((entrar({ historia: '9.9' }).cuadro || {}).questions, 'vuelve el cuadro');
+  // se lee completo, y lo eligió una persona: vale también para la historia que arranca
+  assert.equal(entrar({ historia: '9.9' }).registro.copia.story, 'none');
   // el camino corto lo usa sin preguntar, con su archivo tal como estaba, y conserva la prioridad
   const r = entrar({ sesion: 'ses-2' });
   assert.equal(r.registro.copia.story, 'none');
@@ -1787,7 +2194,8 @@ test('T21 WorkModeGate_LoCompletadoPrendido_CuentaYSeMuestra @story-9.10 @ac-21'
   }
 });
 
-test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', () => {
+test('WorkModes_Apagado_UnModoIncompletoNoCambiaNada @story-9.10 @ac-18', (t) => {
+  MR13().modesOff(t);
   const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
   assert.equal(WMC.LIVE, false);
   assert.equal(WMG.faseDelPorton(), 'apagado');
@@ -1812,7 +2220,7 @@ test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
   const tree = perfil();
   const casa = tmp('wmc-casa-');
   const dir = repo();
-  assert.equal(elegir({ casa, dir, tree, respuesta: 'Mejora' }).ok, true);
+  assert.equal(elegir({ casa, dir, tree, historia: '1.1', respuesta: 'Mejora' }).ok, true);
   const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
   // sin gates.log: no medido, con el motivo
   assert.ok(lineas().includes('Aprobación del plan: no medido — no pude leer el registro de esta máquina'), lineas().join('\n'));
@@ -1914,7 +2322,7 @@ test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {
   const armar = (respuesta) => {
     const casa = tmp('wmc-casa-');
     const dir = repo();
-    assert.equal(elegir({ casa, dir, tree, respuesta }).ok, true);
+    assert.equal(elegir({ casa, dir, tree, historia: '1.1', respuesta }).ok, true);
     const estado = stateDir(casa);
     fs.mkdirSync(estado, { recursive: true });
     return { casa, dir, estado, repoReal: fs.realpathSync(dir), lineas: () => WMC.prLine({ repo: dir, casa }).lines };
@@ -1960,7 +2368,7 @@ test('T25 PrLine_QueMiroLaRevisionDelPlan @story-9.10 @ac-25', () => {
   const tree = perfil();
   const casa = tmp('wmc-casa-');
   const dir = repo();
-  assert.equal(elegir({ casa, dir, tree, respuesta: 'Funcionalidad nueva' }).ok, true);
+  assert.equal(elegir({ casa, dir, tree, historia: '9.9', respuesta: 'Funcionalidad nueva' }).ok, true);
   const lineas = WMC.prLine({ repo: dir, casa }).lines;
   // de fábrica, Funcionalidad nueva mira las suposiciones falsas y lo demasiado complicado (las casillas de la parte 1)
   const miradas = WM.MODE_CHECKS.filter((c) => c.lens);
@@ -2294,4 +2702,104 @@ test('T44 WorkModeChoice_AlEntrar_ElQueLlegaSoloNoTapaElElegido', () => {
   const r = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1' }));
   assert.deepEqual([r.ok, r.registro && r.registro.como], [true, 'click'], r.motivo);
   assert.equal(WMC.read({ repo: dir, casa }).vigente.como, 'click');
+});
+
+test('T45 WorkModeChoice_PrLine_ElPlanSinHistoriaSoloConSuAprobacion', () => {
+  const tree = perfil();
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree, historia: '1.1' }).ok, true);
+  const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
+  const delPlan = (ls) => ls.filter((l) => /Aprobó el plan|^Aprobación del plan/.test(l));
+  // sin la aprobación de un plan sin historia, el pedido es el de siempre: ni un renglón más
+  const antes = lineas();
+  const noMedido = 'Aprobación del plan: no medido — no pude leer el registro de esta máquina';
+  assert.deepEqual(delPlan(antes), [noMedido]);
+  const estado = stateDir(casa);
+  const carpeta = path.join(estado, 'storyless-plan');
+  fs.mkdirSync(carpeta, { recursive: true });
+  // la de otra rama no cuenta
+  fs.writeFileSync(path.join(carpeta, 'otra.json'), JSON.stringify({ repo: dir, rama: 'wt/otra', en: '2026-12-28T10:00:00Z', plan: null }));
+  assert.deepEqual(lineas(), antes);
+  // el arreglo: su renglón, una vez, con su nombre. La aprobación de la historia sigue sin encontrarse, y se sigue diciendo
+  fs.writeFileSync(path.join(carpeta, 'esta.json'), JSON.stringify({ repo: dir, rama: 'wt/a', en: '2026-12-28T11:00:00Z', plan: null }));
+  const arreglo = 'Arreglo sin historia en esta rama — Aprobó el plan: una persona, pero no pude leer el plan (la aprobación no dice dónde está)';
+  assert.deepEqual(delPlan(lineas()), [noMedido, arreglo]);
+  assert.deepEqual(lineas().filter((l) => !/Aprobó el plan/.test(l)), antes);
+  // los dos, una historia y un arreglo en la misma rama: son dos planes y salen los dos
+  const repoReal = fs.realpathSync(dir);
+  fs.writeFileSync(path.join(estado, 'gates.log'), `${JSON.stringify({ name: 'plan-approval', status: 'ok', story: '1.1', repo: repoReal, rama: 'wt/a', tanda: null, aprobador: 'persona', fuente: 'maquina' })}\n`);
+  assert.deepEqual(delPlan(lineas()), ['Aprobó el plan: una persona · esta máquina pide una persona', arreglo]);
+  // sólo la historia: como siempre
+  fs.unlinkSync(path.join(carpeta, 'esta.json'));
+  assert.deepEqual(delPlan(lineas()), ['Aprobó el plan: una persona · esta máquina pide una persona']);
+});
+
+test('PrLine_ArregloSinHistoria_QuienAproboSuPlanSaleUnaVez_YSiFaltaLoDice', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil(), respuesta: 'Funcionalidad nueva' }).ok, true);
+  const lineas = () => WMC.prLine({ repo: dir, casa }).lines;
+  const delPlan = () => lineas().filter((l) => /Aprobó el plan|^Aprobación del plan|^Aprobar el plan/.test(l));
+  const nombraLaPersona = () => lineas().some((l) => /^Controles que este modo no tiene: .*lo aprueba una persona/.test(l));
+  // nadie aprobó un plan: se dice que falta, y no que no se midió
+  const falta = 'Aprobar el plan: falta, nadie aprobó un plan para este arreglo';
+  assert.deepEqual(delPlan(), [falta]);
+  assert.equal(nombraLaPersona(), true);
+  const estado = stateDir(casa);
+  const carpeta = path.join(estado, 'storyless-plan');
+  fs.mkdirSync(carpeta, { recursive: true });
+  fs.mkdirSync(path.join(dir, '.advisors'), { recursive: true });
+  const plan = path.join(dir, '.advisors', 'plan.md');
+  fs.writeFileSync(plan, 'el plan\n');
+  const aprobar = (extra = {}) => fs.writeFileSync(path.join(carpeta, 'esta.json'), JSON.stringify({ repo: dir, rama: 'wt/a', en: '2026-12-28T11:00:00Z', plan: '.advisors/plan.md',
+    planSha: crypto.createHash('sha256').update('el plan\n').digest('hex'), planArchivos: [], ...extra }));
+  aprobar();
+  // aprobado por una persona: una vez, y «lo aprueba una persona» ya no se nombra como un control que falte
+  assert.equal(delPlan().length, 1, delPlan().join('\n'));
+  assert.match(delPlan()[0], /^Arreglo sin historia en esta rama — Aprobó el plan: una persona(;|$)/);
+  assert.equal(nombraLaPersona(), false, lineas().join('\n'));
+  // con el registro de la máquina, sin una aprobación con historia, tampoco se suma un «no medido»
+  fs.writeFileSync(path.join(estado, 'gates.log'), '');
+  assert.equal(delPlan().length, 1, delPlan().join('\n'));
+  // el plan cambió después, o no se puede leer: no lo aprobó una persona así, y el control se sigue nombrando
+  fs.writeFileSync(plan, 'otro plan\n');
+  assert.match(delPlan()[0], /el plan cambió después: así no lo aprobó nadie/);
+  assert.equal(nombraLaPersona(), true);
+  aprobar({ plan: null });
+  assert.equal(nombraLaPersona(), true);
+  fs.writeFileSync(path.join(carpeta, 'esta.json'), '{');
+  assert.match(delPlan()[0], /no se pudo leer quién/);
+  assert.equal(nombraLaPersona(), true);
+});
+
+test('PrLine_UnaConstanciaQueNoSeLee_SeDice', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const r = elegir({ casa, dir, tree: perfil(), respuesta: 'Mejora' });
+  assert.equal(r.ok, true, r.motivo);
+  const dice = () => WMC.prLine({ repo: dir, casa }).lines.filter((l) => l.startsWith('No pude leer la constancia'));
+  assert.deepEqual(dice(), [], 'sin la carpeta no hubo ninguna');
+  const historias = path.join(path.dirname(r.archivo), 'historias');
+  fs.mkdirSync(historias);
+  fs.writeFileSync(path.join(historias, 'abc.json'), '{ rota');
+  fs.writeFileSync(path.join(historias, 'nota.txt'), 'x');
+  assert.deepEqual(dice(), ['No pude leer la constancia abc.json: si hubo una historia con este modo, lo de arriba no la cuenta']);
+  fs.rmSync(historias, { recursive: true });
+  fs.writeFileSync(historias, 'no es una carpeta');
+  assert.match(dice().join(), /^No pude leer la constancia historias\/:/);
+});
+
+test('PrLine_HistoriaYArreglo_ElPlanDelArregloNoCallaElControlDeLaHistoria', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil(), historia: '1.1', respuesta: 'Funcionalidad nueva' }).ok, true);
+  const carpeta = path.join(stateDir(casa), 'storyless-plan');
+  fs.mkdirSync(carpeta, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plan.md'), 'el plan\n');
+  fs.writeFileSync(path.join(carpeta, 'esta.json'), JSON.stringify({ repo: dir, rama: 'wt/a', en: '2026-12-28T11:00:00Z', plan: 'plan.md', planSha: crypto.createHash('sha256').update('el plan\n').digest('hex'), planArchivos: [] }));
+  const lineas = WMC.prLine({ repo: dir, casa }).lines;
+  assert.ok(lineas.some((l) => /^Arreglo sin historia en esta rama — Aprobó el plan: una persona/.test(l)), lineas.join('\n'));
+  assert.ok(lineas.some((l) => /^Controles que este modo no tiene: .*lo aprueba una persona/.test(l)), lineas.join('\n'));
+  assert.ok(!lineas.some((l) => l.startsWith('Aprobar el plan: falta')), 'eso es de un arreglo');
 });

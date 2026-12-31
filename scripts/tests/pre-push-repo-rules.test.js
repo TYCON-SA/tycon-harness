@@ -477,7 +477,10 @@ const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git
 
 // las reglas que más rojos daban en la CI y recorren archivos o el diff, sin armar procesos (unos 9 s entre las siete),
 // y el censo de las comparaciones de rutas de los frenos
-const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js', 'scripts/tests/brakes-path-shape.test.js'];
+const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js', 'scripts/tests/brakes-path-shape.test.js',
+  // las ocho que cuentan en todo el árbol y ninguna prueba de lo tocado elegía (T-2397)
+  'scripts/tests/quality-on-touch.test.js', 'scripts/tests/growth-census.test.js', 'scripts/tests/slow-suites-goal.test.js', 'scripts/tests/team-log-citations.test.js',
+  'scripts/tests/pieces-cards.test.js', 'scripts/tests/script-output.test.js', 'scripts/tests/escape-expiry.test.js', 'skills/tycon-pipeline/scripts/tests/topics.test.js'];
 
 // la copia propia del freno de producción (T-1023): un cambio a una compartida la dejaba vieja y lo veía recién la CI
 const GUARD_LIBS = 'scripts/production/guard-libs-check.js';
@@ -618,5 +621,18 @@ test('T28 PrePushRules_CiRedsRunBeforePush_RedStops — las reglas de la CI que 
     assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
   }
   // sólo su caso: los demás casos de la suite no son la regla
-  for (const suite of DE_LA_CI.filter((s) => s !== 'scripts/tests/repo-papers.test.js')) assert.ok(CASES[suite] && CASES[suite].length, `${suite} corre entera`);
+  for (const suite of DE_LA_CI.filter((s) => !/\/(repo-papers|pieces-cards)\.test\.js$/.test(s))) assert.ok(CASES[suite] && CASES[suite].length, `${suite} corre entera`);
+});
+
+// 🔴 Falla con: un clon recortado, que no tiene el commit viejo contra el que compara T19 de slow-suites-goal, sin poder
+//    empujar; o un caso salteado por cualquier otro motivo que pasa por verde.
+test('T29 PrePushRules_ShallowClone_SaysUnmeasured — sin el commit de antes lo dice y no frena; otro salteo sigue frenando (T-2397)', (t) => {
+  const suite = 'scripts/tests/slow-suites-goal.test.js';
+  const salteado = (motivo) => `require('node:test')('${CASES[suite][0]}Juguete', (t) => t.skip('${motivo}'));\n`;
+  const recortado = laboratorioEnCasa(t, { [suite]: salteado('NO MEDIDO: clon recortado, sin el commit de antes (abc). No es un verde.') });
+  assert.strictEqual(recortado.code, 0, recortado.err);
+  assert.ok(recortado.err.includes(`${suite}: no se midió`) && recortado.err.includes('0 de 0 en verde'), recortado.err);
+  const otro = laboratorioEnCasa(t, { [suite]: salteado('hoy no') });
+  assert.notStrictEqual(otro.code, 0, `un caso salteado pasó por verde\n${otro.err}`);
+  assert.ok(otro.err.includes(`sin correr su caso «${CASES[suite][0].trim()}»`), otro.err);
 });

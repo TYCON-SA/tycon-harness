@@ -365,3 +365,25 @@ test('T10 SalidaRetenidaPorUnNietoFueraDelGrupo_CortaYDaRojoConElNombre @fix-T-2
   const salida = await correrConNietoFuera(t, ['exit 0'], { TYCON_PORTABLE_CAP_MS: '600000', TYCON_PORTABLE_EXIT_GRACE_MS: '1000' });
   assert.match(salida, /❌ duerme\.test\.sh — terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*fuera de su grupo retenía la salida: node \(pid \d+\)/);
 });
+
+test('T11 EnLaCI_DiceQueCorreMientrasCorre @fix-T-2448 — una parte cortada a mano deja escrito qué suite corría y hace cuánto', { skip: SIN_GRUPOS }, async (t) => {
+  // La colgada se nombra mientras corre y, al vencer su tope, sale roja con su nombre; la sana que corre al lado no se corta.
+  // 🔴 mutación: no escribir running.txt; o escribirlo una sola vez (los segundos no avanzan entre dos lecturas).
+  const j = juguete();
+  const out = path.join(j.root, 'salida-ci');
+  fs.mkdirSync(out);
+  const tests = path.join(j.root, 'scripts', 'tests');
+  fs.writeFileSync(path.join(tests, 'sana.test.sh'), 'sleep 3\nexit 0\n');
+  fs.writeFileSync(path.join(tests, 'suites.json'), JSON.stringify({ diarias: ['duerme', 'sana'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh`, requiere: [] })), semanales: [] }));
+  const c = lanzar(j, { TYCON_PUBLIC_CI_OUT: out, TYCON_PORTABLE_CAP_MS: '14000' });
+  t.after(() => { try { c.p.kill('SIGKILL'); } catch { /* ya murió */ } fs.rmSync(j.root, { recursive: true, force: true }); });
+  const seen = new Set();
+  await mientrasCorra(c, () => { try { seen.add(fs.readFileSync(path.join(out, 'running.txt'), 'utf8').trim()); } catch { /* todavía no */ } return false; });
+  const lines = [...seen];
+  assert.ok(lines.some((l) => /^1 de 2 · corren: tests\/duerme\.test\.sh \(\d+s\)$/.test(l)), `no dijo qué corría: ${JSON.stringify(lines)}\n${c.salida()}`);
+  const seconds = new Set(lines.map((l) => (/tests\/duerme\.test\.sh \((\d+)s\)/.exec(l) || [])[1]).filter(Boolean));
+  assert.ok(seconds.size >= 2, `los segundos no avanzaron: ${JSON.stringify(lines)}`);
+  assert.match(c.salida(), /❌ duerme\.test\.sh — se agotó el tope de 14s/);
+  assert.match(c.salida(), /✅ sana\.test\.sh \(\d+s\)/);
+  assert.strictEqual(c.p.exitCode, 1, 'una suite cortada es roja');
+});

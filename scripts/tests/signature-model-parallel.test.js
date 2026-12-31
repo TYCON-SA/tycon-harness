@@ -7,6 +7,9 @@
  * tardaban casi 16 minutos y un tope de 15 los cortaba); los renglones `ok`/`FALLA` salen en el orden de los .cfg, cada
  * uno con su código; y la salida del guion es la cantidad de fallas.
  *
+ * Y que cada recorrido se haga una sola vez: los .cfg que esperan 0 y sólo difieren en la invariante corren juntos, con
+ * todas sus invariantes, sin que se pierda el renglón de ninguno ni cuál no se cumple.
+ *
  * 🔴 REGLA DE ADMISIÓN: cada caso trae escrita la mutación que lo pone en rojo.
  *
  * stable-data: una carpeta de juguete con la copia de run.sh, tres .cfg de mentira y un `java` falso delante en el PATH
@@ -81,6 +84,58 @@ test('DeAUno_NoCorrenJuntos — TYCON_MODEL_PARALLEL=1 corre en fila', { skip: E
   const r = correr(j, { TYCON_MODEL_PARALLEL: '1' });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.strictEqual(maximoVisto(j), 1);
+});
+
+/**
+ * Una carpeta con los .cfg de `cfgs` (nombre → texto) y un `java` falso que anota, por cada vez que corre, el recorrido y
+ * las invariantes que le dieron, y sale 12 si alguna es `Rota`. Devuelve `correr` y `corridas`, lo anotado.
+ */
+function conInvariantes(t, cfgs) {
+  const j = juguete(t);
+  for (const n of ['A-Uno', 'B-Dos', 'C-Tres']) fs.rmSync(path.join(j.modelos, `${n}.cfg`));
+  for (const [n, texto] of Object.entries(cfgs)) fs.writeFileSync(path.join(j.modelos, `${n}.cfg`), `${texto.join('\n')}\n`);
+  const log = path.join(j.root, 'corridas.txt');
+  fs.writeFileSync(path.join(j.bin, 'java'), [
+    '#!/bin/sh',
+    'case " $* " in *" -help "*) exit 0 ;; esac',
+    'while [ $# -gt 1 ]; do [ "$1" = -config ] && c=$2; shift; done',
+    // como TLC: sin el modelo, o con el .cfg en otra carpeta que el modelo, no corre
+    '[ -f "$1" ] && [ "$(dirname "$c")" = "$(dirname "$1")" ] || exit 255',
+    `echo "$(grep '^CONSTANTS' "$c") · $(grep -E '^(INVARIANT|PROPERTY)' "$c" | cut -d' ' -f2 | tr '\\n' ' ')" >> ${JSON.stringify(log)}`,
+    'grep -q "^INVARIANT Rota" "$c" && exit 12',
+    'exit 0',
+  ].join('\n'));
+  return { correr: () => correr(j, { TYCON_MODEL_PARALLEL: '2' }), corridas: () => fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.trim()).sort() };
+}
+const cfg = (espera, n, ...propiedades) => [`\\* espera: ${espera} — de juguete`, 'SPECIFICATION Spec', `CONSTANTS N = ${n}`, ...propiedades];
+
+test('MismoRecorrido_CorreUnaVez_YCadaUnoDaSuRenglon — los que esperan 0 y sólo difieren en la invariante van juntos', { skip: EN_WINDOWS }, (t) => {
+  // 🔴 mutación: correr cada .cfg aparte (la corrida de N = 1 sale tres veces, con una invariante cada una).
+  // 🔴 mutación: la corrida junta sin el modelo al lado (TLC no la corre, y cada uno se recorre solo sin que se note).
+  // 🔴 mutación: juntar los de otra constante, los que esperan 12 o los de PROPERTY.
+  // 🔴 mutación: juntarlos con las invariantes de uno solo (una dejaría de mirarse).
+  const m = conInvariantes(t, {
+    'A-Cinco': cfg(0, 1, 'INVARIANT Sana'),
+    'A-Cuatro': cfg(0, 1, 'INVARIANT TypeOK', 'INVARIANT Otra'),
+    'A-Dos': cfg(0, 1, 'INVARIANT TypeOK', 'INVARIANT Tercera'),
+    'A-Falla': cfg(12, 1, 'INVARIANT Rota'),
+    'A-Seis': cfg(0, 2, 'INVARIANT Sana'),
+    'A-Viva': cfg(0, 1, 'PROPERTY Llega'),
+    'B-Cinco': cfg(0, 1, 'INVARIANT Sana'),
+  });
+  const r = m.correr();
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['ok    A-Cinco (0)', 'ok    A-Cuatro (0)', 'ok    A-Dos (0)', 'ok    A-Falla (12)', 'ok    A-Seis (0)', 'ok    A-Viva (0)', 'ok    B-Cinco (0)'], r.stderr);
+  assert.strictEqual(r.status, 0);
+  assert.deepStrictEqual(m.corridas(), ['CONSTANTS N = 1 · Llega', 'CONSTANTS N = 1 · Otra Sana Tercera TypeOK', 'CONSTANTS N = 1 · Rota', 'CONSTANTS N = 1 · Sana', 'CONSTANTS N = 2 · Sana']);
+});
+
+test('UnaDeLasJuntasNoSeCumple_SeDiceCual — cada una corre sola y sólo esa sale en falla', { skip: EN_WINDOWS }, (t) => {
+  // 🔴 mutación: darle a todas el código de la corrida junta (dirían tres fallas), o quedarse con el 0 de las otras.
+  const m = conInvariantes(t, { 'A-Cinco': cfg(0, 1, 'INVARIANT Sana'), 'A-Cuatro': cfg(0, 1, 'INVARIANT Rota'), 'A-Dos': cfg(0, 1, 'INVARIANT Otra') });
+  const r = m.correr();
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['juntos A: salió 12, y cada uno corre solo (las invariantes: Otra Rota Sana)', 'ok    A-Cinco (0)', 'FALLA A-Cuatro: salió 12, se esperaba 0', 'ok    A-Dos (0)'], r.stderr);
+  assert.strictEqual(r.status, 1);
+  assert.deepStrictEqual(m.corridas(), ['CONSTANTS N = 1 · Otra', 'CONSTANTS N = 1 · Otra Rota Sana', 'CONSTANTS N = 1 · Rota', 'CONSTANTS N = 1 · Sana']);
 });
 
 test('PatronSinModelos_SaleEnRojo — un patrón que no toma ningún .cfg no es un verde vacío', { skip: EN_WINDOWS }, (t) => {
