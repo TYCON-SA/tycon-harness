@@ -396,6 +396,27 @@ test('T4 ElRegistroReescrito_NoDevuelveElClick @story-9.21 @ac-25', () => {
   }
 });
 
+test('T4 ElModoDelRegistro_EsElDelClickQueAbre @story-9.21 @ac-25', () => {
+  // la persona contestó el mismo cuadro dos veces, y vale lo último: con el registro llevado al otro click, no abre con ese modo
+  const w = world();
+  choose(w, { name: 'Urgencia' });
+  const old = record(w);
+  choose(w, { name: 'Funcionalidad nueva' });
+  assert.equal(brake(w, FIX), 'none');
+  for (const f of choices(w)) if (JSON.parse(fs.readFileSync(path.join(w.dir, '.tycon', 'work-mode-choices', f), 'utf8')).modo !== old.modo) fs.rmSync(path.join(w.dir, '.tycon', 'work-mode-choices', f));
+  assert.equal(WMC.read({ repo: w.dir, casa: w.home }).vigente.modo, 'urgent', 'el registro viejo vale');
+  assert.notEqual(brake(w, FIX), 'none');
+  // y elegir después el modo sin abrir borra el permiso anterior: volver al registro viejo no lo trae de vuelta
+  const v = world();
+  choose(v, { name: 'Urgencia' });
+  const first = record(v);
+  assert.equal(brake(v, FIX), 'none');
+  choose(v, { name: 'Funcionalidad nueva', fix: null });
+  for (const f of choices(v)) if (JSON.parse(fs.readFileSync(path.join(v.dir, '.tycon', 'work-mode-choices', f), 'utf8')).modo !== first.modo) fs.rmSync(path.join(v.dir, '.tycon', 'work-mode-choices', f));
+  assert.equal(WMC.read({ repo: v.dir, casa: v.home }).vigente.modo, 'urgent', 'el registro viejo vale');
+  assert.notEqual(brake(v, FIX), 'none');
+});
+
 test('T4 ElClickDeUnaRama_NoAbreEnOtra @story-9.21 @ac-25', () => {
   const w = world();
   choose(w);
@@ -590,8 +611,9 @@ test('T6 ElGuionSolo_SinQueElFrenoVeaElComando_NoAbre @story-9.21 @ac-26', () =>
   assert.match(alone.stderr, /la persona no lo aprobó/);
   assert.equal(laneOf(w), null);
   // la constancia es del comando exacto, de su sesión y de una sola vez; la del arreglo de un rojo de CI no sirve
-  const argv = [MARKER, 'adhoc', 'set', JSON.stringify(FIX)];
-  ow.anotarRojoPropio(w.state, { sesion: SID, comando: argv.join(' '), palabras: ['node', ...argv], cwd: w.dir });
+  assert.equal(brake(w, FIX), 'none');
+  const seen = path.join(w.state, 'owner-window', 'rojo-propio', `${SID}.json`);
+  fs.writeFileSync(seen, JSON.stringify({ ...JSON.parse(fs.readFileSync(seen, 'utf8')), firma: 'ci-red' }));
   assert.notEqual(run(w, FIX).status, 0, 'la constancia de otra firma');
   assert.equal(brake(w, FIX), 'none');
   assert.notEqual(run(w, FIX, SID, { [ow.PRECHEQUEO]: '1' }).status, 3, 'el chequeo previo al cuadro no abre ni pregunta');
