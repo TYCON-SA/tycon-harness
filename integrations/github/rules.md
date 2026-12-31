@@ -26,7 +26,8 @@ Un pedido entra a la cola (por `gh pr merge --auto` o por la mutación `enqueueP
 en verde y sin alertas abiertas de CodeQL en su merge
 (`gh api repos/<dueño>/<repo>/code-scanning/alerts?ref=refs/pull/<n>/merge&state=open`). La constancia de un cambio de
 control se pide y se commitea antes: GitHub rechaza empujes a una rama que está en la cola, y un pedido encolado sin
-ella hay que sacarlo de la cola, empujar y volver a encolarlo.
+ella hay que sacarlo de la cola, empujar y volver a encolarlo. Un pedido cuyo título empieza con «No encolar» está
+retenido a propósito: no se encola, aunque esté en verde, hasta que quien lo retuvo le cambie el título.
 
 Los hallazgos de calidad de CodeQL no son alertas: no entran en ese cero y el control del análisis sale en verde con
 ellos. Los que caen en renglones que el pedido toca salen como anotación «CodeQL calidad (<regla>)» en el trabajo
