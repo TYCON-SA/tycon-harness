@@ -124,11 +124,11 @@ function cuentaDePrueba(casa, nodeOptions = process.env.NODE_OPTIONS) {
  * de `dir` el modo predeterminado de fábrica («Funcionalidad nueva», el arnés de hoy), con el click de la persona en
  * `casa`, como lo dejaría ella al contestar el cuadro. Se llama después de crear la rama donde arranca la ejecución.
  * → `{ registro, env }`: `env` va en el entorno de los guiones que lanza la prueba, para que lean el click en `casa` (la
- * casa de la cuenta, account-home-stub.js). Con la llave apagada no hace nada (`{ registro: null, env: {} }`): la prueba
- * corre igual que antes.
+ * casa de la cuenta, account-home-stub.js). Con la llave apagada en ese repo no hace nada (`{ registro: null, env: {} }`):
+ * la prueba corre igual que antes.
  */
 function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = null }) {
-  if (!WMC.LIVE) return { registro: null, env: {} };
+  if (!WMC.liveIn(dir)) return { registro: null, env: {} };
   const def = WM.FACTORY_MODES.find((m) => m.default);
   const registro = elegir({ casa, dir, tree, nombre: def.name, sesion });
   return { registro, env: cuentaDePrueba(casa) };
@@ -136,16 +136,23 @@ function modoPredeterminado({ casa, dir, sesion = 'ses-predeterminado', tree = n
 
 /**
  * Las tres fechas de los modos (modes-launch.js), todas pasadas (`on`) o todas vacías: `datesCode` es el renglón para un
- * guion, y `withModes` corre `fn` en este proceso con los modos prendidos (o apagados, con `on` en false) y las deja como
- * estaban.
+ * guion (`file`, el modes-launch.js de la copia del árbol con que corre, si no es ésta), y `withModes` corre `fn` en este
+ * proceso con los modos prendidos (o apagados, con `on` en false) y las deja como estaban. `modesOff` los apaga mientras
+ * dura la prueba `t`, sea cual sea el día y la fecha del archivo.
  */
 const datesOf = (on) => { const d = on ? '2000-01-01' : null; return { MODES_FROM_HARNESS: d, MODES_FROM_PRODUCTS: d, MODES_PLANNED_PRODUCTS: d }; };
-const datesCode = (on) => `Object.assign(require(${JSON.stringify(ML_FILE)}), ${JSON.stringify(datesOf(on))});`;
-function withModes(fn, on = true) {
+const datesCode = (on, file = ML_FILE) => `Object.assign(require(${JSON.stringify(file)}), ${JSON.stringify(datesOf(on))});`;
+/** Pone las fechas y devuelve cómo dejarlas como estaban. */
+function setDates(on) {
   const before = Object.fromEntries(Object.keys(datesOf(on)).map((k) => [k, ML[k]]));
   Object.assign(ML, datesOf(on));
-  try { return fn(); } finally { Object.assign(ML, before); }
+  return () => { Object.assign(ML, before); };
 }
+function withModes(fn, on = true) {
+  const restore = setDates(on);
+  try { return fn(); } finally { restore(); }
+}
+function modesOff(t) { t.after(setDates(false)); }
 
 /**
  * La llave de los modos para los guiones que lanza una prueba, sin importar cómo está guardada: escribe en `dir` el
@@ -242,4 +249,4 @@ function codexDeMentira(E, sid, revisores, { conSet = true } = {}) {
   return { r, argv };
 }
 
-module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, datesCode, withModes, llave, fixedDates, entorno, codexDeMentira, limpiar };
+module.exports = { RAIZ, SCRIPTS, tmp, git, sha, fabrica, modo, perfil, repoDePrueba, clickear, elegir, cuentaDePrueba, modoPredeterminado, datesCode, withModes, modesOff, llave, fixedDates, entorno, codexDeMentira, limpiar };

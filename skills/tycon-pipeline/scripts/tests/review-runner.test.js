@@ -575,6 +575,33 @@ test('T15 ReviewRunner_ElEsfuerzoDelModoLlegaAlCorredor (T-769) — los de fábr
   assert.strictEqual(cursor.effort, null);
 });
 
+// 🔴 Falla con: un agente liviano con herramientas o con las instrucciones de la máquina, uno común que las pierde, un
+// corredor que no declara la forma liviana y no corre, o un costo que se inventa donde el corredor no lo dice.
+test('T17 ReviewRunner_LaFormaLivianaYElCosto @story-9.32 — sin herramientas ni instrucciones; el que no la declara corre como siempre', () => {
+  const integ = RR.loadIntegration({ env: {} });
+  const base = { model: 'm-1', outFile: '/tmp/salida.txt', cwd: '/tmp/repo' };
+  for (const n of ['claude', 'claude-ollama']) {
+    const liviano = RR.commandFor(n, integ.runners[n], { ...base, lite: 'Contestá sólo eso.' }).args;
+    for (const [bandera, valor] of [['--tools', ''], ['--setting-sources', ''], ['--system-prompt', 'Contestá sólo eso.']]) {
+      assert.strictEqual(liviano[liviano.indexOf(bandera) + 1], valor, `${n} ${bandera}`);
+    }
+    assert.ok(!liviano.includes('--allowedTools'), liviano.join(' '));
+    const comun = RR.commandFor(n, integ.runners[n], base).args;
+    assert.ok(comun.includes('--allowedTools') && !comun.includes('--system-prompt') && !comun.includes('--tools'), comun.join(' '));
+  }
+  for (const n of ['codex', 'cursor']) {
+    assert.deepStrictEqual(RR.commandFor(n, integ.runners[n], { ...base, lite: 'x' }).args, RR.commandFor(n, integ.runners[n], base).args, n);
+  }
+  const ok = RR.readAnswer(integ.runners.claude, { stdout: JSON.stringify({ structured_output: {}, usage: { input_tokens: 1 }, total_cost_usd: 0.02 }), stderr: '', code: 0 });
+  assert.strictEqual(ok.usd, 0.02);
+  assert.strictEqual(RR.readAnswer(integ.runners['claude-ollama'], { stdout: JSON.stringify({ total_cost_usd: 0.02 }), stderr: '', code: 0 }).usd, null, 'un modelo local no cobra eso');
+  const { anotarUso } = require('../workflow-lite.js');
+  const corredor = {};
+  anotarUso(corredor, { clave: 'a', fase: 'F', nombre: 'claude', modelo: null, usage: { input_tokens: 1 }, usd: 0.02 });
+  anotarUso(corredor, { clave: 'a', fase: 'F', nombre: 'claude', modelo: null, usage: { input_tokens: 1 }, usd: 0.03 });
+  assert.strictEqual(corredor.usoPorAgente.a.usd, 0.05);
+});
+
 test('T16 WorkflowLite_PasaElEsfuerzoDelAgenteAlCorredor (T-769) — el esfuerzo del guion llega a la línea del corredor; el que no lo recibe corre y se avisa una vez', (t) => {
   const lab = carpeta(t, 'rr-esfuerzo-');
   const bin = path.join(lab, 'bin');

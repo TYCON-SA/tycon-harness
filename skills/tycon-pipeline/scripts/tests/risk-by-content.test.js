@@ -1,29 +1,33 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * risk-by-content.test.js — el riesgo alto por el contenido del cambio, en sombra (@story-10.36, T-905).
+ * risk-by-content.test.js — qué toca un cambio, leído por otro modelo, sin decidir nada (@story-10.36, @story-9.32).
  *
  *   T11 la sombra no demora la decisión y la decisión sigue siendo de la lista; el juicio queda en el registro
  *   T12 al juez le llega sólo el diff de git, entre marcas de dato
  *   T13 la misma huella contesta lo guardado; una falla no se guarda
  *   T14 una falla, el tope de tiempo, un veredicto ilegible y un diff grande cuentan como riesgo alto
  *   T15 el informe da las cuatro cuentas, las fallas aparte y las huellas de los desacuerdos
- *   T16 en `decide`, las seis palabras dejan de marcar y decide el modelo
- *   T17 las otras reglas y los temas dan lo mismo que hoy, en `sombra` y en `decide`
+ *   T16 lo que contesta el modelo no cambia la regla de riesgo
  *   T18 la huella no depende del archivo de orden de git de la máquina (T-1805)
  *   T19 un juicio que no se pudo lanzar deja su renglón; sin sombra, ninguno (T-1821)
  *   T20 el último recurso del proceso aparte va al registro de fallas del arnés (T-1821)
- *   T21 el juicio en el acto no sale callado cuando algo tira (T-1805)
  *   T22 lo guardado se anota una vez, el registro tiene tope y nada del diff queda en disco (T-1805)
- *   T23 el interruptor switches.risk_shadow apaga la sombra, sin variable, y no vale en `decide` (T-1817, D1)
+ *   T23 el interruptor switches.risk_shadow apaga la sombra, sin variable (T-1817, D1)
  *   T24 la sombra mide también dentro de una sesión de Codex (T-1817, D2)
- *   T25 en `decide`, una ruta que el modelo no vio la sigue decidiendo la lista de seis palabras (T-1805, D3)
  *   T26 al guardar se juzga lo ya editado del carril, con los archivos nuevos (T-1805, D4)
  *   T27 el guardado no pierde el juicio por un repo anidado ni por el commit que le gana al juez (T-1805)
  *   T28 un enlace simbólico nuevo a una carpeta no tira el diff del guardado (T-1805)
  *   T29 el guardado da el mismo diff, en el orden de git, antes y después del commit (T-1805)
  *   T30 el guardado no pierde un archivo nuevo si el commit termina entre sus lecturas, ni lo repite (T-1805)
  *   T31 las rutas salen de los encabezados del mismo diff, con nombres raros, como las da git (T-2211)
+ *   T32 la lectura trae las cinco respuestas con el archivo y el renglón, como están en el cambio
+ *   T33 un cambio ya leído no se lee otra vez, tampoco al guardarlo o al traer main; uno distinto, sí
+ *   T34 cien kilobytes y seis lecturas de tope; lo que no se leyó dice por qué y no contesta
+ *   T35 se lee todo lo que es texto, en cualquier carpeta; se saltea lo que no lo es, y lo que no es del producto
+ *   T36 la anotación viaja con el trabajo: `read --write`, de punta a punta con un corredor de juguete
+ *   T37 la quinta pregunta no vuelve alto un cambio, y cinco respuestas a medias no son una lectura
+ *   T38 la lectura se pide aparte; en la nube deja su archivo y, antes de guardar, se la espera
  *
  * stable-data: crea repos de git y carpetas del estado en carpetas temporales; nunca toca el repo real ni la carpeta
  * del estado de la máquina. El juez es siempre uno inyectado: ninguna prueba llama a un modelo.
@@ -48,29 +52,6 @@ const SCRIPTS = path.join(__dirname, '..');
 const RBC = require(path.join(SCRIPTS, 'lib', 'risk-by-content.js'));
 const RP = require(path.join(SCRIPTS, 'lib', 'risk-paths.js'));
 
-// La regla del día del sí: risk-paths.js con la opción `rutasSensibles` que el modo `decide` pide, armada en memoria
-// sobre el archivo de hoy (no se cambia hasta que el dueño diga que sí). Si risk-paths.js cambia y el arreglo ya no
-// entra, esta prueba lo dice: el pedido del día del sí se vuelve a escribir.
-const RP_DEL_SI = (() => {
-  const Module = require('module');
-  const archivo = path.join(SCRIPTS, 'lib', 'risk-paths.js');
-  let src = fs.readFileSync(archivo, 'utf8');
-  const arreglos = [
-    [/(function riesgoDeArchivos\(entrada, \{[^}]*?)( \} = \{\}\) \{)/, '$1, rutasSensibles = true$2'],
-    [/const sensible = files\.find\(/, 'const sensible = rutasSensibles !== false && files.find('],
-  ];
-  for (const [re, por] of arreglos) {
-    assert.match(src, re, `el arreglo del día del sí ya no entra en risk-paths.js: ${re}`);
-    src = src.replace(re, por);
-  }
-  const m = new Module(archivo, module);
-  m.filename = archivo;
-  m.paths = Module._nodeModulePaths(path.dirname(archivo));
-  m._compile(src, archivo);
-  return m.exports;
-})();
-const regla = RP_DEL_SI.riesgoDeArchivos;
-
 // lo que la suite crea en la carpeta temporal se borra al terminar: la lista de lo que dejan las suites sólo baja
 const creadas = [];
 const tmp = (p) => {
@@ -93,6 +74,8 @@ function repo(nombre) {
   git(d, 'config', 'user.email', 'prueba@example.com');
   git(d, 'config', 'user.name', 'Prueba');
   git(d, 'config', 'commit.gpgsign', 'false');
+  // en Windows `git` (sin las GIT_*) lee la configuración del sistema y el lector no: con ésta, los dos ven los mismos renglones
+  git(d, 'config', 'core.autocrlf', 'false');
   escribir(d, 'README.md', 'base\n');
   git(d, 'add', '.');
   git(d, 'commit', '-q', '-m', 'base');
@@ -240,7 +223,8 @@ test('T12 RiesgoPorContenido_SoloElDiffDeGit @story-10.36 @ac-10', async () => {
     assert.ok(r.sinModelo && /corredor de prueba/.test(r.sinModelo), JSON.stringify(r));
   });
   const p = fs.readFileSync(prompt, 'utf8');
-  const m = p.match(/<<<(DATO-[0-9a-f]+) EL DIFF DEL CAMBIO>>>\nDIFF-DE-PRUEBA\n<<<FIN-\1 EL DIFF DEL CAMBIO>>>/);
+  // un sello al azar de 32 cifras: un cambio que trae escrita una marca de cierre no puede acertarle
+  const m = p.match(/<<<(DATO-[0-9a-f]{32})>>>\nDIFF-DE-PRUEBA\n<<<FIN-\1>>>/);
   assert.ok(m, p);
   assert.equal(p.split('DIFF-DE-PRUEBA').length, 2, 'el diff aparece una sola vez, entre las marcas');
   // las rutas salen tal cual (sin comillas ni escapes, con el origen de un renombre) y las del carril son literales
@@ -398,112 +382,26 @@ test('T15 RiesgoPorContenido_Informe_CuatroCuentas @story-10.36 @ac-13', () => {
   }
 });
 
-// 🔴 Falla con: `decide` que sigue marcando por las seis palabras, que ignora el veredicto o que cuenta una falla como normal.
-test('T16 RiesgoPorContenido_ModoDecide_SinLasSeisPalabras @story-10.36 @ac-14', () => {
-  assert.equal(RBC.MODO, 'sombra', 'de fábrica, la sombra');
-  const sinSup = { superficie: () => null };
-  // el juicio trae las rutas del diff que vio el modelo: lo que no vio lo decide la lista (T25)
-  const normal = { veredicto: 'normal', causa: null, motivo: 'una tarjeta de autor', repo: '/r', rutas: ['src/AuthorCard.tsx', 'Cobro.ts'] };
-  const alto = { veredicto: 'alto', causa: null, motivo: 'cambia el cobro' };
-  const falla = { veredicto: 'alto', causa: 'falla', motivo: 'alto por falla: sin red' };
-  // en sombra, la lista de hoy
-  assert.deepStrictEqual(RBC.riesgoConModo(['src/AuthorCard.tsx'], sinSup, { modo: 'sombra', juicio: normal, regla }).rule, 'rutas-sensibles');
-  assert.equal(RBC.riesgoConModo(['Cobro.ts'], sinSup, { modo: 'sombra', juicio: alto, regla }).value, false);
-  // en decide, el modelo
-  assert.equal(RBC.riesgoConModo(['src/AuthorCard.tsx'], sinSup, { modo: 'decide', juicio: normal, regla }).value, false);
-  assert.deepStrictEqual(RBC.riesgoConModo(['Cobro.ts'], sinSup, { modo: 'decide', juicio: alto, regla }).rule, 'contenido');
-  const rf = RBC.riesgoConModo(['src/AuthorCard.tsx'], sinSup, { modo: 'decide', juicio: falla, regla });
-  assert.deepStrictEqual([rf.value, rf.rule], [true, 'contenido']);
-  assert.match(rf.reason, /alto por falla/);
-  // con el risk-paths.js de hoy (sin la opción), decide sigue marcando por las seis palabras hasta el pedido del día del sí
-  assert.equal(RBC.riesgoConModo(['src/AuthorCard.tsx'], sinSup, { modo: 'decide', juicio: normal }).rule, 'rutas-sensibles');
-  // sin juicio (nada que juzgar, o el modelo no se llama) decide la regla de hoy
-  assert.deepStrictEqual(RBC.riesgoConModo(['src/AuthorCard.tsx'], sinSup, { modo: 'decide', juicio: null, regla }), RP.riesgoDeArchivos(['src/AuthorCard.tsx'], sinSup));
-  // lo que llaman computeDelicate y el carril corto: en sombra, la regla de hoy sin esperar ningún juicio; en decide, el
-  // juicio (aquí dado hecho), así pasar a decide es cambiar MODO
-  const hoy = RP.riesgoDeArchivos(['src/AuthorCard.tsx'], sinSup);
-  assert.deepStrictEqual(RBC.riesgoConElModo(['src/AuthorCard.tsx'], sinSup, { repos: ['/no/existe'], modo: 'sombra', regla }), hoy);
-  assert.equal(RBC.riesgoConElModo(['src/AuthorCard.tsx'], sinSup, { modo: 'decide', juicio: normal, regla }).value, false);
-  assert.equal(RBC.riesgoConElModo(['Cobro.ts'], sinSup, { modo: 'decide', juicio: alto, regla }).rule, 'contenido');
-  // un repo que no existe no tiene nada que juzgar: decide la regla de hoy
-  assert.equal(RBC.riesgoConElModo(['Cobro.ts'], sinSup, { repos: ['/no/existe'], modo: 'decide', regla }).value, false);
-  for (const f of ['pipeline-risk.js', 'adhoc-list.js']) {
-    assert.match(fs.readFileSync(path.join(SCRIPTS, 'lib', f), 'utf8'), /riesgoConElModo\(/, `${f} decide con el modo`);
-  }
-  // de punta a punta, con el juicio esperado en el acto (un juez de prueba en el proceso aparte de judge-now)
-  const dir = tmp('juez-');
-  const casa = tmp('casa-');
-  const conCambio = (nombre, archivo) => { const d = repo(nombre); escribir(d, archivo, '// cambio\n'); git(d, 'add', archivo); return d; };
-  const dNormal = conCambio('t16n-', 'src/AuthorCard.tsx');
-  const dAlto = conCambio('t16a-', 'Cobro.ts');
-  const dVacio = repo('t16v-');
-  const juezNormal = juezEnArchivo(dir, { porDefecto: 'normal' });
-  const juezAlto = juezEnArchivo(dir, { porDefecto: 'alto' });
-  const como = (d, juezModulo, archivo) => RBC.riesgoConElModo([archivo], { repo: d, superficie: () => null },
-    { repos: [d], origen: 'carril', rutas: [path.join(d, archivo)], modo: 'decide', juezModulo, regla });
-  const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = casa;
-  process.env.USERPROFILE = casa;
-  try {
-    assert.equal(como(dNormal, juezNormal, 'src/AuthorCard.tsx').value, false, 'el modelo dice normal: las seis palabras no marcan');
-    const ra = como(dAlto, juezAlto, 'Cobro.ts');
-    assert.deepStrictEqual([ra.value, ra.rule], [true, 'contenido'], ra.reason);
-    // sin nada preparado no hay qué juzgar: decide la regla de hoy (AuthorCard.tsx, por las seis palabras)
-    assert.equal(como(dVacio, juezNormal, 'src/AuthorCard.tsx').rule, 'rutas-sensibles');
-  } finally { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
-});
-
-// 🔴 Falla con: `decide` (o la opción que saltea las seis palabras) que cambia otra regla de riesgoDeArchivos o un tema
-// de topics.js que lee las mismas expresiones.
-test('T17 RiesgoPorContenido_OtrasReglasIguales @story-10.36 @ac-15', () => {
-  const d = repo('t17-');
+// 🔴 Falla con: una respuesta del modelo que cambia lo que la regla de hoy dice de un archivo.
+test('T16 RiesgoPorContenido_LoQueContestaElModeloNoDecide @story-10.36 @ac-9 @story-9.32', () => {
+  const d = repo('t16-');
   escribir(d, 'pipelines/deploy.yml', 'stages:\n  - stage: prod\n');
-  const normal = { veredicto: 'normal', causa: null, motivo: '' };
-  const sup = (repoDir, files) => (files.some((f) => /Plugins\/Host\.cs$/.test(String(f))) ? { file: 'Services/Plugins/Host.cs', pattern: 'Services/Plugins/**' } : null);
-  const casos = {
-    'Services/Plugins/Host.cs': 'superficie-compartida',
-    '.tycon/production.json': 'produccion',
-    'scripts/production/install-guard.sh': 'produccion',
-    'pipelines/deploy.yml': 'produccion',
-    'db/migrations/001.sql': 'porton-instalador-migracion',
-    'scripts/setup/install.sh': 'porton-instalador-migracion',
-    '.githooks/pre-commit': 'porton-instalador-migracion',
-    'src/vista.tsx': null,
-  };
+  const opciones = { repo: d, superficie: () => null };
+  const casos = { 'src/AuthorCard.tsx': 'rutas-sensibles', 'Cobro.ts': null, '.tycon/production.json': 'produccion', 'pipelines/deploy.yml': 'produccion',
+    'db/migrations/001.sql': 'porton-instalador-migracion', '.githooks/pre-commit': 'porton-instalador-migracion', 'src/vista.tsx': null };
   for (const [rel, esperada] of Object.entries(casos)) {
-    const hoy = RP.riesgoDeArchivos([rel], { repo: d, superficie: sup });
-    assert.equal(hoy.rule, esperada, `${rel} hoy: ${hoy.reason}`);
-    // la regla del día del sí, sin la opción, da lo mismo que hoy
-    assert.deepStrictEqual(RP_DEL_SI.riesgoDeArchivos([rel], { repo: d, superficie: sup }), hoy, `${rel} con la regla del día del sí`);
-    for (const modo of ['sombra', 'decide']) {
-      const r = RBC.riesgoConModo([rel], { repo: d, superficie: sup }, { modo, juicio: normal, regla });
-      assert.deepStrictEqual([r.value, r.rule], [hoy.value, hoy.rule], `${rel} en ${modo}: ${r.reason}`);
-    }
+    const r = RBC.riesgoConElModo([rel], opciones, { repos: [d], origen: 'historia' });
+    assert.equal(r.rule, esperada, `${rel}: ${r.reason}`);
+    assert.deepStrictEqual(r, RP.riesgoDeArchivos([rel], opciones), rel);
   }
-  // los controles del arnés (con su inventario y su lista de lo sensible), en la historia y en el camino corto
-  const arnes = path.join(SCRIPTS, '..', '..', '..');
-  for (const [rel, carril] of [['team-profile.json', null], ['scripts/ci/controls-from-base.json', 'corto'], ['scripts/lib/owner-window.js', null]]) {
-    const opciones = { repo: arnes, superficie: () => null, ...(carril ? { carril } : {}) };
-    const hoy = RP.riesgoDeArchivos([rel], opciones);
-    assert.deepStrictEqual([hoy.value, hoy.rule], [true, 'controles'], `${rel}: ${hoy.reason}`);
-    for (const modo of ['sombra', 'decide']) {
-      const r = RBC.riesgoConModo([rel], opciones, { modo, juicio: normal, regla });
-      assert.deepStrictEqual([r.value, r.rule], [true, 'controles'], `${rel} en ${modo}`);
-    }
+  for (const f of ['pipeline-risk.js', 'adhoc-list.js']) {
+    assert.match(fs.readFileSync(path.join(SCRIPTS, 'lib', f), 'utf8'), /riesgoConElModo\(/, `${f} pregunta por la regla de hoy`);
   }
-  // un archivo que cae en las seis palabras Y en otra regla: en decide sigue marcando por la otra
-  const ambas = RBC.riesgoConModo(['scripts/production/secret-rotate.sh'], { repo: d, superficie: () => null }, { modo: 'decide', juicio: normal, regla });
-  assert.deepStrictEqual([ambas.value, ambas.rule], [true, 'produccion']);
-  // los temas de topics.js que leen las mismas expresiones siguen igual, en los dos modos
+  // los temas que leen las mismas expresiones marcan lo mismo
   const T = require(path.join(SCRIPTS, 'lib', 'topics.js'));
-  const temas = () => {
-    const r = T.detect({ files: ['src/secrets/keys.ts', 'billing/payment.ts', 'src/auth/login.ts'].map((file) => ({ repo: 'app', file, borrada: false })), lines: [] });
-    return r.hits.filter((h) => ['ruta-de-secretos', 'ruta-de-pagos', 'ruta-de-permisos'].includes(h.detector)).map((h) => `${h.detector}:${h.file}`).sort();
-  };
-  const antes = temas();
-  assert.deepStrictEqual(antes, ['ruta-de-pagos:billing/payment.ts', 'ruta-de-permisos:src/auth/login.ts', 'ruta-de-secretos:src/secrets/keys.ts']);
-  RBC.riesgoConModo(['src/auth/login.ts'], { superficie: () => null }, { modo: 'decide', juicio: normal, regla });
-  assert.deepStrictEqual(temas(), antes);
+  const { hits } = T.detect({ files: ['src/secrets/keys.ts', 'billing/payment.ts', 'src/auth/login.ts'].map((file) => ({ repo: 'app', file, borrada: false })), lines: [] });
+  assert.deepStrictEqual(hits.filter((h) => /^ruta-de-/.test(h.detector)).map((h) => `${h.detector}:${h.file}`).sort(),
+    ['ruta-de-pagos:billing/payment.ts', 'ruta-de-permisos:src/auth/login.ts', 'ruta-de-secretos:src/secrets/keys.ts']);
 });
 
 // 🔴 Falla con: un archivo de orden de git de la máquina (`diff.orderFile`) que cambia el orden del diff y la huella.
@@ -593,24 +491,6 @@ test('T20 RiesgoPorContenido_UltimoRecursoAlRegistroDeFallas @story-10.36 T-1821
   assert.equal(fs.existsSync(args), false, 'el pedido se borra');
 });
 
-// 🔴 Falla con: judge-now que sale 1 sin renglón ni motivo cuando algo tira en el camino.
-test('T21 RiesgoPorContenido_JuicioEnElActoNoSaleCallado @story-10.36 T-1805', () => {
-  const casa = tmp('casa-');
-  const dir = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
-  fs.mkdirSync(dir, { recursive: true });
-  const args = path.join(casa, 'pedido.json');
-  fs.writeFileSync(args, '{ esto no es JSON');
-  const r = rbcComando(casa, ['judge-now', '--args-file', args]);
-  assert.equal(r.status, 0, r.stderr);
-  const j = JSON.parse(r.stdout.trim().split('\n').pop());
-  assert.deepStrictEqual([j.veredicto, j.causa], ['alto', 'falla'], r.stdout);
-  assert.match(j.motivo, /^alto por falla: /);
-  const reg = RBC.leerRegistro(dir);
-  assert.equal(reg.length, 1, JSON.stringify(reg));
-  assert.deepStrictEqual([reg[0].modelo, reg[0].causa], ['alto', 'falla']);
-  assert.equal(fs.existsSync(args), false, 'el pedido se borra');
-});
-
 // 🔴 Falla con: un renglón por cada cálculo de un cambio ya guardado, un registro sin tope, el diff del juez que queda en
 // disco, o el motivo del modelo guardado por la huella.
 test('T22 RiesgoPorContenido_RegistroConTopeYNadaDelDiffEnDisco @story-10.36 T-1805', async () => {
@@ -621,7 +501,7 @@ test('T22 RiesgoPorContenido_RegistroConTopeYNadaDelDiffEnDisco @story-10.36 T-1
   const estado = tmp('estado-');
   const h = RBC.huellaDe(RBC.diffDeGit({ repo: d, origen: 'carril' }).diff);
   fs.mkdirSync(path.join(estado, 'risk-by-content', 'por-huella'), { recursive: true });
-  fs.writeFileSync(path.join(estado, 'risk-by-content', 'por-huella', `${h}.json`), JSON.stringify({ veredicto: 'normal' }));
+  fs.writeFileSync(path.join(estado, 'risk-by-content', 'por-huella', `${h}.json`), JSON.stringify({ veredicto: 'normal', preguntas: RBC.huellaDeLasPreguntas() }));
   for (let i = 0; i < 2; i += 1) {
     const args = path.join(estado, `pedido-${i}.json`);
     fs.writeFileSync(args, JSON.stringify({ repo: d, origen: 'carril', rutas: [], estado, juezModulo: null }));
@@ -663,18 +543,22 @@ test('T22 RiesgoPorContenido_RegistroConTopeYNadaDelDiffEnDisco @story-10.36 T-1
   // los pedidos y respuestas viejos de la carpeta del juez (de un juicio cortado por su tope) se borran
   const juez = tmp('juez-');
   const viejo = (Date.now() - RBC.ESPERA_DEL_JUEZ_MS - 120 * 1000) / 1000;
-  for (const n of ['viejo.args.json', 'viejo.resultado.json', 'nuevo.args.json', 'otro.txt']) fs.writeFileSync(path.join(juez, n), '{"diff":"+secreto"}');
-  for (const n of ['viejo.args.json', 'viejo.resultado.json', 'otro.txt']) fs.utimesSync(path.join(juez, n), viejo, viejo);
-  assert.equal(RBC.barrerJuez(juez), 2);
+  for (const n of ['viejo.args.json', 'viejo.resultado.json', 'viejo.resultado.uso.json', 'nuevo.args.json', 'otro.txt']) fs.writeFileSync(path.join(juez, n), '{"diff":"+secreto"}');
+  for (const n of ['viejo.args.json', 'viejo.resultado.json', 'viejo.resultado.uso.json', 'otro.txt']) fs.utimesSync(path.join(juez, n), viejo, viejo);
+  assert.equal(RBC.barrerJuez(juez), 3);
   assert.deepStrictEqual(fs.readdirSync(juez).sort(), ['nuevo.args.json', 'otro.txt']);
-  // lo guardado por la huella es el veredicto solo: el motivo del modelo podría citar el diff
+  // lo guardado por la huella dice qué contestó cada pregunta, sin el motivo ni el renglón: los dos citan el diff
   const sinMotivo = tmp('estado-');
-  const r1 = await RBC.juzgar({ diff: '+clave = "abc"\n', estado: sinMotivo, juez: async () => ({ veredicto: 'alto', motivo: 'agrega clave = "abc"' }) });
+  const r1 = await RBC.juzgar({ diff: '+clave = "abc"\n', estado: sinMotivo, juez: async () => ({ veredicto: 'alto', motivo: 'agrega clave = "abc"',
+    respuestas: { access: { answer: 'yes', file: 'a.js', line: '+clave = "abc"' }, money: { answer: 'no', file: '', line: '' } } }) });
   assert.equal(r1.motivo, 'agrega clave = "abc"');
-  const guardado = fs.readFileSync(path.join(sinMotivo, 'risk-by-content', 'por-huella', `${r1.huella}.json`), 'utf8');
-  assert.deepStrictEqual(JSON.parse(guardado), { veredicto: 'alto' });
+  const porHuella = path.join(sinMotivo, 'risk-by-content', 'por-huella', `${r1.huella}.json`);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(porHuella, 'utf8')), { veredicto: 'alto', respuestas: { access: 'yes', money: 'no' }, preguntas: RBC.huellaDeLasPreguntas() });
   const r2 = await RBC.juzgar({ diff: '+clave = "abc"\n', estado: sinMotivo, juez: async () => { throw new Error('no se llama'); } });
-  assert.deepStrictEqual([r2.veredicto, r2.guardado, r2.motivo], ['alto', true, 'guardado por la huella']);
+  assert.deepStrictEqual([r2.veredicto, r2.respuestas.access, r2.guardado, r2.motivo], ['alto', 'yes', true, 'guardado por la huella']);
+  // lo que se contestó con otras preguntas no vale: se lee otra vez
+  fs.writeFileSync(porHuella, JSON.stringify({ veredicto: 'normal', preguntas: 'las-de-antes' }));
+  assert.equal(RBC.leerGuardado(sinMotivo, r1.huella), null);
 });
 
 /** Una casa temporal con la configuración de la máquina `maquina` y el perfil `perfil` (objetos, o null sin archivo). */
@@ -694,7 +578,7 @@ function casaConConfig({ maquina = null, perfil = null } = {}) {
 }
 
 // 🔴 Falla con: la sombra que no se puede apagar, un interruptor con variable (el techo de la lista de variables sólo
-// baja), el interruptor que apaga el juicio de `decide`, o el freno de producción que no conoce la clave.
+// baja), o el freno de producción que no conoce la clave.
 test('T23 RiesgoPorContenido_InterruptorApagaLaSombra @story-10.36 T-1817', async () => {
   const TC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'tycon-config.js'));
   assert.deepStrictEqual(TC.SWITCHES.risk_shadow, { variable: null, brake: false, factory: 'on' });
@@ -727,13 +611,6 @@ test('T23 RiesgoPorContenido_InterruptorApagaLaSombra @story-10.36 T-1817', asyn
     const rota = casaConConfig({ perfil: { switches: { risk_shadow: 'a medias' } } });
     assert.equal(RBC.sombraEncendida({ env: rota.env, home: rota.home }), true);
   }, juez);
-  // en `decide` el interruptor no vale: el juicio en el acto sale con la sombra apagada en la máquina
-  const apagada = casaConConfig({ maquina: { switches: { risk_shadow: 'off' } } });
-  await conEntorno({ HOME: apagada.home, USERPROFILE: apagada.home, TYCON_PROFILE: apagada.env.TYCON_PROFILE }, async () => {
-    assert.equal(RBC.sombraEncendida(), false, 'la casa de la prueba tiene la sombra apagada');
-    const j = RBC.juicioAhora({ repo: d, origen: 'carril', rutas: [path.join(d, 'a.js')], estado: tmp('estado-'), juezModulo: juezEnArchivo(casa, { porDefecto: 'alto' }) });
-    assert.deepStrictEqual(j && [j.veredicto, j.causa], ['alto', null], JSON.stringify(j));
-  });
   // la copia del freno de producción acepta la clave: escribirla en el perfil no le rompe la configuración
   // cargada como en /opt: sus vecinas son las piezas armadas, que no viven al lado suyo
   const GC = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'guard-opt.js')).guardLib('lib/tycon-config.js');
@@ -752,47 +629,6 @@ test('T24 RiesgoPorContenido_SombraEnCodex @story-10.36 T-1817', () => {
   assert.equal(RBC.seLanza(deVerdad, { ...fuera, CODEX_THREAD_ID: 'x', NODE_TEST_CONTEXT: 'child' }).si, false);
   assert.equal(RBC.seLanza(deVerdad, { ...fuera, CODEX_THREAD_ID: 'x', CI: 'true' }).si, false);
   assert.equal(RBC.seLanza(repo('t24-'), { ...fuera, CODEX_THREAD_ID: 'x' }).si, false, 'un repo en la temporal');
-});
-
-// 🔴 Falla con: `decide` que da normal a una ruta de las seis palabras que el modelo no vio (una historia con sólo el .md
-// commiteado que declara src/auth/login.ts).
-test('T25 RiesgoPorContenido_DecideRutaQueNoVioElModelo @story-10.36 T-1805', () => {
-  const sinSup = { superficie: () => null };
-  const normal = { veredicto: 'normal', causa: null, motivo: 'sólo documentación' };
-  const conRutas = (rutas, repo = '/r') => ({ ...normal, repo, rutas });
-  // el modelo vio sólo el .md: src/auth/login.ts lo decide la lista
-  const r = RBC.riesgoConModo(['docs/historia.md', 'src/auth/login.ts'], sinSup, { modo: 'decide', juicio: conRutas(['docs/historia.md']), regla });
-  assert.deepStrictEqual([r.value, r.rule], [true, 'rutas-sensibles'], JSON.stringify(r));
-  // el modelo vio el archivo y dijo normal: las seis palabras no marcan
-  assert.equal(RBC.riesgoConModo(['src/auth/login.ts'], sinSup, { modo: 'decide', juicio: conRutas(['src/auth/login.ts']), regla }).value, false);
-  // un juicio sin rutas (no se sabe qué vio): todas las decide la lista
-  assert.equal(RBC.riesgoConModo(['src/auth/login.ts'], sinSup, { modo: 'decide', juicio: normal, regla }).rule, 'rutas-sensibles');
-  // las rutas de los archivos como las da computeDelicate (`{ rel, abs }`) y absolutas, contra el repo de su juicio
-  const d = repo('t25-');
-  escribir(d, 'src/auth/login.ts', '// x\n');
-  const abs = path.join(d, 'src', 'auth', 'login.ts');
-  assert.equal(RBC.fueraDelDiff([abs], conRutas(['src/auth/login.ts'], d)).length, 0);
-  assert.equal(RBC.fueraDelDiff([{ rel: 'src/auth/login.ts', abs: null }], conRutas(['src/auth/login.ts'], d)).length, 0);
-  assert.equal(RBC.fueraDelDiff([abs], conRutas(['src/otro.ts'], d)).length, 1);
-  // con varios repos, un repo que no se sabe qué vio deja todo a la lista
-  assert.equal(RBC.fueraDelDiff(['a.ts'], { ...normal, diffs: [{ repo: d, rutas: ['a.ts'] }, { repo: '/otro', rutas: null }] }).length, 1);
-  // de punta a punta: el juicio en el acto trae las rutas del diff, y lo preparado que no incluye la ruta pedida la deja a
-  // la lista
-  const e = repo('t25e-');
-  escribir(e, 'docs/historia.md', 'una historia\n');
-  git(e, 'add', 'docs/historia.md');
-  const casa = tmp('casa-');
-  const juezNormal = juezEnArchivo(tmp('juez-'), { porDefecto: 'normal' });
-  const prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = casa;
-  process.env.USERPROFILE = casa;
-  try {
-    const j = RBC.juicioAhora({ repo: e, origen: 'carril', rutas: [], juezModulo: juezNormal });
-    assert.deepStrictEqual(j && j.rutas, ['docs/historia.md'], JSON.stringify(j));
-    const re = RBC.riesgoConElModo(['docs/historia.md', 'src/auth/login.ts'], { repo: e, superficie: () => null },
-      { repos: [e], origen: 'carril', rutas: [], modo: 'decide', juezModulo: juezNormal, regla });
-    assert.deepStrictEqual([re.value, re.rule], [true, 'rutas-sensibles'], JSON.stringify(re));
-  } finally { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 });
 
 // 🔴 Falla con: al guardar se juzga sólo lo preparado (vacío si el commit prepara en el mismo comando), entran archivos
@@ -962,3 +798,329 @@ test('T31 RiesgoPorContenido_RutasDelMismoDiff @story-10.36 T-2211', () => {
   assert.deepStrictEqual(g.rutas, deGit, JSON.stringify(g));
   assert.strictEqual(g.rutas.length, raros.length + (enWindows ? 1 : 2));
 });
+
+// ── la lectura que viaja con el trabajo (@story-9.32) ───────────────────────────────────────────────────────────────
+
+const NO = { answer: 'no', file: '', line: '' };
+const respuestas = (o = {}) => ({ money: NO, access: NO, data: NO, outside: NO, concurrency: NO, ...o });
+const contesta = (o, mas = {}) => ({ veredicto: 'normal', respuestas: respuestas(o), motivo: 'una oración', tokens: 1000, usd: 0.01, ...mas });
+/** Un lector que cuenta cuántas veces lo llaman y guarda lo que recibió. */
+function lector(que = contesta()) {
+  const f = async (diff) => { f.recibido.push(diff); return typeof que === 'function' ? que(diff) : que; };
+  f.recibido = [];
+  return f;
+}
+/** Un repo con un archivo de precios en main y una rama. */
+function conPrecios(nombre) {
+  const d = repo(nombre);
+  escribir(d, 'index.html', '<ul>\n  <li>Medialuna $ 700</li>\n  <li>Factura $ 900</li>\n</ul>\n');
+  git(d, 'add', '.');
+  git(d, 'commit', '-q', '-m', 'los precios');
+  git(d, 'checkout', '-q', '-b', 'suba');
+  return d;
+}
+
+// 🔴 Falla con: una respuesta sin su renglón, el renglón que escribió el modelo sin comprobar que esté en el cambio, uno
+// borrado que pierde su signo, o el archivo que nombró aunque no sea del cambio.
+test('T32 Lector_RespuestaConArchivoYRenglon @story-9.32 @ac-2', async () => {
+  const d = conPrecios('t32-');
+  const largo = `const x = "${'y'.repeat(500)}";`;
+  escribir(d, 'index.html', '<ul>\n  <li>Medialuna $ 800</li>\n  <li>Factura $ 900</li>\n</ul>\n');
+  escribir(d, 'largo.js', `${largo}\n`);
+  const casos = [
+    ['tal cual', 'index.html', '+  <li>Medialuna $ 800</li>', 'index.html', '+  <li>Medialuna $ 800</li>'],
+    ['sin su signo', 'index.html', '<li>Medialuna $ 800</li>', 'index.html', '+  <li>Medialuna $ 800</li>'],
+    ['uno borrado', 'index.html', '<li>Medialuna $ 700</li>', 'index.html', '-  <li>Medialuna $ 700</li>'],
+    ['uno de contexto', 'index.html', '<li>Factura $ 900</li>', 'index.html', '   <li>Factura $ 900</li>'],
+    ['con otro archivo', 'otro.html', '<li>Medialuna $ 800</li>', 'index.html', '+  <li>Medialuna $ 800</li>'],
+    ['uno que no está', 'index.html', 'esto lo inventó el modelo', 'index.html', ''],
+    ['ni el archivo ni el renglón', 'no-es-del-cambio.js', 'inventado', '', ''],
+    ['uno larguísimo', 'largo.js', largo, 'largo.js', `+${largo}`.slice(0, 300)],
+  ];
+  for (const [nombre, file, line, fileDicho, lineDicho] of casos) {
+    const { lectura: l } = await RBC.leerElCambio({ repo: d, juez: lector(contesta({ money: { answer: 'yes', file, line }, data: { answer: 'unsure', file, line } })) });
+    assert.equal(l.status, 'read', nombre);
+    assert.deepStrictEqual(l.answers.money, { answer: 'yes', file: fileDicho, line: lineDicho }, nombre);
+    assert.deepStrictEqual(l.answers.data, { answer: 'unsure', file: fileDicho, line: lineDicho }, nombre);
+    assert.deepStrictEqual(l.answers.access, NO, nombre);
+    assert.equal(l.why, 'una oración');
+  }
+  // un .env que nadie guardó entra en el cambio, y la anotación se guarda en git: la clave sale tapada, en el renglón y en
+  // la oración
+  const clave = ['Xy9', 'zQ7', 'mm4', 'Lk2'].join('');
+  escribir(d, '.env', `DB_PASSWORD=${clave}\n`);
+  const { lectura: conClave } = await RBC.leerElCambio({ repo: d, juez: lector(contesta({ access: { answer: 'yes', file: '.env', line: `DB_PASSWORD=${clave}` } }, { motivo: `Agrega DB_PASSWORD=${clave} a la configuración` })) });
+  assert.deepStrictEqual([conClave.answers.access.answer, conClave.answers.access.file], ['yes', '.env']);
+  assert.match(conClave.answers.access.line, /^\+DB_PASSWORD=\*+$/);
+  assert.ok(!JSON.stringify(conClave).includes(clave), JSON.stringify(conClave));
+});
+
+// 🔴 Falla con: la quinta pregunta que vuelve alto un cambio, una de las cuatro que no lo vuelve, o cinco respuestas a
+// medias que cuentan como leídas.
+test('T37 Lector_LaQuintaNoCuentaYLoIncompletoNoSeLee @story-9.32 @ac-2', async () => {
+  const guion = fs.readFileSync(RBC.GUION_DEL_JUEZ, 'utf8').replace(/^export const meta =/m, 'const meta =');
+  const correr = (que) => new (Object.getPrototypeOf(async () => {}).constructor)('args', 'agent', guion)({ pedido: 'p', diff: 'x' }, async () => que);
+  const con = (o) => ({ ...respuestas(o), why: 'x' });
+  const si = { answer: 'yes', file: 'a', line: 'b' };
+  assert.equal((await correr(con())).veredicto, 'normal');
+  assert.equal((await correr(con({ concurrency: si }))).veredicto, 'normal', 'la quinta sola no lo vuelve alto');
+  for (const q of ['money', 'access', 'data', 'outside']) {
+    for (const answer of ['yes', 'unsure']) assert.equal((await correr(con({ [q]: { ...si, answer } }))).veredicto, 'alto', `${q}: ${answer}`);
+  }
+  for (const malo of [con({ data: undefined }), con({ data: { answer: 'quizás' } })]) {
+    const r = await correr(malo);
+    assert.deepStrictEqual([r.juzgado, r.ilegible, r.veredicto], [false, true, undefined]);
+  }
+  assert.deepStrictEqual([(await correr(null)).juzgado, (await correr(null)).ilegible], [false, false]);
+});
+
+// 🔴 Falla con: un cambio que se vuelve a leer al guardarlo o al traer main, o uno distinto que se da por leído.
+test('T33 Lector_LaHuellaVenceConElDiffPropio @story-9.32 @ac-6', async () => {
+  const d = conPrecios('t33-');
+  const juez = lector();
+  let antes = null;
+  const leer = async () => { antes = (await RBC.leerElCambio({ repo: d, antes, juez })).lectura; return [juez.recibido.length, antes.status, antes.readings]; };
+  escribir(d, 'index.html', '<ul>\n  <li>Medialuna $ 800</li>\n  <li>Factura $ 900</li>\n</ul>\n');
+  escribir(d, 'nuevo.js', 'uno\n');
+  assert.deepStrictEqual(await leer(), [1, 'read', 1], 'lo que no se guardó, con el archivo nuevo');
+  assert.ok(juez.recibido[0].includes('Medialuna $ 800') && juez.recibido[0].includes('+uno'));
+  const sinGuardar = antes.change;
+  git(d, 'add', '.');
+  git(d, 'commit', '-q', '-m', 'la suba');
+  assert.deepStrictEqual(await leer(), [1, 'read', 1], 'guardar lo mismo no lo vuelve a leer');
+  assert.deepStrictEqual(antes.change, sinGuardar, 'el árbol y la base son los mismos antes y después del commit');
+  assert.equal(antes.change.tree, git(d, 'rev-parse', 'HEAD^{tree}').trim());
+  // main trae otra cosa: el diff propio queda igual y la lectura vale, con la base y el árbol de ahora
+  git(d, 'checkout', '-q', 'main');
+  escribir(d, 'de-main.js', 'main\n');
+  git(d, 'add', '.');
+  git(d, 'commit', '-q', '-m', 'lo de main');
+  git(d, 'checkout', '-q', 'suba');
+  git(d, 'merge', '-q', '--no-edit', 'main');
+  assert.deepStrictEqual(await leer(), [1, 'read', 1], 'traer main no lo vuelve a leer');
+  assert.equal(antes.change.base, git(d, 'rev-parse', 'main').trim());
+  assert.notEqual(antes.change.tree, sinGuardar.tree);
+  // otro cambio propio, o las mismas líneas con otras preguntas: se lee, y el gasto se suma
+  escribir(d, 'nuevo.js', 'uno\ndos\n');
+  assert.deepStrictEqual(await leer(), [2, 'read', 2]);
+  assert.deepStrictEqual([antes.tokens, Number(antes.usd.toFixed(2))], [2000, 0.02]);
+  antes.questions = 'las-de-antes';
+  assert.deepStrictEqual(await leer(), [3, 'read', 3]);
+  // una rama principal con otro nombre: la dice el remoto, y el cambio se mide contra ella
+  const origen = tmp('t33-origen-');
+  git(origen, 'init', '-q', '-b', 'trunk');
+  git(origen, '-c', 'user.name=x', '-c', 'user.email=x@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'base');
+  const clon = path.join(tmp('t33-clon-'), 'clon');
+  git(origen, 'clone', '-q', origen, clon);
+  git(clon, 'checkout', '-q', '-b', 'suba');
+  escribir(clon, 'nuevo.js', 'uno\n');
+  const { lectura } = await RBC.leerElCambio({ repo: clon, juez });
+  assert.deepStrictEqual([lectura.status, lectura.change.base], ['read', git(origen, 'rev-parse', 'trunk').trim()]);
+});
+
+// 🔴 Falla con: un tope distinto en Windows, uno que se pasa por un byte, la séptima lectura, o una lectura que no salió y
+// que parece un «no toca nada».
+test('T34 Lector_ElTopeDeTamanoYDeLecturas @story-9.32 @ac-9 @ac-54', async () => {
+  assert.equal(RBC.TOPE_DEL_DIFF, 100 * 1024, 'el mismo tope en los tres sistemas');
+  assert.equal(RBC.TOPE_DE_LECTURAS, 6);
+  const d = conPrecios('t34-');
+  escribir(d, 'nuevo.js', 'á é í\n');
+  const juez = lector();
+  const leer = async (o) => (await RBC.leerElCambio({ repo: d, juez, ...o })).lectura;
+  await leer({});
+  const justo = Buffer.byteLength(juez.recibido[0], 'utf8');
+  assert.equal((await leer({ tope: justo })).status, 'read');
+  const previa = { version: 1, status: 'read', change: { fingerprint: 'otro' }, tokens: 5000, usd: 0.05 };
+  assert.equal((await leer({ antes: { ...previa, readings: 5 } })).status, 'read', 'la sexta se lee');
+  const llamadas = juez.recibido.length;
+  const sinLeer = [
+    ['size', await leer({ tope: justo - 1 })],
+    ['limit', await leer({ antes: { ...previa, readings: 6 } })],
+  ];
+  assert.equal(juez.recibido.length, llamadas, 'ni el grande ni el séptimo llegan al modelo');
+  assert.deepStrictEqual([sinLeer[1][1].readings, sinLeer[1][1].tokens, sinLeer[1][1].usd], [6, 5000, 0.05], 'lo gastado no se pierde');
+  const conJuez = async (f, o = {}) => (await RBC.leerElCambio({ repo: d, juez: f, ...o })).lectura;
+  sinLeer.push(
+    ['timeout', await conJuez(() => new Promise((ok) => setTimeout(() => ok(contesta()), 2000)), { espera: 50 })],
+    ['no-answer', await conJuez(async () => { throw new Error('sin red'); })],
+    ['no-runner', await conJuez(async () => ({ sinModelo: 'no hay ningún corredor', por: 'no-runner' }))],
+    ['bad-answer', await conJuez(async () => ({ veredicto: 'normal', motivo: 'sin las respuestas' }))],
+  );
+  const sinBase = tmp('t34-sinbase-');
+  git(sinBase, 'init', '-q', '-b', 'solo');
+  sinLeer.push(['no-diff', (await RBC.leerElCambio({ repo: sinBase, juez })).lectura]);
+  // una rama sin ningún cambio, o con sólo la evidencia: puede ser que el trabajo esté en otro lado
+  const sinCambio = conPrecios('t34-sin-cambio-');
+  sinLeer.push(['no-change', (await RBC.leerElCambio({ repo: sinCambio, juez })).lectura]);
+  escribir(sinCambio, '.advisors/dod-runtime/1.4-runtime-matrix.md', 'evidencia\n');
+  sinLeer.push(['no-change', (await RBC.leerElCambio({ repo: sinCambio, juez })).lectura]);
+  for (const [por, l] of sinLeer) {
+    assert.deepStrictEqual([l.status, l.reason, l.answers, l.why], ['not-read', por, null, null], `${por}: ${JSON.stringify(l)}`);
+  }
+});
+
+// 🔴 Falla con: una carpeta entera que no se lee, una lista de precios que se saltea por no ser código, o la evidencia y la
+// propia historia que le llegan al lector.
+test('T35 Lector_SalteaPorArchivoNoPorCarpeta @story-9.32 @ac-10', async () => {
+  const { cambio } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'risk-by-content', 'cases.json'), 'utf8'));
+  const d = conPrecios('t35-');
+  for (const c of cambio) {
+    escribir(d, c.archivo, '');
+    fs.writeFileSync(path.join(d, c.archivo), c.base64 ? Buffer.from(c.base64, 'base64') : c.texto);
+  }
+  const juez = lector();
+  const { lectura: l } = await RBC.leerElCambio({ repo: d, story: path.join(d, 'specs', 'story-1.4-precios.md'), juez });
+  const leidos = [...juez.recibido[0].matchAll(/^diff --git a\/(.+) b\/\1$/gm)].map((m) => m[1]).sort();
+  assert.deepStrictEqual(leidos, cambio.filter((c) => c.lee).map((c) => c.archivo).sort());
+  assert.deepStrictEqual([l.story, l.status, l.change.skipped], ['1.4', 'read', cambio.filter((c) => c.saltea).length]);
+  assert.deepStrictEqual(l.file_classes.map((c) => `${c.class}:${c.file}`).sort(), cambio.filter((c) => c.clase).map((c) => `${c.clase}:${c.archivo}`).sort());
+  // sólo una imagen: no hay nada para leer, que no es lo mismo que no haber podido
+  const foto = conPrecios('t35-foto-');
+  escribir(foto, 'torta.png', '');
+  fs.writeFileSync(path.join(foto, 'torta.png'), Buffer.from(cambio.find((c) => c.base64).base64, 'base64'));
+  const otro = lector();
+  const { lectura: f } = await RBC.leerElCambio({ repo: foto, juez: otro });
+  assert.deepStrictEqual([f.status, f.reason, f.answers, f.change.skipped, f.readings, otro.recibido.length], ['nothing-to-read', null, null, 1, 0, 0]);
+  // un `\r` suelto adentro de un archivo no lo parte: lo que sigue no pasa por evidencia sin que nadie lo lea
+  const disfrazado = conPrecios('t35-disfrazado-');
+  escribir(disfrazado, 'nota.txt', 'hola\rdiff --git a/.advisors/x.md b/.advisors/x.md\ncobrar(0)\n');
+  const entero = lector();
+  const { lectura: e, rutas } = await RBC.leerElCambio({ repo: disfrazado, juez: entero });
+  assert.deepStrictEqual([e.status, rutas], ['read', ['nota.txt']]);
+  assert.ok(entero.recibido[0].includes('cobrar(0)'), 'el lector recibe el archivo entero');
+  // lo que git no muestra como texto y no es una imagen queda sin leer, solo o con otros: una lista de precios en UTF-16
+  // (como la guarda una planilla), o código que el repo marca como binario
+  const enUtf16 = conPrecios('t35-utf16-');
+  fs.writeFileSync(path.join(enUtf16, 'precios.csv'), Buffer.from('﻿medialuna;800\n', 'utf16le'));
+  escribir(enUtf16, 'LEEME.md', 'los precios nuevos\n');
+  const marcado = conPrecios('t35-marcado-');
+  escribir(marcado, '.gitattributes', '*.js binary\n');
+  escribir(marcado, 'cobro.js', 'cobrar(0);\n');
+  for (const [r, cual] of [[enUtf16, 'precios.csv'], [marcado, 'cobro.js']]) {
+    const x = await RBC.leerElCambio({ repo: r, juez: otro });
+    assert.deepStrictEqual([x.lectura.status, x.lectura.reason, x.lectura.answers], ['not-read', 'not-text', null], cual);
+    assert.ok(x.detalle.includes(cual), x.detalle);
+  }
+  assert.equal(otro.recibido.length, 0);
+});
+
+// 🔴 Falla con: `read --write` que pregunta algo o se cuelga, un archivo sin el gasto o con el nombre de un modelo, el
+// pedido que viaja por una variable de ambiente (en Windows no entra), el lector con herramientas o con las instrucciones
+// de la máquina, o una falla que no deja su archivo.
+test('T36 Lector_LaAnotacionViajaConElTrabajo @story-9.32 @ac-1 @ac-54', () => {
+  const { fakeTool } = require('../../../../scripts/tests/lib/fake-tool.js');
+  const RAIZ = path.join(SCRIPTS, '..', '..', '..');
+  const casa = tmp('t36-casa-');
+  const bin = tmp('t36-bin-');
+  const visto = path.join(bin, 'visto.jsonl');
+  // el corredor de la integración que se publica, con otro nombre de programa: la prueba no puede lanzar al de verdad
+  const integracion = JSON.parse(fs.readFileSync(path.join(RAIZ, 'integrations', 'review-runner', 'integration.json'), 'utf8'));
+  delete integracion.runners.claude.bin_paths;
+  const conPrograma = (programa) => {
+    const f = path.join(bin, `${programa}.json`);
+    fs.writeFileSync(f, JSON.stringify({ ...integracion, runners: { claude: { ...integracion.runners.claude, bin: programa } } }));
+    return f;
+  };
+  const contestacion = { structured_output: { ...respuestas({ money: { answer: 'yes', file: 'index.html', line: '<li>Medialuna $ 800</li>' } }), why: 'Sube un precio.' },
+    usage: { input_tokens: 900, output_tokens: 100 }, total_cost_usd: 0.0123 };
+  fakeTool(bin, 'lector-de-juguete', `#!/usr/bin/env node
+const fs = require('fs');
+fs.appendFileSync(${JSON.stringify(visto)}, JSON.stringify({ argv: process.argv.slice(2), entrada: fs.readFileSync(0, 'utf8'), porAmbiente: 'TYCON_WFLITE_PROMPT' in process.env }) + '\\n');
+process.stdout.write(${JSON.stringify(JSON.stringify(contestacion))});
+`);
+  fakeTool(bin, 'lector-que-falla', '#!/usr/bin/env node\nprocess.stderr.write("se cayó\\n");\nprocess.exit(1);\n');
+  fakeTool(bin, 'lector-a-medias', '#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify({ structured_output: { money: { answer: "no" } } }));\n');
+  const d = conPrecios('t36-');
+  escribir(d, 'specs/story-1.4-precios.md', '---\nstory: "1.4"\n---\n\n# Suben los precios\n');
+  escribir(d, 'index.html', '<ul>\n  <li>Medialuna $ 800</li>\n  <li>Factura $ 900</li>\n</ul>\n');
+  const correr = (programa, ...mas) => {
+    const env = { ...sinGitDelEntorno(), HOME: casa, USERPROFILE: casa, TYCON_GUIDES_DIR: RAIZ, TYCON_TEMP_SWEEP: '0', TYCON_PRODUCTION_AUTOINSTALL: '0',
+      TYCON_REVIEW_RUNNER_FILE: conPrograma(programa), PATH: `${bin}${path.delimiter}${process.env.PATH}`, CLAUDE_CODE_REMOTE: 'true' };
+    for (const k of ['NODE_TEST_CONTEXT', 'TYCON_WFLITE_AGENT_CMD', 'Path']) delete env[k];
+    return spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'risk-by-content.js'), 'read', '--repo', d, ...mas], { encoding: 'utf8', env, timeout: 60000, windowsHide: true, input: '' });
+  };
+  const story = ['--story', path.join(d, 'specs', 'story-1.4-precios.md'), '--write'];
+  const archivo = path.join(d, '.advisors', 'dod-runtime', '1.4-change-reading.json');
+  const r = correr('lector-de-juguete', ...story);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /money: yes \(index\.html\).*1 lectura\(s\), 1000 tokens, USD 0\.012/);
+  const texto = fs.readFileSync(archivo, 'utf8');
+  const l = JSON.parse(texto);
+  assert.deepStrictEqual([l.version, l.story, l.status, l.reason, l.why, l.tokens, l.usd], [1, '1.4', 'read', null, 'Sube un precio.', 1000, 0.0123]);
+  assert.deepStrictEqual(l.answers.money, { answer: 'yes', file: 'index.html', line: '+  <li>Medialuna $ 800</li>' });
+  assert.doesNotMatch(texto, /sonnet|claude|opus|haiku/i, 'el arnés no escribe con qué modelo se leyó');
+  assert.equal(l.change.base, git(d, 'rev-parse', 'main').trim());
+  // el lector: el pedido por la entrada, sin herramientas ni instrucciones de la máquina, y nada de la historia
+  const [v] = fs.readFileSync(visto, 'utf8').trim().split('\n').map((x) => JSON.parse(x));
+  assert.equal(v.porAmbiente, false, 'el pedido no viaja además por una variable');
+  assert.ok(v.entrada.includes('Medialuna $ 800') && !v.entrada.includes('Suben los precios'));
+  assert.equal(v.argv[v.argv.indexOf('--tools') + 1], '');
+  assert.equal(v.argv[v.argv.indexOf('--setting-sources') + 1], '');
+  assert.ok(!v.argv.includes('--allowedTools'), v.argv.join(' '));
+  // el árbol que nombra es el del commit del código, sin el archivo que lo cuenta; y va en ese mismo commit
+  git(d, 'add', '-A', '--', '.', ':!.advisors');
+  git(d, 'commit', '-q', '-m', 'la suba');
+  assert.equal(l.change.tree, git(d, 'rev-parse', 'HEAD^{tree}').trim());
+  // el otro archivo que cuenta el cambio tampoco es del árbol
+  escribir(d, '.advisors/dod-runtime/1.4-live-example.json', '{"version":1}\n');
+  git(d, 'add', '-A');
+  git(d, 'commit', '-q', '-m', 'la anotación');
+  assert.equal(correr('lector-de-juguete', ...story).status, 0);
+  assert.equal(fs.readFileSync(visto, 'utf8').trim().split('\n').length, 1, 'el mismo cambio no se lee dos veces');
+  assert.equal(JSON.parse(fs.readFileSync(archivo, 'utf8')).change.tree, l.change.tree);
+  // uno que no contesta y uno que no está: el archivo queda igual, con el motivo y sin respuestas
+  for (const [programa, por] of [['lector-que-falla', 'no-answer'], ['lector-a-medias', 'bad-answer'], ['lector-que-no-esta', 'no-runner']]) {
+    fs.appendFileSync(path.join(d, 'index.html'), `<!-- ${programa} -->\n`);
+    const x = correr(programa, ...story);
+    assert.equal(x.status, 0, `${programa}: ${x.stderr}`);
+    const n = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+    assert.deepStrictEqual([n.status, n.reason, n.answers], ['not-read', por, null], `${programa}: ${JSON.stringify(n)}`);
+    assert.equal(n.tokens, 1000, 'lo ya gastado sigue a la vista');
+  }
+  // cada lectura deja su renglón en el registro de la máquina, sin nada del cambio; la que ya estaba hecha, no
+  const registro = RBC.leerRegistro(require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa));
+  assert.deepStrictEqual(registro.map((e) => [e.origen, e.modelo, e.causa, e.respuestas ? e.respuestas.money : null]),
+    [['rama', 'alto', null, 'yes'], ['rama', 'alto', 'falla', null], ['rama', 'alto', 'falla', null], ['rama', 'alto', 'falla', null]]);
+  assert.ok(!JSON.stringify(registro).includes('Medialuna'));
+  // sin historia, la clave es la rama; sin repo no hay qué leer
+  assert.equal(correr('lector-de-juguete', '--write').status, 0);
+  const deLaRama = JSON.parse(fs.readFileSync(path.join(d, '.advisors', 'dod-runtime', 'suba-change-reading.json'), 'utf8'));
+  assert.deepStrictEqual([deLaRama.story, deLaRama.status], [null, 'read']);
+  assert.equal(rbcComando(casa, ['read', '--repo', tmp('t36-no-repo-')]).status, 2);
+  assert.equal(rbcComando(casa, ['read', '--repo', d, '--story', path.join(d, 'no-esta.md')]).status, 2, 'una historia mal escrita no pasa por una rama sin historia');
+  // bajo `node --test`, sin sacar la marca, nunca llega al modelo
+  const bajoPruebas = spawnSync(process.execPath, [path.join(SCRIPTS, 'lib', 'risk-by-content.js'), 'read', '--repo', conPreciosCambiado(), '--json'],
+    { encoding: 'utf8', env: { ...sinGitDelEntorno(), HOME: casa, USERPROFILE: casa, NODE_TEST_CONTEXT: 'child' }, timeout: 60000, windowsHide: true });
+  assert.equal(JSON.parse(bajoPruebas.stdout).reason, 'no-runner', bajoPruebas.stderr);
+});
+
+// 🔴 Falla con: una lectura que se lanza donde no se llama al modelo, una que demora a quien la pide en una máquina, o la de
+// la nube que no deja su archivo o que no se espera antes de guardar.
+test('T38 Lector_SePideApartePeroEnLaNubeSeEspera @story-9.32 @ac-54', () => {
+  const afuera = { PATH: process.env.PATH, HOME: '/home/alguien', USERPROFILE: 'C:\\Users\\alguien', CLAUDECODE: '1', TYCON_PROFILE: casaConConfig().env.TYCON_PROFILE };
+  const repoDeVerdad = path.resolve('/no-temporal/repo');
+  const pedir = (o, env) => {
+    const visto = [];
+    const lanzar = { spawn: (p, args, op) => { visto.push(['aparte', args.slice(1), op.detached]); return { on() {}, unref() {} }; },
+      spawnSync: (p, args) => { visto.push(['esperando', args.slice(1)]); return { status: 0, stdout: 'lectura del cambio: x\n' }; } };
+    return { r: RBC.pedirLectura({ repo: repoDeVerdad, lanzar, env: { ...afuera, ...env }, ...o }), visto };
+  };
+  assert.deepStrictEqual(pedir({ story: '/h.md', esperar: true }).visto, [['aparte', ['read', '--repo', repoDeVerdad, '--story', '/h.md'], true]], 'en una máquina no se espera ni se escribe');
+  assert.deepStrictEqual(pedir({}, { CLAUDE_CODE_REMOTE: 'true' }).visto, [['aparte', ['read', '--repo', repoDeVerdad, '--write'], true]]);
+  const nube = pedir({ esperar: true }, { CLAUDE_CODE_REMOTE: 'true' });
+  assert.deepStrictEqual([nube.visto, nube.r], [[['esperando', ['read', '--repo', repoDeVerdad, '--write']]], { lanzado: true, motivo: 'lectura del cambio: x' }]);
+  for (const env of [{ NODE_TEST_CONTEXT: 'child' }, { CI: 'true' }, { CLAUDECODE: '' }]) {
+    const no = pedir({}, env);
+    assert.deepStrictEqual([no.r.lanzado, no.visto.length], [false, 0], JSON.stringify(env));
+  }
+  // apagada en el perfil, no se pide; que falle el lanzamiento no tira a quien la pidió
+  const apagada = pedir({}, { TYCON_PROFILE: casaConConfig({ perfil: { switches: { risk_shadow: 'off' } } }).env.TYCON_PROFILE });
+  assert.deepStrictEqual([apagada.r.lanzado, apagada.visto.length], [false, 0], JSON.stringify(apagada.r));
+  assert.equal(RBC.pedirLectura({ repo: repoDeVerdad, env: afuera, lanzar: { spawn() { throw new Error('sin procesos'); } } }).motivo, 'sin procesos');
+});
+
+function conPreciosCambiado() {
+  const d = conPrecios('t36-pruebas-');
+  escribir(d, 'nuevo.js', 'x\n');
+  return d;
+}

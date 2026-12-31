@@ -35,6 +35,7 @@
  *   nucleo(marker, { log, step })     el marcador con los revisores sumados por el núcleo, si hace falta
  *   addCore(marker, hallazgos, o)     lo mismo, con los hallazgos ya medidos
  *   stampPath / stampedSteps / checkStamp / liveCheckOff / leerTandasDe / tandasDe   la constancia y el paso a `done`
+ *   modoQuePide({ marker, storyPath, regla })  el modo por el que el portón pide algo que el de la corrida no tiene, o null
  */
 const fs = require('fs');
 const path = require('path');
@@ -126,9 +127,6 @@ function workModeOf(registro, { log } = {}) {
   if (Object.keys(acciones).length) wm.acciones = acciones;
   return wm;
 }
-
-/** Los pasos de control de los modos (work-modes.js): no llevan acciones extra. */
-function controlSteps() { return WM().CONTROL_STEPS; }
 
 /** El nombre de un paso para la persona: el del modo («Programar»), o el de steps.js si el modo no lo tiene. */
 function stepName(id) {
@@ -343,9 +341,19 @@ function sync(marker, o = {}) {
   const previa = antes ? null : previousStamp({ repo: marker.repoPath, storyPath: marker.storyPath, tanda });
   // un modo que aparece con la corrida empezada (su registro no se podía leer al arrancar) saca pasos: también ahí cuenta lo
   // que la rama ya traía. La base se cambia en el marcador de quien llama, que es el que se guarda
-  if (!antes && (marker.stepsCompleted || []).length && marker.baseSha) {
+  const empezada = !antes && (marker.stepsCompleted || []).length && marker.baseSha;
+  // dónde estaba la rama al arrancar: lo que sigue igual que ahí no lo tocó la corrida, aunque la base sea más vieja
+  // (undeclared-changes.js). Empezada sin modo, es su base; al arrancar, la punta
+  const startHead = antes ? antes.startHead : (empezada ? marker.baseSha : (git(marker.repoPath, ['rev-parse', 'HEAD']) || '').trim());
+  if (startHead) wm.startHead = startHead;
+  if (antes && antes.baseMovedAt) wm.baseMovedAt = antes.baseMovedAt;
+  if (empezada) {
     const say = (t) => { log({ name: 'run-base', status: 'warning', ...donde, motivo: t }); console.error(t); };
     marker.baseSha = out.baseSha = runBase({ repo: marker.repoPath, storyPath: marker.storyPath, tanda, head: marker.baseSha, say });
+    if (marker.baseSha !== startHead) {
+      wm.baseMovedAt = new Date().toISOString(); // una vuelta de revisores anterior no vio esos archivos (branch-files.js)
+      if (hechos.has('reviewers')) say('BASE: los revisores de esta corrida ya habían pasado: para que miren esos archivos, lanzalos otra vez con --force-full-reloop');
+    }
   }
   const nucleo = antes || previa ? [...new Set([...(antes && Array.isArray(antes.nucleo) ? antes.nucleo : []), ...stampedAdds(marker)])] : [];
   const base = antes ? antes.base : (previa && isBefore(marker.repoPath, previa.base, marker.baseSha) ? previa.base : marker.baseSha);
@@ -466,7 +474,9 @@ function nucleo(marker, { log = gatesLog, step = null } = {}) {
   const wm = marker && marker.workMode;
   if (!wm || (wm.pasos || []).includes('reviewers') || !marker.repoPath) return marker;
   const SS = require('./source-signals.js');
-  const primera = (e) => String((e && e.message) || e).split('\n')[0];
+  // sin el arnés, packs.js lo dice en el detalle: el primer renglón de su error habla de un paquete roto, y no hay ninguno
+  const sinArnes = (e) => Array.isArray(e && e.errores) && e.errores.length > 0 && e.errores.every((x) => x.archivo === 'el arnés');
+  const primera = (e) => (sinArnes(e) ? 'no encuentro el arnés' : String((e && e.message) || e).split('\n')[0]);
   const noMedido = (file) => ({ id: 'no-medido', strength: 'strong', repo: marker.repoPath, file });
   // los hermanos que no se pudieron leer no se miden: cuenta como no medido, y vuelven los revisores
   const faltas = [];
@@ -588,6 +598,12 @@ const QUERY_MS = 3000;
 function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = null, consultar = null }) {
   const previa = previousStamp({ repo, storyPath, tanda, say });
   const bases = [head];
+  // de una lista de git, lo que es del cambio: sin la historia, los papeles ni los renglones que agrega el arranque
+  const delCambio = (nombres, desde) => {
+    const propia = path.relative(rootOf(storyPath) || repo, real(storyPath)).split(path.sep).join('/');
+    return nombres.split('\0').filter((f) => f && f !== propia && !f.startsWith('.tycon/work-mode-choices/') && !require('./adhoc-list.js').esPapeleo(f)
+      && !(path.basename(f) === '.gitignore' && WMC().onlyFromStart(repo, desde, f, true)));
+  };
   if (previa && previa.base) {
     if (isBefore(repo, previa.base, head)) {
       let sinMain = null;
@@ -620,7 +636,17 @@ function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = 
     }
     // sin nada propio del otro lado de `desde`, la de la primera corrida no agrega más que lo que se trajo de otros
     const propios = (...no) => git(repo, ['rev-list', '--count', '--first-parent', punta, ...no.map((x) => `^${x}`)]);
-    if (bases.length > 1 && propios(bases[1]) !== null && propios(bases[1]) === propios(bases[1], desde)) bases.pop();
+    // lo propio que entró a la rama de integración por otro commit (aplastado o copiado) no se ve contra `desde`, y nadie lo
+    // revisó: es lo que tocan los commits que `desde` no tiene, también los de una rama secundaria unida a ésta. Si git no
+    // contesta, cuenta como que falta: se revisa de más
+    const falta = (primera) => {
+      const [desdeLaPrimera, deAhora, suyos] = [['diff', primera, punta], ['diff', desde, punta], ['log', '--no-merges', '--no-show-signature', '--format=', `${primera}..${punta}`, `^${desde}`]]
+        .map(([cmd, ...resto]) => git(repo, [cmd, '--name-only', '--no-renames', '-z', ...resto]));
+      if ([desdeLaPrimera, deAhora, suyos].includes(null)) return true;
+      const [cambio, sigue] = [desdeLaPrimera, deAhora].map((x) => new Set(x.split('\0')));
+      return delCambio(suyos, primera).some((f) => cambio.has(f) && !sigue.has(f));
+    };
+    if (bases.length > 1 && propios(bases[1]) !== null && propios(bases[1]) === propios(bases[1], desde) && !falta(bases[1])) bases.pop();
     bases.push(desde);
   } catch (e) {
     const motivo = WMC().una(String((e && e.message) || e).split('\n')[0].replace(/^camino corto: /, ''), 300);
@@ -633,19 +659,33 @@ function runBase({ repo, storyPath, tanda = null, head, say = () => {}, medir = 
     return (comun || b).trim();
   });
   if (base === head) return head;
-  const propia = path.relative(rootOf(storyPath) || repo, real(storyPath)).split(path.sep).join('/');
   const cambio = git(repo, ['diff', '--name-only', '--no-renames', '-z', base, head]);
-  const comoSeRevisan = 'también se revisan, y nadie los suma solo: al lanzar los revisores, nombralos en `--files`';
+  const comoSeRevisan = 'también se revisan: al lanzar los revisores se suman solos, sin nombrarlos en `--files`';
   const lista = `git diff --name-only ${base} ${head}`;
   if (cambio === null) {
     say(`BASE: la rama ya traía archivos de antes de esta corrida, y no pude listarlos (\`${lista}\`): ${comoSeRevisan}`);
     return base;
   }
-  const traia = cambio.split('\0')
-    .filter((f) => f && f !== propia && !f.startsWith('.tycon/work-mode-choices/') && !require('./adhoc-list.js').esPapeleo(f)
-      && !(path.basename(f) === '.gitignore' && WMC().onlyFromStart(repo, base, f, true))); // los renglones que agrega el arranque
+  const traia = delCambio(cambio, base);
   if (!traia.length) return head;
-  say(`BASE: la rama ya traía ${traia.length} archivo(s) de antes de esta corrida (${traia.slice(0, 5).map((f) => WMC().una(f, 120)).join(', ')}${traia.length > 5 ? `… la lista entera: \`${lista}\`` : ''}): ${comoSeRevisan}. Si suman un paso, se hace como cualquier otro, sin otra firma`);
+  // lo que se va a sumar solo lo dice la misma regla que lo suma: un borrado no, ni lo que llegó de otros
+  let suman = traia;
+  let aparte = [];
+  let noSepara = null;
+  try {
+    const root = rootOf(repo) || repo;
+    const { files } = require('./branch-files.js').branchFiles({ root, base, story: storyPath });
+    suman = traia.filter((f) => files.includes(f) && fs.existsSync(path.join(root, f)));
+    aparte = traia.filter((f) => !suman.includes(f));
+  } catch (e) { noSepara = WMC().una(String((e && e.message) || e).split('\n')[0], 200); }
+  const muestra = (l) => `${l.slice(0, 5).map((f) => WMC().una(f, 120)).join(', ')}${l.length > 5 ? '…' : ''}`;
+  if (noSepara) {
+    say(`BASE: la rama ya traía ${traia.length} archivo(s) de antes de esta corrida (${muestra(traia)}), y no pude saber cuáles se suman solos (${noSepara}): al lanzar los revisores, mirá cuáles suma y nombrá el resto en \`--files\``);
+    return base;
+  }
+  if (aparte.length) say(`BASE: ${aparte.length} archivo(s) de antes de esta corrida no se suman solos, por borrados o por llegar de otra rama (${muestra(aparte)}): si son de la historia, nombralos en \`--files\``);
+  if (!suman.length) return base;
+  say(`BASE: la rama ya traía ${suman.length} archivo(s) de antes de esta corrida (${muestra(suman)}${suman.length > 5 ? ` la lista entera: \`${lista}\`` : ''}): ${comoSeRevisan}. Si suman un paso, se hace como cualquier otro, sin otra firma`);
   return base;
 }
 
@@ -757,9 +797,59 @@ function liveCheckOff({ storyPath, marker = null, log = gatesLog } = {}) {
   return true;
 }
 
+/**
+ * El modo por el que el portón de la CI (scripts/lib/work-mode-gate.js `juzgar`) le pide `regla` a la historia de la corrida
+ * abierta aunque el suyo no tenga ese paso, o null si no la pide. El portón la perdona sólo si la perdonan todos: el vigente
+ * de cada parte y el de cada constancia de la historia. Con varios, primero el que tiene el paso y después el que no es de
+ * esta corrida: con ésos, elegir el suyo no alcanza. Devuelve `{ nombre, tanda, sumados, ilegible }` del modo, y `propio`,
+ * `otraHistoria` (su número, o null), `faltaLaPersona` (tampoco tiene el paso, pero no lo eligió nadie) y `hayQueElegir`.
+ */
+function modoQuePide({ marker, storyPath, regla }) {
+  const C = WMC();
+  const G = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  const { runGit } = require('./path-resolver.js');
+  const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } };
+  const parteDe = (t) => (t == null ? null : String(t));
+  const puntos = (id) => String(id).replace(/[^a-z0-9]+/gi, '.');
+  const otraHistoria = (m) => (m.historia && puntos(m.historia) !== puntos(marker.storyId) ? String(m.historia) : null);
+  // el que lleva la corrida es el suyo, aunque se haya puesto para otra historia de la rama
+  const loLleva = (m) => m.en === marker.workMode.en && m.huella_modo === marker.workMode.huella_modo;
+  const propio = (m) => !m.ilegible && parteDe(m.tanda) === parteDe(marker.batch) && (!otraHistoria(m) || loLleva(m));
+  // lo pide el portón del repo de la historia: a él van además los registros del repo del código
+  const { repo: suRepo, rel } = stampPath({ storyPath });
+  const registros = [...new Set([real(marker.repoPath), suRepo])].flatMap((repo) => {
+    const { aceptados, rechazados } = C.read({ repo, base: G.baseDelCommit(repo) });
+    // el que se eligió en otra máquina no tiene acá su click, y el portón lo cuenta igual
+    const deOtraMaquina = rechazados.filter((x) => !x.ilegible).map((x) => G.verificarRegistro({ texto: leer(x.archivo) })).filter((v) => v.ok);
+    return [...aceptados.map((r) => C.withFullCopy(r)), ...deOtraMaquina.map((v) => v.registro)];
+  });
+  // y los elegidos para esta historia, aunque un click posterior para otra los haya reemplazado
+  const vigentes = [registros, registros.filter((r) => r.historia && !otraHistoria(r))].flatMap((rs) => C.vigentesDe(rs));
+  // las constancias, como en work-mode-gate.js `modosDeLaHistoria`: las de esta historia y las que no se leen. Si el pedido
+  // trae alguna, no cuentan las que están igual en la base (sin mirar los fines de línea, que en Windows cambian)
+  const base = G.baseDelCommit(suRepo);
+  const carpeta = path.join(suRepo, STAMP_DIR);
+  const deLaHistoria = (fs.existsSync(carpeta) ? fs.readdirSync(carpeta) : []).filter((f) => f.endsWith('.json')).map((f) => {
+    const texto = leer(path.join(carpeta, f)).replace(/\r/g, '');
+    let c = null;
+    try { c = JSON.parse(texto); } catch (_) { /* queda como una que no se lee */ }
+    return { f, texto, c: c && typeof c === 'object' && !Array.isArray(c) ? c : null };
+  }).filter(({ c }) => !c || c.historia === rel);
+  const delPedido = deLaHistoria.filter(({ f, texto }) => !texto || runGit(carpeta, ['show', `${base}:./${f}`]).raw.replace(/\r/g, '') !== texto);
+  const constancias = (delPedido.some((x) => x.c) ? delPedido : deLaHistoria).map(({ f, c }) => {
+    try { return { ...C.withFullCopy(c.registro), sumados: c.sumados }; } catch (_) { return { ilegible: f }; }
+  });
+  const piden = [...vigentes, ...constancias].filter((m) => !G.perdona(regla, [m]));
+  if (!piden.length) return null;
+  const faltaLaPersona = (m) => G.perdona(regla, [{ ...m, como: 'click' }]);
+  const m = piden.find((x) => !faltaLaPersona(x)) || piden.find((x) => !propio(x)) || piden[0];
+  return { ...m, tanda: parteDe(m.tanda), propio: propio(m), otraHistoria: otraHistoria(m), faltaLaPersona: faltaLaPersona(m), hayQueElegir: C.modosActivos().length > 1 };
+}
+
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
   checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, runBase, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
-  controlSteps, stepName, paraLaHistoria,
+  stepName, paraLaHistoria,
+  modoQuePide,
 };

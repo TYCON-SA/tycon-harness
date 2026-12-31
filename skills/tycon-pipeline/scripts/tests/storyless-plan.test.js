@@ -463,6 +463,9 @@ test('T22 SinVerElPlan_NoSeAprueba_YElMensajeLoMuestra', () => {
     const { r } = aprobarCon(estado, 's22', dir, via, { conversacion: noLoVio, log: (l) => log.push(l) });
     assert.equal(r.codigo, 1, `${via}: sin ver el plan no se aprueba`);
     assert.match(r.mensajes[0], /la persona no vio el plan/);
+    // el freno de la consola pasa sólo este renglón, sin el plan de abajo: tiene que alcanzar para saber cómo seguir
+    assert.match(r.mensajes[0], /último mensaje de un turno/); assert.match(r.mensajes[0], /en el turno siguiente/);
+    assert.match(r.mensajes[0], /comando corto en segundo plano/, 'y cómo volver en una sesión donde nadie escribe');
     assert.ok(r.salida.join('\n').includes(PLAN.trim()), `${via}: el mensaje muestra el plan entero`);
     assert.match(r.salida.join('\n'), /complete-step approve-plan --approved/);
     assert.equal(fs.existsSync(SP.approvalPath(estado, 's22')), false);

@@ -134,12 +134,12 @@ function checkShape(obj, schema) {
 function spawnAgent(cmdline, prompt, cwd, timeoutMs, { stdin = false, env = {} } = {}) {
   return new Promise((resolve) => {
     const [bin, ...pre] = cmdline;
-    // El prompt viaja siempre por env (el comando propio y el falso de las pruebas lo leen de ahí); además, por la
-    // entrada estándar o en la línea de comando, según lo que declara el corredor.
+    // El que lee el prompt de la entrada estándar no lo recibe además por env: Windows topa cada variable en unos 32.000
+    // caracteres, y la que traiga puesta la corrida de afuera es de otro pedido. Los demás (el comando propio, el falso de las pruebas, el que lo lleva en la línea) lo tienen también ahí.
     // Las corridas de un corredor no ven los ganchos del arnés: TYCON_EVAL_SANDBOX los calla.
     let ch;
     try {
-      ch = spawn(bin, pre, { windowsHide: true, cwd, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'], env: { ...process.env, TYCON_EVAL_SANDBOX: '1', ...env, TYCON_WFLITE_PROMPT: prompt } });
+      ch = spawn(bin, pre, { windowsHide: true, cwd, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'], env: { ...process.env, TYCON_EVAL_SANDBOX: '1', ...env, TYCON_WFLITE_PROMPT: stdin ? undefined : prompt } });
     } catch (e) {
       // Node tira al lanzar (no como evento) cuando el pedido no entra: ENAMETOOLONG en Windows, cuya línea de comando topa
       // en unos 32 KB, y E2BIG en Mac y Linux (Linux topa además cada variable de ambiente en 128 KB). Con un corredor que
@@ -381,7 +381,7 @@ function makeAgent(opts, corredor) {
           leido = { raw: res.out, structured: null, tokens: null, failed: res.code !== 0, cause: null, limit: false };
           if (leido.failed) leido.limit = esTope(res);
         } else {
-          const c = RR.commandFor(name, runner, { model: modelo, effort: aopts.effort || null, schema: strict, schemaFile, outFile, cwd: opts.cwd, customCommand: lista.customCommand, prompt });
+          const c = RR.commandFor(name, runner, { model: modelo, effort: aopts.effort || null, schema: strict, schemaFile, outFile, cwd: opts.cwd, customCommand: lista.customCommand, prompt, lite: aopts.lite || null });
           donde = RR.resolveBin(runner, c.bin);
           if (aopts.effort && !c.effort && !sinEsfuerzoDicho.has(name)) {
             sinEsfuerzoDicho.add(name);
@@ -400,7 +400,7 @@ function makeAgent(opts, corredor) {
           corredor.tokensPorFase[phase] = (corredor.tokensPorFase[phase] || 0) + leido.tokens;
           corredor.conTokens = true;
         }
-        anotarUso(corredor, { clave, fase: phase, nombre: name, modelo, usage: leido.usage });
+        anotarUso(corredor, { clave, fase: phase, nombre: name, modelo, usage: leido.usage, usd: leido.usd });
         const raw = String(leido.raw || '');
         const murioPorError = () => {
           causa = leido.cause ? taparSecretos(leido.cause).slice(0, 300) : causaDe(res);
@@ -453,14 +453,15 @@ function makeAgent(opts, corredor) {
 
 /**
  * Suma el consumo por tipo de un intento al de su agente (`corredor.usoPorAgente[clave]`): cuánto costó cada uno, no sólo
- * el total. Un intento sin consumo medible no deja renglón.
+ * el total. Con lo que costó en dólares (`usd`), si el corredor lo dice. Un intento sin consumo medible no deja renglón.
  */
-function anotarUso(corredor, { clave, fase, nombre, modelo, usage }) {
+function anotarUso(corredor, { clave, fase, nombre, modelo, usage, usd = null }) {
   if (!usage || typeof usage !== 'object') return;
   corredor.usoPorAgente = corredor.usoPorAgente || {};
   const a = corredor.usoPorAgente[clave] || { fase, corredor: nombre, modelo: modelo || null, intentos: 0 };
   a.intentos += 1;
   for (const [k, v] of Object.entries(usage)) if (/_tokens$/.test(k) && Number.isFinite(v)) a[k] = (a[k] || 0) + v;
+  if (Number.isFinite(usd)) a.usd = (a.usd || 0) + usd;
   corredor.usoPorAgente[clave] = a;
   escribirUso(corredor, false);
 }

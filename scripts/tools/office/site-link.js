@@ -337,6 +337,11 @@ function lockOwner(lock, waitMs) {
   });
 }
 
+// Cómo se lanza el proceso de la oficina, acá y en `office.js --open`. La opción, en MB, es cuánto junta Node de lo recién
+// creado antes de limpiarlo, y vale para el proceso y para su hilo de la foto: sin ella cada uno guarda hasta 64 MB de lo
+// que dejó cada foto, y Node no los devuelve.
+const SERVER_ARGS = ['--max-semi-space-size=4', path.join(__dirname, 'server.js')];
+
 /**
  * Lanza el proceso de la oficina sin esperarlo, o reusa el que está. Comparte con `--open` el candado `server.starting`,
  * que acá lo suelta el proceso nuevo: así dos arranques a la vez no lanzan dos. Con un proceso vivo que tarda en contestar,
@@ -356,12 +361,14 @@ async function launchServer({ sdir, env = process.env, timeoutMs = 500 }) {
   }
   const out = fs.openSync(path.join(officeDir(sdir), 'server.log'), 'a', 0o600);
   try {
-    const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], { detached: true, windowsHide: true, stdio: ['ignore', 'ignore', out], env: { ...env, TYCON_OFFICE_RELEASE_STARTING: '1' } });
+    const child = spawn(process.execPath, SERVER_ARGS, { detached: true, windowsHide: true, stdio: ['ignore', 'ignore', out], env: { ...env, TYCON_OFFICE_RELEASE_STARTING: '1' } });
     child.on('error', () => { fs.rmSync(startingFile(sdir), { force: true }); });
     child.unref();
   } finally { fs.closeSync(out); }
   return owner === 'silent' ? 'busy' : 'started';
 }
+
+const jsonBytes = (v) => Buffer.byteLength(JSON.stringify(v));
 
 /**
  * La conexión al sitio. `start()` la abre, `update(foto)` le pasa la foto de la oficina, `wake()` la intenta otra vez (una
@@ -378,14 +385,21 @@ function fitCharla(name, datos, home) {
   const sesion = sessionName(name, home);
   for (;;) {
     const msg = JSON.stringify({ type: 'charla', sesion, datos: d });
-    if (Buffer.byteLength(msg) <= MAX_MESSAGE_BYTES) return msg;
-    // el más viejo de todos sale primero; las listas van en orden, de lo viejo a lo nuevo
-    const withItems = lists().filter((l) => l.length);
-    if (!withItems.length) return null;
-    const oldest = withItems.reduce((a, b) => ((Number(a[0].at) || 0) <= (Number(b[0].at) || 0) ? a : b));
-    oldest.shift();
-    if (d.arranque && Buffer.byteLength(JSON.stringify(d.arranque)) > MAX_MESSAGE_BYTES / 2) delete d.arranque;
-    d.recortada = true;
+    // cuánto falta sacar: se descuenta lo que ocupa cada mensaje que sale, y el texto entero se vuelve a armar recién cuando
+    // la cuenta da: armarlo por cada uno deja 195 MB de basura con una conversación de 700 mensajes. La cuenta descuenta
+    // también una coma que el último de una lista no tiene: puede frenar antes de tiempo, y la vuelta que sigue lo mide de
+    // verdad. Nunca frena tarde, así que no sale ningún mensaje de más
+    let extra = Buffer.byteLength(msg) - MAX_MESSAGE_BYTES;
+    if (extra <= 0) return msg;
+    while (extra > 0) {
+      // el más viejo de todos sale primero; las listas van en orden, de lo viejo a lo nuevo
+      const withItems = lists().filter((l) => l.length);
+      if (!withItems.length) return null;
+      const oldest = withItems.reduce((a, b) => ((Number(a[0].at) || 0) <= (Number(b[0].at) || 0) ? a : b));
+      extra -= jsonBytes(oldest.shift()) + 1;
+      if (d.arranque && jsonBytes(d.arranque) > MAX_MESSAGE_BYTES / 2) { extra -= jsonBytes(d.arranque) + '"arranque":,'.length; delete d.arranque; }
+      d.recortada = true;
+    }
   }
 }
 
@@ -700,4 +714,4 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   };
 }
 
-module.exports = { signBoardRequest, boardRequest, BOARD_REPLY_MAX, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink, fitAsignados };
+module.exports = { signBoardRequest, boardRequest, BOARD_REPLY_MAX, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, SERVER_ARGS, launchServer, createLink, fitAsignados };

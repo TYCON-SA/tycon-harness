@@ -24,7 +24,7 @@
 (* Fault pone una falla a proposito, para comprobar que cada chequeo ve    *)
 (* lo que tiene que ver.                                                   *)
 (***************************************************************************)
-EXTENDS Naturals, FiniteSets, Sequences
+EXTENDS Naturals, FiniteSets, Sequences, TLC
 
 CONSTANTS MaxV,       \* las versiones publicadas posibles: 1..MaxV
           NewInstaller, \* desde que version cambia install-guard.sh o update-guard.sh (0: ninguna)
@@ -47,7 +47,6 @@ Retries == 1                  \* los relanzamientos de una falla pasajera (REINT
 Pieces == <<"hook", "lib">>   \* el orden de install-guard.sh:1453 y :1457
 PieceSet == {Pieces[i] : i \in 1..Len(Pieces)}
 InstallPcs == {"pend", "i1", "r1", "i2", "r2", "C", "R", "log"}
-ToString(k) == IF k = 1 THEN "1" ELSE "2"
 AutoProcs == Procs \ PwProcs
 
 VARIABLES tip,     \* la punta publicada de main
@@ -298,6 +297,11 @@ Next ==
   \/ \E p \in Procs : Launch(p) \/ Step(p)
 
 Spec == Init /\ [][Next]_vars
+
+\* Las actualizaciones solas (una por arranque de sesion) son intercambiables: ningun paso ni ninguna propiedad mira cual
+\* es cual. Con SYMMETRY, TLC recorre uno solo de los estados que son iguales salvo ese nombre. Vale para las
+\* invariantes.
+Symmetry == Permutations(AutoProcs)
 
 \* Cada actualizacion lanzada termina; las sesiones siguen abriendose (el gancho mira en cada una); el arnes se pone al
 \* dia y el reloj corre. No es justo: publicar, volver atras, editar la carpeta, cambiar una pieza, cortar ni que la

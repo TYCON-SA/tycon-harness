@@ -93,8 +93,8 @@ a mano es el estado, en el paso que sigue.
 El guion la deja con `status: draft`: un borrador que el pipeline no toma. Corré el validador de historias
 (`tycon-story-validator`) sobre la ruta que devolvió el guion, nombrándola en el pedido. Si su reporte trae un CRITICAL,
 arreglá la historia con la persona y volvé a correrlo. Cuando pase, cambiá con la tool Edit `status: draft` por
-`status: ready-for-dev`, en el frontmatter y en el renglón `Status:` de abajo del título. Sin el validador, el arnés no
-deja hacer ese cambio.
+`status: ready-for-dev`, en el frontmatter y en el renglón `Status:` de abajo del título. Sin el validador, o si su
+último reporte terminó con «bloquea: sí», el arnés no deja hacer ese cambio.
 
 ## 5. El cierre
 
