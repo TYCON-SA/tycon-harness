@@ -102,7 +102,7 @@ test('T2 ListOfFiles_ReadingPrograms_DoNotCountAsRunning', () => {
   const c = corral();
   const freno = juzgador(c);
   for (const leer of [`sed -n 1,2p scripts/otro-grande.js ${M}`, `sed -n '/node/p' ${M}`, `sed 5q ${M}`, `sed -n ':a;p;b a' ${M}`, `cat ${M}`, `ls -la ${M}`, `grep -n node ${M}`, `grep -n python3 ${LISTA}`,
-    `head -3 ${M}`, `tail -3 ${M}`, `wc -l ${M}`, `stat ${M}`, `git log -3 -- ${M}`, `git diff main -- ${M}`, `git status -- ${M}`,
+    `head -3 ${M}`, `tail -3 ${M}`, `wc -l ${M}`, `stat ${M}`, `git log -3 -- ${M}`, `git diff main -- ${M}`, `git status -- ${M}`, `git -C . log ${M}`,
     `/bin/cat ${M}`, `cat ${M} | head -2`, `(cat ${M})`, `cat "$W/marker.js"`,
     `cat \\\n  ${M}`, `cat 'a # b' \\\n  ${M}`, `cat x#y \\\n  ${M}`, `cat ${M} # nota sobre ./${M}`,
     // lo que se busca no es una función, un alias ni un PATH
@@ -184,7 +184,7 @@ test('T5 NotTheInstalledPipelineOrNotAReader_StillBlocks', () => {
     `cat() { "$@"; }; cat ${M}`, `function cat { "$@"; }; cat ${M}`, `alias cat=sh; cat ${M}`,
     `PATH=planta:$PATH; ${P} advisors --files ${M}`,
     `sudo cat ${M}`, `awk 'BEGIN{system("x")}' ${M}`, `rg --pre ${M} x specs`, `sort --compress-program=${M} specs/story-1.1.md ${M}`,
-    `open ${M}`, `git log --output=salida ${M}`, `git -C . log ${M}`, `cat ${M} 'x`,
+    `open ${M}`, `git log --output=salida ${M}`, `git -C . log --output=salida ${M}`, `cat ${M} 'x`,
     // el `sed` de GNU corre lo que le pide `e`, y lee las opciones en cualquier lugar
     `sed e ./${M}`, `sed 's/.*/&/e' ${M}`, `sed '1e python x.py' ${M}`, `sed -n 1p -e 1e ${M}`, `sed -f planta/p.js ${M}`, `sed -n "$X" ${M}`, `sed -n 1p ${M} $X`,
     `sed -n 1,2w${'salida'} ${M}`, `sed -s -n 1p ${M}`,
@@ -252,8 +252,8 @@ test('T7 RealWritesToTheRunState_StillBlock', () => {
   const HISTORIA = '⛔ tycon-pipeline — HISTORIA ESCRITA POR CONSOLA';
   for (const [raro, esperado] of [
     [sh`${P} > ${activo}`, ESTADO], [sh`${P} >> ${activo}`, ESTADO], [sh`${P} | tee ${activo}`, ESTADO],
-    // con un `rm` o un `mv` delante del nombre no hay exención: frena por el guion, antes de mirar el borrado
-    [sh`${P}; rm ${activo}`, GRANDE], [sh`${P} && mv ${activo} /tmp/x`, GRANDE],
+    // con un `mv` delante del nombre no hay exención: frena por el guion, antes de mirar el borrado. Con un `rm`, por el borrado
+    [sh`${P}; rm ${activo}`, BORRADO], [sh`${P} && mv ${activo} /tmp/x`, GRANDE],
     [sh`rm ${activo}`, BORRADO], [sh`mv ${activo} /tmp/x`, BORRADO],
     // los demás frenos siguen viendo el comando de abajo: unir renglones es sólo para buscar guiones
     [sh`ls \\\\\nrm ${activo}`, BORRADO], [sh`ls \\\r\nrm ${activo}`, BORRADO], [sh`ls # nota \\\nrm ${activo}`, BORRADO],
