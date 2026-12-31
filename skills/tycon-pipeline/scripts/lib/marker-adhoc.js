@@ -1393,8 +1393,7 @@ function cmdAdhoc(sub, payloadJson) {
         try {
           devolverElClick = WMC.markOpened({ repo: carpetaDeLaLista, sesion: estado.SID, fix: reason });
           process.on('exit', () => { if (devolverElClick) devolverElClick(); });
-          // cortado por una señal, node no pasa por «exit»: así también lo devuelve
-          for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => process.exit(1));
+          // cortado por una señal no pasa por acá: el click queda gastado, y el arreglo pide su firma
           ow.firmar({ firma: firmaDelPedido, via: 'click', sesion: estado.SID, destino, resumen: enUnRenglon(`por el click del modo · «${reason}» · ${enLaLista}`),
             key: ow.claveDelPedido({ firma: firmaDelPedido, destino, argv: process.argv.slice(1) }), anotar: anotarFirma });
         } catch (e) { console.error(`marker.js adhoc set: no pude anotar que lo abrió el click del modo (${e.message}). No abrí nada: repetí el comando.`); process.exit(1); }

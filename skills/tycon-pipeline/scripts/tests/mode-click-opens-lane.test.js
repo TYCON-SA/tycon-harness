@@ -289,7 +289,9 @@ test('T3c Freno_Guardar_LoTrataComoDelegado @story-9.21 @ac-26', () => {
     for (const [f, says] of [[SENSITIVE, /sensible/], ['src/b.js', /lista/], [HIGH_RISK, /lista/]]) {
       write(w.dir, f, 'y\n');
       git(w.dir, 'add', f);
-      assert.match(save(w), says, `${f}, con el portón ${gate}`);
+      const text = save(w);
+      assert.match(text, says, `${f}, con el portón ${gate}`);
+      assert.ok(text.includes(f), `${f}, con el portón ${gate}: lo nombra`);
       git(w.dir, 'restore', '--staged', '--worktree', f);
     }
   }
@@ -668,6 +670,17 @@ test('T9 LosFrenos_DicenQueLoAbrioElClickDelModo @story-9.21 @ac-24', () => {
   const highRisk = { kind: 'adhoc-high-risk', regla: 'rutas-sensibles', archivo: 'tests/auth/a.test.js' };
   byMode(gate.blockMessage({ ...highRisk, porElModo: true }, { filePath: 'tests/auth/a.test.js', harness: true }), 'el riesgo alto, al editar en el arnés');
   assert.notEqual(brake(w, { ...FIX, allowedFiles: ['src/a.js', 'tests/auth/a.test.js'] }), 'none', 'el comando que dice el texto muestra el cuadro');
+  // el riesgo alto al guardar dice lo mismo que en uno que no abrió el modo: qué revisión pide
+  write(w.dir, 'tests/auth/a.test.js');
+  git(w.dir, 'add', '.');
+  const lane = laneOf(w);
+  const highRiskSave = save(w);
+  assert.ok(highRiskSave, 'frena');
+  assert.doesNotMatch(highRiskSave, OPENED_BY);
+  fs.writeFileSync(laneFile(w), JSON.stringify({ ...lane, porElModo: undefined }));
+  assert.equal(save(w), highRiskSave);
+  fs.writeFileSync(laneFile(w), JSON.stringify(lane));
+  git(w.dir, 'rm', '-qf', 'tests/auth/a.test.js');
   // sin la lista de lo sensible no se sabe si el archivo lo es: el texto dice eso, y no que sea sensible
   assert.match(gate.blockMessage({ kind: 'adhoc-sensitive', porElModo: true, reason: 'el arreglo rápido delegado no encuentra la lista de lo sensible del arnés' }, { filePath: 'x' }), /FALTA LA LISTA DE LO SENSIBLE/);
   write(w.dir, SENSITIVE, 'y\n');
