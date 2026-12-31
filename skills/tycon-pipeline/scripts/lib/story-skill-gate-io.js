@@ -105,7 +105,10 @@ function previousRequest({ stateDir, sessionId, file, hash }) {
   let fd = null;
   try {
     fd = fs.openSync(path.join(stateDir, 'gates.log'), 'r');
-    const { size } = fs.fstatSync(fd);
+    const stat = fs.fstatSync(fd);
+    // en Windows una carpeta se abre y mide cero: leerla no falla y parecería un registro vacío
+    if (!stat.isFile()) return { problem: 'no pude leer gates.log (no es un archivo)' };
+    const { size } = stat;
     const tail = Buffer.alloc(Math.min(size, LOG_TAIL_BYTES));
     fs.readSync(fd, tail, 0, tail.length, size - tail.length);
     lines = tail.toString('utf8').split('\n').reverse();

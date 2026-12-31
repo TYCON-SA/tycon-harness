@@ -907,13 +907,17 @@ test('T36 Gate_RepetirNoAlcanza_NoLoPromete: una historia que no está en disco 
   conversacion('s36c', [persona('creá una historia para esto'), usoAgente('toolu_val', { subagent_type: 'tycon-story-validator', prompt: `Validar ${fresh}` }), respuesta('toolu_val', 'Veredicto: hallazgos (VAL-C1) · bloquea: sí')], 'toolu_edit');
   const blocked = handler.handle({ tool_name: 'Write', session_id: 's36c', tool_use_id: 'toolu_edit', cwd: repo, tool_input: { file_path: fresh, content: AS1 } }, { stateDir: mkState() });
   assert.match(blocked.block, /status: draft/); assert.doesNotMatch(blocked.block, /LA VALIDACIÓN DICE QUE ALGO BLOQUEA/);
-  // una carpeta en el lugar del registro: ni se lee ni se escribe en ningún sistema
+  // una carpeta en el lugar del registro: ni se lee ni se escribe en ningún sistema. En Windows, además, mide cero
   const p = reviewedDraft();
-  const st = mkState();
-  fs.mkdirSync(path.join(st, 'gates.log'));
-  const s = liveSession('s36b', st);
-  s.add(persona('creá una historia para esto'), ...validado(p));
-  for (let n = 0; n < 3; n++) { const block = s.promote(p); assert.ok(block); assert.match(block, /no pude leer gates\.log/); assert.match(block, /avisale a la persona/); }
+  const realStat = fs.fstatSync;
+  for (const sid of ['s36b', 's36d']) {
+    const st = mkState();
+    fs.mkdirSync(path.join(st, 'gates.log'));
+    if (sid === 's36d') t.mock.method(fs, 'fstatSync', (...args) => { const stat = realStat(...args); if (stat.isDirectory()) stat.size = 0; return stat; });
+    const s = liveSession(sid, st);
+    s.add(persona('creá una historia para esto'), ...validado(p));
+    for (let n = 0; n < 3; n++) { const block = s.promote(p); assert.ok(block); assert.match(block, /no pude leer gates\.log/); assert.match(block, /avisale a la persona/); }
+  }
 });
 
 /** Un informe entregado por el agente `agent`, como lo guarda Claude Code: el texto y, aparte, `origin` con su marca. */
