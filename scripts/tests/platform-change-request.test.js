@@ -292,6 +292,12 @@ test('GhOpen_HeldRequest_IsNotTouched @T-2752', async () => {
       assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido #4: su título dice «No encolar»: no lo toqué, sigue abierto'], caso);
     }
   }
+  // sin poder leer el título no se sabe si está retenido: tampoco se toca, y lo dice
+  const m = mundo();
+  const gh = conGh(m, { ...casos[0][1], pulls: retenido({ title: null }) });
+  const r = await abrir(m, base, GH);
+  assert.deepStrictEqual(gh.llamadas().filter((l) => l.method !== 'GET'), []);
+  assert.strictEqual(r.detail, 'pedido #4: no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo: no lo toqué, sigue abierto', JSON.stringify(r));
 });
 
 test('AzOpen_HeldRequest_IsNotTouched @T-2752', async () => {
@@ -302,6 +308,12 @@ test('AzOpen_HeldRequest_IsNotTouched @T-2752', async () => {
     assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar'], 'sólo lo lee');
     assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido #55: su título dice «No encolar»: no lo toqué, sigue abierto'], JSON.stringify(r));
   }
+  // sin título legible, tampoco
+  const m = mundo();
+  const az = conAz(m, [pedidoAz(55, { title: null })]);
+  const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') }, AZ);
+  assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar']);
+  assert.strictEqual(r.detail, 'pedido #55: no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo: no lo toqué, sigue abierto', JSON.stringify(r));
 });
 
 test('GhOpen_RepoNameWithLeadingDot_IsARepo @story-8.85 @ac-13', async () => {

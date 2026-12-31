@@ -282,14 +282,18 @@ test('Gitlab_ChangeRequestOpen_HeldRequest_IsNotTouched @T-2752', async () => {
   // título («Draft: …»), así que uno retenido y en borrador también se reconoce
   const sha = 'b'.repeat(40);
   const pasos = [{ pipelines: { 'story/x': 'running' } }, { statuses: { [`${PROYECTO}@${sha}`]: [{ id: 1, name: 'build', status: 'success', created_at: '2030-01-15T12:00:00Z' }] } }];
-  for (const title of ['No encolar: espera al martes', 'Draft: No encolar: espera al martes', '[Draft] No encolar: espera al martes']) {
+  const RETENIDO = 'su título dice «No encolar»';
+  const SIN_TITULO = 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo';
+  const titulos = [['No encolar: espera al martes', RETENIDO], ['Draft: No encolar: espera al martes', RETENIDO], ['[Draft] No encolar: espera al martes', RETENIDO],
+    ['(Draft) No encolar: espera al martes', RETENIDO], [null, SIN_TITULO]];
+  for (const [title, motivo] of titulos) {
     for (const estado of pasos) {
       const mr = { iid: 4, state: 'opened', title, description: 'el de antes', source_branch: 'story/x', target_branch: 'main', sha, has_conflicts: false, head_pipeline: estado.pipelines ? { status: 'running' } : null };
       const m = mundo({ estado: { ...estado, mrs: { [PROYECTO]: [mr] } } });
       const r = await pedir(m, 'change-request.open', ABRIR);
       assert.deepStrictEqual(m.llamadas().filter((l) => l.method !== 'GET').map((l) => `${l.method} ${l.ruta}`), [], `${title}: no escribe nada`);
       assert.deepStrictEqual(m.guardado().mrs[PROYECTO], [mr], `${title}: queda como estaba`);
-      assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido !4: su título dice «No encolar»: no lo toqué, sigue abierto'], JSON.stringify(r));
+      assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', `pedido !4: ${motivo}: no lo toqué, sigue abierto`], JSON.stringify(r));
     }
   }
 });
