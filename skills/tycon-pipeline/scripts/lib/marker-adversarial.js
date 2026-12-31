@@ -442,13 +442,21 @@ function cmdMarkAdversarialSkipped(argsGate) {
     console.error('  No se anotó el salteo (el veredicto del portón sí queda en la corrida: `next` pide el lanzamiento).');
     process.exit(2);
   }
+  // lo que avisó al medir (un archivo que no pudo sumar) se ve también acá: el salteo sale de esa cuenta
+  process.stderr.write(r.stderr || '');
   // Se cuentan como los cuenta `parseArgs` de pipeline.js: todos los `--files`, cortando en un argumento
   // vacío o que empieza con `--`. Si no, el número anotado no es el que midió el portón.
-  let archivos = 0;
+  const nombrados = [];
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] !== '--files') continue;
-    while (args[i + 1] && !String(args[i + 1]).startsWith('--')) { archivos += 1; i += 1; }
+    while (args[i + 1] && !String(args[i + 1]).startsWith('--')) { nombrados.push(String(args[i + 1])); i += 1; }
   }
+  // y con lo que la rama ya traía, que el portón suma solo a los nombrados: la misma cuenta. Lo que avisó el portón ya
+  // salió arriba; lo que aparece recién en esta medición (git no contestó) se dice, porque el número anotado sale de acá
+  const pedido = { repo: args[args.indexOf('--repo') + 1], story, files: nombrados };
+  require('./branch-files.js').addBranchFiles(pedido, { cmd: 'deep-review-gate', marker,
+    say: (t) => { if (!String(r.stderr || '').includes(t)) console.error(`marker.js mark-adversarial-skipped: al contar los archivos del salteo, ${t}`); } });
+  const archivos = pedido.files.length;
   const abandonado = !!lanzado;
   if (abandonado && !gate.adversarial_skip) {
     console.error('marker.js mark-adversarial-skipped: el pase ya se lanzó y el portón no trae la constancia firmada: no se abandona. No se anotó nada.');

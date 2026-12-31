@@ -404,7 +404,7 @@ _open the full detail in `.advisors/story-<N.M>-report.md`_
 
 ---
 
-**Severity CRITICAL blocks the merge.** WARNING/INFO are advisory — a human decides.
+**Severity CRITICAL blocks the merge.** WARNING/INFO do not block: they stay noted in the story.
 **Total pipeline time**: 42s
 ```
 

@@ -296,9 +296,10 @@ function requestMissingMessage({ filePath, via, fromSubagent = false }) {
       '   (tycon-story-validator) corrió antes. No quiere decir que falte validar.',
       '   Qué hacer AHORA: no lo repitas desde el subagente. Este cambio lo hace la conversación principal.',
     ] : [
-      '   Este pedido todavía no está escrito en la conversación, y sin él no se ve si el validador de historias',
-      '   (tycon-story-validator) corrió antes. No quiere decir que falte validar.',
-      '   Qué hacer AHORA: repetí el mismo cambio. No hace falta correr de nuevo el validador ni pedir una firma.',
+      '   No quiere decir que falte validar: la herramienta escribe este pedido en la conversación recién después de esta',
+      '   respuesta, y desde ahí se ve si el validador de historias (tycon-story-validator) corrió antes.',
+      '   Qué hacer AHORA: repetí el cambio una vez, tal cual, sin tocar antes la historia. No hace falta correr de nuevo',
+      '   el validador ni pedir una firma.',
       '   Si lo repetís y vuelve a salir, avisale a la persona: es una falla del arnés, no de la historia.',
     ]),
   ].filter((l) => l !== '').join('\n');

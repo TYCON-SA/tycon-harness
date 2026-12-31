@@ -671,7 +671,7 @@ function cmdReviewRounds(cmd, args) {
   const ab = rr.abiertos(h.lista, { prefijos: pre });
   // «no pude mirar» no es «no quedó nada abierto»
   const noMirado = h.error || (!runDir ? 'no encontré la carpeta de la corrida' : null);
-  const out = { vueltas: rr.vueltas(marcador), tope: tope.value, tope_de: tope.source, problemas: [...tope.problems, ...pre.problems, ...(noMirado ? [noMirado] : [])], abiertos: ab };
+  const out = { vueltas: rr.vueltasMedidas(marcador, { stateDir: stateDirOf(os.homedir()), sid: sessionIdFileKey() }), tope: tope.value, tope_de: tope.source, problemas: [...tope.problems, ...pre.problems, ...(noMirado ? [noMirado] : [])], abiertos: ab };
   out.linea = rr.linea({ n: out.vueltas, max: out.tope, abiertos: ab, noMirado, de: tope.source });
   if (args.json) return salidaGrande(`${JSON.stringify(out, null, 2)}\n`, 0);
   for (const p of out.problemas) process.stderr.write(`⚠️  ${p}\n`);
@@ -818,7 +818,7 @@ function cmdSmartReloop(cmd, args) {
   // El tope de vueltas, con el set ya decidido: una vuelta chica (sólo textos) lo pasa sin firma, y una vuelta sin código
   // (sin revisores que lanzar, ni uno que vuelva a confirmar un crítico) se cierra sola, sin tope, sin firma ni nota
   const sinCodigo = !!result.no_code_delta && !(result.rerun || []).length && result.ronda_base_vista === true;
-  if (salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }))) return;
+  if (salidaDelFreno(rethinkGate(args, { vueltaChica: result.mode === 'small-round', sinCodigo, sinRevisores: !(result.rerun || []).length, baseIter: result.base_iter, vueltaDeMain, anotarDespues: true }))) return;
   // el chequeo antes de la ventana termina en la firma (owner-window.js): si llegó acá sin pasar por ella, no dice que sí
   if (process.env[PRECHEQUEO] === '1') process.exit(0);
   // una vuelta extra que firmó el dueño no sale sin revisores: si el set quedó vacío (lo cambiado no es código por su

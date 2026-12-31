@@ -2988,6 +2988,18 @@
       "requiere": []
     },
     {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/branch-files.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el freno de escrituras lee entera la cadena de archivos que cargan coordination.js, marker.js y heavy-turn.js: mide su profundidad en el árbol real y nombra al que pasa del tope y a quién lo carga; en repos de juguete, una historia o una constancia escritas por un archivo hondo siguen frenadas. Unos segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-walk-depth.test.js",
+      "requiere": [],
+      "census": true
+    },
+    {
       "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
@@ -4496,6 +4508,12 @@
       "requiere": []
     },
     {
+      "__nota": "El reloj más lento con que una prueba corre un programa (scripts/tests/lib/slow-clock.js): el que tiene un tope corto llega a leer a uno que tarda, y a uno que no contesta lo sigue cortando.",
+      "raiz": "arnes",
+      "ruta": "tests/slow-clock.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Los lectores que quedan en scripts/publishing/export.js (los usan la verificación diaria, el pedido de su token y los frenos de nombres): objetos por tandas, el nombre del repo público y sus excepciones, y que corrido a mano sale 2.",
       "raiz": "arnes",
       "ruta": "tests/export.test.js",
@@ -5502,6 +5520,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: lo que no cambia con la fecha de los modos de trabajo: abrir un trabajo y la matriz de un producto de prueba, el freno de producción y el de lo que no se deshace, los revisores de lo que cambia quién ve qué dato o borra datos, y la CI. Cada uno antes de la fecha, en los días de aviso y con la fecha cumplida. Unos 40 s.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-phases.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-pr-text.test.js",
@@ -5926,6 +5950,12 @@
       "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo. Y el alta de un producto (integrations/azure-devops/scripts/ensure-branch-approval.js): la pone donde falta en todos los repos del proyecto, no toca la que sirve ni la floja, y sin main o sin respuesta de Azure no es verde.",
       "raiz": "arnes",
       "ruta": "tests/branch-approval.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Publicar y votar con una sola firma un pedido del repo que entra sólo con el sí del dueño (integrations/azure-devops/scripts/publish-private-pr.js), contra el az de mentira: vota sólo si la regla de la rama lo pide, sin el prefijo no toca nada, no borra una rama compartida; y el cuadro de la firma (signature-sources.js): el repo, el número, el título y el riesgo escrito, sin cuadro si falta el riesgo o no se lee el pedido, y otro cuadro con otro commit.",
+      "raiz": "arnes",
+      "ruta": "tests/private-pr-publish.test.js",
       "requiere": []
     },
     {

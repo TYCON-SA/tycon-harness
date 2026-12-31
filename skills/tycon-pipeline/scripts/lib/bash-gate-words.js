@@ -642,9 +642,9 @@ const CORRE_ARCHIVO = /^(?:node|nodejs|python[0-9.]*|perl|ruby|bun|deno|tsx|ts-n
 // lo que el guion escribe se lee entero hasta este tamaño; más grande, cuenta si nombra una historia o una constancia
 const GUION_TOPE = 512 * 1024;
 const GUION_TOPE_DURO = 64 * 1024 * 1024;
-// el recorrido de los módulos locales: hasta cuántos niveles, y cuántos archivos que no son los de main. Lo que queda más
-// allá no se corta callado: se juzga como un guion que no se lee entero
-const RECORRIDO_NIVELES = 28;
+// hasta cuántos niveles de módulos locales recorre, y cuántos archivos que no son los de main. Lo que queda más allá no
+// se corta callado: se juzga sin leerlo entero, y frena de más. gate-walk-depth.test.js cuida que el arnés no llegue ahí
+const RECORRIDO_NIVELES = 64;
 const RECORRIDO_ARCHIVOS = 254;
 // lo que un comando puede hacerle leer al freno entre todos sus guiones y módulos (lo medido en los despachadores son
 // unos 3 MB): el freno corre antes de cada comando, y un guion armado a propósito no le agota la memoria
