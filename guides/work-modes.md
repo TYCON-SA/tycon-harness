@@ -2,9 +2,9 @@
 
 En inglés: [work-modes.en.md](work-modes.en.md).
 
-> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, todavía no: la fecha se avisa
-> antes, y mientras tanto se trabaja como siempre; en la nube de Claude, tu equipo los puede prender antes. Si el arnés no
-> te preguntó el modo, donde trabajás todavía no están prendidos.
+> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, desde el 5 de enero de 2027
+> a las 00:00 de la hora universal; hasta esa hora se trabaja como siempre. En la nube de Claude, tu equipo los puede
+> prender antes. Si el arnés no te preguntó el modo, donde trabajás todavía no están prendidos.
 
 ## Qué elegís y qué te cambia
 
