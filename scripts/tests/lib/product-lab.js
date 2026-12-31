@@ -195,6 +195,13 @@ function llamadasDeGit(notas) {
   }).map((args) => `git ${args.join(' ')}`);
 }
 
+// La casa de la cuenta (la de la base de usuarios del sistema, no `HOME`) es la del caso: ahí el arnés busca la marca de
+// ausente y el click del modo, y anota el modo elegido. Con la de la máquina, un caso da otra cosa si la persona está
+// ausente, y deja sus registros en el estado de verdad. En la del caso no hay marca: la persona está presente.
+const CASA_DE_LA_CUENTA = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js');
+/** Lo que carga antes cada Node del laboratorio: la guarda de las llamadas afuera y la casa de la cuenta. */
+const cargasDe = (c) => [c.herramientas.guarda, CASA_DE_LA_CUENTA].map((f) => `--require ${JSON.stringify(f)}`).join(' ');
+
 /** El entorno de un comando: desde cero, con lo que pasa de la lista cerrada y lo del laboratorio. */
 function entornoDe(c, extra = {}) {
   const env = {};
@@ -208,7 +215,8 @@ function entornoDe(c, extra = {}) {
     TEMP: c.tmp,
     TMP: c.tmp,
     LAB_CALLS: c.llamadas,
-    NODE_OPTIONS: `--require ${JSON.stringify(c.herramientas.guarda)}`,
+    TYCON_TEST_ACCOUNT_HOME: c.cuenta,
+    NODE_OPTIONS: cargasDe(c),
     GIT_CONFIG_GLOBAL: c.gitconfig,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ALLOW_PROTOCOL: 'file',
@@ -393,8 +401,10 @@ function armarBase(c) {
 /** Lo que cada corrida y cada caso necesitan, en una carpeta propia. `gitAnota`: git anota sus llamadas también fuera de Windows. */
 function contexto(dir, herramientas, topeMs, harness, gitAnota = false) {
   const c = { dir, herramientas, topeMs, harness, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'), llamadas: path.join(dir, 'llamadas'), gitconfig: path.join(dir, 'gitconfig'), pedido: 100, repos: {} };
+  // en la carpeta temporal del caso: el cambio de casa sólo la acepta ahí
+  c.cuenta = path.join(c.tmp, 'cuenta');
   fs.mkdirSync(c.home, { recursive: true });
-  fs.mkdirSync(c.tmp, { recursive: true });
+  fs.mkdirSync(c.cuenta, { recursive: true });
   fs.writeFileSync(c.llamadas, '');
   // la configuración global de git, vacía y en la carpeta del caso: os.devNull no anda en el git de Windows, y una en el
   // temporal del proceso ensuciaría la carpeta temporal que el caso exige vacía
@@ -1010,10 +1020,9 @@ function declararGrupo(c, { sinVuelta = null } = {}) {
 /** `adhoc set` desde `cwd` (de fábrica, el repo de historias), aprobado con el click del dueño (la ventana de las pruebas). */
 function pedirArreglo(c, allowedFiles, { cwd, extra = {} } = {}) {
   const ventana = require(path.join(__dirname, 'window-passed.js')).conVentana({}, { via: 'click' });
-  const previas = extra.NODE_OPTIONS || `--require ${JSON.stringify(c.herramientas.guarda)}`;
   const r = lanzar(c, 'arreglo', ['adhoc', 'set', JSON.stringify({ reason: 'el pedido no guarda la sucursal', datos: 'sin-cambio', allowedFiles })], {
     cwd,
-    extra: { ...extra, ...ventana, NODE_OPTIONS: `${previas} ${ventana.NODE_OPTIONS}`, CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO },
+    extra: { ...extra, ...ventana, NODE_OPTIONS: `${cargasDe(c)} ${ventana.NODE_OPTIONS}`, CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO },
   });
   return { codigo: r.status, salida: sinCarpeta(c, `${r.stdout}${r.stderr}`) };
 }
@@ -1074,7 +1083,6 @@ CASOS.push(...CASOS_DEL_ARREGLO);
 
 // ---------------------------------------------------------------- el arreglo chico que cambia datos
 
-const DE_LAS_PRUEBAS = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib');
 const RAMA_DEL_CHICO = 'wt/sucursal';
 const COMPLETA_DATOS = 'UPDATE Pedidos SET Sucursal = 1 WHERE Sucursal IS NULL;\n';
 
@@ -1133,17 +1141,13 @@ const arregloConSql = (id, { archivo, modo = null, pide }) => ({
     const repo = c.repos['Lab-Backend'];
     correrGit(c, repo, ['remote', 'set-head', 'origin', 'main']);
     correrGit(c, repo, ['checkout', '-q', '-b', RAMA_DEL_CHICO]);
-    // la casa de la cuenta, aparte de la del caso: ahí busca el arnés el click del modo
-    c.cuenta = path.join(c.tmp, 'cuenta');
-    fs.mkdirSync(c.cuenta);
     if (modo) elegirModo(c, repo, modo);
     return { repo };
   },
   corre: (c, { repo }) => {
     // la casa del caso no tiene el arnés instalado: se le dice cuál se mide y con qué paquetes
-    const deLaSesion = { CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO, TYCON_TEST_ACCOUNT_HOME: c.cuenta,
-      TYCON_GUIDES_DIR: c.harness, TYCON_PACKS_DIR: paqueteDeSql(c), TYCON_PACKS_DEFAULT: 'all',
-      NODE_OPTIONS: [c.herramientas.guarda, path.join(DE_LAS_PRUEBAS, 'account-home-stub.js')].map((f) => `--require ${JSON.stringify(f)}`).join(' ') };
+    const deLaSesion = { CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO,
+      TYCON_GUIDES_DIR: c.harness, TYCON_PACKS_DIR: paqueteDeSql(c), TYCON_PACKS_DEFAULT: 'all' };
     const pedido = pedirArreglo(c, [archivo], { cwd: repo, extra: deLaSesion });
     escribir(repo, archivo, COMPLETA_DATOS);
     correrGit(c, repo, ['add', '--', archivo]);
