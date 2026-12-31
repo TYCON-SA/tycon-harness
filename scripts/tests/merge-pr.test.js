@@ -32,6 +32,8 @@ const M = require(TOOL);
 
 // ── repos de juguete ─────────────────────────────────────────────────────────────────────────────────────────────────
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-pr-test-'));
+// `plan` crea la carpeta del usuario en la temporal y la deja: acá la temporal es SCRATCH, que se borra al cerrar
+for (const k of ['TMPDIR', 'TMP', 'TEMP']) process.env[k] = SCRATCH;
 // Al cerrar, en cada parte del archivo (cada una es su proceso, con su SCRATCH): ninguna prueba lanzó el az ni el gh
 // «de la máquina». T22 lo mira también, pero sólo ve las pruebas de su parte.
 test.after(() => {
