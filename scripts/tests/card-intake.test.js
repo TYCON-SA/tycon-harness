@@ -154,7 +154,7 @@ test('T5 Intake_CardText_IsDataNotPrinted @T-527: el texto de la tarjeta no sale
 // 🔴 Falla con: dejar vacía la entrada que escribió una versión anterior, completarla más de una vez, o tocar una que ya
 // tiene su título (también uno vacío, porque la tarjeta no lo tiene).
 test('12.1-T7 Intake_CompletaElVacio @story-12.1 @ac-7 — la entrada vacía se completa una vez; las otras quedan igual byte a byte', () => {
-  const ids = ['41', '42', '43'];
+  const ids = ['41', '42', '43', '44', '45'];
   const m = mundo({ answers: { 'work-item.find': { ok: true, value: { tag: TAG, ids } }, ...Object.fromEntries(ids.map((id) => [`work-item.read:${id}`, leida(id, { titulo: `la tarjeta ${id}` })])) } });
   assert.strictEqual(scan(m).status, 0);
   const archivo = (id) => entradas(m).find((p) => path.basename(p) === `${id}.json`);
@@ -162,13 +162,16 @@ test('12.1-T7 Intake_CompletaElVacio @story-12.1 @ac-7 — la entrada vacía se 
   dejar('41', { titulo: null, descripcion: null, enlace: null });
   dejar('42', { titulo: 'el que escribió una persona', descripcion: null });
   dejar('43', { titulo: '', descripcion: null });
-  const antes = ['42', '43'].map((id) => fs.readFileSync(archivo(id), 'utf8'));
+  dejar('44', { titulo: null, descripcion: 'el que escribió una persona' });
+  dejar('45', { titulo: null, descripcion: '' });
+  const otras = ids.slice(1);
+  const antes = otras.map((id) => fs.readFileSync(archivo(id), 'utf8'));
   const r = json(scan(m));
   assert.deepStrictEqual(r.nuevas, []);
   assert.deepStrictEqual(r.completadas.map((c) => [c.id, c.titulo, c.archivo]), [['41', 'la tarjeta 41', archivo('41')]]);
   const e = JSON.parse(fs.readFileSync(archivo('41'), 'utf8'));
   assert.deepStrictEqual([e.id, e.titulo, e.descripcion, e.enlace, e.propuesta], ['41', 'la tarjeta 41', 'una descripción', 'https://plataforma.example/tarjetas/41', '2026-12-06T10:00:00.000Z'], 'completa, con la fecha en que se propuso');
-  assert.deepStrictEqual(['42', '43'].map((id) => fs.readFileSync(archivo(id), 'utf8')), antes, 'las otras, igual');
+  assert.deepStrictEqual(otras.map((id) => fs.readFileSync(archivo(id), 'utf8')), antes, 'las otras, igual');
   const otra = fs.readFileSync(archivo('41'), 'utf8');
   const plano = spawnSync(process.execPath, [TOOL, 'scan', '--stories', m.repo], { env: m.env, encoding: 'utf8', timeout: 60000 });
   assert.doesNotMatch(plano.stdout, /41/, 'la segunda vez no la nombra');

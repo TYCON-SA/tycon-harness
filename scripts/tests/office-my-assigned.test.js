@@ -277,6 +277,23 @@ test('12.1-T16c MyAssigned_EscribeDespuesDeCadaUna @story-12.1 @ac-16: si la seg
   assert.deepStrictEqual([visto.estado, visto.pedidos.map((x) => x.titulo)], ['medido', ['la principal']], 'escrita antes de pedir la segunda');
 });
 
+// 🔴 Falla con: un perfil del equipo que no se puede leer tomado por «no hay otra herramienta»: su lista se borraría callada.
+test('12.1-T12b MyAssigned_PerfilRotoNoEsNinguna @story-12.1 @ac-12: si no se sabe qué herramientas agregó la organización, queda lo último de cada una y se dice', async () => {
+  const m = conMas([{ platform: 'github' }]);
+  const p = capa('azure-devops', { principal: una(5, 'la principal'), github: una(7, 'la otra') });
+  const antes = await leerEn(m, p, T0);
+  // el perfil del árbol queda mal escrito; el que nombra la variable, sano (con ése la lectura sigue prendida)
+  const sano = path.join(tmp('mia-perfil-'), 'team-profile.json');
+  fs.writeFileSync(sano, JSON.stringify({ assigned: { live: 'on' } }));
+  fs.writeFileSync(path.join(m.tree, 'team-profile.json'), JSON.stringify({ assigned: { also: 'github' } }));
+  m.env.TYCON_PROFILE = sano;
+  assert.deepStrictEqual(MA().moreTools({ env: m.env, home: m.home, tree: m.tree }), { tools: [], unread: true });
+  const despues = await leerEn(m, p, T0 + 5 * MINUTO);
+  assert.deepStrictEqual([despues.medido_en, despues.otras], [new Date(T0 + 5 * MINUTO).toISOString(), antes.otras], 'la principal se lee; la otra queda con su lista y su hora');
+  const r = spawnSync(process.execPath, [MY, '--refresh'], { env: { ...m.env, TYCON_GH_CMD: '/no/existe', TYCON_ADO_CMD: '/no/existe' }, encoding: 'utf8', timeout: 30000 });
+  assert.match(r.stderr, /otras herramientas.*perfil del equipo/, 'y se dice');
+});
+
 // 🔴 Falla con: un pedido, un campo o una espera de más para quien no agregó ninguna herramienta.
 test('12.1-T19 SinLaClave_TodoIgual @story-12.1 @ac-19: sin `assigned.also`, los pedidos, el archivo y el mensaje son los de siempre', async () => {
   const m = maquina({ perfil: { assigned: { live: 'on' } } });

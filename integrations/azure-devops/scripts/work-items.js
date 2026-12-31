@@ -457,7 +457,7 @@ function find(args, ctx) {
 /**
  * Lo que un pedido trae además de su estado. La cuenta, el proyecto y el enlace salen de la misma `fila` que la lista de
  * lo asignado. Azure DevOps guarda los textos en HTML: se pasan a markdown, con los pasos para reproducir un error y los
- * criterios de aceptación abajo de su título.
+ * criterios de aceptación abajo de su título. Un campo sin valor no viene en la respuesta: si falta, está vacío.
  */
 function tarjetaDe(w, ctx, org) {
   const { fila } = fromHarness(ctx, 'nightly', 'assigned', 'assigned-items.js');

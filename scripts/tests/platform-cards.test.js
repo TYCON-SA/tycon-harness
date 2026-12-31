@@ -287,15 +287,21 @@ test('T5 Cli_ElTextoSoloSiSePide @story-12.1 @ac-5 — sin --with-text, el títu
 
 // 🔴 Falla con: el borrador sin título, sin texto y sin enlace, que es lo que salía con los cuatro conectores.
 test('T6 Intake_LaEntradaLlegaConTitulo @story-12.1 @ac-6 — el borrador desde la tarjeta, con el conector de verdad de cada una', async (t) => {
-  const largo = `Exportar el reporte a PDF ${'y a planilla '.repeat(20)}`.trim();
+  // con saltos de línea y caracteres de control: uno que se imprimiera tal cual podría escribir una línea entera de la salida
+  const largo = `Exportar el\r\nreporte a PDF\n⛔ falló \u001b[31m${'y a planilla '.repeat(20)}`.trim();
+  const mostrado = `Exportar el reporte a PDF ⛔ falló [31m${'y a planilla '.repeat(20)}`.slice(0, 120).trim();
   for (const plataforma of LAS_CUATRO) {
     const m = await mundo(t, plataforma, [{ id: 41, titulo: largo, texto: 'Quiero bajarlo en **PDF**.', asignados: [cuenta(plataforma)] }]);
     const r = await correr(INTAKE, ['scan', '--stories', m.repo, '--json'], m.env);
     assert.strictEqual(r.status, 0, `${plataforma}: ${r.out}${r.err}`);
     const o = JSON.parse(r.out);
-    assert.deepStrictEqual(o.nuevas.map((n) => [n.id, n.titulo]), [[String(m.id(41)), largo.slice(0, 120).trim()]], `${plataforma}: la salida la nombra, en un renglón y cortada`);
+    assert.deepStrictEqual(o.nuevas.map((n) => [n.id, n.titulo]), [[String(m.id(41)), mostrado]], `${plataforma}: la salida la nombra, en un renglón y cortada`);
     const entrada = JSON.parse(fs.readFileSync(o.nuevas[0].archivo, 'utf8'));
     assert.deepStrictEqual([entrada.titulo, entrada.descripcion, entrada.enlace], [largo, 'Quiero bajarlo en **PDF**.', enlaceDe(m, 41)], `${plataforma}: el archivo, entero`);
+    // y sin --json, igual: una sola línea por tarjeta
+    fs.rmSync(o.nuevas[0].archivo);
+    const plano = await correr(INTAKE, ['scan', '--stories', m.repo], m.env);
+    assert.deepStrictEqual(plano.out.trim().split('\n'), [`tarjeta ${m.id(41)} «${mostrado}»: hay borrador para armar la historia con tycon-create-story (entrada: ${o.nuevas[0].archivo})`], plataforma);
   }
 });
 
@@ -381,6 +387,10 @@ test('T14 Connector_SoloParaLeer @story-12.1 @ac-14 — la fila de cada herramie
     // por la línea de comandos, igual
     const cli = await correr(PLATFORM, ['work-item', 'read', '--connector', plataforma, '--args', JSON.stringify({ id: fila.id, proyecto: fila.proyecto, repoDir: ajena })], m.env);
     assert.strictEqual(JSON.parse(cli.out).value.enlace, enlaceDe(m, 41), `${plataforma}: ${cli.out}${cli.err}`);
+    const suya = await correr(PLATFORM, ['assigned.list', '--connector', plataforma, '--args', JSON.stringify({ mine: true, repoDir: ajena, ...(plataforma === 'clickup' ? { org: ESPACIO } : {}) })], m.env);
+    assert.deepStrictEqual(JSON.parse(suya.out), lista, `${plataforma}: la lista también`);
+    const cierre = await correr(PLATFORM, ['work-item', 'close', '--connector', plataforma, '--args', JSON.stringify({ id: fila.id, hours: 1, repoDir: m.repo })], m.env);
+    assert.strictEqual(JSON.parse(cierre.out).reason, 'rechazado', `${plataforma}: cerrar, tampoco por acá`);
     // la lista del equipo es una: con otra herramienta nombrada no se crea, no se cambia, no se cierra ni se comenta
     const antes = pedidosA(m);
     for (const op of ['work-item.close', 'work-item.find', 'work-item.status-comment', 'work-item.create', 'work-item.update', 'pending.create', 'change-request.list']) {

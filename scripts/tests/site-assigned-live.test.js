@@ -426,6 +426,13 @@ test('12.1-T15 Inicio_JuntaLasDos @story-12.1 @ac-15: las dos listas en el Inici
     const datos = JSON.parse((await h.pedir('/api/inicio', { cookie: await h.entrar(A) })).texto);
     assert.ok(datos.pedidos.lineas.some((l) => /^ClickUp/.test(l)), 'la API dice las mismas líneas');
   } finally { await h.cerrar(); }
+  // la principal cortada, y la principal que no se pudo leer: la otra se ve entera, y cada línea dice lo suyo
+  const pagina = (vivas) => views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: {}, asignadosEnVivo: vivas, ahora: Date.now(), idioma: 'es', pestanas: [], sesion: { email: A } });
+  const dos = pagina([vivo([fila(5, 'DE-LA-PRINCIPAL')], { recortado: true }), otra([tarjeta('a41', 'DE-LA-OTRA')])]);
+  assert.ok(dos.includes(`${t('es', 'inicio.asignadoDeHerramienta', { herramienta: 'Azure DevOps', min: 0 })} ${t('es', 'inicio.asignadoCortado')}`), 'lo dice la que se cortó');
+  assert.strictEqual(dos.split(t('es', 'inicio.asignadoCortado')).length, 2, 'y sólo ésa');
+  const sola = pagina([{ v: 1, estado: 'no_medido', motivo: 'red', plataforma: 'azure-devops', medido_en: new Date().toISOString(), recortado: false }, otra([tarjeta('a41', 'DE-LA-OTRA')])]);
+  assert.ok(sola.includes('DE-LA-OTRA') && /Azure DevOps: tu máquina no pudo leer/.test(sola), 'una principal que falló no borra a la otra');
 
   // el mensaje: un mismo tope para todas, así la corta entra entera
   const largo = 'palabra '.repeat(40);
@@ -558,7 +565,7 @@ test('12.1-T20 Also_SoloLaOrganizacion @story-12.1 @ac-20: mal escrita en el per
       assert.deepStrictEqual([c.errores, c.valores.assigned.also], [[], null], JSON.stringify(also));
       assert.ok(c.ignoradas.some((x) => x.clave === 'assigned.also'), 'se dice que se ignora');
       assert.strictEqual(MA.liveSwitch({ env, home: casa, tree: arbol }).on, true, 'lo asignado sigue prendido');
-      assert.deepStrictEqual(MA.moreTools({ env, home: casa, tree: arbol }), [], 'sólo la principal');
+      assert.deepStrictEqual(MA.moreTools({ env, home: casa, tree: arbol }), { tools: [], unread: false }, 'sólo la principal');
     }
     // `set` tampoco la escribe, y dice dónde va
     const puesta = TC.setKey(casa, 'assigned.also', [{ platform: 'github' }], { env, arnes: arbol });
@@ -566,7 +573,7 @@ test('12.1-T20 Also_SoloLaOrganizacion @story-12.1 @ac-20: mal escrita en el per
     assert.match(puesta.reason, /perfil del equipo/);
     // la de la organización vale aunque una variable de la máquina diga otro perfil, o ninguno
     perfil({ also: [{ platform: 'github' }] });
-    for (const mas of [{}, { TYCON_PROFILE: '0' }]) assert.deepStrictEqual(MA.moreTools({ env: { ...env, ...mas }, home: casa, tree: arbol }), [{ platform: 'github' }], JSON.stringify(mas));
+    for (const mas of [{}, { TYCON_PROFILE: '0' }]) assert.deepStrictEqual(MA.moreTools({ env: { ...env, ...mas }, home: casa, tree: arbol }), { tools: [{ platform: 'github' }], unread: false }, JSON.stringify(mas));
   } finally { fs.rmSync(arbol, { recursive: true, force: true }); fs.rmSync(casa, { recursive: true, force: true }); }
 });
 

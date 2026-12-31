@@ -199,15 +199,17 @@ function write(sdir, doc) {
 }
 
 /**
- * Las herramientas de más que agregó la organización (`assigned.also`), como `{ platform, org?, host? }`. Salen del perfil
- * del árbol del arnés mismo, como el apagado de `liveSwitch`: ni una variable ni el archivo de la máquina suman una, porque
- * lo que se lee va al sitio de la organización.
+ * Las herramientas de más que agregó la organización (`assigned.also`): `{ tools: [{ platform, org?, host? }], unread }`.
+ * Salen del perfil del árbol del arnés mismo, como el apagado de `liveSwitch`: ni una variable ni el archivo de la máquina
+ * suman una, porque lo que se lee va al sitio de la organización. `unread`: ese perfil está roto y no se sabe cuáles son,
+ * que no es lo mismo que ninguna.
  */
 function moreTools({ env = process.env, home = os.homedir(), tree } = {}) {
   const { TYCON_PROFILE: ignorada, ...sinVariable } = env;
   void ignorada;
-  const e = config().leerPerfil({ arnes: treeOf(env, tree), home, env: sinVariable }).entradas.find((x) => x.ruta === 'assigned.also');
-  return e ? e.valor : [];
+  const perfil = config().leerPerfil({ arnes: treeOf(env, tree), home, env: sinVariable });
+  const e = perfil.entradas.find((x) => x.ruta === 'assigned.also');
+  return { tools: e ? e.valor : [], unread: perfil.estado === 'roto' };
 }
 
 /**
@@ -273,7 +275,8 @@ function docOf(tool, r, { antes, now, varios = false, everyMs = null }) {
  *
  * Con herramientas de más, una detrás de otra: el archivo se escribe después de cada una, para no perder lo leído si la
  * que sigue se cuelga; la que falló no se vuelve a pedir hasta su `proximo`, y las demás siguen con su intervalo. Sin
- * ninguna de más, la espera tras una falla la lleva sólo la oficina.
+ * ninguna de más, la espera tras una falla la lleva sólo la oficina. Si no se sabe cuáles son, las que ya estaban en el
+ * archivo quedan como estaban, con su hora.
  */
 async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home = os.homedir(), tree, now = Date.now(), platform = null } = {}) {
   const sw = liveSwitch({ env, home, tree });
@@ -283,13 +286,16 @@ async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home 
   const opts = { env, tree: treeOf(env, tree) };
   const plat = platform || { choose: (op) => P.choose(op, opts), run: (op, args, extra) => P.run(op, args, { ...opts, ...extra }) };
   const trabajo = workRepo(home, now);
-  const more = moreTools({ env, home, tree });
+  const { tools: more, unread } = moreTools({ env, home, tree });
   const tools = toolsToRead({ elegida: plat.choose('assigned.list'), repoDir: trabajo.dir || undefined, more, deadlineMs });
   const everyMs = more.length ? everyMinutes({ env, home, tree }) * MIN : null;
-  const { otras: anteriores, ...principal } = readFile(sdir) || {};
-  const deAntes = (tool, i) => (i === 0 ? principal : (Array.isArray(anteriores) ? anteriores : []).find((o) => o && o.plataforma === tool.plataforma) || null);
-  const docs = tools.map(deAntes);
-  const junto = () => ({ v: 1, ...docs[0], ...(docs.slice(1).some(Boolean) ? { otras: docs.slice(1).filter(Boolean) } : {}) });
+  const { otras: escritas, ...principal } = readFile(sdir) || {};
+  const anteriores = (Array.isArray(escritas) ? escritas : []).filter((o) => o && typeof o === 'object');
+  const docs = tools.map((tool, i) => (i === 0 ? principal : anteriores.find((o) => o.plataforma === tool.plataforma) || null));
+  const junto = () => {
+    const otras = unread ? anteriores : docs.slice(1).filter(Boolean);
+    return { v: 1, ...docs[0], ...(otras.length ? { otras } : {}) };
+  };
   for (const [i, tool] of tools.entries()) {
     const antes = docs[i];
     const espera = everyMs !== null && antes && antes.plataforma === tool.plataforma ? Date.parse(antes.proximo) : NaN;
@@ -305,6 +311,7 @@ async function main(argv) {
   const doc = await refresh();
   if (doc.apagado) { process.stdout.write(`lo asignado en vivo está apagado: ${doc.porque}\n`); return 0; }
   const docs = [doc, ...(doc.otras || [])];
+  if (moreTools().unread) process.stderr.write('lo asignado: no sé qué otras herramientas agregó la organización (el perfil del equipo está roto): quedan como estaban\n');
   for (const d of docs) {
     // de una falla, sólo el código: el detalle es de la máquina y queda en el archivo, limpio
     if (d.estado === 'medido') process.stdout.write(`lo asignado: ${d.pedidos.length} ${d.pedidos.length === 1 ? 'pedido' : 'pedidos'} de ${d.plataforma}\n`);
