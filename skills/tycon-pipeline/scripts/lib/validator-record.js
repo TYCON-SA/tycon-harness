@@ -13,7 +13,7 @@
  * `completed`), que la herramienta agrega a la conversación al terminar el subagente.
  *
  * La ruta se reconoce como la nombra un agente: absoluta, relativa al repo, con `~`, o sólo el nombre del archivo.
- * Una respuesta que encontró problemas cuenta igual: este módulo prueba que se corrió, no qué dijo. Y sólo mira la
+ * También dice si la última validación terminó con `bloquea: sí`, y si no se le pudo leer el veredicto. Sólo mira la
  * conversación de la sesión que escribe: un validador corrido en otra sesión, o antes de un `/clear`, no se ve.
  */
 const os = require('os');
@@ -23,6 +23,14 @@ const { relativeInside, slashPath } = require('./path-resolver.js');
 const VALIDADOR = /(^|:)tycon-story-validator$/;
 const ESCRITURAS = ['Write', 'Edit', 'MultiEdit'];
 const ACUSE = /^\s*Async agent launched/i;
+/**
+ * El informe que un agente entregó en este registro: `{ agente, informe }`, o null. Sale de `origin`, que escribe la
+ * herramienta aparte del texto: un texto que copia la forma del mensaje no lo trae.
+ */
+function entregaDe(r) {
+  const o = r && (r.type === 'attachment' ? r.attachment && r.attachment.origin : r.type === 'user' ? r.origin : null);
+  return o && o.handback === true && typeof o.senderTaskId === 'string' ? { agente: o.senderTaskId, informe: String(o.handbackReportText || '') } : null;
+}
 
 const contenido = (r) => (r && r.message && Array.isArray(r.message.content) ? r.message.content : []);
 const texto = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
@@ -125,37 +133,61 @@ function escritosPorTerminal(comando, cwd, salida) {
   return out;
 }
 
-/** Las respuestas de cada llamada: `tool_use_id` → { error, acuse }, y los ids con aviso de fin `completed`. */
+const esValidador = (b) => (b.name === 'Agent' || b.name === 'Task') && VALIDADOR.test(String((b.input || {}).subagent_type || ''));
+
+/**
+ * Las respuestas de cada llamada: `tool_use_id` → { error, acuse }, si respondió (la de fondo, cuando terminó), y lo que
+ * dijo cada validador (`dichos`, en el orden de la conversación). El informe de un validador llega de tres formas: en la
+ * respuesta de la llamada, en el aviso de fin o en un mensaje del agente, que trae el número del agente y no el de la
+ * llamada.
+ */
 function respuestas(registros) {
   const resultados = new Map();
   const terminados = new Set();
+  const validadores = new Set();
+  const agentes = new Map();
+  const dichos = [];
   for (const r of registros) {
     for (const b of contenido(r)) {
+      if (b && b.type === 'tool_use' && esValidador(b)) validadores.add(b.id);
       if (b && b.type === 'tool_result') {
         const t = texto(b.content);
         resultados.set(b.tool_use_id, { error: !!b.is_error, acuse: ACUSE.test(t), salida: t.slice(0, 4000) });
+        if (!validadores.has(b.tool_use_id)) continue;
+        // el número del agente lo guarda la herramienta aparte de la respuesta: el texto lo puede haber escrito el agente
+        const agente = r.toolUseResult && r.toolUseResult.agentId;
+        if (typeof agente === 'string') agentes.set(agente, b.tool_use_id);
+        dichos.push({ llamada: b.tool_use_id, informe: t });
       }
     }
     const aviso = r && r.type === 'attachment' && r.attachment && typeof r.attachment.prompt === 'string' ? r.attachment.prompt
       : r && r.type === 'user' && typeof (r.message && r.message.content) === 'string' ? r.message.content : '';
     if (aviso.includes('<task-notification>') && /<status>\s*completed\s*<\/status>/.test(aviso)) {
       const m = aviso.match(/<tool-use-id>\s*([\w-]+)\s*<\/tool-use-id>/);
-      if (m) terminados.add(m[1]);
+      if (m) { terminados.add(m[1]); dichos.push({ llamada: m[1], informe: aviso }); }
     }
+    const entrega = entregaDe(r);
+    if (entrega) dichos.push(entrega);
   }
   const respondio = (id) => { const res = resultados.get(id); return !!res && !res.error && (!res.acuse || terminados.has(id)); };
-  return { resultados, respondio };
+  return { resultados, respondio, dichos: dichos.map((d) => ({ llamada: d.llamada || agentes.get(d.agente), informe: d.informe })) };
 }
 
-const esValidador = (b) => (b.name === 'Agent' || b.name === 'Task') && VALIDADOR.test(String((b.input || {}).subagent_type || ''));
+/** Lo último que dijo esa llamada con su renglón de veredicto (`scripts/lib/validator-verdict.js`), o `sin_veredicto`. */
+function veredictoDeLaLlamada(id, dichos) {
+  const { veredictoDe } = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'validator-verdict.js'));
+  const leidos = dichos.filter((d) => d.llamada === id).map((d) => veredictoDe(d.informe));
+  return leidos.filter((v) => v.estado !== 'sin_veredicto').pop() || veredictoDe('');
+}
 
 /**
- * El estado de la historia en estos registros: `{ hay, escrita, llamadas }`. `hay` = una llamada al validador que la
- * nombra, con respuesta, posterior a la última escritura que no falló. `escrita` = la sesión la escribió.
+ * El estado de la historia en estos registros: `{ hay, bloquea, veredicto, reglas, escrita, llamadas }`. `hay` = una
+ * llamada al validador que la nombra, con respuesta, posterior a la última escritura que no falló. `bloquea`, `veredicto`
+ * y `reglas` son de la última de ésas; `bloquea` en null: no se pudo leer si bloquea. `escrita` = la sesión la escribió.
  */
 function enRegistros(registros, { ruta, repoRoot, home } = {}) {
   const formas = nombres(ruta, { repoRoot, home });
-  const { resultados, respondio } = respuestas(registros);
+  const { resultados, respondio, dichos } = respuestas(registros);
   let ultimaEscritura = -1;
   const llamadas = [];
   registros.forEach((r, i) => {
@@ -170,11 +202,13 @@ function enRegistros(registros, { ruta, repoRoot, home } = {}) {
         const res = resultados.get(b.id);
         if (res && !res.error && escritosPorTerminal(inp.command, r.cwd, res.salida).some((f) => mismoArchivo(f, ruta))) ultimaEscritura = i;
       } else if (esValidador(b) && nombra(inp.prompt || '', formas) && respondio(b.id)) {
-        llamadas.push(i);
+        llamadas.push({ i, id: b.id });
       }
     }
   });
-  return { hay: llamadas.some((i) => i > ultimaEscritura), escrita: ultimaEscritura >= 0, llamadas: llamadas.length };
+  const vigente = llamadas.filter((l) => l.i > ultimaEscritura).pop();
+  const v = vigente ? veredictoDeLaLlamada(vigente.id, dichos) : { estado: null, bloquea: null, reglas: [] };
+  return { hay: !!vigente, bloquea: v.bloquea, veredicto: v.estado, reglas: v.reglas, escrita: ultimaEscritura >= 0, llamadas: llamadas.length };
 }
 
 /** Cuántas llamadas al validador con respuesta hay en estos registros, nombren la historia que nombren. */
@@ -185,13 +219,14 @@ function respuestasDelValidador(registros) {
   return n;
 }
 
-// Claude Code escribe el pedido en la conversación mientras el freno ya corre: suele aparecer en menos de 200 ms
+// Con `claude -p`, Claude Code escribe el pedido mientras el freno ya corre: suele aparecer en menos de 200 ms. En una
+// sesión con pantalla o de fondo lo escribe cuando el freno ya contestó (story-skill-gate-io.js `validatorRecordFor`)
 const REQUEST_WAIT_MS = 2000;
 const PAUSE_MS = 50;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
- * La constancia para una sesión y una ruta: `{ legible, hay, escrita, llamadas, motivo?, requestMissing? }`. `pedido` es
+ * La constancia para una sesión y una ruta: `{ legible, motivo?, requestMissing? }` y lo de `enRegistros`. `pedido` es
  * la punta de la cadena (el `tool_use_id` que se juzga); sin él, el último registro. Sin conversación legible, no hay
  * constancia. Si el pedido no está en la conversación, la vuelve a leer hasta `waitMs`; si no aparece, contesta
  * `requestMissing`: no se sabe si el validador corrió. No usa en su lugar el último registro: puede ser de otra rama de

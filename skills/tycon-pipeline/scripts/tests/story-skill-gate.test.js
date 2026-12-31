@@ -730,7 +730,8 @@ function withoutWaiting(t) {
   t.after(() => { validatorRecord.constancia = real; });
 }
 const failed = (id, text) => ({ type: 'user', timestamp: hace(0), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: [{ type: 'text', text }] }] } });
-const usesEdit = (id, file) => ({ type: 'assistant', timestamp: hace(0), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: file } }] } });
+const usesTool = (id, name, input) => ({ type: 'assistant', timestamp: hace(0), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const usesEdit = (id, file) => usesTool(id, 'Edit', { file_path: file });
 const rewritten = (id, file) => [usesEdit(id, file), respuesta(id, 'The file has been updated successfully.')];
 function liveSession(sid, stateDir) {
   const rows = [];
@@ -775,6 +776,17 @@ test('T31 Gate_RepetirElCambio_Pasa: la primera negativa pide repetirlo tal cual
   late.add(...validado(p));
   assert.match(late.promote(p), REPEAT);
   assert.equal(late.promote(p), null);
+  // negada primero por la revisión adversaria, con el pedido a la vista: con la revisión hecha, pide repetir una sola vez
+  const unreviewed = borrador(mkRepo({ yaml: TOTORA_PATTERN }));
+  const state = mkState();
+  const mixed = liveSession('s31c', state);
+  mixed.add(persona('creá una historia para esto'), ...validado(unreviewed), usesEdit('toolu_edit', unreviewed));
+  const { block } = editar(unreviewed, 's31c', 'status: draft', 'status: ready-for-dev', state);
+  assert.match(block, /HISTORIA SIN REVISIÓN ADVERSARIA/);
+  mixed.add(failed('toolu_edit', block));
+  revisada(unreviewed);
+  assert.match(mixed.promote(unreviewed), REPEAT);
+  assert.equal(mixed.promote(unreviewed), null);
 });
 
 test('T32 Gate_RepetirSinValidacion_NuncaPasa: sin validador, sobre otra historia, sobre una versión anterior, con error o sin terminar', (t) => {
@@ -848,6 +860,60 @@ test('T34 Gate_ValidacionAgregadaPorFuera_NuncaPasa: la llamada y su respuesta e
     s.forge(...validado(p));
     assert.ok(s.promote(p), `pasó en la vuelta ${n}`);
   }
+});
+
+test('T35 Gate_LaValidacionDiceQueAlgoBloquea_Frena: con «bloquea: sí» en la última validación no sale del borrador; con avisos, o sin el renglón, pasa', (t) => {
+  withoutWaiting(t);
+  const BLOCKS = /LA VALIDACIÓN DICE QUE ALGO BLOQUEA/;
+  const p = reviewedDraft();
+  const validation = (text) => [usoAgente('toolu_val', { subagent_type: 'tycon-story-validator', prompt: `Validar la story en ${p}` }), respuesta('toolu_val', text)];
+  const blocking = validation('Falta un archivo.\n\nVeredicto: hallazgos (VAL-C1) · bloquea: sí');
+  const st = mkState();
+  const s = liveSession('s35', st);
+  s.add(persona('creá una historia para esto'), ...blocking);
+  for (let n = 1; n <= 5; n++) {
+    const block = s.promote(p);
+    assert.match(block || 'pasó', BLOCKS, `vuelta ${n}`); assert.match(block, /VAL-C1/); assert.match(block, /sign-file story-skill-bypass/);
+    assert.doesNotMatch(block, REPEAT); assert.doesNotMatch(block, UNVALIDATED);
+  }
+  assert.match(gatesLog(st), /"kind":"draft-promote-validation-blocks"/);
+  // validada otra vez, ya sin nada que bloquee: pasa como cualquiera
+  s.add(...validado(p));
+  assert.match(s.promote(p), REPEAT); assert.equal(s.promote(p), null);
+  // y al revés: la última manda
+  s.add(...blocking);
+  assert.match(s.promote(p) || 'pasó', BLOCKS);
+  // con el pedido a la vista, igual
+  conversacion('s35b', [persona('creá una historia para esto'), ...blocking], 'toolu_edit');
+  assert.match((editar(p, 's35b', 'status: draft', 'status: ready-for-dev', mkState()) || {}).block || 'pasó', BLOCKS);
+  // los avisos que no bloquean pasan, y un informe sin su renglón también, con la nota en el registro
+  const seen = (sid, text) => { const state = mkState(); conversacion(sid, [persona('creá una historia para esto'), ...validation(text)], 'toolu_edit'); return [editar(p, sid, 'status: draft', 'status: ready-for-dev', state), gatesLog(state)]; };
+  const [warned, warnedLog] = seen('s35c', 'Veredicto: hallazgos (VAL-W6) · bloquea: no');
+  assert.equal(warned, null); assert.doesNotMatch(warnedLog, /no pude leer/);
+  const [silent, silentLog] = seen('s35d', 'Todo en orden.');
+  assert.equal(silent, null); assert.match(silentLog, /"kind":"validated".*no pude leer si la validación bloquea/);
+  const [half, halfLog] = seen('s35e', 'Veredicto: hallazgos (VAL-W6)');
+  assert.equal(half, null); assert.match(halfLog, /"kind":"validated".*no pude leer si la validación bloquea/);
+});
+
+test('T36 Gate_RepetirNoAlcanza_NoLoPromete: una historia que no está en disco pide el borrador, y un registro que no se lee se dice', (t) => {
+  withoutWaiting(t);
+  const repo = mkRepo({ yaml: TOTORA_PATTERN });
+  const fresh = path.join(repo, 'specs', 'story-as1-pedidos.md');
+  conversacion('s36', [persona('creá una historia para esto'), ...validado(fresh)], 'toolu_otro');
+  const created = handler.handle({ tool_name: 'Write', session_id: 's36', tool_use_id: 'toolu_edit', cwd: repo, tool_input: { file_path: fresh, content: AS1 } }, { stateDir: mkState() });
+  assert.match(created.block, /status: draft/); assert.doesNotMatch(created.block, REPEAT);
+  // tampoco le pide arreglar lo que dijo una validación de una historia que no existe
+  conversacion('s36c', [persona('creá una historia para esto'), usoAgente('toolu_val', { subagent_type: 'tycon-story-validator', prompt: `Validar ${fresh}` }), respuesta('toolu_val', 'Veredicto: hallazgos (VAL-C1) · bloquea: sí')], 'toolu_edit');
+  const blocked = handler.handle({ tool_name: 'Write', session_id: 's36c', tool_use_id: 'toolu_edit', cwd: repo, tool_input: { file_path: fresh, content: AS1 } }, { stateDir: mkState() });
+  assert.match(blocked.block, /status: draft/); assert.doesNotMatch(blocked.block, /LA VALIDACIÓN DICE QUE ALGO BLOQUEA/);
+  // una carpeta en el lugar del registro: ni se lee ni se escribe en ningún sistema
+  const p = reviewedDraft();
+  const st = mkState();
+  fs.mkdirSync(path.join(st, 'gates.log'));
+  const s = liveSession('s36b', st);
+  s.add(persona('creá una historia para esto'), ...validado(p));
+  for (let n = 0; n < 3; n++) { const block = s.promote(p); assert.ok(block); assert.match(block, /no pude leer gates\.log/); assert.match(block, /avisale a la persona/); }
 });
 
 test('T9 Gate_EditarBorradorSinCambiarEstado_Pasa: corregir el cuerpo de un borrador pasa siempre', () => {

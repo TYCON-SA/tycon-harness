@@ -23,6 +23,7 @@ const path = require('path');
 
 const gate = require('./story-skill-gate.js');
 const io = require('./story-gate-io.js');
+const { nativeRecord } = require('./path-resolver.js');
 
 const DEFAULT_STATE_DIR = io.DEFAULT_STATE_DIR;
 const MARKS_DIR = 'skill-marks';
@@ -95,8 +96,9 @@ const textHash = (t) => crypto.createHash('sha256').update(t).digest('hex').slic
 
 /**
  * El pedido que este freno ya negó por no poder comprobarlo, si es de esta sesión, de esta historia y de este mismo texto
- * en disco: su número (el `tool_use_id` que le pasó la herramienta), o null. Lo anotó en gates.log, donde el agente no
- * escribe. Sin registro, o sin poder leerlo, no hay negativa anterior y el freno niega como la primera vez.
+ * en disco: `{ request }`, su número (el `tool_use_id` que le pasó la herramienta), o `{}`. Lo anotó en gates.log, donde el
+ * agente no escribe. Sin registro no hay negativa anterior y el freno niega como la primera vez; si el registro está y no
+ * se puede leer, `{ problem }` lo dice: ahí repetir el cambio no alcanza.
  */
 function previousRequest({ stateDir, sessionId, file, hash }) {
   let lines;
@@ -107,14 +109,16 @@ function previousRequest({ stateDir, sessionId, file, hash }) {
     const tail = Buffer.alloc(Math.min(size, LOG_TAIL_BYTES));
     fs.readSync(fd, tail, 0, tail.length, size - tail.length);
     lines = tail.toString('utf8').split('\n').reverse();
-  } catch { return null; } finally { if (fd !== null) fs.closeSync(fd); }
+  } catch (e) {
+    return e.code === 'ENOENT' ? {} : { problem: `no pude leer gates.log (${e.code || e.message})` };
+  } finally { if (fd !== null) fs.closeSync(fd); }
   for (const l of lines) {
     if (!l.includes('"textHash"')) continue;
     let e;
-    try { e = JSON.parse(l); } catch { continue; } // el primero de la cola puede venir cortado
-    if (e.name === 'story-skill-gate' && e.sessionId === sessionId && e.file === file && e.textHash === hash && e.request) return e.request;
+    try { e = nativeRecord(JSON.parse(l)); } catch { continue; } // el primero de la cola puede venir cortado
+    if (e.name === 'story-skill-gate' && e.sessionId === sessionId && e.file === file && e.textHash === hash && e.request) return { request: e.request };
   }
-  return null;
+  return {};
 }
 
 /**
@@ -122,10 +126,11 @@ function previousRequest({ stateDir, sessionId, file, hash }) {
  * ver. En una sesión con pantalla o de fondo, Claude Code lo escribe en la conversación recién cuando el freno ya
  * contestó: esperarlo no alcanza. El que el freno negó antes, en cambio, ya está escrito. Por eso, al repetir el cambio
  * con la historia sin tocar, cuenta la validación que se ve de las dos formas: desde aquel pedido, donde lo agregado al
- * archivo por fuera no entra, y desde lo último escrito, donde una escritura posterior la deja vieja.
+ * archivo por fuera no entra, y desde lo último escrito, donde una escritura posterior la deja vieja. Una validación que
+ * terminó diciendo que algo bloquea no abre por ninguno de los dos lados.
  *
- * Con `requestMissing`, trae `seen` (¿se ve una validación desde lo último escrito?: elige el cartel, no abre nada) y lo
- * que hay que anotar para la repetición (`request`, `textHash`).
+ * Con `requestMissing`, lo que se ve desde lo último escrito elige el cartel y no abre nada: `seen` (hay una validación que
+ * no bloquea) o `bloquea`, con sus `reglas`. Y trae lo que hay que anotar para la repetición (`request`, `textHash`).
  */
 function validatorRecordFor({ event, sessionId, file, repoRoot, stateDir, text }) {
   const request = event && event.tool_use_id;
@@ -133,13 +138,16 @@ function validatorRecordFor({ event, sessionId, file, repoRoot, stateDir, text }
   // el pedido de un subagente se escribe en su propia conversación, no en la de la sesión: ni esperarlo ni repetirlo sirve
   if (event && event.agent_id) return ask({ pedido: request, waitMs: 0 });
   const hash = request && typeof text === 'string' ? textHash(text) : null;
-  const previous = hash && previousRequest({ stateDir, sessionId, file, hash });
-  if (previous && ask({ pedido: previous, waitMs: 0 }).hay) {
+  const passes = (r) => r.hay && !r.bloquea;
+  const previous = hash ? previousRequest({ stateDir, sessionId, file, hash }) : {};
+  if (previous.request && passes(ask({ pedido: previous.request, waitMs: 0 }))) {
     const latest = ask({});
-    if (latest.hay) return latest;
+    if (passes(latest)) return latest;
   }
   const rec = ask({ pedido: request });
-  return rec.requestMissing ? { ...rec, seen: ask({}).hay, ...(hash ? { request, textHash: hash } : {}) } : rec;
+  if (!rec.requestMissing) return rec;
+  const latest = ask({});
+  return { ...rec, seen: passes(latest), bloquea: latest.bloquea, reglas: latest.reglas, ...(hash ? { request, textHash: hash, problem: previous.problem } : {}) };
 }
 
 /**
@@ -230,17 +238,22 @@ function evaluate({ absPath, content, edit, nameHint = false, sessionId, via, ev
   // La constancia del validador se busca sólo cuando hace falta: leer la conversación cuesta.
   let recordNote = null;
   let toRepeat = null;
+  let rec = null;
   if (verdict.action === 'block' && !isCodex) {
-    let rec = null;
     const fromSubagent = !!(event && event.agent_id);
     try {
       rec = validatorRecordFor({ event, sessionId, file: abs, repoRoot: repo.repoRoot, stateDir, text: disk });
     } catch (e) { recordNote = `no pude leer la constancia del validador (${e.message})`; }
-    if (rec && rec.hay) verdict = gate.computeStorySkillGate({ ...args, record: true });
-    else if (rec && !rec.legible) recordNote = `no pude leer la conversación (${rec.motivo})`;
+    if (rec && rec.hay && !rec.bloquea) {
+      verdict = gate.computeStorySkillGate({ ...args, record: true });
+      // corrió y no se le pudo leer si algo bloquea: cuenta, y queda anotado
+      if (rec.bloquea === null) recordNote = `no pude leer si la validación bloquea (veredicto: ${rec.veredicto}); cuenta porque corrió`;
+    } else if (rec && !rec.legible) recordNote = `no pude leer la conversación (${rec.motivo})`;
     // sin el pedido en la conversación no se sabe si el validador corrió: frena igual, y el cartel dice cómo seguir. Si
-    // tampoco se ve una validación en lo último escrito, repetirlo no alcanza: queda el cartel de la historia sin validar
-    if (rec && rec.requestMissing && (fromSubagent || rec.seen)) verdict = { ...verdict, kind: `${verdict.kind}-request-missing${fromSubagent ? '-subagent' : ''}` };
+    // tampoco se ve una validación en lo último escrito, o no hay qué anotar para repetirlo (una historia que no está en
+    // disco), repetirlo no alcanza: queda el cartel de la historia sin validar
+    if (rec && rec.bloquea && existsOnDisk) verdict = { ...verdict, kind: `${verdict.kind}-validation-blocks`, reason: `la última validación de ${path.basename(abs)} terminó diciendo que algo bloquea` };
+    else if (rec && rec.requestMissing && (fromSubagent || (rec.seen && rec.textHash))) verdict = { ...verdict, kind: `${verdict.kind}-request-missing${fromSubagent ? '-subagent' : ''}` };
     if (rec && rec.textHash) toRepeat = { request: rec.request, textHash: rec.textHash };
   }
 
@@ -277,13 +290,13 @@ function evaluate({ absPath, content, edit, nameHint = false, sessionId, via, ev
   const line = { repoPath: repo.repoRoot || null, name: 'story-skill-gate', file: abs, via: via || null, kind: verdict.kind, reason: verdict.reason, storyId: declaredId };
   if (verdict.action === 'block') {
     io.appendLog(stateDir, 'gates.log', sessionId, { ...line, status: 'blocked', ...(recordNote ? { record: recordNote } : {}), ...toRepeat });
-    return { verdict, message: gate.blockMessage(verdict, { filePath: abs, via, byName, firma }) };
+    return { verdict, message: gate.blockMessage(verdict, { filePath: abs, via, byName, firma, reglas: rec && rec.reglas, problem: rec && rec.problem }) };
   }
   // "No se frena pero se mide" (trampa 5 del handoff: ante la duda no bloquear, y dejar el caso
   // registrado para poder decidir después si valía la pena).
   if (verdict.kind.startsWith('unknown')) io.appendLog(stateDir, 'gates.log', sessionId, { ...line, status: 'unknown' });
   // El paso de un borrador a otro estado con la constancia queda anotado: es lo que mide si la regla se cumple.
-  if (verdict.kind === 'validated') io.appendLog(stateDir, 'gates.log', sessionId, { ...line, status: 'validated' });
+  if (verdict.kind === 'validated') io.appendLog(stateDir, 'gates.log', sessionId, { ...line, status: 'validated', ...(recordNote ? { record: recordNote } : {}) });
   return { verdict, message: null };
 }
 
