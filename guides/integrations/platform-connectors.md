@@ -154,6 +154,7 @@ module.exports = { run };
 | `root` | la raíz del arnés: para reusar sus lectores (no la carpeta del conector, que puede ser otra) |
 | `repo` | la identidad del repo (`{ org, repo, … }`, o `{ namespace, repo, host? }` donde el repo vive en grupos) en las operaciones atadas a un repo |
 | `label` | el nombre de la plataforma para los mensajes |
+| `retenidoPorTitulo(pedido)` | por qué el título de un pedido lo retiene (`{ codigo, texto }`), o `null`: uno que ya está abierto y empieza con «No encolar» no se toca al abrir |
 | `secretState(clave)` | si un secreto está (`{ present, estado }`), nunca su valor |
 | `readSecret(clave)` | el valor, sólo cuando lo va a usar |
 | `configValue('sección.clave')` | un valor de la configuración de la máquina, o `undefined` |

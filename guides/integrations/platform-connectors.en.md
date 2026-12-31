@@ -157,6 +157,7 @@ module.exports = { run };
 | `root` | the harness root: to reuse its readers (not the connector's folder, which can be a different one) |
 | `repo` | the repo's identity (`{ org, repo, … }`, or `{ namespace, repo, host? }` where the repo lives in groups) in the operations tied to a repo |
 | `label` | the platform's name for the messages |
+| `retenidoPorTitulo(pedido)` | why a pull request's title holds it (`{ codigo, texto }`), or `null`: one that is already open and starts with «No encolar» is not touched when opening |
 | `secretState(clave)` | whether a secret is there (`{ present, estado }`), never its value |
 | `readSecret(clave)` | the value, only when it is going to use it |
 | `configValue('sección.clave')` | a value from the machine's configuration, or `undefined` |

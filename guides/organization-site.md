@@ -553,6 +553,18 @@ conviene (lo que lee el dev al elegirlo) y si pasa primero en la fila. Se pueden
   «Revisores»: al último no se le puede apagar.
 - «Arreglar la verificación sola» se ve y se guarda, pero todavía no funciona.
 
+**Crear, archivar y elegir el predeterminado.** También con «Editar», y se manda junto con lo demás:
+
+- **«+ Nuevo»** pide un nombre y de qué modo copiar. Se copia una vez, como se ve en ese momento, con sus acciones; después
+  cada uno va por su lado. Una regla que nombra los modos en que vale no lo alcanza: la página dice cuáles.
+- **«Usar como predeterminado»** elige el modo que sale primero y el que corre si no hay una persona para elegir. El que lo
+  era deja de serlo en el mismo cambio. Si el nuevo tiene menos controles, «Revisar» lo pone primero y dice cuáles.
+- **«Archivar»** deja de ofrecer un modo y no lo borra: sigue en el archivo, y lo que ya se hizo con él vale igual. Está
+  apagado, con el motivo, en el predeterminado, en el único que queda y en el último con «Revisores». En «Archivados»,
+  **«Volver a ofrecerlo»** lo trae de vuelta; si otro ya usa su nombre, pide cambiarlo.
+- **«Volver al de fábrica»** sale en un modo de fábrica que tu organización cambió. Primero muestra qué se pierde, y recién
+  después lo cambia. Sigue siendo el predeterminado si lo era.
+
 «Revisar» dice en palabras qué cambia. Lo que saca un control va primero y aparte, con lo que se pierde. «Enviar» abre un
 pull request en el repo del perfil, o lo aplica solo si la organización lo eligió, con el mismo camino y los mismos
 permisos que Configuración. Se guarda sólo lo que cambiaste: lo demás del modo sigue mejorando con el arnés.

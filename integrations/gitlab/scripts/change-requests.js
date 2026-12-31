@@ -6,7 +6,7 @@
 // Abrir:
 //   1. el freno de publicación lee el título y el texto antes de que salgan: si frena, no sale nada;
 //   2. con uno abierto para el mismo par de ramas se le cambian el título y el texto, si no se crea; en los dos casos con
-//      el borrado de la rama que se pidió;
+//      el borrado de la rama que se pidió. Uno retenido por su título («No encolar») no se toca: es un «no» con su número;
 //   3. si choca con su destino, vuelve con `conflict: true` y no se pide la entrada;
 //   4. con un pipeline corriendo en la punta, se pide la entrada automática: GitLab lo mergea cuando el pipeline da verde;
 //   5. sin pipeline, se esperan los estados de commit de la punta (sólo el que nombra `check`, si viene) y se mergea
@@ -115,6 +115,9 @@ async function abrirPedido(args, ctx) {
   const l = abiertos();
   if (l.problem) return l.problem;
   const previo = deLaRama(l.value);
+  // GitLab guarda el borrador al principio del título («Draft: …»): se mira lo que sigue
+  const retenido = previo && ctx.retenidoPorTitulo({ title: String(previo.title || '').replace(/^\s*(draft:|\[draft\]|\(draft\))/i, '') });
+  if (retenido) return no('rechazado', `pedido !${previo.iid}: ${retenido.texto}: no lo toqué, sigue abierto`);
   const escrito = previo
     ? glab(ctx, t.host, 'PUT', `${t.p}/merge_requests/${previo.iid}`, { title: titulo, description: texto, remove_source_branch: args.deleteSourceBranch })
     : glab(ctx, t.host, 'POST', `${t.p}/merge_requests`, { source_branch: args.sourceBranch, target_branch: args.targetBranch, title: titulo, description: texto, remove_source_branch: args.deleteSourceBranch });

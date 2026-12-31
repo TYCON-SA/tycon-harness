@@ -37,7 +37,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const { OPERATIONS, NAMED_OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem, completarTarjeta, enUnRenglon } = require('./contract.js');
+const { OPERATIONS, NAMED_OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem, completarTarjeta, enUnRenglon, retenidoPorTitulo } = require('./contract.js');
 const INT = require('../integrations.js');
 const TEAM_REPOS = require('../team-repos.js');
 
@@ -371,6 +371,8 @@ function context(manifest, opts) {
     // quien llama nombró el conector: el lugar sale de los argumentos (`proyecto`, `host`, `org`), y la configuración de
     // la carpeta actual no se mira, porque puede ser de otra herramienta u otra organización
     named: isNamed(opts),
+    // la regla del título «No encolar»: al abrir, un pedido que ya existe y está retenido no se toca
+    retenidoPorTitulo,
     // si la configuración de una sección no se pudo leer: un conector no confunde eso con «falta el dato»
     configProblem,
     // si un secreto está (nunca su valor: el conector lo lee con readSecret cuando lo necesita)
