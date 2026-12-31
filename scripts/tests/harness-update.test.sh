@@ -1306,7 +1306,14 @@ SH
   esac
   # se corta a mitad (lo que hacía el tope del hook): con el candado tomado
   # (sólo los dos procesos de esta prueba, por su PID: nunca por nombre, que se lleva puestos procesos ajenos)
-  [ -n "$HIJO" ] && signal_node SIGKILL "$HIJO"; [ -s "$BASE/t39l/git-lento.pid" ] && kill -9 "$(cat "$BASE/t39l/git-lento.pid")" 2>/dev/null; sleep 0.5
+  [ -n "$HIJO" ] && signal_node SIGKILL "$HIJO"
+  # en Windows el dueño del candado muere un momento después que el relevo: se espera a que el propio candado lo dé por
+  # muerto (lock.js), con el git todavía dormido, para que no termine solo. Si a los 30 s sigue vivo, es rojo
+  ELAPSED="$(node -e 'const L = require(process.argv[1]); const dead = () => L.ownerIsDead(L.readOwner(process.argv[2]));
+    while (!dead() && process.uptime() < 30) L.forTests.nap(100);
+    console.log(Math.round(process.uptime() * 1000)); process.exit(dead() ? 0 : 1);' "$RAIZ/scripts/setup/harness/lock.js" "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock")" \
+    && ok "T39L el dueño del candado (pid $DUENO) murió con el corte: visto a los $ELAPSED ms" || mal "T39L a los 30 s del corte el candado no da por muerto a su dueño (pid $DUENO): la actualización sobrevivió al corte"
+  [ -s "$BASE/t39l/git-lento.pid" ] && kill -9 "$(cat "$BASE/t39l/git-lento.pid")" 2>/dev/null
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L cortada a mitad, quedó el candado del muerto (el caso de la máquina trabada)" || mal "T39L el corte no dejó el candado: la prueba no reproduce el caso"
   rm -f "$LENTO"
   PATH="$BASE/t39l/bin:$PATH" TYCON_STARTUP_DETACH= TYCON_STARTUP_WAIT_MS=60000 harness startup > "$BASE/t39l/s2.out" 2>&1; RC=$?

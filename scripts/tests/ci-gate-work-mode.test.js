@@ -27,6 +27,7 @@ const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-
 const WMG = () => require(WMG_FILE);
 const ML_FILE = path.join(ROOT, 'scripts', 'lib', 'modes-launch.js');
 const ML = require(ML_FILE);
+const { modesOff } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 // El registro del modo anota su ficha de prioridad en la casa de la CUENTA (scripts/lib/real-home.js), no en la de HOME:
 // un guion lanzado aparte con sólo HOME cambiado escribe en la casa real. Con esto lee la casa de prueba como la de la
 // cuenta (account-home-stub.js); `base` es lo que ya traía NODE_OPTIONS. La ruta va con `/`: entre comillas, la barra
@@ -127,10 +128,9 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
  * Un registro de click real (con `record` de work-mode-choice.js, en un repo de borrador): `{ nombre, texto, registro }`. `ahora`
  * separa los `en` de dos registros de la misma tanda.
  */
-function registroDeClick({ respuesta = 'Mejora', tree = perfil(), tanda = null, cambio = 'wt/x', ahora = AHORA, sesion = 'ses-1' } = {}) {
+function registroDeClick({ respuesta = 'Mejora', tree = perfil(), tanda = null, cambio = 'wt/x', ahora = AHORA, sesion = 'ses-1', historia, dir = repo({ rama: cambio }).dir } = {}) {
   const casa = tmp('wmg-casa-');
-  const dir = repo({ rama: cambio }).dir;
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, ...(historia ? { historia } : {}) };
   const c = WMC.askFor(o);
   clickear(casa, sesion, c.pregunta, respuesta, ahora - 60000);
   const r = WMC.record({ ...o, repo: dir });
@@ -189,10 +189,10 @@ const sinModo = (lista) => (lista || []).filter((h) => !/^modo-/.test(h.regla)).
 // ── apagado ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
-  assert.deepEqual([ML.MODES_FROM_HARNESS, ML.MODES_FROM_PRODUCTS], [null, null], 'las fechas nacen en null');
+  // el repo de esta prueba es un producto, y cada proceso corre con los productos sin fecha, diga lo que diga el archivo
   const r = repo();
   r.commit(historiaPelada(), 'la historia');
-  const antes = consola(r, undefined, ['--json']);
+  const antes = consola(r, null, ['--json']);
   const sinCuadro = registroDeClick();
   const { cuadro, ...pelado } = sinCuadro.registro; // eslint-disable-line no-unused-vars
   r.commit(enCarpeta(registroDeClick({ respuesta: 'Cambio chico' }), comoArchivo(pelado)), 'los registros');
@@ -200,7 +200,7 @@ test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
   fs.writeFileSync(cuerpo, 'Modo de trabajo: otra cosa\n');
   const resumen = path.join(tmp('wmg-resumen-'), 'resumen.md');
   for (const extra of [[], ['--pr-body', cuerpo, '--summary', resumen]]) {
-    const d = consola(r, undefined, ['--json', ...extra]);
+    const d = consola(r, null, ['--json', ...extra]);
     assert.equal(d.code, antes.code, d.salida);
     assert.ok(d.j && !('modo' in d.j), 'sin la clave modo');
     assert.deepEqual(sinModo(d.j.hallazgos), sinModo(antes.j.hallazgos));
@@ -209,18 +209,41 @@ test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
   }
   assert.equal(fs.existsSync(resumen), false, 'en apagado no escribe el resumen');
   // la pasada de las constancias y el índice, igual
-  const solo = consola(r, undefined, ['--only-signed-records', '--json']);
+  const solo = consola(r, null, ['--only-signed-records', '--json']);
   assert.equal(solo.code, 0, solo.salida);
   escribir(r.dir, `${CARPETA}/zz.json`, `${JSON.stringify(pelado)}\n`);
   git(r.dir, 'add', '-A');
-  const staged = consola(r, undefined, ['--json'], ['--staged']);
+  const staged = consola(r, null, ['--json'], ['--staged']);
   assert.ok(staged.j && !('modo' in staged.j));
   assert.ok(!todas(staged.j).includes(gate.REGLA_DEL_CUADRO));
   // ninguna variable cambia la fase
+  const sinFecha = path.join(tmp('wmg-pre-'), 'sin-fecha.js');
+  fs.writeFileSync(sinFecha, datesCode(null));
   for (const v of ['TYCON_MODE_GATE_FROM', 'MODES_FROM_PRODUCTS', 'TYCON_MODE_GATE']) {
-    const p = spawnSync(process.execPath, [GATE, '--repo', r.dir, '--base', r.base, '--json'], { encoding: 'utf8', env: { ...process.env, [v]: EN_FRENO } });
+    const p = spawnSync(process.execPath, ['-r', sinFecha, GATE,'--repo', r.dir, '--base', r.base, '--json'], { encoding: 'utf8', env: { ...process.env, [v]: EN_FRENO } });
     assert.ok(!('modo' in JSON.parse(p.stdout)), `${v} no cambia la fase`);
   }
+});
+
+// Con el `.gitignore` de este repo, que se publica: nada de la carpeta del equipo entra a un commit, tampoco el registro del
+// modo. Un registro que git viera suelto frenaría las pruebas y los revisores en una máquina que no deja publicar esa carpeta.
+// En el árbol armado de los nocturnos (lo privado del equipo con el público encima; lo dice la lista del repo privado) el
+// `.gitignore` de la raíz es el del privado, que guarda esa carpeta a propósito: ahí no hay nada que medir.
+const ARMED = fs.existsSync(path.join(ROOT, '.tycon', 'internal-forms.json'));
+const NOT_MEASURED = 'NO MEDIDO en el árbol armado: su .gitignore es el del repo privado; el que se publica lo mide la CI pública';
+test('HarnessGitignore_LaCarpetaDelEquipo_NoEntraConGitAdd', { skip: ARMED && NOT_MEASURED }, () => {
+  const r = repo({ base: { '.gitignore': fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8') } });
+  const { nombre } = registroDeClick({ dir: r.dir });
+  assert.ok(fs.existsSync(path.join(r.dir, CARPETA, nombre)), 'el registro está en el disco');
+  // la constancia de con qué modo se hizo cada historia, que la corrida deja al lado
+  escribir(r.dir, `${CARPETA}/historias/1.1.json`, '{}\n');
+  escribir(r.dir, '.tycon/advisors.yaml', 'i18n:\n');
+  escribir(r.dir, '.tycon/otra/nota.json', '{}\n');
+  escribir(r.dir, 'nota.md', 'x\n');
+  r.commit();   // `git add -A` y el commit, como los hace cualquiera
+  const enElCommit = (...rutas) => git(r.dir, 'ls-tree', '-r', '--name-only', 'HEAD', '--', ...rutas).trim();
+  assert.deepEqual([enElCommit('.tycon'), enElCommit('nota.md')], ['', 'nota.md']);
+  assert.equal(git(r.dir, 'status', '--porcelain', '-uall').trim(), '', 'git no los ve sueltos');
 });
 
 test('T2 CiGateWorkMode_Fase_PorFecha @story-9.6 @ac-1 @ac-11', () => {
@@ -313,7 +336,7 @@ test('T5 WorkModeGate_SoloLoQueAgregaElPedido @story-9.6 @ac-2', () => {
   git(r2.dir, 'add', '-A');
   const res3 = gate.revisar({ repo: r2.dir, staged: true, hoy: HOY, modeGate: 'freno' });
   assert.deepEqual(res3.modo.vigentes.map((v) => v.nombre), ['Cambio chico']);
-  assert.ok(!reglas(res3).includes('modo-sin-registro'), JSON.stringify(res3.hallazgos));
+  assert.equal(res3.modo.sinModo, undefined);
 
   // lo mismo con la rama principal `master` (sin origin/main)
   const r4 = repo();
@@ -334,7 +357,7 @@ test('T5 WorkModeGate_SoloLoQueAgregaElPedido @story-9.6 @ac-2', () => {
   escribir(r5.dir, 'src/b.js', 'x\n'); git(r5.dir, 'add', '-A');
   const res5 = gate.revisar({ repo: r5.dir, staged: true, hoy: HOY, modeGate: 'freno' });
   assert.deepEqual(res5.modo.vigentes, [], 'el registro de dev es de otro pedido');
-  assert.ok(reglas(res5).includes('modo-sin-registro'));
+  assert.match(res5.modo.sinModo, /Sin modo elegido/);
 
   // al cerrar a mano un merge de main, lo que trae main no es de este pedido
   const r6 = repo();
@@ -369,7 +392,8 @@ test('T6 WorkModeGate_RegistroCambiado @story-9.6 @ac-3', () => {
   assert.ok(!reglas(res3).includes('modo-registro-cambiado'), JSON.stringify(res3.hallazgos));
 });
 
-test('T7 SignedRecords_CarpetaDelModo_EnElCatalogo @story-9.6 @ac-4', () => {
+test('T7 SignedRecords_CarpetaDelModo_EnElCatalogo @story-9.6 @ac-4', (t) => {
+  modesOff(t);
   const bueno = registroDeClick();
   const { cuadro, ...sinCuadro } = registroDeClick({ respuesta: 'Cambio chico' }).registro; // eslint-disable-line no-unused-vars
   const sp = registroSinPersona();
@@ -402,7 +426,7 @@ test('T8 CiGateWorkMode_MuestraElModo @story-9.6 @ac-5', () => {
   r.commit(enCarpeta(chico));
   const res = correr(r, { modeGate: 'aviso' });
   assert.deepEqual(res.modo.renglones, [WMC.renglonDe(chico.registro)]);
-  assert.match(res.modo.renglones[0], /^Modo de trabajo: Cambio chico · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
+  assert.match(res.modo.renglones[0], /^Modo de trabajo: Cambio chico · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\([+-]\d{2}:\d{2}\))$/);
   assert.equal(res.modo.fase, 'aviso');
   assert.equal(res.modo.verificacion, 'ejecución registrada');
   assert.ok(Array.isArray(res.modo.rechazados) && Array.isArray(res.modo.faltantes));
@@ -485,6 +509,57 @@ test('T10 CiGateWorkMode_LineaDelPedido @story-9.6 @ac-7', () => {
   assert.doesNotMatch(WMC.renglonDe(reg.registro), /con prioridad/);
 });
 
+// lo que habla de los modos sin afirmar uno, y lo que afirma uno o puede estar afirmándolo
+const SIN_AFIRMAR = ['Modo de trabajo: sin registro', '  Modo de trabajo: sin registro  ', 'Modo de trabajo prendido en los repos del arnés desde el 30/12.',
+  'Modo de trabajo mejorado en la CI.']; // «mejorado» trae «mejora», que es un modo: cuenta sólo la palabra entera
+const AFIRMAN = ['Modo de trabajo: Urgencia · eligió Dev (click) · 2026-12-30 10:00 UTC', 'Modo de trabajo: Urgencia', 'Modo de trabajo, tanda b: Mejora',
+  'Modo de trabajo Urgencia', 'Modo de trabajo elegido por la persona, cambio chico', 'Modo de trabajo Modo Propio', 'Modo de trabajo elegido: uno propio',
+  'Modo de trabajo propio · eligió Dev', 'Modo de trabajo — propio', 'Modo de trabajo: sin registro, lo eligió Dev', 'Modo de trabajo urgent',
+  'Modo de trabajo small-change, eligió Dev (click)', 'Modo de trabajo elegido\uFF1A rápido', 'Modo de trabajo elegido = Rápido',
+  'Modo de trabajo elegido → Rápido', 'Modo de trabajo elegido -> Rápido', 'Modo de trabajo'];
+
+test('CiGateWorkMode_PedidoSinRegistro_SoloFrenaElRenglonQueAfirmaUnModo', () => {
+  const estado = (l) => WMG().compararLinea(`Arregla una cosa.\n${l}\n`, [], [], { sinRegistro: true }).estado;
+  for (const l of SIN_AFIRMAR) assert.equal(estado(l), 'sin-linea', l);
+  for (const l of AFIRMAN) assert.equal(estado(l), 'distinta', l);
+  // en el portón: el que no afirma nada pasa, y no tapa a los que sí
+  const r = repo();
+  r.commit({ 'src/a.js': 'x\n' });
+  const cuerpo = path.join(tmp('wmg-cuerpo-'), 'cuerpo.md');
+  const con = (lineas) => { fs.writeFileSync(cuerpo, `Arregla una cosa.\n${lineas.join('\n')}\n`); return correr(r, { modeGate: 'freno', prBody: cuerpo }); };
+  assert.deepEqual(reglas(con(SIN_AFIRMAR)), []);
+  assert.deepEqual(reglas(con([...SIN_AFIRMAR, ...AFIRMAN])), AFIRMAN.map(() => 'modo-linea-distinta'));
+  // el renglón que pasa es el que da `pr-line` en un repo sin registro
+  assert.deepEqual(WMC.prLine({ repo: r.dir, casa: tmp('wmg-casa-') }), { code: 1, lines: [SIN_AFIRMAR[0]] });
+});
+
+test('CiGateWorkMode_PedidoConRegistro_TodoRenglonSeComparaComoSiempre', () => {
+  const r = repo();
+  const reg = registroDeClick({ respuesta: 'Mejora' });
+  r.commit(enCarpeta(reg));
+  const cuerpo = path.join(tmp('wmg-cuerpo-'), 'cuerpo.md');
+  const suyo = WMC.renglonDe(reg.registro);
+  const todos = [...SIN_AFIRMAR, ...AFIRMAN];
+  for (const l of todos) {
+    assert.equal(WMG().compararLinea(l, [suyo]).estado, 'distinta', l);
+    assert.equal(WMG().compararLinea(`${suyo}\n${l}`, [suyo]).estado, 'distinta', `al lado del suyo: ${l}`);
+  }
+  fs.writeFileSync(cuerpo, [suyo, ...todos].join('\n'));
+  assert.deepEqual(reglas(correr(r, { modeGate: 'freno', prBody: cuerpo })), todos.map(() => 'modo-linea-distinta'));
+  // uno que no vale también es traer un registro
+  const malo = repo();
+  malo.commit(enCarpeta(comoArchivo({ version: 1 })));
+  fs.writeFileSync(cuerpo, todos.join('\n'));
+  assert.deepEqual(reglas(correr(malo, { modeGate: 'freno', prBody: cuerpo })).filter((x) => x === 'modo-linea-distinta'), todos.map(() => 'modo-linea-distinta'));
+  // y sin poder leerlos no se sabe si trae alguno
+  const sinLeer = WMG().revisarModo({ repo: r.dir, base: 'no-existe', staged: false, fase: 'freno', prBody: cuerpo });
+  assert.deepEqual(sinLeer.hallazgos.map((h) => h.regla), ['modo-sin-registro', ...todos.map(() => 'modo-linea-distinta')]);
+  // y tocar uno de la base no es lo mismo que no tener ninguno
+  const toca = repo({ base: enCarpeta(reg) });
+  toca.commit({ [`${CARPETA}/${reg.nombre}`]: null });
+  assert.deepEqual(reglas(correr(toca, { modeGate: 'freno', prBody: cuerpo })), ['modo-registro-cambiado', ...todos.map(() => 'modo-linea-distinta')]);
+});
+
 test('T11 CiGateWorkMode_SinCuerpo_NoComparado @story-9.6 @ac-8', () => {
   const r = repo();
   r.commit(enCarpeta(registroDeClick()));
@@ -543,7 +618,7 @@ test('T13 CiGateWorkMode_AvisoYFreno @story-9.6 @ac-11', () => {
   distinta.commit(enCarpeta(registroDeClick()));
   const cuerpo = path.join(tmp('wmg-cuerpo-'), 'c.md');
   fs.writeFileSync(cuerpo, 'Modo de trabajo: Urgencia\n');
-  const casos = [[sinRegistro, 'modo-sin-registro', {}], [rechazado, 'modo-registro-rechazado', {}], [distinta, 'modo-linea-distinta', { prBody: cuerpo }]];
+  const casos = [[rechazado, 'modo-registro-rechazado', {}], [distinta, 'modo-linea-distinta', { prBody: cuerpo }]];
   for (const [r, regla, o] of casos) {
     const aviso = correr(r, { modeGate: 'aviso', ...o });
     assert.ok(reglas(aviso, 'avisos').includes(regla) && !reglas(aviso).includes(regla), `${regla} avisa en aviso`);
@@ -552,8 +627,19 @@ test('T13 CiGateWorkMode_AvisoYFreno @story-9.6 @ac-11', () => {
     assert.ok(h, `${regla} frena en freno`);
     assert.ok(h.mensaje.length > 40, 'dice qué falta y cómo se arregla');
   }
-  assert.equal(consola(sinRegistro, EN_AVISO).code, 0);
-  assert.equal(consola(sinRegistro, EN_FRENO).code, 1);
+  // el texto dice un modo y no hay ningún registro: por la consola, avisa y después frena
+  for (const [fecha, code] of [[EN_AVISO, 0], [EN_FRENO, 1]]) {
+    const c = consola(sinRegistro, fecha, ['--pr-body', cuerpo]);
+    assert.equal(c.code, code, c.salida);
+    assert.match(c.salida, /modo-linea-distinta/);
+  }
+  // sin ningún registro no hay nada que avisar ni que frenar, y se dice
+  for (const fecha of [EN_AVISO, EN_FRENO]) {
+    const c = consola(sinRegistro, fecha);
+    assert.equal(c.code, 0, c.salida);
+    assert.match(c.salida, /Sin modo elegido: se le piden los mismos controles que siempre/);
+    assert.doesNotMatch(c.salida, /modo-sin-registro|AVISO — el modo de trabajo/);
+  }
   // lo que escribe quien abre el pedido (un campo del registro, el nombre del archivo, el texto del pedido) no llega al
   // registro de la compilación como una orden: sin saltos de línea, sin `##` ni `::`
   const malo = repo();
@@ -643,6 +729,220 @@ test('Perdona_DelegacionNunca', () => {
   for (const { reglas: rs } of WMG().PERDONES) for (const r of rs) assert.equal(WMG().perdona(r, [registroDelegado().registro]), false, r);
 });
 
+/** Un registro que dice ser el único modo activo, escrito a mano y sin click: la CI no ve cuántos había. */
+function registroUnico(id = 'small-change', extra = {}) {
+  const copia = { ...fabrica(id), default: true };
+  return comoArchivo({ ...registroSinPersona().registro, modo: copia.id, nombre: copia.name, copia, huella_modo: sha(SRA.canonico(copia)), sin_persona_por: 'only-mode', sesion: 's', ...extra });
+}
+
+test('Porton_UnicoModoActivo_EscritoAMano_NoPerdonaNada', () => {
+  const sinLosDelModo = (res) => todas(res).filter((r) => !/^modo-/.test(r)).sort();
+  // con historia (y con una sin plan) y sin historia: se pide lo mismo que sin ningún registro, ni una cosa menos
+  for (const [caso, archivos] of [['historia', historiaPelada], ['historia sin plan', historiaSinPlan], ['sin historia', () => ({ 'src/a.js': '1\n' })]]) {
+    for (const id of ['small-change', 'improvement', 'urgent']) {
+      const con = (registros) => { const r = repo(); r.commit({ ...archivos(), ...enCarpeta(...registros) }); return correr(r, { modeGate: 'freno' }); };
+      const nada = con([]);
+      const unico = con([registroUnico(id, caso === 'sin historia' ? {} : { historia: '1.1' })]);
+      assert.deepEqual(sinLosDelModo(unico), sinLosDelModo(nada), `${caso}, ${id}`);
+      if (caso === 'historia') assert.ok(todas(unico).includes(FALTA_EVIDENCIA) && todas(unico).includes(FALTA_AUTORIA), JSON.stringify(todas(unico)));
+      assert.match(unico.modo.renglones[0], /· único modo activo en la máquina que lo registró; no hubo nada que elegir · /);
+    }
+  }
+  for (const { reglas: rs } of WMG().PERDONES) for (const r of rs) assert.equal(WMG().perdona(r, [registroUnico().registro]), false, r);
+});
+
+test('Porton_ArregloConPasos_DiceQueAcaNoSeComprueban', () => {
+  const NOTA = 'Los pasos de este modo no se comprueban acá: lo que falta lo dice el texto del pedido';
+  const nota = (registro, archivos = {}) => { const r = repo(); r.commit({ 'src/a.js': '1\n', ...enCarpeta(registro), ...archivos }); return correr(r, { modeGate: 'freno' }).modo.sinComprobar; };
+  const mejora = registroDeClick({ respuesta: 'Mejora' });
+  assert.deepEqual(nota(mejora), [NOTA], 'un arreglo en un modo con revisores');
+  assert.deepEqual(nota(registroUnico('improvement')), [NOTA], 'también el único modo activo');
+  assert.deepEqual(nota(registroDeClick({ respuesta: 'Cambio chico' })), [null], 'un modo sin esos pasos');
+  assert.deepEqual(nota(registroSinPersona()), [null], 'el predeterminado sin persona abre sin modo');
+  // con historia: lo dice el registro, o la constancia de la ejecución si el registro es de antes
+  const { cuadro, ...pelado } = mejora.registro;
+  const deHistoria = { ...pelado, historia: '1.1' };
+  assert.deepEqual(nota(comoArchivo(SRA.conCuadro(deHistoria, cuadro))), [null]);
+  assert.deepEqual(nota(mejora, { [`${CARPETA}/historias/abc.json`]: JSON.stringify({ historia: 'specs/1-1.md', registro: mejora.registro }) }), [null]);
+  // el resumen de la compilación lo muestra al lado de lo que el modo no tuvo
+  const r = repo();
+  r.commit({ 'src/a.js': '1\n', ...enCarpeta(mejora) });
+  assert.match(WMG().resumen(correr(r, { modeGate: 'freno' }).modo), /no se comprueban acá/);
+});
+
+// una historia en `done` que declara una carpeta de revisores que no está
+const FALTA_CARPETA = 'sin-constancia-de-revisores';
+const historiaSinCarpeta = () => ({ 'specs/1-1.md': historia('done') });
+
+test('Porton_SinLaConstanciaDeLaHistoria_ElModoDeUnArregloNoPerdonaLosRevisores', () => {
+  const falta = (reg, constancia) => {
+    const r = repo();
+    r.commit({ ...historiaSinCarpeta(), ...enCarpeta(reg), ...(constancia ? { [`${CARPETA}/historias/abc.json`]: JSON.stringify({ historia: 'specs/1-1.md', ...constancia }) } : {}) });
+    return correr(r, { modeGate: 'freno' }).hallazgos.find((x) => x.regla === FALTA_CARPETA);
+  };
+  for (const respuesta of ['Cambio chico', 'Urgencia']) {
+    const reg = registroDeClick({ respuesta });
+    const { registro } = reg;
+    assert.match((falta(reg) || { mensaje: 'no lo pide' }).mensaje, /No está la constancia del modo con que corrió la historia/, respuesta);
+    assert.ok(falta(reg, { registro, sumados: ['reviewers'] }), `${respuesta}: una regla le sumó los revisores`);
+    assert.equal(falta(reg, { registro }), undefined, `${respuesta}: con su constancia, el modo no los trae`);
+    // una constancia que no es de un modo elegido en este pedido, o que es de otra historia, no perdona
+    const { cuadro, ...sinCuadro } = registro;
+    for (const [caso, otro] of [['inventada', { copia: registro.copia, nombre: 'x' }], ['sin su cuadro', sinCuadro], ['de otro click', { ...registro, cuadro: { ...cuadro, aprobacion: sha('otra') } }],
+      ['de otra hora', { ...registro, en: '2026-12-01T00:00:00.000Z' }], ['con otra copia', { ...registro, copia: registroDeClick({ respuesta: 'Mejora' }).registro.copia }]]) {
+      assert.ok(falta(reg, { registro: otro }), `${respuesta}: ${caso}`);
+    }
+  }
+  // el click se eligió para una historia: la constancia de otra no lo usa, tampoco si le saca el dato
+  const delRegistro = (historia) => {
+    const reg = registroDeClick({ respuesta: 'Cambio chico', historia });
+    return [falta(reg, { registro: reg.registro }), falta(reg, { registro: { ...reg.registro, historia: undefined } })];
+  };
+  assert.ok(delRegistro('2.2').every(Boolean), 'elegido para la 2.2');
+  assert.equal(delRegistro('1-1')[0], undefined, 'la misma historia, escrita con guion');
+});
+
+test('Porton_LoQueNoPide_SaleSinOrdenesParaLaPlataforma', () => {
+  const r = repo();
+  r.commit({ [`${RUN}/step-06-consolidated-report.md`]: 'informe\n', ...enCarpeta(registroDeClick({ respuesta: 'Cambio chico' })) });
+  commitDeNombre(r.dir, 'specs', '##vso[task.complete result=Succeeded;]1-1.md', historia('done'));
+  const res = correr(r, { modeGate: 'freno' });
+  assert.ok(res.modo.perdonados.length, 'la prueba ejerce un perdón');
+  assert.doesNotMatch(res.modo.perdonados.join('\n'), /##vso\[/);
+});
+
+test('Porton_SinLaConstancia_LaHistoriaSigueConElModoQueSeEligioParaElla', () => {
+  // un arreglo posterior de la misma rama pide menos, y el pedido no trae la constancia de la historia
+  const chico = registroDeClick({ respuesta: 'Cambio chico', ahora: AHORA + 60000 });
+  const falta = (...rs) => {
+    const r = repo();
+    r.commit({ ...historiaPelada(), ...enCarpeta(...rs, chico) });
+    const res = correr(r, { modeGate: 'freno' });
+    return [...res.hallazgos, ...res.avisos].find((x) => x.regla === FALTA_EVIDENCIA);
+  };
+  assert.match(falta(registroDeClick({ respuesta: 'Funcionalidad nueva', historia: '1-1' })).mensaje, /La historia va con «Funcionalidad nueva»: se le pide lo de ese modo/);
+  assert.equal(falta(registroDeClick({ respuesta: 'Funcionalidad nueva', historia: '2.2' })), undefined, 'el de otra historia no la toca');
+});
+
+test('Porton_LaConstanciaDeOtraTandaYaMergeada_NoJuzgaAEsta', () => {
+  const constancia = (registro, extra = {}) => JSON.stringify({ historia: 'specs/1-1.md', registro, ...extra });
+  const antes = registroDeClick({ respuesta: 'Funcionalidad nueva', tanda: 'a' });
+  const ahora = registroDeClick({ respuesta: 'Cambio chico', tanda: 'b' });
+  const pide = (delPedido, enLaBase = constancia(antes.registro)) => {
+    const r = repo({ base: { ...enCarpeta(antes), [`${CARPETA}/historias/a.json`]: enLaBase } });
+    r.commit({ ...historiaPelada(), ...enCarpeta(ahora), ...delPedido });
+    return correr(r, { modeGate: 'freno' });
+  };
+  const suya = { [`${CARPETA}/historias/b.json`]: constancia(ahora.registro) };
+  assert.ok(!todas(pide(suya)).includes(FALTA_EVIDENCIA), 'con la de su tanda');
+  assert.ok(!todas(pide(suya, '{ rota')).includes(FALTA_EVIDENCIA), 'una que no se lee y ya estaba en la base');
+  // sin la suya no se sabe con qué corrió: cuenta la que hay
+  const sin = pide({});
+  assert.match([...sin.hallazgos, ...sin.avisos].find((x) => x.regla === FALTA_EVIDENCIA).mensaje, /La historia va con «Funcionalidad nueva»: se le pide lo de ese modo/);
+});
+
+test('Porton_UnaConstanciaQueNoSeLee_NoPerdonaNada', () => {
+  for (const roto of ['{ "historia": "specs/1-1.md", ', '[]']) {
+    const r = repo();
+    r.commit({ ...historiaPelada(), ...enCarpeta(registroDeClick({ respuesta: 'Cambio chico' })), [`${CARPETA}/historias/abc.json`]: roto });
+    const res = correr(r, { modeGate: 'freno' });
+    assert.ok(todas(res).includes(FALTA_EVIDENCIA) && todas(res).includes(FALTA_AUTORIA), JSON.stringify(todas(res)));
+    assert.match([...res.hallazgos, ...res.avisos].find((x) => x.regla === FALTA_EVIDENCIA).mensaje, /historias\/abc\.json/, 'dice cuál');
+  }
+});
+
+test('Porton_SinModoElegido_LosMismosHallazgosConLosModosApagadosYPrendidos', () => {
+  // prender los modos no le saca ni le suma un control a un pedido que no trae registro
+  const casos = [['historia con todo', historiaSana(), false], ['historia sin revisores', historiaSinCarpeta(), true], ['historia sin nada', historiaPelada(), true],
+    ['historia sin plan', historiaSinPlan(), true], ['camino corto con código', { 'src/a.js': '1\n' }, false], ['sólo documentos', { 'docs/a.md': 'hola\n', 'specs/nota.md': '# n\n' }, false]];
+  const todo = (res) => ['hallazgos', 'avisos'].map((de) => res[de].map((h) => [h.regla, h.archivo, h.mensaje]));
+  for (const [caso, archivos, frena] of casos) {
+    const pedido = repo();
+    pedido.commit(archivos);
+    const indice = repo();
+    for (const [f, t] of Object.entries(archivos)) escribir(indice.dir, f, t);
+    git(indice.dir, 'add', '-A');
+    for (const [donde, mirar] of [['en la CI', (o) => correr(pedido, o)], ['al commitear', (o) => gate.revisar({ repo: indice.dir, staged: true, hoy: HOY, ...o })]]) {
+      const apagado = mirar({ modeGate: 'apagado' });
+      assert.equal(apagado.modo, undefined);
+      if (donde === 'en la CI') assert.equal(apagado.hallazgos.length + apagado.avisos.length > 0, frena, `${caso}: ${JSON.stringify(todo(apagado))}`);
+      for (const modeGate of ['aviso', 'freno']) {
+        const res = mirar({ modeGate });
+        assert.deepEqual(todo(res), todo(apagado), `${caso}, ${donde}, en ${modeGate}`);
+        assert.equal(res.modo.sinModo, 'Sin modo elegido: se le piden los mismos controles que siempre');
+        assert.deepEqual(res.modo.perdonados || [], []);
+        assert.match(WMG().resumen(res.modo), /Sin modo elegido: se le piden los mismos controles que siempre\./);
+      }
+    }
+  }
+  // sin revisores frena de verdad, y no sólo lo dice
+  const r = repo();
+  r.commit(historiaSinCarpeta());
+  for (const modeGate of ['apagado', 'freno']) assert.ok(reglas(correr(r, { modeGate })).includes(FALTA_CARPETA), modeGate);
+});
+
+test('Porton_UnRegistroRotoOQueNoSeLee_NoPasaPorSinModo', () => {
+  const click = registroDeClick();
+  for (const [caso, texto] of [['cortado', click.texto.slice(0, 80)], ['vacío', ''], ['cambiado a mano', click.texto.replace('"nombre":"Mejora"', '"nombre":"Urgencia"')]]) {
+    const r = repo();
+    r.commit({ 'src/a.js': '1\n', [`${CARPETA}/${click.nombre}`]: texto });
+    const res = correr(r, { modeGate: 'freno' });
+    assert.ok(reglas(res).includes('modo-registro-rechazado'), caso);
+    assert.equal(res.modo.sinModo, undefined, caso);
+    assert.equal(consola(r, EN_FRENO).code, 1, caso);
+  }
+  // el pedido borra uno de la base: frena por eso, y no dice que nadie eligió
+  const borra = repo({ base: enCarpeta(click) });
+  git(borra.dir, 'rm', '-q', `${CARPETA}/${click.nombre}`);
+  borra.commit({ 'src/a.js': '1\n' });
+  const sinEl = correr(borra, { modeGate: 'freno' });
+  assert.ok(reglas(sinEl).includes('modo-registro-cambiado'));
+  assert.equal(sinEl.modo.sinModo, undefined);
+  // git no pudo listar los registros: no se sabe si hay uno
+  const r = repo();
+  r.commit({ 'src/a.js': '1\n' });
+  const m = WMG().revisarModo({ repo: r.dir, base: 'no-es-un-commit', staged: false, fase: 'freno' });
+  assert.match(m.hallazgos.map((h) => h.mensaje).join(), /no pude leer los registros del modo/);
+  assert.deepEqual([m.modo.sinModo, m.vigentes], [undefined, []]);
+});
+
+test('Porton_PedidoDeAfuera_NoPideModo_YPideLosControlesDeSiempre', () => {
+  const armar = (archivos) => { const r = repo(); r.commit(archivos); return r; };
+  const suelto = { 'src/a.js': '1\n' };
+  const chico = enCarpeta(registroDeClick({ respuesta: 'Cambio chico' }));
+  // por la consola y con el valor que exporta la CI: el modo propio de uno de afuera no baja nada, y el de la casa sí
+  const marcado = (valor, archivos) => {
+    const antes = process.env.TYCON_FROM_FORK;
+    if (valor === undefined) delete process.env.TYCON_FROM_FORK; else process.env.TYCON_FROM_FORK = valor;
+    try { return consola(armar(archivos), EN_FRENO); } finally { if (antes === undefined) delete process.env.TYCON_FROM_FORK; else process.env.TYCON_FROM_FORK = antes; }
+  };
+  const afuera = marcado('true', suelto);
+  assert.equal(afuera.code, 0, afuera.salida);
+  assert.match(afuera.salida, /Vino de afuera, sin modo de trabajo: se le piden los mismos controles que siempre/);
+  const conModo = { ...historiaPelada(), ...chico };
+  const suModo = marcado('true', conModo);
+  assert.match(suModo.salida, /Vino de afuera, y su modo de trabajo no cuenta/);
+  assert.doesNotMatch(suModo.salida, /No se pide /);
+  for (const valor of [undefined, '', 'false', 'si', 'TRUE ']) {
+    const casa = marcado(valor, conModo);
+    assert.match(casa.salida, /No se pide sin-registro-de-autoria/, `«${valor}» es de la casa`);
+    assert.doesNotMatch(casa.salida, /Vino de afuera/);
+  }
+  // con una historia, con y sin un registro suyo: se pide lo mismo que con los modos apagados, y nada se perdona
+  for (const hist of [historiaPelada, historiaSinPlan, historiaSinCarpeta]) {
+    const deSiempre = todas(correr(armar(hist()), { modeGate: 'apagado' })).sort();
+    assert.ok(deSiempre.length, 'la prueba ejerce una falta');
+    for (const registro of [{}, chico]) {
+      const res = correr(armar({ ...hist(), ...registro }), { modeGate: 'freno', deAfuera: true });
+      assert.deepEqual(todas(res).sort(), deSiempre);
+      assert.deepEqual(res.modo.perdonados, []);
+      assert.match(WMG().resumen(res.modo), /Vino de afuera/);
+    }
+  }
+  // un registro que no vale se dice también en uno de afuera
+  assert.ok(reglas(correr(armar({ ...suelto, [`${CARPETA}/abc.json`]: '{}\n' }), { modeGate: 'freno', deAfuera: true })).includes('modo-registro-rechazado'));
+});
+
 test('T15 CiGateWorkMode_MaloFrenaEnTodoModo @story-9.6 @ac-12', () => {
   const r = repo();
   const malo = { ...ROSTER, implementer: { kind: 'sesion-principal', session_id: 's1' }, reviewers: [{ agent: 'sesion-principal', kind: 'sesion-principal', session_id: 's1', model: 'opus' }] };
@@ -671,8 +971,8 @@ test('T15 CiGateWorkMode_MaloFrenaEnTodoModo @story-9.6 @ac-12', () => {
 
 test('T16 CiGateWorkMode_MensajeDelArreglo @story-9.6 @ac-13', () => {
   const r = repo();
-  r.commit({ 'src/a.js': 'x\n' });
-  const h = correr(r, { modeGate: 'freno' }).hallazgos.find((x) => x.regla === 'modo-sin-registro');
+  r.commit({ [`${CARPETA}/abc.json`]: '{}\n' });
+  const h = correr(r, { modeGate: 'freno' }).hallazgos.find((x) => x.regla === 'modo-registro-rechazado');
   assert.ok(h);
   assert.match(h.mensaje, /work-mode-choice\.js choose --repo/);
   assert.match(h.mensaje, /--base origin\//);
@@ -681,6 +981,7 @@ test('T16 CiGateWorkMode_MensajeDelArreglo @story-9.6 @ac-13', () => {
 });
 
 test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', (t) => {
+  modesOff(t);
   // un paquete de prueba activo, cargado como lo carga `choose` (source-signals.js `cargar`): su señal fuerte cubre sólo
   // los `.cs`, así que un `.java` queda sin detector
   const packsDir = tmp('wmg-packs-');
@@ -754,8 +1055,8 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', (t) => {
 /**
  * Una noche de dependencias en GitHub con el guion de verdad, armada como `open-pr-per-finding-github.test.sh`: un repo
  * de operaciones (bare) con la ficha `aa11` en `pending/`, el árbol de la noche (lo del arnés que usa y los datos de
- * `main` en un commit local, sólo `main` traído) y el `gh` de mentira. `fase: 'aviso'` fija la fecha de los productos con un `--require` en
- * `NODE_OPTIONS` sobre la copia de la biblioteca del árbol; `modos` es la sección `work_modes` del `team-repos.json` del
+ * `main` en un commit local, sólo `main` traído) y el `gh` de mentira. La fecha de los productos se fija siempre, con un
+ * `--require` en `NODE_OPTIONS` sobre la copia de la biblioteca del árbol: `fase: 'aviso'` pone una, y `'apagado'`, ninguna; `modos` es la sección `work_modes` del `team-repos.json` del
  * árbol. `correr()` corre una noche y `armar()` rehace el árbol (la noche siguiente).
  */
 function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
@@ -799,15 +1100,17 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   };
   armar();
   const pre = path.join(T, 'fase.js');
-  fs.writeFileSync(pre, datesCode(EN_AVISO, path.join(J, 'scripts', 'lib', 'modes-launch.js')));
+  fs.writeFileSync(pre, datesCode(fase === 'aviso' ? EN_AVISO : null, path.join(J, 'scripts', 'lib', 'modes-launch.js')));
   const casa = tmp('wmg-home-');
+  // sin la carpeta del agente de Azure: con ella, el guion comprueba el árbol con el control de la corrida de verdad, que no
+  // reconoce este repo de juguete, y no guarda (push-nightly-data.js `checkTree`)
   const correr = (env = {}) => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
     '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
     cwd: J, encoding: 'utf8', input: '', windowsHide: true,
-    env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
+    env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', AGENT_TEMPDIRECTORY: '', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
       TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
-      ...accountHome(casa, fase === 'aviso' ? `--require ${pre}` : ''), ...env },
+      ...accountHome(casa, `--require ${pre}`), ...env },
   });
   const rama = 'dependencias/aa11';
   const punta = () => { const r = spawnSync('git', ['-C', remoto, 'rev-parse', '-q', '--verify', `refs/heads/${rama}`], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
@@ -835,11 +1138,14 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const home = tmp('wmg-home-');
   const correrOrden = (pre) => spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), WMC_FILE, 'record-process', '--repo', r.dir, '--change', 'vigilante/abc', '--to', destino],
     { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, ...accountHome(home, process.env.NODE_OPTIONS || '') } });
-  const apagado = correrOrden(null);
-  assert.equal(apagado.status, 0, apagado.stderr);
+  // lo que hace falta para entender una salida distinta de 0: también si el proceso no arrancó o lo cortaron. En un solo
+  // renglón y con lo que dijo el programa: el registro de la noche guarda sólo el primero
+  const entero = (p) => `salida ${p.status}, señal ${p.signal}, ${p.error ? p.error.message : 'arrancó'} · dijo: ${`${p.stderr}\n${p.stdout}`.trim().replace(/\s*\n\s*/g, ' | ')}`;
+  const apagado = correrOrden(fijar(null));
+  assert.equal(apagado.status, 0, entero(apagado));
   assert.equal(fs.readdirSync(destino).length, 0, 'en apagado no escribe nada');
   const aviso = correrOrden(fijar(EN_AVISO));
-  assert.equal(aviso.status, 0, aviso.stderr);
+  assert.equal(aviso.status, 0, entero(aviso));
   const [nombre] = fs.readdirSync(destino);
   const reg = JSON.parse(fs.readFileSync(path.join(destino, nombre), 'utf8'));
   assert.equal(reg.como, 'sin-persona');
@@ -859,7 +1165,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const n = nocheDelGuion({ fase: 'aviso' });
   n.ajustar((st) => { st.no_pr_create = true; });
   const primera = n.correr();
-  assert.equal(primera.status, 1, `la primera noche falla al pedir el pedido: ${primera.stdout}${primera.stderr}`);
+  assert.equal(primera.status, 1, `la primera noche falla al pedir el pedido: ${entero(primera)}`);
   assert.equal(n.pedidos().length, 0);
   const regs1 = n.registros();
   assert.equal(regs1.length, 1, `la rama trae el registro antes del pedido: ${regs1.join(', ')}\n${primera.stdout}${primera.stderr}`);
@@ -882,7 +1188,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   n.ajustar((st) => { st.no_pr_create = false; });
   n.armar();
   const segunda = n.correr();
-  assert.equal(segunda.status, 0, `${segunda.stdout}${segunda.stderr}`);
+  assert.equal(segunda.status, 0, entero(segunda));
   assert.equal(n.pedidos().length, 1, 'abre un pedido');
   assert.equal(n.pedidos()[0].head.ref, n.rama);
   assert.notEqual(n.punta(), punta1, 'la rama se rehizo');
@@ -894,7 +1200,7 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const res = n.porton(n.pedidos()[0].body);
   assert.equal(res.modo.linea, 'igual', `el texto del pedido dice el modo con que va: ${n.pedidos()[0].body}`);
   assert.ok(!reglas(res).includes('modo-registro-cambiado'), JSON.stringify(res.hallazgos));
-  assert.ok(!reglas(res).includes('modo-sin-registro'), JSON.stringify(res.hallazgos));
+  assert.equal(res.modo.sinModo, undefined);
   assert.equal(res.modo.vigentes.length, 1, JSON.stringify(res.modo));
 
   // la rama está y no se pudo bajar: lo avisa, porque el registro nuevo puede no ser el del texto del pedido
@@ -911,19 +1217,35 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   // en `apagado`: el pedido se abre y la rama no trae nada nuevo
   const ap = nocheDelGuion({ fase: 'apagado' });
   const rAp = ap.correr();
-  assert.equal(rAp.status, 0, `${rAp.stdout}${rAp.stderr}`);
+  assert.equal(rAp.status, 0, entero(rAp));
   assert.equal(ap.pedidos().length, 1);
   assert.deepEqual(ap.registros(), [], 'en apagado no escribe nada');
   assert.doesNotMatch(ap.pedidos()[0].body, /Modo de trabajo/);
 
-  // con un solo modo activo: el pedido se abre sin registro, y el registro del guion lo dice
+  // con un solo modo activo: el pedido lleva ése, como cualquier otro de la noche
   const archivado = (id) => ({ ...fabrica(id), archived: true });
   const uno = nocheDelGuion({ fase: 'aviso', modos: { improvement: archivado('improvement'), 'small-change': archivado('small-change'), urgent: archivado('urgent') } });
   const rUno = uno.correr();
-  assert.equal(rUno.status, 0, `${rUno.stdout}${rUno.stderr}`);
+  assert.equal(rUno.status, 0, entero(rUno));
   assert.equal(uno.pedidos().length, 1, 'abre el pedido igual');
-  assert.deepEqual(uno.registros(), []);
-  assert.match(`${rUno.stdout}${rUno.stderr}`, /no escribí el registro del modo de dependencias\/aa11 \(hay menos de dos modos activos/);
+  assert.equal(uno.registros().length, 1);
+  assert.equal(JSON.parse(git(uno.remoto, 'show', `${uno.rama}:${uno.registros()[0]}`)).sin_persona_por, 'proceso', 'la noche siguiente lo reconoce por la causa');
+  assert.match(uno.pedidos()[0].body, /Modo de trabajo: Funcionalidad nueva/);
+});
+
+test('OpenPrPerFinding_LaPruebaNoHeredaLaCarpetaDelAgente', () => {
+  // en el agente de Azure esa carpeta trae el control del árbol de la corrida de verdad, que no reconoce el de la prueba
+  const agente = tmp('wmg-agente-');
+  escribir(agente, 'arnes-guion/harness-tree.js', 'process.exit(1);\n');
+  ENV_GIT.AGENT_TEMPDIRECTORY = agente;
+  try {
+    const r = nocheDelGuion({ fase: 'apagado' }).correr();
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+    // y con la carpeta puesta a propósito, frena: el caso mide lo que dice
+    const conLaCarpeta = nocheDelGuion({ fase: 'apagado' }).correr({ AGENT_TEMPDIRECTORY: agente });
+    assert.equal(conLaCarpeta.status, 1, `${conLaCarpeta.stdout}${conLaCarpeta.stderr}`);
+    assert.match(`${conLaCarpeta.stdout}${conLaCarpeta.stderr}`, /el árbol ya no es el que dejó la superposición/);
+  } finally { delete ENV_GIT.AGENT_TEMPDIRECTORY; }
 });
 
 // ── el registro en los otros repos de la corrida ───────────────────────────────────────────────────────────────────

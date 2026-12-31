@@ -57,6 +57,29 @@ Los resultados:
 | «sin veredicto» | Le llega al dueño con «no se pudo revisar: <motivo>». Si el plan o la historia cambiaron mientras corría, se reintenta una sola vez, con todos los cambios juntos. De la historia cuenta lo que define la construcción: su registro de después, «Ajustes después de la firma» y el `status` no la cambian; ante la duda, cuenta la historia entera |
 | Se eligió no revisar | Aprueba el dueño, y el cuadro dice «sin revisión» |
 
+### Dejar lo delicado a la revisión
+
+Hay equipos donde una persona mira cada cambio antes de publicarlo, en otro lugar que el arnés no ve. Para ellos el click
+del plan llega antes de que haya algo que mirar. Con `plan_review.delicate_approval: review` en `team-repos.json`, el plan
+de una historia delicada lo aprueba su revisión, si dio «aprobado», y el cierre no lo devuelve a una persona. Tampoco si
+el arnés no pudo saber si es delicada.
+
+- **Prendela sólo donde Claude no pueda llegar a una base que otros usan.** Vale para todo lo delicado, también las
+  tablas. Donde Claude trabaja en la nube, es para los proyectos sin una base conectada, o con una descartable de ese
+  pedido. Un proyecto con una base conectada, o la máquina de una persona, tiene que esperar a que correr una migración
+  contra una base compartida pida un click. El arnés no lo comprueba: lo cuida quien escribe esta configuración, que en
+  la nube es el programa que manda cada pedido.
+- **Prendela sólo si alguien mira el cambio antes de publicarlo.** El arnés tampoco lo comprueba: sin esa persona, un
+  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero y anota qué toca,
+  en palabras: el último renglón `delicate-to-look-at` de `gates.log`, campo `toca` (vacío, nada delicado). Si ese renglón
+  falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma por un cambio común.
+- **De fábrica está apagada** (`person`): lo aprueba el dueño, como dice la tabla de arriba.
+- **Dos cosas siguen frenando, y el mensaje dice cuál:** una historia o un plan que no se pueden leer, porque no hay qué
+  aprobar; y algo mal escrito en `plan_review`, porque ahí la clave no está prendida.
+- **No cambia lo demás.** Un plan rechazado sigue sin pasar, `plan_review.routine_approval: person` manda sobre ella, los
+  revisores y la revisión a fondo corren igual, y los frenos de producción y de borrado no se mueven.
+- **Vale sólo en un cambio sin modo de trabajo.** Es un puente: se retira cuando esto lo decida una casilla de cada modo.
+
 ### Con un modo de trabajo
 
 Con un modo de trabajo, quién aprueba el plan lo dice el modo, y la organización manda sobre él para pedir más: con
@@ -125,6 +148,10 @@ La lanza la propia sesión; la coordinadora sólo da el turno. Un cambio chico p
 otro criterio que el tamaño, cuenta como grande. Lo de siempre sigue ganando: la constancia firmada de saltear, el
 `always` del repo o de la organización, las banderas que lo fuerzan y la superficie compartida. Una ejecución de sólo
 documentación no tiene revisión a fondo.
+
+La primera vuelta de revisores sale sin esperarla. La segunda sí espera su resultado, si ya se sabe que corre: lo que
+encuentre se arregla junto con lo de la primera vuelta. Una ejecución que ya hizo la segunda sigue como estaba, y una
+vuelta que no lanza revisores no espera.
 
 **El modo suspendido** (`approvals.suspended_until` del perfil del equipo, `guides/owner-signatures.md`, «El modo
 suspendido»): hasta su fecha, en los repos que nombra, la revisión a fondo no corre en ningún cambio, tampoco en lo delicado

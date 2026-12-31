@@ -202,6 +202,7 @@ test('PlanVisible_FrenoPorSalidaNormal @story-8.65 @ac-1', () => {
   assert.match(r.stdout, /Mostrale esto a la persona/);
   assert.ok(r.stdout.includes('El cambio en README.md: el título nuevo del proyecto.'), `la salida normal trae el plan:\n${r.stdout}`);
   assert.match(r.stdout, /no alcanza/);
+  assert.match(r.stdout, /último mensaje de un turno/); assert.match(r.stdout, /en el turno siguiente/);
   // sin conversación legible no hay cómo saber: la cita de la persona alcanza
   const otro = conPlanEscrito('s-salida-sin');
   const s = markerCli(otro.home, 's-salida-sin', otro.repo, ['complete-step', '3', '--approved', 'sí, dale, aprobado el plan']);
@@ -226,6 +227,11 @@ test('PlanVisible_PreguntaConElPlan_Cuenta @story-8.65 @ac-2', () => {
   // otra herramienta (un archivo que se escribe) no se muestra
   conversacionCruda(home, 's-write', [herramienta('Write', { file_path: '/x/plan.md', content: PLAN_JUGUETE })]);
   assert.equal(planEnLaConversacion(PLAN_JUGUETE, { home, sesion: 's-write' }).mostrado, false);
+  // un texto largo escrito antes de un comando le llega resumido, en un bloque de pensamiento: el plan no se vio, aunque
+  // el agente lo haya escrito entero; ni el resumen ni el plan adentro de ese bloque cuentan
+  const pensado = (thinking) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking, signature: 'x' }] } });
+  conversacionCruda(home, 's-resumen', [pensado('El plan cambia el título del README. Pido la firma.'), pensado(PLAN_JUGUETE), herramienta('Bash', { command: 'marker.js complete-step approve-plan' })]);
+  assert.equal(planEnLaConversacion(PLAN_JUGUETE, { home, sesion: 's-resumen' }).mostrado, false, 'le llegó sólo un resumen');
 });
 
 test('PlanVisible_OkSinPlan_NoAprueba @story-8.65 @ac-3', () => {
@@ -270,6 +276,28 @@ test('PlanVisible_ElCuadroConQueHaceYArchivos_Cuenta — el click vale con el cu
   const { r, cerrado } = aprobarConPlan('s-cuadro', `${QUE_HACE}\n${ARCHIVOS}`, 'click');
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.equal(cerrado, true);
+});
+
+test('PlanVisible_ConElClickEnElCuadro_NoLeeLaConversacionEntera @T-2447 — puede pesar cientos de MB', (t) => {
+  // 🔴 rojo: con la conversación leída antes de mirar si el cuadro ya mostró el plan
+  const dir = tmp('plan-vis-lecturas-');
+  const lecturas = path.join(dir, 'lecturas');
+  const espia = path.join(dir, 'espia.js');
+  // la ruta del registro le llega por una variable: el guion no lleva ninguna adentro
+  fs.writeFileSync(espia, `const fs = require('fs'); const abre = fs.openSync;
+fs.openSync = (p, ...r) => { if (/s-sin-leer\\.jsonl$/.test(String(p))) fs.appendFileSync(process.env.FAKE_READS_LOG, new Error(p).stack + '\\n'); return abre(p, ...r); };\n`);
+  const antes = { NODE_OPTIONS: process.env.NODE_OPTIONS, FAKE_READS_LOG: process.env.FAKE_READS_LOG };
+  t.after(() => { for (const [k, v] of Object.entries(antes)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  process.env.FAKE_READS_LOG = lecturas;
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(espia)}`;
+  const { r, cerrado } = aprobarConPlan('s-sin-leer', `${QUE_HACE}\n${ARCHIVOS}`, 'click');
+  assert.equal(cerrado, true, `${r.stdout}\n${r.stderr}`);
+  // la lee entera sólo person-ok.js; el nombre de la sesión sale de sus últimos 256 KB
+  const enteras = () => (fs.existsSync(lecturas) ? fs.readFileSync(lecturas, 'utf8') : '').split('\n').filter((l) => /leerConversacion/.test(l));
+  assert.deepEqual(enteras(), []);
+  // el espía ve la lectura cuando hace falta: con un «aprobado» escrito, sí se mira la conversación
+  aprobarConPlan('s-sin-leer', `${QUE_HACE}\n${ARCHIVOS}`, 'mensaje');
+  assert.notEqual(enteras().length, 0, 'el espía no vio la lectura');
 });
 
 test('PlanVisible_SinElClickEnElCuadro_NoCuenta — un «aprobado» escrito o la ventana no muestran las secciones', () => {

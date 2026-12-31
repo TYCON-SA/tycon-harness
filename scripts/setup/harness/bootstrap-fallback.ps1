@@ -308,9 +308,12 @@ if ($Release) {
     if (-not $HasNode) {
         # sin node no se sabe si harness.js arranca (bootstrap.js no corrió por eso): no se vuelve a ninguna versión
         $Why = 'node no está en el PATH, o no contesta: no puedo saber si harness.js arranca; no vuelvo a ninguna versión; '
+    } elseif ($Broken -and $LockLive -and -not (Test-Path $Tree)) {
+        $Why = 'harness/ no está porque hay un cambio de versión en curso: no toco nada; '
     } elseif ($Broken) {
         $OwnPrevious = Join-Path $Own 'previous'
-        if ((Test-Link $Tree) -and (Test-Link $OwnPrevious) -and (Test-Path $OwnPrevious)) {
+        $Gone = -not (Test-Path $Tree)
+        if (((Test-Link $Tree) -or $Gone) -and (Test-Link $OwnPrevious) -and (Test-Path $OwnPrevious)) {
             # la forma con enlaces (8.33): harness pasa a apuntar a la anterior; la rota queda sin enlace, para la limpieza
             $Prev = Get-LinkTarget $OwnPrevious; $Rota = Get-LinkTarget $Tree
             try { Set-Link $Tree $Prev; Remove-Link $OwnPrevious; $Why = "harness.js no arrancaba: volví a la versión anterior (el enlace harness → $Prev; la rota, $Rota, queda para la limpieza); " }
@@ -322,11 +325,12 @@ if ($Release) {
         } elseif (Test-Path $OwnPrevious) {
             New-Item -ItemType Directory -Force -Path (Join-Path $Own 'trash') | Out-Null
             $Aside = Join-Path (Join-Path $Own 'trash') ("failed-" + (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))
-            try { Move-Item $Tree $Aside -ErrorAction Stop; Move-Item $OwnPrevious $Tree -ErrorAction Stop; $Why = "harness.js no arrancaba: volví a la versión anterior (previous → harness; la rota en $Aside); " }
+            try { if (-not $Gone) { Move-Item $Tree $Aside -ErrorAction Stop }; Move-Item $OwnPrevious $Tree -ErrorAction Stop; $Why = "harness.js no arrancaba: volví a la versión anterior (previous → harness; la rota en $Aside); " }
             catch { $Why = 'harness.js no arranca y no pude volver a previous/; ' }
         } else {
             $Why = 'harness.js no arranca y no hay versión anterior: volvé a instalar con node <copia>\scripts\setup\harness.js install --version latest; '
         }
+        if ($Gone -and (Test-Path (Join-Path $Tree 'scripts'))) { $Back = $Tree; $Why = 'el arnés no estaba en el disco: volví a la versión anterior (previous → harness); ' }
     }
     if ($Repaired) { $Why += "reparación desde el diario: $Repaired; " }
 } elseif ($LinkTree) {
@@ -428,7 +432,9 @@ Add-Content -Path $Log -Value "$Stamp fallback: $Line"
 
 # el aviso en el estado, para que el hook síncrono se lo diga a la persona
 if ((Test-Path $State) -and $NodeExe) {
-    $js = 'const fs=require("fs"),f=process.argv[1],text=process.argv[2];try{const s=JSON.parse(fs.readFileSync(f,"utf8"));if(!s||typeof s!=="object")process.exit(0);s.notice=text+" — mirá "+process.argv[3]+" y corré harness.js doctor";const tmp=f+"."+process.pid+".tmp";fs.writeFileSync(tmp,JSON.stringify(s,null,2)+"\n");fs.renameSync(tmp,f);}catch(e){}'
-    & $NodeExe -e $js $State $Line $Log *> $null
+    $js = 'const fs=require("fs"),f=process.argv[1],text=process.argv[2];try{const s=JSON.parse(fs.readFileSync(f,"utf8"));if(!s||typeof s!=="object")process.exit(0);s.notice=text+" — mirá "+process.argv[3]+" y corré harness.js doctor";if(process.argv[4])try{const m=JSON.parse(fs.readFileSync(process.argv[4]+"/.tycon-release.json","utf8")),r=s.sources.find((x)=>x&&x.kind==="release");if(m.commit&&m.version&&r&&s.version){Object.assign(r,{ref:m.ref||r.ref,commit:m.commit,tree:m.tree,version:m.version});s.version.number=m.version}}catch(e){}const tmp=f+"."+process.pid+".tmp";fs.writeFileSync(tmp,JSON.stringify(s,null,2)+"\n");fs.renameSync(tmp,f);}catch(e){}'
+    & $NodeExe -e $js $State $Line $Log "$Back" *> $null
 }
+# el árbol sigue sin estar y nadie lo está cambiando: el aviso del estado lo da un gancho que vive en él (gemelo del .sh)
+if (-not $LockLive -and -not ($Tree -and (Test-Path (Join-Path $Tree 'scripts')))) { Write-Output '{"systemMessage":"El arn\u00e9s no est\u00e1 en el disco: sus frenos no corren. Reinstalalo en una terminal: npx @tyconsa/harness@latest"}' }
 exit 0

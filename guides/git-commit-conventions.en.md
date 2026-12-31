@@ -59,7 +59,8 @@ EOF
 2. First line: a short conventional-commit title (`feat|fix|refactor|docs|test|chore|perf|style(scope): descripción`). At most ~72 characters.
 3. A blank line, then a body with bullets describing **what + why**.
 4. A blank line, then the `Co-Authored-By:` trailer with the exact model that did the implementation, as the
-   session reports it (under Codex, the matching gpt model) — never the one from an example.
+   session reports it (under Codex, the matching gpt model) — never the one from an example. In Claude's cloud the
+   session may not name the model in anything it pushes: the line goes as the tool gives it, without the model.
 5. Close with `EOF` and `)"`.
 
 ---

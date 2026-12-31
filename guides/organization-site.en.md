@@ -509,8 +509,8 @@ and the problem is shown above the selector. When you pick a mode, without reloa
 - Below the steps, **It can step up if…**: each rule of your organization that adds a control the mode does not have,
   and whether it is required or can be skipped with a signature. If the rules cannot be read, it says so with the reason.
 
-Modes, actions and rules come from the same readers the harness runs on: the tab does not edit them. With work modes
-off, the tab is the same as always.
+Modes, actions and rules come from the same readers the harness runs on: the tab does not edit them (modes are changed on
+their own page, below). With work modes off, the tab is the same as always.
 
 **Work modes, each mode drawn.** With work modes on, above the selector there is a link to a separate page
 (`/como-trabaja/modos`), also only for maintainers. At the top, the active modes, with the default marked; the archived
@@ -525,12 +525,34 @@ ones, apart and folded. In the middle, the chosen mode as a column of cards, one
 
 Touching a card shows its details on the side: what it does, who runs it, its loops, its level and effort where it uses
 them, what it checks inside and its extra actions, as text. With no card open, the side shows the mode's data: whether it
-has a story, whether it goes first in the queue, how many steps it runs, which ones it leaves out and which ones it adds
-if it touches something sensitive. At the bottom, what a person decides in any mode.
+goes first in the queue, how many steps it runs, which ones it leaves out and which ones it adds if it touches something
+sensitive. At the bottom, what a person decides in any mode.
 
-It is view only: there is nothing to change. A broken mode is listed at the top with its reason, and it is fixed by hand
-in the profile repo. Without the profile repo, the page says the same as Configuration and draws the four factory modes.
-With work modes off, the page says they are off.
+A broken mode is listed at the top with its reason, and it is fixed by hand in the profile repo. Without the profile
+repo, the page says the same as Configuration and draws the four factory modes. With work modes off, the page says they
+are off.
+
+**Changing a mode.** With "Edit", each card gets a switch to turn that step on or off, and the details let you change
+what it checks inside, how many times it loops back, the model and the effort. In the mode's data you change the name,
+what it is good for (what the dev reads when picking it) and whether it goes first in the queue. Several modes can be
+changed together.
+
+- Turning a step off also turns off whatever needs it, and the bar at the bottom says so. Turning it back on restores it.
+- What cannot be touched is grayed out and says why: a step that needs another one, or a model above the organization
+  limit. Steps with a lock have no switch.
+- "Approve the plan" lets you pick a person or the automatic review. Production, deleting data and who sees what always
+  go to a person.
+- A plan nobody would look at cannot be sent, and the bar says what is missing. There must always be one mode with
+  "Reviewers": the last one cannot be turned off.
+- "Fix the verification on its own" is shown and saved, but it does not work yet.
+
+"Review" says in words what changes. Whatever removes a control goes first and apart, with what is lost. "Send" opens a
+pull request in the profile repo, or applies it by itself if the organization chose so, with the same path and the same
+permissions as Configuration. Only what you changed is saved: the rest of the mode keeps improving with the harness.
+
+If someone else changed something different while you were editing, the site joins both changes and asks you to confirm
+again. If you both changed the same thing, it shows the two versions and you pick which one stays. With a pull request
+already open on the same file it does not open another one: it gives you the link.
 
 <!-- maintainers-only -->
 ### Hours and tokens
@@ -1187,6 +1209,10 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
 ![Models and limits](sitio-de-la-organizacion/capturas/configuracion-claude.png)
 
 ### Merge rules
+
+- **Work modes**: the link to the page where they are seen and changed (`/como-trabaja/modos`, under "How it works").
+  There are no fields here: only whether it can be changed, or why not. It lives in `team-repos.json` → `work_modes`, in
+  the profile repo.
 
 - **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
   wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with

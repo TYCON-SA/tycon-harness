@@ -254,6 +254,13 @@
         "why": "Suite del laboratorio del instalador (la versión bajada con enlaces, la forma de Windows, story 8.33). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción, sin otra firma por suite. Cuando corre pasa de 45 s: 103 s medidos en la Mac, porque entró a main sin peso medido en el agente (la frenó la guardia de T32 en el nocturno del 2026-10-15; la próxima medición lo corrige)."
       }
     },
+    "modes-launch-update.test.sh": {
+      "exception": {
+        "signed_by": "el dueño del arnés",
+        "date": "2026-10-08",
+        "why": "Suite del laboratorio del instalador (actualizar desde una versión de antes de los modos de trabajo, historia 9.24). Entra por la decisión del dueño para la clase entera («Regla para todas», 2026-10-08): toda suite del laboratorio que pase de 45 s corre en la validación de la rama sólo cuando el cambio toca el instalador (el grupo `installer` de scripts/ci/heavy-suites.json, con su costo aceptado) y lleva esta excepción, sin otra firma por suite. Cuando corre pasa de 45 s: en la CI pública tardó entre 46 y 106 s (cola del 2026-12-30), con dos instalaciones y dos actualizaciones completas."
+      }
+    },
     "harness-move-home.p1.test.sh": {
       "exception": {
         "signed_by": "el dueño del arnés",

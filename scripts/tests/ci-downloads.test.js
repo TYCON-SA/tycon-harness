@@ -27,7 +27,9 @@
 //     entrada (la lista sólo baja);
 //   · el código del repo: cada `actions/checkout` de los dos flujos que deciden si un pedido entra (ci.yml y
 //     code-scanning.yml) lleva su `timeout-minutes`, menor que el del trabajo. Sin él, una descarga colgada espera el tope
-//     del trabajo entero y retiene la cola de merge (T-2416);
+//     del trabajo entero y retiene la cola de merge (T-2416). Lleva además el corte de git por velocidad
+//     (GIT_HTTP_LOW_SPEED_*), que hace fallar una descarga muda para que checkout la reintente, y los tres intentos entran
+//     en ese tope. Que el corte anda y que el reintento trae todo se prueba con un servidor de git que se queda mudo;
 //   · nunca verde sin mirar: sin el ci.yml o sin ningún Dockerfile, es rojo.
 //
 // Qué mira: los workflows de la CI del arnés (.github/workflows/), los guiones de consola de scripts/ci/ y, sólo para
@@ -801,14 +803,22 @@ test('el árbol se mira de verdad: el ci.yml, Dockerfile y guiones @story-10.33 
   assert.ok(clases.guiones.length > 0, 'no encontré ningún guion de consola en scripts/ci/');
 });
 
-/** Los `actions/checkout` de un flujo: { line, cap, jobCap }, con los minutos del paso y los de su trabajo (null: no los dice). */
+/**
+ * Los `actions/checkout` de un flujo: { line, cap, jobCap, speed }, con los minutos del paso, los de su trabajo (null: no
+ * los dice) y su corte por velocidad ({ LIMIT, TIME }, los que diga).
+ */
 function checkoutSteps(text) {
   const out = [];
   let jobCap = null;
   let step = null;
+  let inEnv = false;
   text.split(/\r?\n/).forEach((row, i) => {
     if (/^ {2}[\w-]+:/.test(row)) { jobCap = null; step = null; }
-    if (/^ {6}-(?:\s|$)/.test(row)) step = { line: i + 1, cap: null, jobCap, listed: false };
+    if (/^ {6}-(?:\s|$)/.test(row)) { step = { line: i + 1, cap: null, jobCap, speed: {}, listed: false }; inEnv = false; }
+    // sólo debajo del `env:` del paso: en el `with:` git no las recibe
+    if (/^ {8}\S/.test(row)) inEnv = /^ {8}env:\s*$/.test(row);
+    const speed = inEnv && /^ {10}GIT_HTTP_LOW_SPEED_(LIMIT|TIME): (\d+)$/.exec(row);
+    if (speed && step) step.speed[speed[1]] = Number(speed[2]);
     const minutes = /^( {4}| {8}| {6}- )timeout-minutes: (\d+)\s*(?:#.*)?$/.exec(row);
     if (minutes && minutes[1].length === 4) jobCap = Number(minutes[2]);
     else if (minutes && step) step.cap = Number(minutes[2]);
@@ -839,6 +849,112 @@ test('T30 CiCheckout_OwnTimeout @ficha-T-2416', () => {
   // un paso que abre con el guion solo no hereda el tope del anterior
   const alone = ['jobs:', '  a:', '    timeout-minutes: 50', '    steps:', '      - run: x', '        timeout-minutes: 5', '      -', '        uses: actions/checkout@v7'];
   assert.deepStrictEqual(uncapped(alone.join('\n')), [7]);
+});
+
+// Lo que hace actions/checkout cuando git falla al bajar: tres intentos, con hasta 20 s entre uno y otro
+const CHECKOUT_TRIES = 3;
+const CHECKOUT_WAIT_S = 20;
+// bytes por segundo: con mucho menos, una conexión casi muda no se corta; con mucho más, se corta una lenta y sana
+const SPEED_LIMIT = 1000;
+/** Los renglones de los checkout sin el corte por velocidad, o cuyos intentos no entran en el tope de su paso. */
+const waitsForever = (text) => checkoutSteps(text).filter(({ cap, speed }) => !(speed.LIMIT === SPEED_LIMIT && speed.TIME > 0
+  && cap * 60 > CHECKOUT_TRIES * speed.TIME + (CHECKOUT_TRIES - 1) * CHECKOUT_WAIT_S)).map((c) => c.line);
+
+// 🔴 Falla con: un checkout sin una de las dos variables o con ellas fuera de su `env:`, o con un corte tan largo que el
+//    tope del paso llega antes que el último intento.
+test('T31 CiCheckout_MutedDownloadFails @ficha-T-2416', () => {
+  for (const rel of [CI, '.github/workflows/code-scanning.yml']) {
+    const text = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+    assert.ok(checkoutSteps(text).length > 0, `no encontré ningún checkout en ${rel}: esta prueba no mira nada`);
+    assert.deepStrictEqual(waitsForever(text), [], `${rel}: el checkout de esos renglones va con GIT_HTTP_LOW_SPEED_LIMIT y GIT_HTTP_LOW_SPEED_TIME en su \`env:\`, y sus tres intentos entran en su tope`);
+    const inWith = text.replace(/^ {8}env:\n((?: {10}GIT_HTTP_LOW_SPEED_\w+: \d+\n)+) {8}with:\n/gm, '        with:\n$1');
+    assert.deepStrictEqual(waitsForever(inWith), checkoutSteps(inWith).map((c) => c.line), `${rel}: con las dos variables en el \`with:\` git no las recibe`);
+    checkoutSteps(text).forEach((c, k) => {
+      for (const name of ['LIMIT', 'TIME']) {
+        const rows = text.split('\n');
+        const at = rows.findIndex((row, i) => i >= c.line && row.includes(`GIT_HTTP_LOW_SPEED_${name}: `));
+        const without = rows.filter((_, i) => i !== at).join('\n');
+        assert.deepStrictEqual(waitsForever(without), [c.line], `${rel}: el checkout ${k + 1} sin ${name}`);
+        // un límite que no corta una conexión casi muda, o un plazo que no deja lugar a los tres intentos
+        rows[at] = `          GIT_HTTP_LOW_SPEED_${name}: ${name === 'LIMIT' ? 1 : c.cap * 20}`;
+        assert.deepStrictEqual(waitsForever(rows.join('\n')), [c.line], `${rel}: el checkout ${k + 1} con ${rows[at].trim()}`);
+      }
+    });
+  }
+});
+
+// 🔴 Falla con: git que no corta la descarga muda con esas variables (cambió su nombre o lo que hacen), o un segundo
+//    intento sobre la misma carpeta que no trae todo.
+test('T32 MutedDownload_CutAndRetried @ficha-T-2416', async (t) => {
+  const http = require('http');
+  const { spawn, spawnSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ci-downloads-muda-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(dir, 'gitconfig'), LC_ALL: 'C',
+    GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  for (const k of ['GIT_HTTP_LOW_SPEED_LIMIT', 'GIT_HTTP_LOW_SPEED_TIME', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
+  fs.writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\n\tname = lab\n\temail = lab@example.invalid\n');
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, env, encoding: 'utf8', windowsHide: true, timeout: 60000 });
+    assert.strictEqual(r.status, 0, `git ${args[0]}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const origin = path.join(dir, 'origen');
+  fs.mkdirSync(origin);
+  git(origin, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(origin, 'grande.bin'), require('crypto').randomBytes(400000));
+  git(origin, 'add', '-A');
+  git(origin, 'commit', '-qm', 'uno');
+  // el servidor http que trae git; mientras `muted`, manda la mitad de los archivos y no cierra
+  let muted = true;
+  let onMute = () => {};
+  const server = http.createServer((q, r) => {
+    const { pathname, search } = new URL(q.url, 'http://lab');
+    const p = spawn('git', ['http-backend'], { windowsHide: true, env: { ...env, GIT_PROJECT_ROOT: dir, GIT_HTTP_EXPORT_ALL: '1', PATH_INFO: pathname, QUERY_STRING: search.slice(1),
+      REQUEST_METHOD: q.method, CONTENT_TYPE: q.headers['content-type'] || '', HTTP_CONTENT_ENCODING: q.headers['content-encoding'] || '', GIT_PROTOCOL: q.headers['git-protocol'] || '' } });
+    const parts = [];
+    p.stdout.on('data', (d) => parts.push(d));
+    p.on('close', () => {
+      const all = Buffer.concat(parts);
+      const at = all.indexOf('\r\n\r\n');
+      const head = all.subarray(0, at).toString().split('\r\n').map((l) => l.split(': '));
+      const body = all.subarray(at + 4);
+      r.writeHead(Number((head.find(([k]) => k === 'Status') || ['', '200'])[1].slice(0, 3)), Object.fromEntries(head.filter(([k]) => k !== 'Status')));
+      if (muted && body.length > 200000) { r.write(body.subarray(0, body.length / 2)); onMute(); } else r.end(body);
+    });
+    p.stdin.on('error', () => { /* git cortó y su pedido quedó a medias */ });
+    q.pipe(p.stdin);
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const copy = path.join(dir, 'copia');
+  fs.mkdirSync(copy);
+  git(copy, 'init', '-q');
+  // el comando que corre actions/checkout. Si `limitMs` después de quedarse mudo git sigue ahí, el servidor corta y la
+  // descarga cuenta como que esperaba: el reloj no arranca antes, para que una máquina cargada no lo gaste
+  const download = (extra, limitMs) => new Promise((done) => {
+    const p = spawn('git', ['-c', 'protocol.version=2', 'fetch', '--no-tags', '--prune', '--no-recurse-submodules', `http://127.0.0.1:${server.address().port}/origen/.git`,'+refs/heads/*:refs/remotes/origin/*'],
+      { cwd: copy, env: { ...env, ...extra }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    let waited = false;
+    let clock = null;
+    onMute = () => { clock = setTimeout(() => { waited = true; server.closeAllConnections(); }, limitMs); };
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('close', (code) => { clearTimeout(clock); done({ code, err, waited }); });
+  });
+  const cut = (seconds) => ({ GIT_HTTP_LOW_SPEED_LIMIT: String(SPEED_LIMIT), GIT_HTTP_LOW_SPEED_TIME: seconds });
+  const alone = await download({}, 3000);
+  assert.ok(alone.waited, `sin el corte, la descarga muda no espera: esta prueba no mide nada (${alone.err})`);
+  // en una máquina cargada git puede cortar antes, esperando la primera respuesta: también es una conexión muda
+  const failed = await download(cut('1'), 60000);
+  assert.ok(!failed.waited && failed.code !== 0 && /too slow/i.test(failed.err), `la descarga muda no se cortó sola: ${JSON.stringify(failed)}`);
+  assert.strictEqual(git(copy, 'for-each-ref'), '', 'la descarga cortada dejó una rama a medio bajar');
+  // el segundo intento, sobre la misma carpeta y con el corte de los flujos
+  muted = false;
+  const again = await download(cut('60'), 60000);
+  assert.strictEqual(again.code, 0, again.err);
+  assert.strictEqual(git(copy, 'rev-parse', 'refs/remotes/origin/main'), git(origin, 'rev-parse', 'HEAD'));
+  git(copy, 'fsck', '--full', '--strict');
 });
 
 test('T26 CiDownloads_SinReintento_Rojo @story-10.33 @ac-22 @ac-24', async (t) => {

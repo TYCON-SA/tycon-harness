@@ -19,7 +19,9 @@
  *
  * DOS A LA VEZ: agregar y rotar van bajo un candado (`<archivo>.lock`, creado exclusivo). Un candado de más de 60 s se
  * toma como abandonado; sin candado en 10 s no se anota y se dice. El archivo se queda con las últimas 200 corridas, y
- * se reescribe entero en un temporal que después se renombra: nunca queda a medio escribir.
+ * se reescribe entero en un temporal que después se renombra: nunca queda a medio escribir. En Windows, un archivo que
+ * otro proceso está soltando, o que el antivirus mira, contesta EPERM, EACCES o EBUSY aunque el permiso esté: tomar el
+ * candado, cambiar el archivo y soltar el candado esperan y reintentan, cada uno hasta esos mismos 10 s.
  *
  * LEER (`readSources`): archivos y carpetas. Un renglón JSON se lee entero; uno con la marca `SUITE-TIMES ` (el que
  * las portables imprimen en el registro de la CI de GitHub) se lee desde la marca, aunque traiga la hora delante. Un
@@ -153,26 +155,44 @@ function describeWorkers({ workers, why, varName, byFloor }, { nucleos, carga, f
   return `${workers} a la vez${por} (${nucleos} núcleos, ${c})${fake ? ' · máquina fingida por TYCON_FAKE_MACHINE' : ''}`;
 }
 
-function takeLock(lock, { waitMs, staleMs }) {
+// En Windows quiere decir «todavía no»; en Mac y Linux, que el permiso falta de verdad, y se dice en el acto
+const HELD_CODES = ['EPERM', 'EACCES', 'EBUSY'];
+const isHeld = (e, platform) => platform === 'win32' && HELD_CODES.includes(e.code);
+
+/** Corre `fn`. En Windows, con el archivo tomado, espera y reintenta hasta `waitMs`; después tira ese error. */
+function whileHeld(fn, { waitMs, platform }) {
   const t0 = Date.now();
   for (;;) {
+    try { return fn(); } catch (e) { if (!isHeld(e, platform) || Date.now() - t0 >= waitMs) throw e; }
+    sleep(50);
+  }
+}
+
+/** true si tomó el candado; false si a los `waitMs` lo tiene otro. Tira si no se puede crear. */
+function takeLock(lock, { waitMs, staleMs, platform }) {
+  const t0 = Date.now();
+  for (;;) {
+    let held = null;
     try { fs.closeSync(fs.openSync(lock, 'wx')); return true; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      if (isHeld(e, platform)) held = e; else if (e.code !== 'EEXIST') throw e;
     }
     try {
       if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.rmSync(lock, { force: true }); continue; }
-    } catch (_) { continue; }   // lo soltaron entre el intento y la mirada
-    if (Date.now() - t0 >= waitMs) return false;
+    } catch (e) {
+      // lo soltaron entre el intento y la mirada: se reintenta en el acto. El que no se deja mirar ni sacar espera, con el tope
+      if (!held && e.code === 'ENOENT') continue;
+    }
+    if (Date.now() - t0 >= waitMs) { if (held) throw held; return false; }
     sleep(50);
   }
 }
 
 /** Agrega un renglón al registro, bajo el candado, con el tope. { ok, reason?, file }. Nunca tira. */
-function append(entry, file, { max = MAX_RUNS, waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS } = {}) {
+function append(entry, file, { max = MAX_RUNS, waitMs = LOCK_WAIT_MS, staleMs = LOCK_STALE_MS, platform = process.platform } = {}) {
   const lock = `${file}.lock`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (!takeLock(lock, { waitMs, staleMs })) return { ok: false, file, reason: `otra corrida tiene el candado ${lock} hace más de ${Math.round(waitMs / 1000)} s` };
+    if (!takeLock(lock, { waitMs, staleMs, platform })) return { ok: false, file, reason: `otra corrida tiene el candado ${lock} hace más de ${Math.round(waitMs / 1000)} s` };
   } catch (e) {
     return { ok: false, file, reason: `no pude tomar el candado de ${file} (${e.code || e.message})` };
   }
@@ -183,12 +203,12 @@ function append(entry, file, { max = MAX_RUNS, waitMs = LOCK_WAIT_MS, staleMs = 
     if (lines.length > max) lines = lines.slice(lines.length - max);
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${lines.join('\n')}\n`);
-    fs.renameSync(tmp, file);
+    whileHeld(() => fs.renameSync(tmp, file), { waitMs, platform });
     return { ok: true, file };
   } catch (e) {
     return { ok: false, file, reason: `no pude escribir ${file} (${e.code || e.message})` };
   } finally {
-    try { fs.rmSync(lock, { force: true }); } catch (_) { /* vence a los 60 s */ }
+    try { whileHeld(() => fs.rmSync(lock, { force: true }), { waitMs, platform }); } catch (_) { /* vence a los 60 s */ }
   }
 }
 

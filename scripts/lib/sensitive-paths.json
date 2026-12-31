@@ -207,6 +207,12 @@
       ]
     },
     {
+      "why": "lo que la rama ya traía: completa la lista de archivos que reciben los revisores, su conteo y el portón del pase",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/branch-files.js"
+      ]
+    },
+    {
       "why": "«Corrió con» (T-565): el marcador la carga al nacer cada ejecución y anota lo que devuelve",
       "paths": [
         "scripts/lib/ran-with.js"
@@ -397,6 +403,12 @@
       "paths": [
         "**/team-repos.json",
         "team-repos.json"
+      ]
+    },
+    {
+      "why": "el plan de un cambio sin historia (storyless-plan.js): decide si el camino corto deja escribir código y quién aprueba su plan; editarlo dejaría al agente aprobarse el plan o saltearlo",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/storyless-plan.js"
       ]
     }
   ],

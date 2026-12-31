@@ -124,7 +124,7 @@
   "team": {
     "commands": [
       { "text": "harness.js config set azure.token", "stdin": "el permiso de juguete del Azure DevOps de juguete" },
-      { "text": "harness.js install --version latest --team <team-url> --yes" }
+      { "text": "harness.js install --version latest --team <team-url> --defaults --yes" }
     ]
   },
   "not_rehearsed": [
