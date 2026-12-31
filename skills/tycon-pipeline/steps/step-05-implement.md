@@ -250,7 +250,10 @@ portón de arriba. Actualiza `Agent Model Used` (el modelo exacto; en la nube de
 nombrar, sólo su nivel: el que da `lib/commit-trailers.js show`), `Debug Log References`, `Completion Notes List`,
 `File List` y `Change Log`.
 
-**Con una maqueta aprobada** (story con pantalla, «Aprobar el plan»): la maqueta fija el contenido y los estados, no la
+**La maqueta, antes del código.** En un modo de trabajo sin «Aprobar el plan», una story con pantalla la aprueba acá, sola
+(`step-04-approve-plan.md` §La maqueta): sin ella, «Preparar el pull request» frena con la pantalla ya construida.
+
+**Con una maqueta aprobada** (story con pantalla): la maqueta fija el contenido y los estados, no la
 forma de presentarlos. La forma sale de la story y de la guía del stack del producto. Donde la maqueta marca una capa
 (`presentation: "layer"`, «Se abre encima de … con …»), se construye una capa, que se abre con ese botón o enlace y
 tiene `role="dialog"` o `aria-modal="true"`; un menú o una lista desplegable llevan `role="menu"` o `role="listbox"`, o son

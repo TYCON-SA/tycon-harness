@@ -6,7 +6,7 @@
  * cuando ya está programado y probado, y arreglarlo cuesta otra vuelta de revisores, del pase adversarial y de las
  * pruebas de navegador. La maqueta es un HTML local, de un archivo, sin red y sin código, con los textos reales de la
  * pantalla. En las stories con pantalla la persona que pide la story la aprueba junto con el plan (paso «Aprobar el plan», `marker.js complete-step approve-plan
- * --mockup-approved`), su huella queda anotada, y la revisión de la pantalla (`qa-guide.js --check`, capas 9 y 10)
+ * --mockup-approved`) o, en un modo de trabajo sin ese paso, sola (`marker.js approve-mockup`), su huella queda anotada, y la revisión de la pantalla (`qa-guide.js --check`, capas 9 y 10)
  * compara lo construido contra ella.
  *
  * Comandos:
@@ -483,7 +483,7 @@ function renderMockup(model) {
   const conEjemplos = model.screens.some((sc) => allElements(sc).some((x) => x && x.example === true));
   const leyenda = conExistentes || conCapas ? `<div class="legend">${conExistentes ? '<span><i class="sw sw-new"></i>Lo nuevo, que agrega la story</span><span><i class="sw sw-old"></i>Lo que la pantalla ya tiene (sin marca, apenas atenuado)</span>' : ''}${conCapas ? '<span><i class="sw sw-open"></i>Lo que abre una ventana</span>' : ''}</div>` : '';
   const archivos = model.screens.map((sc, i) => (isStr(sc.file) ? `<li>${E(nombreDe(sc, i))}: ${E(sc.file)}</li>` : '')).filter(Boolean);
-  const sub = `Maqueta de la pantalla${isStr(model.storyId) ? ` — story ${E(model.storyId)}` : ''}. Se aprueba junto con el plan, y la pantalla construida tiene que decir estos mismos textos.`;
+  const sub = `Maqueta de la pantalla${isStr(model.storyId) ? ` — story ${E(model.storyId)}` : ''}. Se aprueba antes de construir, y la pantalla construida tiene que decir estos mismos textos.`;
   const pie = archivos.length ? `<p>Para el programador, los archivos de cada pantalla:</p><ul>${archivos.join('')}</ul>` : '';
   return [
     '<!doctype html>',
@@ -722,8 +722,36 @@ function qaGuideCheckArgs(storyPath, marker) {
 }
 
 /**
+ * ¿El modo de trabajo de la corrida no trae «Aprobar el plan»? Entonces la maqueta se aprueba sola, con `marker.js
+ * approve-mockup`. Sin modo, no: se aprueba con el plan.
+ */
+function approvedAlone(marker) {
+  return Boolean(marker && marker.workMode) && !require(path.join(__dirname, 'lib', 'run-facts.js')).has(marker, 'approve-plan');
+}
+
+/**
+ * ¿Nadie aprobó el plan de una corrida que ya va a preparar el pedido? Con el plan aprobado, la pantalla se miró ahí. Con
+ * modo, el paso no está hecho. Sin modo, quedó pendiente: es la corrida que perdió el suyo (la rama cambió de nombre y el
+ * cierre vuelve a los pasos de siempre). Un marcador del esquema viejo no cambia.
+ */
+function planNotApproved(marker) {
+  const F = require(path.join(__dirname, 'lib', 'run-facts.js'));
+  if (!marker || F.schemeOf(marker) !== 2 || F.isDone(marker, 'approve-plan')) return false;
+  return Boolean(marker.workMode) || F.isPending(marker, 'approve-plan');
+}
+
+/** Cómo se arma, se mira y se aprueba la maqueta que falta de la story `storyPath`, según el modo de la corrida. */
+function howToApprove(marker, storyPath) {
+  const aprobar = approvedAlone(marker) ? '`marker.js approve-mockup --approved "<cita>"` (un solo click: este modo no trae plan)'
+    : 'aprobala con el plan, que sigue pendiente: `marker.js complete-step approve-plan --approved "<qué se aprueba>" --mockup-approved "<cita>"`';
+  return `armá la maqueta (\`mockup.js render --data <modelo.json> --story ${storyPath}\`), mirala con \`mockup.js shots <maqueta>\`, mostrale las capturas a la persona que aprueba y ${aprobar}`;
+}
+
+/**
  * Qué hace «Preparar el pull request» con la maqueta. `{ block, skip, compare, screenNow }`:
- *   block   — la story ganó una pantalla después de aprobar el plan sin maqueta (el paso «Aprobar el plan» anotó `screen: false`).
+ *   block   — la story ganó una pantalla después de aprobar el plan sin maqueta (el paso «Aprobar el plan» anotó `screen: false`),
+ *             o nadie aprobó el plan (`planNotApproved`: el modo de trabajo no lo trae, o quedó pendiente) y la story tiene
+ *             pantalla sin maqueta aprobada.
  *   skip    — tenía maqueta aprobada y no se detecta pantalla: no se compara, se dice y se anota.
  *   compare — hay maqueta aprobada y la story sigue con pantalla (o no se pudo leer: «no pude mirar» no saltea).
  */
@@ -731,11 +759,16 @@ function mockupStep8(marker, storyPath) {
   const ap = marker && marker.mockupApproval;
   const dec = marker && marker.mockupDecision;
   const none = { block: null, skip: false, compare: false, screenNow: null };
-  if (!ap && !(dec && dec.screen === false)) return none;
+  const sinMirar = !ap && !dec && planNotApproved(marker);
+  if (!ap && !sinMirar && !(dec && dec.screen === false)) return none;
   let screenNow = null; let leerError = null;
   try { screenNow = screenStory(storyPath).screen; } catch (e) { screenNow = null; leerError = e.code || e.message; }
   let block = null;
-  if (!ap && dec && dec.screen === false && screenNow === true) {
+  if (sinMirar && screenNow === true) {
+    block = `la historia cambia una pantalla y falta su maqueta aprobada: ${howToApprove(marker, storyPath)}`;
+  } else if (sinMirar && screenNow === null) {
+    block = `no pude leer la story (${storyPath || '(sin ruta en el marcador)'}: ${leerError}): no sé si cambia una pantalla, y con pantalla lleva maqueta. Arreglá la ruta (\`marker.js set\` con \`storyPath\`) y volvé a cerrar.`;
+  } else if (!ap && dec && dec.screen === false && screenNow === true) {
     block = `la story ganó una pantalla después de aprobar el plan: armá la maqueta (\`mockup.js render --story ${storyPath}\`), mostrásela a la persona que aprueba (o a quien tenga su delegación) y \`marker.js approve-mockup --approved "<cita>"\``;
   } else if (!ap && dec && dec.screen === false && screenNow === null) {
     // «no pude mirar» nunca es «no hay»: sin leer la story no se sabe si ganó una pantalla
@@ -959,7 +992,7 @@ function main() {
 
 module.exports = {
   renderMockup, mockupEsc, validateMockupHtml, mockupTexts, mockupLayers, mockupHash, mockupPaths, screenStory, readApproval,
-  writeApproval, compareWithScreens, qaGuideCheckArgs, mockupStep8, validateModel, modelWarnings, declaredDiffs, GENERATOR, CSP, DEMO,
+  writeApproval, compareWithScreens, qaGuideCheckArgs, mockupStep8, approvedAlone, howToApprove, validateModel, modelWarnings, declaredDiffs, GENERATOR, CSP, DEMO,
 };
 
 if (require.main === module) main();

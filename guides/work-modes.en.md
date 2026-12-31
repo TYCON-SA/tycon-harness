@@ -176,7 +176,7 @@ If you already used the harness, this is what changes where work modes are on:
 | When the deep review runs (`deep_review`) | First the mode says whether it has it. If it does, or something delicate adds it, those options work as before |
 | The cap on rounds (`review.max_rounds`) | The repo's still rules. Without it, the mode's applies, not the organization's |
 | Time tracking, card, closing notice and pull request comment: the same for everyone | Each mode turns them on or off |
-| The mockup of a story with a screen | It is approved with the plan. A mode without «Aprobar el plan» (approve the plan) does not ask for it |
+| The mockup of a story with a screen | Every mode asks for it. It is approved with the plan; in a mode without «Aprobar el plan» (approve the plan) it is approved on its own, with one click. Without it, preparing the pull request stops |
 
 To go further: the organization's own actions a mode runs before or after a step, in
 [extra-actions.en.md](extra-actions.en.md); the level and effort of each step, in

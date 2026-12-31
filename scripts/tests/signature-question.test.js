@@ -2131,6 +2131,7 @@ test('SignatureQuestion_ApproveMockup_TextsByContent_FirstApprovalFromTheRun', (
   fs.writeFileSync(f, JSON.stringify(m));
   const q = cuadro(c, APRUEBA_MAQUETA, { firma: 'plan-approval' }).pregunta;
   assert.match(q, /Primera aprobación de la maqueta en esta ejecución/);
+  assert.ok(q.startsWith('¿Aprobar la maqueta de una story?'), q);
   assert.doesNotMatch(q, /Huella: [0-9a-f]{12} →/);
 });
 

@@ -169,7 +169,7 @@ Si ya usabas el arnés, esto es lo que cambia donde los modos están prendidos:
 | Cuándo corre la revisión a fondo (`deep_review`) | Primero el modo dice si la trae. Si la trae, o la suma algo delicado, esas opciones siguen igual |
 | El tope de vueltas (`review.max_rounds`) | El del repo sigue mandando. Sin él, vale el del modo y no el de la organización |
 | Horas, tarjeta, aviso de cierre y comentario en el pedido: iguales para todos | Cada modo las prende o las apaga |
-| La maqueta de una historia con pantalla | Se aprueba con el plan. Un modo sin «Aprobar el plan» no la pide |
+| La maqueta de una historia con pantalla | Se pide en todos los modos. Se aprueba con el plan; en un modo sin «Aprobar el plan» se aprueba sola, con un click. Sin ella, frena al preparar el pedido |
 
 Para seguir: las acciones propias que un modo corre antes o después de un paso, en
 [extra-actions.md](extra-actions.md); el nivel y el esfuerzo de cada paso, en

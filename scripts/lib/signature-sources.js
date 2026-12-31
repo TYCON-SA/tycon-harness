@@ -195,13 +195,15 @@ function delPlan(palabras, m, { estado, destino, cwd = null } = {}) {
   return { queHace: s.queHace, archivos: s.archivos, completo: ruta, completoEnPalabras: EL_PLAN, fuente, cita, revision };
 }
 
-// volver a aprobar la maqueta (`approve-mockup`): firma como el plan, pero el cuadro es de la maqueta. Nombra la huella
-// aprobada y la de ahora, y si cambian los textos que se comparan con la pantalla. La versión aprobada se lee del último
-// commit, y sólo si su huella es la aprobada: sin ella, el cuadro dice que no sabe.
+// aprobar la maqueta sola, por primera vez o de nuevo (`approve-mockup`): firma como el plan, pero el cuadro es de la
+// maqueta. Nombra la huella aprobada y la de ahora, y si cambian los textos que se comparan con la pantalla. La versión
+// aprobada se lee del último commit, y sólo si su huella es la aprobada: sin ella, el cuadro dice que no sabe.
 const LA_MAQUETA = 'la maqueta, en la carpeta de la guía del tester';
 const SI_SALE_MAL_MAQUETA = 'se construye contra una maqueta que no querías, y la pantalla se compara con esos textos; se vuelve a aprobar la maqueta y se corrige la pantalla';
 function deLaMaqueta(palabras, m) {
-  const que = 'volver a aprobar la maqueta de una story';
+  // la aprobada es la que anotó la ejecución (como la mira approve-mockup); el archivo de aprobación del repo no la prueba
+  const vieja = m && m.mockupApproval && m.mockupApproval.sha256 ? String(m.mockupApproval.sha256) : null;
+  const que = vieja ? 'volver a aprobar la maqueta de una story' : 'aprobar la maqueta de una story';
   const cita = valor(palabras, '--approved');
   const mk = require(path.join(PIPELINE, '..', 'mockup.js'));
   const historia = rutaDeLaHistoria(m);
@@ -213,8 +215,6 @@ function deLaMaqueta(palabras, m) {
     return { que, queHace: [linea], fuente: linea, cita, siSaleMal: SI_SALE_MAL_MAQUETA };
   }
   const nueva = mk.mockupHash(html);
-  // la aprobada es la que anotó la ejecución (como la mira approve-mockup); el archivo de aprobación del repo no la prueba
-  const vieja = m && m.mockupApproval && m.mockupApproval.sha256 ? String(m.mockupApproval.sha256) : null;
   const corta = (h) => h.slice(0, 12);
   const lineas = [];
   let textos = 'sin comparar';

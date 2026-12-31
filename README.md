@@ -121,7 +121,7 @@ flowchart TB
   hay -- "No" --> r1["<b>Open the fix</b>, with its list of files<br/>🤖 the coordinating session: normal risk, up to its cap<br/>👤 You: high risk, up to the short path cap"]
   h1 --> h3["<b>Build and approve the plan</b><br/>in new feature and improvement<br/>🤖 the automatic review: routine work, if the mode allows it<br/>👤 You: the delicate, what the mode leaves to you and every plan without a story"]
   r1 --> h3
-  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen, before building<br/>without a story, in every mode · with a story, if the mode has «Aprobar el plan» (approve the plan)"]
+  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen, before building<br/>in every mode · with the plan, or on its own if the mode has no plan"]
   h3m --> h4["<b>Implement</b><br/>in every mode<br/>the tests first: required with a story, in new feature and improvement"]
   h4 --> h5["<b>Run the tests</b><br/>in every mode"]
   h5 --> h6["<b>Reviewers</b><br/>in new feature and improvement<br/>and in any mode, if it touches something delicate"]

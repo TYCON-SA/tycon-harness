@@ -242,6 +242,11 @@ compara lo construido contra ella.
    plan» no cierra. Queda la huella en el marcador y en
    `<clave>-mockup-approval.json` (sin la cita), que va en el commit con la maqueta.
 
+**En un modo de trabajo sin «Aprobar el plan»** («Cambio chico», «Urgencia» o uno de la organización) la maqueta se pide
+igual, antes de escribir código: los puntos 1 a 3 son los mismos, se presenta sola y se aprueba con
+`marker.js approve-mockup --approved "<cita>"`, un solo cuadro. No hace falta un plan. `pipeline.js next` lo avisa al
+empezar «Implementar», y «Preparar el pull request» frena sin ella. Sin un plan escrito la aprueba siempre una persona.
+
 Si la maqueta cambia después (un arreglo de legibilidad cambió un texto), se le muestra de nuevo a quien la aprueba y
 `marker.js approve-mockup --approved "<cita>"`. Es el mismo comando si la story ganó una pantalla después de aprobar el
 plan: «Preparar el pull request» lo frena hasta que esté.

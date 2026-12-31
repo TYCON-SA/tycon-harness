@@ -254,7 +254,7 @@ code file if no test was touched before, with «Funcionalidad nueva» and «Mejo
 **6. If the change has a screen.** On both paths a mockup is approved before building: a file with the
 screen's real texts and where each thing goes. In a story whoever approves the plan approves it; on a fast path it is
 noted when the lane opens. On both, what was built is validated against the mockup. A story in a mode without «Aprobar el
-plan» (approve the plan), such as «Cambio chico», does not ask for a mockup: if it changes a screen, pick a mode that has it.
+plan» (approve the plan), such as «Cambio chico», asks for it too: it is approved on its own, with one click, and without it the pull request is not prepared.
 
 The harness's brakes, controls and control signatures belong to whoever maintains it.
 
