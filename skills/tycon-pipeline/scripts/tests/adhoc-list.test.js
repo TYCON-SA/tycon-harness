@@ -45,6 +45,7 @@ const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { cuentaDePrueba } = require('./lib/mode-run.js');
 // los frenos nombran la ruta entera, en Windows con `\`: se busca en cualquiera de sus formas. En un comando va como la
 // lee bash
 const { hasPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
@@ -106,10 +107,19 @@ function markerDeFabrica() {
 }
 let emptyRoot = null;
 const emptyReposRoot = () => emptyRoot || (emptyRoot = tmp('sin-repos-'));
+// la cuenta que lee el guion, vacía: ahí la persona está. Sin ella, y sin las NODE_OPTIONS de la suite, leería la de la
+// máquina: con su marca de «la persona no está» puesta, el modo de trabajo se decide solo y estos casos dan rojo (T-2742)
+let emptyAccount = null;
+function conCuentaVacia(env) {
+  if (!emptyAccount) {
+    emptyAccount = tmp('cuenta-');
+    process.on('exit', () => fs.rmSync(emptyAccount, { recursive: true, force: true }));
+  }
+  return { ...env, ...cuentaDePrueba(emptyAccount, '') };
+}
 function marker(h, sid, args, { cwd, ventana, delegadaPor, via, deFabrica = false } = {}) {
   // la raíz de los repos, una carpeta vacía salvo que el caso ponga la suya: los repos de la máquina no cuentan acá
-  const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: process.env.TYCON_REPOS_ROOT || emptyReposRoot() };
-  delete env.NODE_OPTIONS;
+  const env = conCuentaVacia({ ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: process.env.TYCON_REPOS_ROOT || emptyReposRoot() });
   const e = ventana || delegadaPor || via ? conVentana(env, delegadaPor ? { delegadaPor } : via ? { via } : {}) : env;
   const guion = !delegadaPor ? MARKER : deFabrica ? markerDeFabrica() : markerDelegado();
   return spawnSync(process.execPath, [guion, ...args], { cwd, encoding: 'utf8', env: e });
@@ -220,8 +230,7 @@ test('T28e SobreCupo_PorDelegacion_EnUnRepoDelArnes_LoAbreLaCoordinadora — T-1
   // el origin, con la dirección de la organización; sin red: el fetch de la base falla enseguida y queda sin traer
   const conOrigen = (nombre) => { const dir = repo(raiz, nombre); git(dir, 'remote', 'set-url', 'origin', `https://github.com/acme/${nombre}.git`); return dir; };
   const correr = (h, sid, dir, allowedFiles = nueve) => {
-    const env = { ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: emptyReposRoot(), GIT_ALLOW_PROTOCOL: 'file' };
-    delete env.NODE_OPTIONS;
+    const env = conCuentaVacia({ ...process.env, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, TYCON_REPOS_ROOT: emptyReposRoot(), GIT_ALLOW_PROTOCOL: 'file' });
     return spawnSync(process.execPath, [markerConLasDosMitades(), 'adhoc', 'set', pedido({ allowedFiles })], { cwd: dir, encoding: 'utf8', env: conVentana(env, { delegadaPor: 'coord' }) });
   };
   // en un repo del arnés, con el perfil que la nombra: la coordinadora pasa el control del tope y lo abre. En vez del aviso

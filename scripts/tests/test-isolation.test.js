@@ -620,6 +620,26 @@ test('SuiteEnvWithOwnAccount_AlwaysANewAccount_ThrowsWithoutOne', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: que la casa de prueba respete la cuenta que ya venía → armada adentro de una suite, esa cuenta queda fuera
+//    de su carpeta temporal, el cambio de casa la ignora callado y los hijos leen la cuenta de quien corre (T-2702).
+test('T-2702 CasaDePrueba_AdentroDeUnaSuite_TraeSuPropiaCuenta', () => {
+  const s = suiteConCasaVerdadera();
+  let c = null;
+  try {
+    c = LAB.casaDePrueba('cuenta-propia', { env: s.e });
+    const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(require(process.argv[1]).casaDeLaCuenta())', path.join(RAIZ, 'scripts', 'lib', 'real-home.js')],
+      { encoding: 'utf8', env: c.env, windowsHide: true });
+    assert.strictEqual(r.status, 0, r.stderr);
+    // se compara por sí o por no: un rojo no muestra la cuenta de nadie
+    assert.ok(LAB.real(r.stdout) !== LAB.real(s.verdadera), 'el hijo de la casa de prueba lee la cuenta de quien corre');
+    assert.ok(LAB.adentro(r.stdout, c.dir), 'la cuenta que lee es la de su propia casa de prueba');
+    assert.ok(sinPersonaDe({ casa: c.env.TYCON_TEST_ACCOUNT_HOME, sesion: 's-1' }) === 'owner-away', 'en esa cuenta la persona no está, como en la de una suite');
+  } finally {
+    if (c) c.limpiar();
+    fs.rmSync(s.raiz, { recursive: true, force: true });
+  }
+});
+
 // 🔴 mutación: que el cambio de casa de las pruebas vuelva a cambiar os.userInfo() → toda red que lo mira para saber
 //    cuál es la casa real (real-home-guard.js, sandbox-home.js, el examen periódico…) ve la de prueba y deja pasar la
 //    verdadera. El cambio de casa cambia sólo la respuesta de real-home.js a quien pregunta sin decir a quién.

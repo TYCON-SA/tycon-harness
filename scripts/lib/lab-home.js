@@ -168,8 +168,10 @@ const credencialDeClaude = (k) => /^ANTHROPIC_/.test(k) || /^CLAUDE_CODE_USE_/.t
  * es `env` sin la máquina: HOME y USERPROFILE en `home`, sin las casas mudadas, la carpeta de repos vacía, la
  * configuración global de git propia y ninguna del sistema, ni de las variables, ni del repo padre, ni la identidad de
  * git de quien corre, y sin sus credenciales de Claude Code. Los tokens de las plataformas sí llegan: el núcleo no las
- * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. Tira si no se puede
- * armar (la carpeta temporal adentro de la casa de la cuenta): nunca cae en la casa real.
+ * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. La casa de la cuenta es siempre una propia,
+ * donde la persona no está: la que venga de una suite de afuera queda fuera de esta carpeta temporal, y ahí el cambio de
+ * casa no la toma. Tira si no se puede armar (la carpeta temporal adentro de la casa de la cuenta, o sin su cuenta de
+ * prueba): nunca cae en la casa real.
  */
 function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const dir = labHouse(nombre, { env, userInfo });
@@ -185,7 +187,7 @@ function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const base = { ...env };
   for (const k of require('./clean-git-env.js').DEL_PADRE) delete base[k];
   for (const k of Object.keys(base)) if (GIT_DE_AFUERA(k) || credencialDeClaude(k)) delete base[k];
-  const out = Object.assign(entornoDeSuite(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
+  const out = Object.assign(suiteEnvWithOwnAccount(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
   return { dir, home, repos, tmp, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -310,7 +312,7 @@ function cuentaDeLaSuite(env, dir) {
 }
 
 /**
- * `entornoDeSuite` para quien lanza una suite entera desde afuera (run-suite.sh del repo privado): la casa de la cuenta es
+ * `entornoDeSuite` para quien arma una casa aparte (`casaDePrueba`, o quien lanza una suite desde afuera): la cuenta es
  * siempre una nueva. La que ya venga en `env` es de otra corrida, no de esta suite. Tira si no quedó armada: esa suite no
  * corre con la cuenta de la máquina. También con una carpeta relativa, que el cambio de casa no acepta y no lo dice.
  */
