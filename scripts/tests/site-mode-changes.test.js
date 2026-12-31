@@ -187,14 +187,15 @@ test('T18 Revisar_EscribeSoloLoQueCambia @story-9.16 @ac-18 — sólo lo tocado,
   assert.deepStrictEqual(written.section.improvement, { steps: { 'plan-review': { on: true, checks: { suposicion_falsa: true, demasiado_complicado: true } }, 'approve-plan': { checks: { by_person: true } } },
     purpose: 'Para mejorar algo que ya existe y ya se usa.' });
   assert.strictEqual(checkOf(written.reread, 'approve-plan', 'by_person'), 'si');
-  // un paso con una acción se apaga sin ella: la acción no puede quedar en un paso apagado
+  // un paso con una acción se apaga con ella puesta: el lector las acepta en cualquier paso y la de uno apagado corre
+  // cuando se prende (work-modes.js, `actionProblems`), así que sacarla sería perder un dato que nadie pidió borrar
   const action = { before: [{ action: 'acme-pagos/avisar', stop_on_fail: true }], after: [] };
   const withAction = { improvement: { steps: { plan: { on: true, actions: action } } } };
   const off = copy(screenOf(withAction).mode('improvement'));
   changeStep(off, 'plan', false);
   const cut = write(withAction, screenOf(withAction).mode('improvement'), off).section;
-  assert.deepStrictEqual(cut.improvement.steps.plan, { on: false });
-  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioSacaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', que: 'Armar el plan' })), 'y se dice');
+  assert.deepStrictEqual(cut.improvement.steps.plan, { on: false, actions: action });
+  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioGuardaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', que: 'Armar el plan' })), 'y se dice');
 });
 
 test('T18b Revisar_IdaYVuelta @story-9.16 @ac-18 — cada paso y cada casilla de los cuatro modos, tocado, guardado y leído, da lo que se veía', () => {
@@ -268,7 +269,7 @@ test('T20c Juntar_NingunaDeLasDosPierdeLoSuyo @story-9.16 @ac-20 — cada par de
 test('T18c Revisar_NoTocaLoQueNoSabeCambiar @story-9.16 @ac-18 — la historia, destildar el predeterminado, un paso inventado y un modo roto se rechazan sin escribir', () => {
   const bad = (edits, section) => CHANGES.applyEdits(section, edits).problems;
   for (const [edit, what] of [[{ story: 'none' }, 'story'], [{ default: false }, 'default'], [{ archived: 'si' }, 'archived'], [{ factory: 1 }, 'factory'], [{ copy_of: 3 }, 'copy_of'], [{ steps: { inventado: { on: true } } }, 'inventado'], [{ steps: { plan: { actions: {} } } }, 'plan.actions'],
-    [{ steps: { plan: { checks: { mutation: true } } } }, 'plan.mutation'], [{ purpose: 'x'.repeat(161) }, 'purpose'], [{ purpose: 3 }, 'purpose']]) {
+    [{ steps: { plan: { checks: { mutation: true } } } }, 'plan.mutation'], [{ purpose: 'x'.repeat(161) }, 'purpose'], [{ purpose: 3 }, 'purpose'], [{ name: 5 }, 'name'], [{ copy_of: 'urgent', name: { toString: null } }, 'name']]) {
     assert.deepStrictEqual(bad({ improvement: edit }), [T('config.modoDatoRaro', { modo: 'improvement', dato: what })], JSON.stringify(edit).slice(0, 60));
   }
   assert.deepStrictEqual(bad({ nadie: { name: 'x' } }), [T('config.modoNoSeEdita', { modo: 'nadie' })]);

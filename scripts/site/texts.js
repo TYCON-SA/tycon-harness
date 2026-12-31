@@ -2955,6 +2955,8 @@ const TEXTOS = {
   'editorModos.pierde.adversarial-pass': { es: 'Ningún agente intenta romper el cambio para ver si aguanta', en: 'No agent tries to break the change to see whether it holds' },
   'editorModos.pierde.live-check': { es: 'No se pide probar el cambio funcionando antes de guardarlo', en: 'The change does not have to be tried live before it is saved' },
   'editorModos.cambioSacaAccion': { es: '{modo}: {que} pierde la acción «{accion}»', en: '{modo}: {que} loses the action «{accion}»' },
+  'editorModos.cambioCorreAccion': { es: '{modo}: {que} corre la acción «{accion}»', en: '{modo}: {que} runs the action «{accion}»' },
+  'editorModos.cambioGuardaAccion': { es: '{modo}: {que} guarda la acción «{accion}», que corre si ese paso se prende', en: '{modo}: {que} keeps the action «{accion}», which runs if that step is turned on' },
   'editorModos.elModo': { es: 'el modo', en: 'the mode' },
   'editorModos.conCambios': { es: '(con cambios)', en: '(with changes)' },
   'editorModos.vacio': { es: '(vacío)', en: '(empty)' },
