@@ -486,6 +486,13 @@ function avisarConsolaDesconocida(casa, marca, efecto, ahora = Date.now(), env =
   } catch (_) { /* sin registro tampoco */ }
 }
 
+/** «Claude Code 2.1.358», o que no se sabe cuál. */
+function versionQueCorre(env = process.env) {
+  let v = null;
+  try { v = require('./claude-versions.js').runningVersion(env); } catch (_) { v = null; }
+  return v ? `Claude Code ${v}` : 'no pude leer qué versión de Claude Code';
+}
+
 const real = (ruta) => { try { return fs.realpathSync(ruta); } catch (_) { return null; } };
 
 /**
@@ -3299,7 +3306,8 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   const s = firmaDe(firma);
   // `fuera`: el guion no corre dentro de la herramienta (una terminal, la CI): ahí la terminal es la vía y se dice. Dentro
   // de la herramienta no se le da a la sesión el comando de la terminal (T-453)
-  const no = (m, { fuera = false } = {}) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.${fuera ? ` O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` : ''}` });
+  // `forma`: la consola de esta versión no está en la tabla. Pedirla de nuevo por la misma vía da lo mismo; el click no la mira
+  const no = (m, { fuera = false, forma = false } = {}) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. ${forma ? 'Pedirla otra vez por la ventana, o con un «aprobado» escrito, da lo mismo hasta que se mida esa versión: sí vale un click en el cuadro de opciones.' : 'Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.'}${fuera ? ` O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` : ''}` });
   if (!s || s.kind !== 'guion') return no(`«${firma}» no es una firma de guion`);
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
@@ -3330,7 +3338,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     const c = consolaDeWindows(m, yo, casa);
     if (c.otraForma) {
       avisarConsolaDesconocida(casa, 'FAILED CLOSED', 'el click del dueño no valió', ahora);
-      return no(`${CONSOLA_CON_OTRA_FORMA} (quedó anotado para quien lo mantiene), así que este click no vale`);
+      return no(`${CONSOLA_CON_OTRA_FORMA} (${versionQueCorre()}; quedó anotado para quien lo mantiene)`, { forma: true });
     }
     if (c.motivo) return no(gitBash().path ? c.motivo : `${c.motivo}; ${SIN_GIT_BASH}`, { fuera: true });
     ({ comando, tool } = c);
@@ -3339,7 +3347,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
     comando = consola ? desenvolver(consola.comando, casa) : null;
     if (comando === null && consola && consolaDesconocida(consola.comando, casa)) {
       avisarConsolaDesconocida(casa, 'FAILED CLOSED', 'el click del dueño no valió', ahora);
-      return no(`${CONSOLA_CON_OTRA_FORMA} (quedó anotado para quien lo mantiene), así que este click no vale`);
+      return no(`${CONSOLA_CON_OTRA_FORMA} (${versionQueCorre()}; quedó anotado para quien lo mantiene)`, { forma: true });
     }
     if (comando === null) return no('el guion no lo lanzó la consola de la herramienta', { fuera: true });
     tool = m.get(consola.ppid);

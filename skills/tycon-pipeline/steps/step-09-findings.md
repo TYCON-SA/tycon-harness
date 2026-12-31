@@ -280,6 +280,12 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js write-foll
 
 **B.ii**: sólo pausa si hay CRITICAL. Si el reporte tiene SOLO WARNINGs (cero CRITICAL), el pipeline **AUTO-FLUYE** a «Probar en vivo» listándolos. Si todo OK, idem.
 
+**Un WARNING se anota en la historia y se sigue, sin tocar código**, aunque el arreglo sea de un renglón: cambiar el
+código pide otra vuelta de revisores. Se anota con `"disposition": "deferred"` en `write-findings`, y después
+`write-followups`. **La excepción**: uno de seguridad, de quién ve qué dato o de producción se arregla ahora, con su
+prueba, y vuelve a «Revisores» (regla D.i.3). Lo decide lo que dice el aviso, no su código de regla ni el nombre del
+archivo.
+
 ### Inputs de la decisión
 
 - `consolidated_report` (el informe de arriba)
@@ -304,6 +310,7 @@ elif has_warning:
     → si `warnings_pause: true` en .tycon/advisors.yaml (knob opt-out):
         → MOSTRAR reporte + PAUSAR (comportamiento pre-2026-06-09)
     → si no:
+        → arreglar ahora sólo los de la excepción de arriba; los demás, anotarlos sin tocar código
         → AUTO-FLUIR al paso siguiente, listando TODOS los warnings (incl. auto-waived, marcados)
           en el reporte consolidado Y en el cuerpo del commit message (sección
           "Warnings auto-waived" — ver step-11-prepare-commit.md). Visibilidad sin fricción.

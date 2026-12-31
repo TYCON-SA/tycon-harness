@@ -149,8 +149,8 @@ function inWords(path, lang) {
 function isRemoval([, id, field, check], was, is) {
   if (was !== true || is !== false) return false;
   if (field === 'on') return id === 'approve-plan' || WM.CONTROL_STEPS.includes(id);
-  // las casillas de «Preparar el pull request» arman el pedido: no controlan el cambio
-  return Boolean(check) && id !== 'prepare-commit';
+  // las casillas de «Arranque» y de «Preparar el pull request» avisan y arman el pedido: no controlan el cambio
+  return Boolean(check) && !['start', 'prepare-commit'].includes(id);
 }
 
 /** Qué se pierde al apagar el paso `id`, en una frase; si una regla lo vuelve a sumar en lo delicado, también se dice. */

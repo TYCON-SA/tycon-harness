@@ -972,6 +972,8 @@ function decirRenglonesDelCierre(marker, dump, runDir) {
     process.stderr.write(`[corrida] no pude armar los renglones de la corrida (${e.message})\n`);
     return;
   }
+  // un modo de trabajo puede apagar el aviso; sin modo sale, como siempre
+  if (require('./run-mode.js').checkOn(marker, 'close_notice') === false) return;
   try {
     const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
     const texto = RL.noticeText({ storyId: marker.storyId, title: tituloDeLaHistoria(marker), lines: ls, final: fin });

@@ -174,7 +174,8 @@ Incluir:
 
 Siempre agregar (línea en blanco separada) el trailer `Co-Authored-By:` con **el modelo
 exacto que implementó**, tal como lo informa la sesión — bajo Codex, el modelo gpt que corresponda
-(regla canónica: `~/.claude/tycon-harness/guides/git-commit-conventions.md`). Nunca el de un ejemplo:
+(regla canónica: `~/.claude/tycon-harness/guides/git-commit-conventions.md`). Nunca el de un ejemplo. En la nube de Claude la sesión no
+puede nombrar el modelo en lo que se sube: la línea va como la da la herramienta, sin el modelo:
 
 ```
 Co-Authored-By: <modelo exacto de la sesión> <noreply@anthropic.com>
@@ -189,8 +190,9 @@ git commit -F <archivo del mensaje>
 ```
 
 Agrega `Harness-Story`, `Harness-Run` (la carpeta de la ejecución), `Harness-Model-Level` y, si la herramienta da el
-modelo concreto, `Harness-Model`. Sin ejecución de la sesión en ese repo no agrega nada. El freno del commit frena un
-commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo comando.
+modelo concreto, `Harness-Model`; en la nube de Claude, sólo el nivel. Sin ejecución de la sesión en ese repo no agrega nada. El freno del commit frena un
+commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo comando; si falta sólo el nombre del modelo,
+avisa y sigue.
 
 ## Acción
 
@@ -232,6 +234,10 @@ commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo c
    Copia tal cual los registros aceptados y los commitea en la rama de ese repo; un repo sin cambios propios no recibe
    nada, y con los modos apagados no hace nada. Si sale 1 (un archivo con el mismo nombre y otro contenido), frená y
    decilo: no se pisa un registro.
+
+7. **Cómo se ve, antes y ahora**. Si «Probar en vivo» armó el ejemplo de una página, lo que imprime
+   `node <skill>/scripts/lib/live-example.js show --story <spec.md> --repo <repo del código>` va en la descripción del
+   pedido, tal cual. Si dice que es de otra versión del código, se arma de nuevo antes de abrir el pedido.
 
 ## La persona aprueba el pull request, en la ventana de permiso
 
