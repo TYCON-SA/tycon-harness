@@ -368,6 +368,7 @@ test('T49 ApproverOf_NoSeSabeQuePideLaOrganizacion_UnaPersona', () => {
     { caso: 'el que corre no se lee', corre: '{ roto', instalado: arnesDeJuguete(REVISION) },
     { caso: 'el instalado trae un valor malo', corre: null, instalado: arnesDeJuguete({ routine_approval: 'quizas' }) },
     { caso: 'el instalado apunta a algo que no está', corre: null, instalado: path.join(tmp('pa-colgado-'), 'no-existe') },
+    { caso: 'el nombre viejo del lugar apunta a algo que no está', corre: REVISION, instalado: path.join(tmp('pa-colgado-'), 'no-existe'), nombre: 'tycon-claude-guides' },
     { caso: 'el instalado tiene la configuración y no el instalador', corre: null, instalado: conOrganizacion(tmp('pa-sin-instalador-'), PERSONA) },
   ]));
   // con modo, una persona; sin modo el plan espera por el problema, que mira antesDeAprobar

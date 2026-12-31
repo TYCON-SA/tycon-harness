@@ -239,7 +239,8 @@ const orgPidePersona = (raw) => policy().normalize(raw || {}).values.plan_review
  * La configuración con que se decide quién aprueba el plan: `{ values, problems, raw }`. La dicen dos arneses, el que
  * corre y el instalado en su lugar; las variables que nombran un arnés no cuentan. Si cualquiera de los dos pide una
  * persona, vale ése: una copia de trabajo no trae la configuración de la organización, y el instalado sí. Los problemas
- * son los de los dos, y algo en el lugar que no es un arnés también es uno: sin saber qué pide, una persona.
+ * son los de los dos. Si no hay ninguno instalado y en su lugar hay algo que no es un arnés, también es uno: sin saber
+ * qué pide, una persona. Con el lugar roto y un arnés en el nombre viejo, vale el del nombre viejo.
  */
 function configDelAprobador() {
   const HP = require('./harness-path.js');
