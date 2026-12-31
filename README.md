@@ -65,17 +65,19 @@ steps and the words it uses.
 and stories—; then, one piece of work at a time.
 
 **You pick a work mode.** A mode is the recipe of steps for a piece of work. At the start, the harness shows you a box
-with the modes and you pick one with a click. Four come ready to use, with their names in Spanish:
+with the modes and you pick one with a click. The one it suggests goes first, with its reason, in Spanish: «Sugerido: un
+solo archivo de prueba, sin programa» (suggested: a single test file, no program code). Four come ready to use, with
+their names in Spanish:
 
 | Mode | What it is for | What it brings |
 |---|---|---|
-| **Funcionalidad nueva** (new feature) | Something new that someone will use | Every step. It is the default |
+| **Funcionalidad nueva** (new feature) | Something new that someone will use | Every step. It is the one that runs if nobody is there to pick |
 | **Mejora** (improvement) | Improving something that already exists and is already used | The plan and the reviewers; it leaves out the plan review, the deep review and the live check |
 | **Cambio chico** (small change) | A small fix that does not need a story | The implementation, the tests and the pull request |
 | **Urgencia** (urgent) | Something broken that cannot wait | The same as "Cambio chico"; with a coordinating session, it goes first in the queue |
 
-- **You pick the mode, never the agent.** A coordinating session proposes one, with its reason. If nobody is there to
-  pick, the default runs. Each organization can change these modes or add its own.
+- **You pick the mode, never the agent.** You can pick one other than the suggested. If you work with a coordinating
+  session, it proposes one for each task. Each organization can change these modes or add its own.
 - **Does it need a story?** The box offers the same modes with a story or without one; without a story, what needs one
   does not run, and that is stated.
   - **It does not** if you ask for it in one sentence, knowing it came out right only takes looking at the result and
@@ -117,7 +119,7 @@ flowchart TB
   hay -- "No" --> r1["<b>Open the fix</b>, with its list of files<br/>🤖 the coordinating session: normal risk, up to its cap<br/>👤 You: high risk, up to the short path cap"]
   h1 --> h3["<b>Build and approve the plan</b><br/>in new feature and improvement<br/>🤖 the automatic review: routine work, if the mode allows it<br/>👤 You: the delicate, what the mode leaves to you and every plan without a story"]
   r1 --> h3
-  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen · in every mode, before building"]
+  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen, before building<br/>without a story, in every mode · with a story, if the mode brings the plan"]
   h3m --> h4["<b>Implement, with the tests first</b><br/>in every mode"]
   h4 --> h5["<b>Run the tests</b><br/>in every mode"]
   h5 --> h6["<b>Reviewers</b><br/>in new feature and improvement<br/>and in any mode, if it touches something delicate"]

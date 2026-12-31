@@ -182,11 +182,12 @@ is written in the story, and the product document and the architecture are not t
 really changes them. They are **three questions**, answered **before touching code**:
 
 **1. Which work mode? You pick it.** A mode is the recipe of steps for a piece of work. The harness shows a box with the
-modes and you pick one with a click; the agent cannot pick for you. Four come ready to use, with their names in Spanish:
+modes, the one it suggests first, with its reason. You pick one with a click; the agent cannot pick for you. Four come
+ready to use, with their names in Spanish:
 
 | Mode | What it is for | What it brings |
 |---|---|---|
-| **Funcionalidad nueva** (new feature) | something new that someone will use | every step; it is the default |
+| **Funcionalidad nueva** (new feature) | something new that someone will use | every step; it is the one that runs if nobody is there to pick |
 | **Mejora** (improvement) | improving something that already exists and is already used | it leaves out the plan review, the deep review and the live check |
 | **Cambio chico** (small change) | a small fix that does not need a story | implement, run the tests and prepare the pull request |
 | **Urgencia** (urgent) | something broken that cannot wait | the same as «Cambio chico», and it goes first in the coordinator's queue |
@@ -251,7 +252,8 @@ code file if no test was touched before; on a fast path, it warns on saving if i
 
 **6. If the change has a screen.** On both paths a mockup is approved before building: a file with the
 screen's real texts and where each thing goes. In a story whoever approves the plan approves it; on a fast path it is
-noted when the lane opens. On both, what was built is validated against the mockup.
+noted when the lane opens. On both, what was built is validated against the mockup. A story in a mode without «Aprobar el
+plan» (approve the plan), such as «Cambio chico», does not ask for a mockup: if it changes a screen, pick a mode that has it.
 
 The harness's brakes, controls and control signatures belong to whoever maintains it.
 

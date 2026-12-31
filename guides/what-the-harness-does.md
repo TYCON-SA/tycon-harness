@@ -182,11 +182,12 @@ se escribe en la historia, y el documento de producto y la arquitectura no se vu
 los cambie de verdad. Son **tres preguntas**, que se contestan **antes de tocar código**:
 
 **1. ¿Con qué modo de trabajo? Lo elegís vos.** Un modo es la receta de pasos de un trabajo. El arnés muestra un cuadro
-con los modos y elegís uno con un click; el agente no puede elegir por vos. Vienen cuatro:
+con los modos, primero el que sugiere, con su porqué. Elegís uno con un click; el agente no puede elegir por vos. Vienen
+cuatro:
 
 | Modo | Para qué conviene | Qué trae |
 |---|---|---|
-| **Funcionalidad nueva** | algo nuevo que va a usar alguien | todos los pasos; es el predeterminado |
+| **Funcionalidad nueva** | algo nuevo que va a usar alguien | todos los pasos; es el que corre si no hay nadie para elegir |
 | **Mejora** | mejorar algo que ya existe y ya se usa | no trae la revisión del plan, la revisión a fondo ni la prueba en vivo |
 | **Cambio chico** | un arreglo chico que no necesita historia | implementar, correr las pruebas y preparar el pull request |
 | **Urgencia** | algo roto que no puede esperar | lo mismo que «Cambio chico», y pasa primero en la fila de la coordinadora |
@@ -251,7 +252,8 @@ archivo de código si antes no se tocó una prueba; en un camino rápido, avisa 
 
 **6. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los
 textos reales de la pantalla y dónde va cada cosa. En una historia la aprueba quien aprueba el plan; en un camino rápido se
-anota al abrir el carril. En los dos, lo construido se valida contra la maqueta.
+anota al abrir el carril. En los dos, lo construido se valida contra la maqueta. Una historia en un modo sin «Aprobar el
+plan», como «Cambio chico», no pide maqueta: si cambia una pantalla, elegí un modo que lo traiga.
 
 Los frenos, los controles y las firmas de control del arnés son de quien lo mantiene.
 

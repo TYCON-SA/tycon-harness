@@ -65,17 +65,18 @@ las palabras que usa.
 épicos e historias—; después, trabajo por trabajo.
 
 **Elegís un modo de trabajo.** Un modo es la receta de pasos de un trabajo. Al arrancar, el arnés te muestra un cuadro
-con los modos y elegís uno con un click. Vienen cuatro:
+con los modos y elegís uno con un click. Primero va el que sugiere, con su porqué: «Sugerido: un solo archivo de prueba,
+sin programa». Vienen cuatro:
 
 | Modo | Para qué conviene | Qué trae |
 |---|---|---|
-| **Funcionalidad nueva** | Algo nuevo que va a usar alguien | Todos los pasos. Es el predeterminado |
+| **Funcionalidad nueva** | Algo nuevo que va a usar alguien | Todos los pasos. Es el que corre si no hay nadie para elegir |
 | **Mejora** | Mejorar algo que ya existe y ya se usa | El plan y los revisores; no trae la revisión del plan, la revisión a fondo ni la prueba en vivo |
 | **Cambio chico** | Un arreglo chico que no necesita historia | Implementar, las pruebas y el pull request |
 | **Urgencia** | Algo roto que no puede esperar | Lo mismo que «Cambio chico»; con una sesión coordinadora, pasa primero en la fila |
 
-- **El modo lo elegís vos, nunca el agente.** Una sesión coordinadora te propone uno, con su porqué. Si no hay nadie para
-  elegir, corre el predeterminado. Cada organización puede cambiar estos modos o sumar los suyos.
+- **El modo lo elegís vos, nunca el agente.** Podés elegir uno distinto del sugerido. Si trabajás con una sesión
+  coordinadora, ella te propone uno para cada tarea. Cada organización puede cambiar estos modos o sumar los suyos.
 - **¿Hace falta una historia?** El cuadro ofrece los mismos modos con historia o sin ella; sin historia, lo que la
   necesita no corre, y queda dicho.
   - **No hace falta** si lo pedís en una frase, para saber que quedó bien alcanza con mirar el resultado y correr las pruebas,
@@ -116,7 +117,7 @@ flowchart TB
   hay -- "No" --> r1["<b>Abrir el arreglo</b>, con su lista de archivos<br/>🤖 la sesión coordinadora: riesgo normal, hasta su tope<br/>👤 Vos: riesgo alto, hasta el tope del camino corto"]
   h1 --> h3["<b>Armar y aprobar el plan</b><br/>en Funcionalidad nueva y Mejora<br/>🤖 la revisión automática: lo de rutina, si el modo lo permite<br/>👤 Vos: lo delicado, lo que el modo te deja a vos y todo plan sin historia"]
   r1 --> h3
-  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla · en todos los modos, antes de construir"]
+  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla, antes de construir<br/>sin historia, en todos los modos · con historia, si el modo trae el plan"]
   h3m --> h4["<b>Implementar, con las pruebas primero</b><br/>en todos los modos"]
   h4 --> h5["<b>Correr las pruebas</b><br/>en todos los modos"]
   h5 --> h6["<b>Revisores</b><br/>en Funcionalidad nueva y Mejora<br/>y en cualquier modo, si toca algo delicado"]
