@@ -36,24 +36,12 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { limpio, retenidoPorTitulo } = require('./platform/contract.js');
 
-// lo que llega de la plataforma va al contexto de un agente: en una línea, sin invisibles ni `<>` (como el aviso de arranque)
-const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
 // el motivo de una lectura que dijo que no, en una línea y sin etiquetas
 const motivoBreve = (x) => limpio(String((x && (x.detail || x.reason)) || '').replace(/<[^>]*>/g, ' '), 120) || 'sin motivo';
 // el identificador opaco que da la plataforma (base64: también `+` y `/`); nunca empieza con `-`
 const ID_PEDIDO = /^[A-Za-z0-9_=+/][A-Za-z0-9_=+/-]*$/;
-
-/**
- * Por qué el título de un pedido no deja encolarlo ni traerle main solo, `{ codigo, texto }`, o null. Con «No encolar» al
- * principio, siga lo que siga, alguien lo retiene a propósito: todo lo que toca un pedido sin que se lo pidan, o propone
- * encolarlo, pregunta acá. Sin poder leer el título no se sabe si está retenido, y tampoco.
- */
-function retenidoPorTitulo(p) {
-  const titulo = p && typeof p.title === 'string' ? limpio(p.title, 200) : '';
-  if (!titulo) return { codigo: 'sin-titulo', texto: 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo' };
-  return /^no encolar/i.test(titulo) ? { codigo: 'no-encolar', texto: 'su título dice «No encolar»' } : null;
-}
 
 /** Por qué el análisis de seguridad del pedido no deja darlo por listo, o null (`no-aplica` y `verde` no frenan). */
 function analisisNoVerde(p) {
