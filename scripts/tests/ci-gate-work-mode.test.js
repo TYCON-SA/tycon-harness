@@ -227,7 +227,11 @@ test('T1 CiGateWorkMode_Apagado_IgualQueMain @story-9.6 @ac-1 @ac-4', () => {
 
 // Con el `.gitignore` de este repo, que se publica: nada de la carpeta del equipo entra a un commit, tampoco el registro del
 // modo. Un registro que git viera suelto frenaría las pruebas y los revisores en una máquina que no deja publicar esa carpeta.
-test('HarnessGitignore_LaCarpetaDelEquipo_NoEntraConGitAdd', () => {
+// En el árbol armado de los nocturnos (lo privado del equipo con el público encima; lo dice la lista del repo privado) el
+// `.gitignore` de la raíz es el del privado, que guarda esa carpeta a propósito: ahí no hay nada que medir.
+const ARMED = fs.existsSync(path.join(ROOT, '.tycon', 'internal-forms.json'));
+const NOT_MEASURED = 'NO MEDIDO en el árbol armado: su .gitignore es el del repo privado; el que se publica lo mide la CI pública';
+test('HarnessGitignore_LaCarpetaDelEquipo_NoEntraConGitAdd', { skip: ARMED && NOT_MEASURED }, () => {
   const r = repo({ base: { '.gitignore': fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8') } });
   const { nombre } = registroDeClick({ dir: r.dir });
   assert.ok(fs.existsSync(path.join(r.dir, CARPETA, nombre)), 'el registro está en el disco');
@@ -1098,11 +1102,12 @@ function nocheDelGuion({ fase = 'aviso', modos = null } = {}) {
   const pre = path.join(T, 'fase.js');
   fs.writeFileSync(pre, datesCode(fase === 'aviso' ? EN_AVISO : null, path.join(J, 'scripts', 'lib', 'modes-launch.js')));
   const casa = tmp('wmg-home-');
+  // sin la carpeta del agente de Azure: con ella, el guion comprueba el árbol con el control de la corrida de verdad, que no
+  // reconoce este repo de juguete, y no guarda (push-nightly-data.js `checkTree`)
   const correr = (env = {}) => spawnSync('bash', ['scripts/ci/open-pr-per-finding.sh', '--platform', 'github', '--repo', OPS, '--queue', 'inbox/dependencies',
     '--branch', 'dependencias', '--script', 'scripts/nightly/dependencies/nightly-dependencies.js', '--today', '2026-10-14'], {
     cwd: J, encoding: 'utf8', input: '', windowsHide: true,
-    // sin la carpeta del agente de Azure: con ella, el guion corre el control del árbol de la corrida de verdad
-    env: { ...ENV_GIT, AGENT_TEMPDIRECTORY: '', HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
+    env: { ...ENV_GIT, HOME: casa, USERPROFILE: casa, HARNESS_TREE: 'arbol-de-prueba', AGENT_TEMPDIRECTORY: '', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
       TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log,
       ...accountHome(casa, `--require ${pre}`), ...env },
@@ -1133,8 +1138,9 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   const home = tmp('wmg-home-');
   const correrOrden = (pre) => spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), WMC_FILE, 'record-process', '--repo', r.dir, '--change', 'vigilante/abc', '--to', destino],
     { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, ...accountHome(home, process.env.NODE_OPTIONS || '') } });
-  // lo que hace falta para entender una salida distinta de 0: también si el proceso no arrancó o lo cortaron
-  const entero = (p) => `salida ${p.status}, señal ${p.signal}, ${p.error ? p.error.message : 'arrancó'}\n${p.stdout}\n${p.stderr}`;
+  // lo que hace falta para entender una salida distinta de 0: también si el proceso no arrancó o lo cortaron. En un solo
+  // renglón y con lo que dijo el programa: el registro de la noche guarda sólo el primero
+  const entero = (p) => `salida ${p.status}, señal ${p.signal}, ${p.error ? p.error.message : 'arrancó'} · dijo: ${`${p.stderr}\n${p.stdout}`.trim().replace(/\s*\n\s*/g, ' | ')}`;
   const apagado = correrOrden(fijar(null));
   assert.equal(apagado.status, 0, entero(apagado));
   assert.equal(fs.readdirSync(destino).length, 0, 'en apagado no escribe nada');
