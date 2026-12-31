@@ -150,3 +150,51 @@ test('T5 Intake_CardText_IsDataNotPrinted @T-527: el texto de la tarjeta no sale
   assert.ok(archivo, 'dejó la entrada de la 41');
   assert.strictEqual(JSON.parse(fs.readFileSync(archivo, 'utf8')).descripcion, texto, 'guardado tal cual, como dato');
 });
+
+// 🔴 Falla con: dejar vacía la entrada que escribió una versión anterior, completarla más de una vez, o tocar una que ya
+// tiene su título (también uno vacío, porque la tarjeta no lo tiene).
+test('12.1-T7 Intake_CompletaElVacio @story-12.1 @ac-7 — la entrada vacía se completa una vez; las otras quedan igual byte a byte', () => {
+  const ids = ['41', '42', '43'];
+  const m = mundo({ answers: { 'work-item.find': { ok: true, value: { tag: TAG, ids } }, ...Object.fromEntries(ids.map((id) => [`work-item.read:${id}`, leida(id, { titulo: `la tarjeta ${id}` })])) } });
+  assert.strictEqual(scan(m).status, 0);
+  const archivo = (id) => entradas(m).find((p) => path.basename(p) === `${id}.json`);
+  const dejar = (id, campos) => { const e = { ...JSON.parse(fs.readFileSync(archivo(id), 'utf8')), propuesta: '2026-12-06T10:00:00.000Z', ...campos }; fs.writeFileSync(archivo(id), `${JSON.stringify(e, null, 2)}\n`); };
+  dejar('41', { titulo: null, descripcion: null, enlace: null });
+  dejar('42', { titulo: 'el que escribió una persona', descripcion: null });
+  dejar('43', { titulo: '', descripcion: null });
+  const antes = ['42', '43'].map((id) => fs.readFileSync(archivo(id), 'utf8'));
+  const r = json(scan(m));
+  assert.deepStrictEqual(r.nuevas, []);
+  assert.deepStrictEqual(r.completadas.map((c) => [c.id, c.titulo, c.archivo]), [['41', 'la tarjeta 41', archivo('41')]]);
+  const e = JSON.parse(fs.readFileSync(archivo('41'), 'utf8'));
+  assert.deepStrictEqual([e.id, e.titulo, e.descripcion, e.enlace, e.propuesta], ['41', 'la tarjeta 41', 'una descripción', 'https://plataforma.example/tarjetas/41', '2026-12-06T10:00:00.000Z'], 'completa, con la fecha en que se propuso');
+  assert.deepStrictEqual(['42', '43'].map((id) => fs.readFileSync(archivo(id), 'utf8')), antes, 'las otras, igual');
+  const otra = fs.readFileSync(archivo('41'), 'utf8');
+  const plano = spawnSync(process.execPath, [TOOL, 'scan', '--stories', m.repo], { env: m.env, encoding: 'utf8', timeout: 60000 });
+  assert.doesNotMatch(plano.stdout, /41/, 'la segunda vez no la nombra');
+  assert.strictEqual(fs.readFileSync(archivo('41'), 'utf8'), otra, 'una sola vez');
+});
+
+// 🔴 Falla con: un borrador «sin título» de una herramienta que no lo devolvió, o ningún borrador porque faltó otro campo.
+test('12.1-T8 Intake_SinTituloNoEscribe @story-12.1 @ac-8 — sin el título o el texto no se midió la tarjeta; una sin texto sí deja su borrador', () => {
+  const solo = (value) => mundo({ answers: { 'work-item.find': { ok: true, value: { tag: TAG, ids: ['41'] } }, 'work-item.read:41': { ok: true, value: { id: '41', estado: 'New', cerrado: false, ...value } } } });
+  const entera = { titulo: 'Exportar', descripcion: 'x', enlace: 'https://plataforma.example/tarjetas/41', asignados: [], proyecto: null };
+  for (const [falta, value] of [[['titulo'], { ...entera, titulo: undefined }], [['descripcion'], { ...entera, descripcion: 7 }], [['titulo', 'descripcion'], {}]]) {
+    const m = solo(value);
+    const r = scan(m);
+    assert.strictEqual(r.status, 2, `${falta}: ${r.stdout}`);
+    assert.match(json(r).detail, /no se pudo medir la tarjeta 41/);
+    for (const f of falta) assert.ok(json(r).detail.includes(f), `dice que falta ${f}: ${json(r).detail}`);
+    assert.deepStrictEqual(entradas(m), [], `${falta}: no escribe`);
+  }
+  const { asignados, enlace, ...sinOtros } = entera;
+  for (const [que, value] of [['los otros campos no cuentan', sinOtros], ['el texto vacío es un texto', { ...entera, descripcion: '' }]]) {
+    const m = solo(value);
+    const r = scan(m);
+    assert.strictEqual(r.status, 0, `${que}: ${r.stdout}`);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(json(r).nuevas[0].archivo, 'utf8')).descripcion, value.descripcion, que);
+  }
+  // una cerrada, o una que ya tiene su entrada completa, no hace falta medirla
+  const cerrada = mundo({ answers: { 'work-item.find': { ok: true, value: { tag: TAG, ids: ['41'] } }, 'work-item.read:41': { ok: true, value: { id: '41', estado: 'Closed', cerrado: true } } } });
+  assert.deepStrictEqual([scan(cerrada).status, json(scan(cerrada)).cerradas], [0, ['41']]);
+});

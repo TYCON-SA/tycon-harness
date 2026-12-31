@@ -214,4 +214,33 @@ function approvalFaults(a) {
   return out;
 }
 
-module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };
+const esTexto = (x) => typeof x === 'string';
+// lo que una tarjeta leída trae además de `id`, `estado` y `cerrado`, con la forma de cada campo. `asignados` son las
+// cuentas en minúsculas; `proyecto` en null dice que la plataforma no tiene uno, y no es una falta
+const CARD_FIELDS = Object.freeze({
+  titulo: esTexto, descripcion: esTexto, enlace: esTexto,
+  asignados: (x) => Array.isArray(x) && x.every(esTexto), proyecto: (x) => x === null || esTexto(x),
+});
+
+/**
+ * La tarjeta que contestó `work-item.read`, con sus campos nuevos: el que no vino, o vino con otro tipo, queda en null y
+ * `faltan` lo nombra. Un conector anterior, o uno propio de la organización, que contesta sólo el estado sigue sirviendo:
+ * lo demás que trajo no se toca.
+ */
+function completarTarjeta(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  const out = { ...value };
+  out.faltan = Object.keys(CARD_FIELDS).filter((k) => !(Object.hasOwn(value, k) && CARD_FIELDS[k](value[k])));
+  for (const k of out.faltan) out[k] = null;
+  return out;
+}
+
+/**
+ * Un texto de afuera (el título de una tarjeta) para mostrarlo: en un renglón, hasta `tope` letras y sin caracteres de
+ * control ni los que cambian el sentido de la escritura, con los que un título podría disfrazar la línea que lo muestra.
+ */
+function enUnRenglon(texto, tope = 120) {
+  return String(texto === null || texto === undefined ? '' : texto).replace(/[\p{Cc}\s‪-‮⁦-⁩]+/gu, ' ').trim().slice(0, tope).trim();
+}
+
+module.exports = { completarTarjeta, enUnRenglon, OPERATIONS, REASONS,REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };

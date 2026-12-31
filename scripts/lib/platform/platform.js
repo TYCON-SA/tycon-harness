@@ -23,6 +23,7 @@
 //   node scripts/lib/platform/platform.js raw-command '<comando>': qué conector reconoce ese comando crudo (sale 1 si
 //     ninguno, y 2 si lo reconoce más de uno o si alguna integración no se puede leer).
 //   `change-request open` pide `--auto-complete` en la línea, y acepta `--wait-minutes` y `--poll-seconds`.
+//   `work-item read` da el título en un renglón y sin el texto (`textoOmitido`); con `--with-text`, los dos enteros.
 //   Imprime el resultado en JSON y sale 0 siempre que el contrato se cumplió (aunque diga que no); 2 si se usó mal. Las
 //   operaciones del pedido de trabajo traen además `summary`: la línea que el paso muestra y lleva al cierre.
 //
@@ -34,7 +35,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem } = require('./contract.js');
+const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem, completarTarjeta, enUnRenglon } = require('./contract.js');
 const INT = require('../integrations.js');
 const TEAM_REPOS = require('../team-repos.js');
 
@@ -487,6 +488,7 @@ async function run(operation, args = {}, opts = {}) {
   let r = c.ok ? await call(manifest, operation, args, para) : c;
   if (delDueno && r.ok) r = { ...r, value: { ...r.value, ownerApproval: true } };
   if (!operation.startsWith('work-item.')) return r;
+  if (operation === 'work-item.read' && r.ok) r = { ...r, value: completarTarjeta(r.value) };
   // los avisos del conector pueden traer el texto de un error de la plataforma: pasan por la misma limpieza que un «no»
   let v = r.ok && r.value && Array.isArray(r.value.warnings) ? { ...r, value: { ...r.value, warnings: r.value.warnings.map(limpiar) } } : r;
   // el detalle de por qué la estimación no fue al proyecto también es texto de la plataforma
@@ -655,7 +657,22 @@ function main(argv) {
       args = { ...args, [k]: n };
     }
   }
-  return run(operation, args, { repo: opt('--repo') }).then((r) => { process.stdout.write(`${JSON.stringify(r)}\n`); return 0; });
+  return run(operation, args, { repo: opt('--repo') }).then((r) => {
+    const texto = operation !== 'work-item.read' || rest.includes('--with-text');
+    process.stdout.write(`${JSON.stringify(texto ? r : sinElTexto(r))}\n`);
+    return 0;
+  });
+}
+
+/**
+ * Una tarjeta leída, para la terminal: el título en un renglón y sin su texto (`textoOmitido`). Los escribió alguien de
+ * afuera, y lo que sale por acá entra en la conversación de un agente: el texto va sólo si alguien lo pide (`--with-text`).
+ */
+function sinElTexto(r) {
+  if (!r.ok || !r.value || typeof r.value !== 'object') return r;
+  const { descripcion, ...value } = r.value;
+  void descripcion;
+  return { ...r, value: { ...value, titulo: value.titulo === null ? null : enUnRenglon(value.titulo), textoOmitido: true } };
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

@@ -59,7 +59,7 @@ function preparar(args, ctx, necesita) {
   if (k.problem) return k;
   const d = destino(args, ctx, necesita);
   if (d.problem) return d;
-  return { api: cliente(k.token, ctx.env), d };
+  return { api: cliente(k.token, ctx.env, ctx.deadlineMs), d };
 }
 
 /** La clave de `lists` de un tipo de pedido: el error y la épica tienen la suya; lo demás es una historia. */
@@ -286,17 +286,33 @@ async function find(args, ctx) {
   return { ok: true, value: { tag: args.tag, ids: [...new Set(ids)].sort(), warnings: [...d.warnings] } };
 }
 
-/** El estado de la tarea: cerrada si el tipo de su estado es done o closed. */
+/** Un campo que la plataforma manda en null está vacío; uno que no mandó queda sin poner, y la capa lo nombra. */
+const vacioSiNull = (x) => (x === null ? '' : x);
+/** La cuenta de una persona: su nombre de usuario o, si no tiene, su número. */
+const cuentaDe = (persona) => String(persona.username || persona.id).toLowerCase();
+
+/**
+ * Lo que una tarea trae además de su estado. El texto en markdown viene sólo si se lo pide; si aun así no vino, vale el
+ * texto sin formato. Una tarea no tiene proyecto: su id es de todo ClickUp.
+ */
+function tarjetaDe(t) {
+  return {
+    titulo: vacioSiNull(t.name), descripcion: vacioSiNull(t.markdown_description === undefined ? t.description : t.markdown_description), enlace: t.url,
+    asignados: Array.isArray(t.assignees) ? t.assignees.filter((a) => a && (a.username || a.id)).map(cuentaDe) : undefined, proyecto: null,
+  };
+}
+
+/** La tarea: cerrada si el tipo de su estado es done o closed. */
 async function read(args, ctx) {
   const p = preparar(args, ctx);
   if (p.problem) return p.problem;
   if (!idValido(args.id)) return no('rechazado', `el id de la tarea no es un id de ClickUp: ${JSON.stringify(args.id)}`);
   const { api, d } = p;
   const id = String(args.id).trim();
-  const g = await api.pedir('GET', `/task/${id}`, undefined, `la tarea ${id}`);
+  const g = await api.pedir('GET', `/task/${id}?include_markdown_description=true`, undefined, `la tarea ${id}`);
   if (!g.ok) return g;
   if (!g.body || !g.body.status || typeof g.body.status.status !== 'string') return no('no_medido', `ClickUp no devolvió el estado de la tarea #${id}`);
-  return { ok: true, value: { id, estado: g.body.status.status, cerrado: cerradoPorTipo(g.body), warnings: [...d.warnings] } };
+  return { ok: true, value: { id, estado: g.body.status.status, cerrado: cerradoPorTipo(g.body), ...tarjetaDe(g.body), warnings: [...d.warnings] } };
 }
 
 /** El comentario vivo de la ejecución en la tarea de la historia (T-539): status-comments.js. */
@@ -309,4 +325,4 @@ async function statusComment(args, ctx) {
 
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 // los ayudantes que reusan lo asignado (connector.js) y los pendientes (pending.js), fuera del mapa de operaciones
-for (const [k, v] of Object.entries({ preparar, credencial, tipoDeLista, cerradoPorTipo, idValido })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });
+for (const [k, v] of Object.entries({ preparar, credencial, tipoDeLista, cerradoPorTipo, idValido, cuentaDe })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

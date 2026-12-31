@@ -4,12 +4,13 @@
  * `mine: true`), por la capa de plataforma. Es lo que lee la máquina de cada dev con su propio token.
  *
  * ClickUp ya lee lo de la persona del token; GitHub lee los issues asignados al usuario del token en todos los repos que
- * ve; Azure DevOps consulta con `@Me` a nivel de la organización. Una plataforma sin `mine` contesta no_soportado: nunca
- * se usa la lectura por repo como si fuera la de la persona. Ningún caso toca la red: GitHub es lib/fake-gh.js, Azure es
- * lib/fake-az.sh y ClickUp es lib/fake-clickup.js.
+ * ve; Azure DevOps consulta con `@Me` a nivel de la organización; GitLab lee los issues asignados a la persona en todo el
+ * servidor. Nunca se usa la lectura por repo como si fuera la de la persona. Ningún caso toca la red: GitHub es
+ * lib/fake-gh.js, Azure es lib/fake-az.sh, ClickUp es lib/fake-clickup.js y GitLab es lib/fake-glab.js.
  *
  * T5 ClickUp_Mine_ComoHoy · T6 GitHub_Mine_TodosLosRepos · T7 GitHub_SinMine_PorRepoComoHoy · T8 Azure_Mine_Categorias ·
- * T9 Azure_Mine_ProyectoSinMedir · T10 Azure_SinMine_NoSoportado
+ * T9 Azure_Mine_ProyectoSinMedir · T10 Azure_SinMine_NoSoportado · 12.1-T11b Azure_Mine_ElAzDeLaMaquina ·
+ * 12.1-T13 GitLab_Mine_TodoElServidor · 12.1-T16b Azure_RespetaLaHoraLimite
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -149,15 +150,113 @@ test('T9 Azure_Mine_ProyectoSinMedir @story-8.343 @ac-6: si las categorías de u
   assert.ok(!('value' in r));
 });
 
-test('T10 Azure_SinMine_NoSoportado @story-8.343 @ac-6 @ac-7: Azure sin mine y GitLab con mine contestan no_soportado', async () => {
+test('T10 Azure_SinMine_NoSoportado @story-8.343 @ac-6 @ac-7: Azure sin mine contesta no_soportado', async () => {
   const az = azure();
   const sin = await az.pedir({});
   assert.strictEqual(sin.ok, false);
   assert.strictEqual(sin.reason, 'no_soportado', 'la noche sigue con su propio código');
-  const gl = mundo('gitlab');
-  const r = await gl.pedir({ mine: true });
-  assert.strictEqual(r.ok, false);
-  assert.strictEqual(r.reason, 'no_soportado', 'nunca la lectura por repo como si fuera la de la persona');
   const manifiesto = JSON.parse(fs.readFileSync(path.join(ROOT, 'integrations', 'azure-devops', 'integration.json'), 'utf8'));
   assert.ok(manifiesto.operations.includes('assigned.list'), 'el manifiesto de Azure declara assigned.list');
+});
+
+// 🔴 Falla con: que en Windows se lance `az` directo (ahí es un az.cmd, que así no se encuentra), o con otros argumentos.
+test('12.1-T11b Azure_Mine_ElAzDeLaMaquina @story-12.1 @ac-11: la lista lanza el az de la máquina como la lectura, también en Windows', async () => {
+  // con Windows de mentira: por la consola, con cada argumento entre comillas; en las demás, directo
+  const cp = require('child_process');
+  const original = cp.spawnSync;
+  const archivo = require.resolve(path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'assigned.js'));
+  const guardado = require.cache[archivo];
+  const llamadas = [];
+  try {
+    cp.spawnSync = (file, args, opts) => { llamadas.push({ file, args, shell: Boolean(opts.shell) }); return { status: 0, stdout: '{}', stderr: '' }; };
+    delete require.cache[archivo];
+    const { azDe } = require(archivo);
+    for (const plataforma of ['win32', 'linux']) assert.strictEqual(azDe({ env: {} }, 'https://dev.azure.com/prueba', plataforma)(['devops', 'invoke']).ok, true);
+  } finally { cp.spawnSync = original; delete require.cache[archivo]; if (guardado) require.cache[archivo] = guardado; }
+  const directo = ['devops', 'invoke', '--org', 'https://dev.azure.com/prueba', '-o', 'json'];
+  assert.deepStrictEqual(llamadas, [{ file: 'az', args: directo.map((a) => `"${a}"`), shell: true }, { file: 'az', args: directo, shell: false }]);
+
+  // y con el az que se encuentra por el PATH de esta plataforma: en Windows, un az.cmd
+  const bin = tmp('az-del-path-');
+  const recibido = path.join(bin, 'argumentos.jsonl');
+  fs.writeFileSync(path.join(bin, 'doble.js'), `const fs = require('fs');
+const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(recibido)}, JSON.stringify({ a, consulta: fs.readFileSync(a[a.indexOf('--in-file') + 1], 'utf8') }) + '\\n');
+process.stdout.write('{"workItems":[]}');
+`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'az.cmd'), `@"${process.execPath}" "%~dp0doble.js" %*\r\n`);
+  else fs.writeFileSync(path.join(bin, 'az'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(bin, 'doble.js')}" "$@"\n`, { mode: 0o755 });
+  const m = mundo('azure-devops', { TYCON_ADO_ORG: 'https://dev.azure.com/prueba' });
+  const PATH = Object.keys(m.env).find((k) => k.toUpperCase() === 'PATH');
+  const env = { ...m.env, [PATH]: `${bin}${path.delimiter}${m.env[PATH]}` };
+  delete env.TYCON_ADO_CMD;
+  const r = await P().run('assigned.list', { mine: true }, { env });
+  assert.deepStrictEqual(r, { ok: true, value: [] });
+  const { a, consulta } = JSON.parse(fs.readFileSync(recibido, 'utf8').trim());
+  assert.deepStrictEqual([a[a.indexOf('--org') + 1], a[a.indexOf('--resource') + 1]], ['https://dev.azure.com/prueba', 'wiql']);
+  assert.match(consulta, /@Me/, 'la consulta llega entera, por archivo');
+});
+
+// 🔴 Falla con: una llamada a az que no mira la hora límite de quien llama: la oficina cortaría el proceso entero.
+test('12.1-T16b Azure_RespetaLaHoraLimite @story-12.1 @ac-16: un az que no contesta se corta en lo que queda, y pasada la hora no se lo llama', async () => {
+  const dir = tmp('az-lento-');
+  const llamado = path.join(dir, 'llamado');
+  const lento = path.join(dir, 'az.js');
+  fs.writeFileSync(lento, `require('fs').appendFileSync(${JSON.stringify(llamado)}, 'x');setTimeout(() => {}, 60000);\n`);
+  const m = mundo('azure-devops', { TYCON_ADO_ORG: 'https://dev.azure.com/prueba', TYCON_ADO_CMD: lento });
+  // stable-data: la hora límite se cuenta desde ahora.
+  // reloj: sólo arma esa hora; no afirma cuánto tardó. Que se cortó lo dice el motivo: sin el corte, el az de mentira
+  // termina solo, bien y sin contestar nada, y el motivo sería otro
+  const r = await m.pedir({ mine: true }, { deadlineMs: Date.now() + 1500 });
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_medido'], JSON.stringify(r));
+  assert.match(r.detail, /tope/);
+  fs.rmSync(llamado, { force: true });
+  const tarde = await m.pedir({ mine: true }, { deadlineMs: 1 });
+  assert.deepStrictEqual([tarde.reason, fs.existsSync(llamado)], ['no_medido', false], 'pasada la hora, ninguna llamada');
+});
+
+// ── GitLab ───────────────────────────────────────────────────────────────────────────────────
+
+const FAKE_GLAB = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-glab.js');
+/** GitLab con lo que declara team-repos.json (los servidores de sus repos) y el estado del servidor de mentira. */
+function gitlab(estado, repos = []) {
+  const gh = (repo) => ({ platform: 'github', org: 'acme', repo });
+  const dir = tmp('glab-');
+  const log = path.join(dir, 'llamadas.jsonl');
+  fs.writeFileSync(path.join(dir, 'estado.json'), JSON.stringify(estado));
+  const m = mundo('gitlab', { TYCON_GLAB_CMD: FAKE_GLAB, FAKE_GLAB_STATE: path.join(dir, 'estado.json'), FAKE_GLAB_LOG: log });
+  fs.writeFileSync(path.join(m.tree, 'team-repos.json'), JSON.stringify({ version: 1, public: gh('arnes'), profile: gh('perfil'), operations: gh('operaciones'),
+    ...(repos.length ? { merge_suites: { repos: repos.map((repo) => ({ repo: { platform: 'gitlab', ...repo }, rule: 'automatico' })) } } : {}) }));
+  m.llamadas = () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  return m;
+}
+
+// 🔴 Falla con: `no_soportado`, un merge request por una tarjeta, una sola página, o elegir un servidor entre dos.
+test('12.1-T13 GitLab_Mine_TodoElServidor @story-12.1 @ac-13: los issues abiertos de la persona en todo el servidor, con su proyecto', async () => {
+  const varios = Array.from({ length: 105 }, (_, i) => ({ iid: i + 1, state: 'opened', title: `uno ${i + 1}`, assignees: ['Ana'] }));
+  const estado = { user: 'Ana', users: { Ana: 7, beto: 8 }, issues: { 'Grupo/uno': varios, 'grupo/sub/dos': [
+    { iid: 3, state: 'opened', title: 'De las dos', assignees: ['Ana', 'beto'] }, { iid: 4, state: 'closed', title: 'cerrada', assignees: ['Ana'] }, { iid: 5, state: 'opened', title: 'de otra', assignees: ['beto'] } ] },
+  mrs: { 'grupo/sub/dos': [{ iid: 3, state: 'opened', title: 'un merge request', source_branch: 'x', target_branch: 'main', assignees: ['Ana'] }] } };
+  const m = gitlab(estado);
+  const r = await m.pedir({ mine: true });
+  assert.strictEqual(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.strictEqual(r.value.length, 106, 'las dos páginas, sin la cerrada, la de otra persona ni el merge request');
+  assert.deepStrictEqual(r.value.filter((f) => f.proyecto === 'grupo/sub/dos'), [
+    { tipo: 'issue', id: 3, proyecto: 'grupo/sub/dos', titulo: 'De las dos', estado: 'open', asignado: 'ana', enlace: 'https://gitlab.com/grupo/sub/dos/-/issues/3' }]);
+  assert.ok(m.llamadas().every((l) => l.host === 'gitlab.com'), 'sin ninguno declarado, el servidor público');
+  assert.ok(m.llamadas().some((l) => /^issues\?/.test(l.ruta) && /scope=assigned_to_me/.test(l.ruta) && /state=opened/.test(l.ruta)));
+  assert.ok(!m.llamadas().some((l) => /merge_requests/.test(l.ruta)), 'no pide merge requests');
+  // el servidor: el pedido, el único declarado, o ninguno si hay más de uno
+  const propio = { host: 'gitlab.example.com', namespace: 'producto', repo: 'servicio' };
+  const host = async (x, args = {}) => { const res = await x.pedir({ mine: true, ...args }); return [res.ok, [...new Set(x.llamadas().map((l) => l.host))], res]; };
+  assert.deepStrictEqual((await host(gitlab(estado, [propio, { ...propio, repo: 'otro' }]))).slice(0, 2), [true, ['gitlab.example.com']], 'el único declarado');
+  assert.deepStrictEqual((await host(gitlab(estado, [propio]), { host: 'gitlab.otra.example' })).slice(0, 2), [true, ['gitlab.otra.example']], 'el pedido');
+  for (const otro of [{ ...propio, host: 'gitlab.otra.example' }, { namespace: 'grupo', repo: 'web' }]) {
+    const [ok, hosts, res] = await host(gitlab(estado, [propio, otro]));
+    assert.deepStrictEqual([ok, hosts, res.reason], [false, [], 'sin_plataforma'], 'con dos servidores no elige');
+    assert.match(res.detail, /host/, 'y dice qué falta');
+  }
+  assert.strictEqual((await gitlab(estado).pedir({ mine: true, host: 'https://gitlab.example.com/x' })).reason, 'rechazado', 'un servidor con forma de dirección');
+  // una página que no volvió, o no saber quién es la persona, nunca es una lista más corta
+  for (const falla of [{ 'GET issues': { status: 500, page: 2 } }, { 'GET user': { status: 401, message: '401 Unauthorized' } }]) assert.strictEqual((await gitlab({ ...estado, fail: falla }).pedir({ mine: true })).ok, false);
 });

@@ -10,7 +10,7 @@
 // Habla por `glab api` (TYCON_GLAB_CMD lo reemplaza: un ejecutable, o un `.js` que corre con node).
 
 const path = require('path');
-const { glab, todas, no, servidorDe, projectPath } = require('./glab-api.js');
+const { glab, todas, no, servidorDe, projectPath, proyectoDe } = require('./glab-api.js');
 
 const idValido = (id) => /^\d+$/.test(String(id == null ? '' : id).trim());
 const noSoportado = (field, detail) => ({ field, reason: 'no_soportado', detail });
@@ -201,7 +201,22 @@ function find(args, ctx) {
   return { ok: true, value: { tag: args.tag, ids: [...new Set(ids)].sort((a, b) => a - b), warnings: [...d.warnings] } };
 }
 
-/** El estado del issue: cerrado es `state: closed`; si no, la etiqueta `estado:` o «abierto». */
+/** Un campo que la plataforma manda en null está vacío; uno que no mandó queda sin poner, y la capa lo nombra. */
+const vacioSiNull = (x) => (x === null ? '' : x);
+
+/**
+ * Lo que un issue trae además de su estado. El proyecto sale de su referencia entera (`grupo/proyecto#3`), y no del que se
+ * pidió: ahí viene con sus mayúsculas, como en la fila de lo asignado.
+ */
+function tarjetaDe(issue) {
+  return {
+    titulo: vacioSiNull(issue.title), descripcion: vacioSiNull(issue.description), enlace: issue.web_url,
+    asignados: Array.isArray(issue.assignees) ? issue.assignees.map((a) => a && a.username).filter(Boolean).map((u) => String(u).toLowerCase()) : undefined,
+    proyecto: proyectoDe(issue),
+  };
+}
+
+/** El issue: cerrado es `state: closed`; si no, el estado es la etiqueta `estado:` o «abierto». */
 function read(args, ctx) {
   if (!idValido(args.id)) return no('rechazado', `el número del issue no es un número: ${JSON.stringify(args.id)}`);
   const d = destino(args, ctx);
@@ -212,7 +227,7 @@ function read(args, ctx) {
   if (!g.value || typeof g.value.state !== 'string') return no('no_medido', `glab no devolvió el estado del issue #${id}`);
   const cerrado = g.value.state === 'closed';
   const etiqueta = (etiquetas(g.value).find((l) => /^estado:/.test(l)) || '').replace(/^estado:/, '');
-  return { ok: true, value: { id, estado: cerrado ? 'cerrado' : (etiqueta || 'abierto'), cerrado, warnings: [...d.warnings] } };
+  return { ok: true, value: { id, estado: cerrado ? 'cerrado' : (etiqueta || 'abierto'), cerrado, ...tarjetaDe(g.value), warnings: [...d.warnings] } };
 }
 
 /** El comentario vivo de la ejecución en el issue de la historia (T-539): una nota del issue, status-comments.js. */

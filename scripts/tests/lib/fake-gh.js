@@ -38,7 +38,8 @@
 //   rama principal (GitHub ignora `ref`).
 // POST graphql (Projects v2): la consulta del proyecto de un dueño (organización o usuario) con sus campos, agregar un
 // issue (idempotente, como GitHub) y cargar el número de un campo. Un proyecto que no existe contesta NOT_FOUND.
-// Los issues traen `node_id` (`I_<o>/<r>#<n>`), el nodo con que GraphQL los nombra.
+// Los issues traen `node_id` (`I_<o>/<r>#<n>`), el nodo con que GraphQL los nombra, y `html_url`. Un repo pedido con otras
+// mayúsculas es el mismo, y contesta con su nombre como está escrito en el estado.
 // GET pulls?head=<dueño>:<rama>&state=&per_page=&page= filtra y pagina de verdad (state por defecto: open). GET pulls/N sobre un
 // número que es un issue da 404. PATCH pulls/N cambia `state`, `title` y `body` (uno mergeado no se puede reabrir). POST pulls/N/requested_reviewers
 // pide revisores (422 si el repo declara `collaborators` y alguno no está). PUT pulls/N/merge junta la rama en la base del
@@ -97,6 +98,8 @@ const issueApi = (repo, i) => ({
   user: { login: i.user || st.user, type: /\[bot\]$/.test(i.user || '') ? 'Bot' : 'User' },
   closed_by: i.closed_by ? { login: i.closed_by } : null,
 });
+// un repo pedido con otras mayúsculas es el mismo: GitHub contesta con su nombre como está escrito allá
+const comoSeEscribe = (repo) => (Object.hasOwn(st.issues || {}, repo) ? repo : Object.keys(st.issues || {}).find((k) => k.toLowerCase() === repo.toLowerCase()) || repo);
 let m;
 // `gh api user --jq .login` (la cuenta del CLI, como la pregunta external-pr.js): el nombre suelto, como lo deja `--jq`
 if (method === 'GET' && base === 'user' && argv[argv.indexOf('--jq') + 1] === '.login' && argv.includes('--jq')) { process.stdout.write(`${st.user}\n`); process.exit(0); }
@@ -331,7 +334,7 @@ if (base === 'issues' && method === 'GET') {
   out(pag(todos.sort((a, b) => a.repository.full_name.localeCompare(b.repository.full_name) || a.number - b.number)));
 }
 if ((m = base.match(/^repos\/([^/]+\/[^/]+)\/issues$/))) {
-  const repo = m[1];
+  const repo = comoSeEscribe(m[1]);
   st.issues = st.issues || {}; st.issues[repo] = st.issues[repo] || [];
   if (method === 'GET') {
     let l = st.issues[repo];
@@ -354,7 +357,7 @@ if ((m = base.match(/^repos\/([^/]+\/[^/]+)\/issues$/))) {
   }
 }
 if ((m = base.match(/^repos\/([^/]+\/[^/]+)\/issues\/(\d+)(\/comments|\/timeline)?$/))) {
-  const repo = m[1], n = Number(m[2]);
+  const repo = comoSeEscribe(m[1]), n = Number(m[2]);
   if ((st.gone || []).includes(`${repo}#${n}`)) err(410, 'This issue was deleted');
   const i = ((st.issues || {})[repo] || []).find((x) => x.number === n);
   const esPull = m[3] === '/comments' && pullsOf(repo).some((x) => x.number === n);
@@ -371,7 +374,7 @@ if ((m = base.match(/^repos\/([^/]+\/[^/]+)\/issues\/(\d+)(\/comments|\/timeline
     save(); out({ id: st.comments[k].length });
   }
   if (m[3] === '/timeline') out(pag((st.timeline || {})[`${repo}#${n}`] || []));
-  if (method === 'GET') out(issueApi(repo, i));
+  if (method === 'GET') out({ ...issueApi(repo, i), html_url: `https://github.com/${repo}/issues/${n}` });
   if (method === 'PATCH') {
     if (cuerpo.state === 'closed') Object.assign(i, { state: 'closed', state_reason: cuerpo.state_reason || 'completed', closed_at: st.now, closed_by: st.user });
     if (cuerpo.state === 'open') Object.assign(i, { state: 'open', state_reason: 'reopened', closed_at: null, closed_by: null });
