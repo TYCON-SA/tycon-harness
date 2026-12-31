@@ -877,6 +877,38 @@ test('T8 IsolatedRun_CarriesRootsWithGuard @story-8.321 @ac-1 @ac-3', { skip: !P
   assert.ok(red.allow.includes(fuera), `admite la raíz del humo: ${red.allow}`);
 });
 
+// Los arranques de la red viven en la carpeta temporal, que es de todas las sesiones, y la noche corre pruebas con el
+// reloj adelantado (grace-deadlines.js)
+// 🔴 mutación: medir la edad con el reloj del proceso. Adelantado, una corrida se lleva los arranques recién escritos de
+// las otras, y un node que alguna dejó de fondo ya no arranca; atrasado, no se lleva ninguno. Y volver a ese reloj cuando
+// no se puede saber la hora del disco.
+test('Aislada_BarreLosArranques_ConLaHoraDelDisco: con el reloj adelantado, en hora o atrasado, se va el de más de un día y queda el recién escrito; sin la hora, quedan los dos', (t) => {
+  const { relojAdelantado } = require(path.join(RAIZ, 'scripts', 'tools', 'grace-deadlines.js'));
+  for (const [hoy, sinHora] of [['2099-01-01T00:00:00Z'], [null], ['2020-01-01T00:00:00Z'], ['2099-01-01T00:00:00Z', true]]) {
+    const c = cuenta(t);
+    // no deja crear la carpeta de la que sale la hora; las demás temporales, sí
+    const negada = path.join(c.b, 'sin-hora.js');
+    fs.writeFileSync(negada, "const fs = require('fs'); const crear = fs.mkdtempSync;\n"
+      + "fs.mkdtempSync = (p, ...r) => { if (/tycon-clock-$/.test(p)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return crear(p, ...r); };\n");
+    const temporal = carpeta(t, 'aislada-tmp-');
+    const red = path.join(temporal, 'tycon-red');
+    fs.mkdirSync(red);
+    const [reciente, viejo] = ['reciente.js', 'viejo.js'].map((n) => path.join(red, n));
+    for (const f of [reciente, viejo]) fs.writeFileSync(f, '\n');
+    fs.utimesSync(viejo, new Date(FECHA), new Date(FECHA));
+    const reloj = hoy && relojAdelantado(Date.parse(hoy));
+    if (reloj) t.after(() => fs.rmSync(reloj.dir, { recursive: true, force: true }));
+    // sin el encierro: con el reloj corrido buscaría sus negaciones en otro día del registro del sistema, y esperaría
+    const env = ambiente(c, { TMPDIR: temporal, TMP: temporal, TEMP: temporal, TYCON_COMPARE_SANDBOX: 'off' });
+    const r = spawnSync(process.execPath, [...(reloj ? ['--require', reloj.require] : []), ...(sinHora ? ['--require', negada] : []), ISO, 'exec', '--root', temporal, '--', process.execPath, '-e', '0'], { cwd: temporal, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, salida(r));
+    const quedan = fs.readdirSync(red).filter((n) => !/^[0-9a-f]{32}\.js$/.test(n));
+    const esperan = sinHora ? ['reciente.js', 'viejo.js'] : ['reciente.js'];
+    assert.deepStrictEqual(quedan.sort(), esperan, `con el reloj ${hoy ? `en ${hoy}` : 'en hora'}${sinHora ? ', sin la hora del disco' : ''}: ${salida(r)}`);
+    assert.strictEqual(fs.readdirSync(red).length, esperan.length + 1, 'el suyo, los que quedan y nada más');
+  }
+});
+
 // fila 88c: una prueba en vivo que necesita Claude Code corre en la casa aparte con una llave de prueba propia, pasada
 // sólo para esa corrida; la credencial de quien la lanza nunca llega al comando, y la llave no se muestra
 const LLAVE_DE_PRUEBA = 'llave-de-prueba-0000-de-juguete';
