@@ -51,8 +51,8 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
     use the map whose `backlog` has it.
 - `{"mode":"first-time",...}` → the repo has no BMAD project. Read fully and follow `./first-time.md` instead of the
   rest of this workflow, and STOP here: do not load the config, do not ask for an epic or a sprint.
-- `{"mode":"existing",...}` → this product already has stories: in this repo with its own numbering, in the stories
-  repo it declares, or in a sibling repo. Tell the person the `message`, as is, and STOP. With `ask: true`, ask where
+- `{"mode":"existing",...}` → this product already has stories: in this repo (with its own numbering, or in `.specs/`,
+  one folder per topic, where a new product keeps them), in the stories repo it declares, or in a sibling repo. Tell the person the `message`, as is, and STOP. With `ask: true`, ask where
   the new story goes and wait: never choose a place yourself. Never offer to initialize BMAD here, and never write a
   first-time story in this repo. If the person says this repo starts on its own, run `mode` again with `--this-repo`.
   To create the story in another place, run this skill again with that repo as `{project-root}`.

@@ -22,6 +22,7 @@ const PAGE = path.join(ROOT, 'scripts', 'tools', 'office', 'page.js');
 const OWNER_WINDOW = path.join(ROOT, 'scripts', 'lib', 'owner-window.js');
 const WebSocket = require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const { datesCode } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 const WIN = process.platform === 'win32';
 // una carpeta personal inventada, armada por partes: entera en el archivo la frena el control de publicación
 const USERS_HOME = ['', 'Users', 'dev-a'].join('/');
@@ -1343,6 +1344,11 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   const story = path.join(m.home, 'story-7.1.md');
   fs.writeFileSync(story, '---\nstory: "7.1"\ntitle: "La oficina en el sitio"\n---\n# Story\n');
   const markerEnv = envOf(m, { CLAUDE_CODE_SESSION_ID: 's1' });
+  // el marcador toma como repo la carpeta donde corre la prueba, que es el arnés: esta prueba no es de los modos de
+  // trabajo, así que el guion corre con los modos apagados y cerrar un paso no pide elegir uno
+  const modesOff = path.join(m.home, 'modes-off.js');
+  fs.writeFileSync(modesOff, `${datesCode(false, inTree('scripts', 'lib', 'modes-launch.js'))}\n`);
+  markerEnv.NODE_OPTIONS = `${markerEnv.NODE_OPTIONS} --require ${JSON.stringify(modesOff.replace(/\\/g, '/'))}`;
   const set = await run(MARKER(), ['set', JSON.stringify({ storyId: '7.1', storyPath: story, stepsCompleted: ['start'], stepsPending: ['validate-story', 'implement'] })], markerEnv);
   assert.strictEqual(set.status, 0, set.stderr);
   assert.ok(await until(() => says(page, 'La oficina en el sitio') && says(site, 'La oficina en el sitio'), 30000), 'llegó a la página y al sitio');

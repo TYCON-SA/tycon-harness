@@ -24,6 +24,7 @@ const TAB = () => require(path.join(ROOT, 'scripts', 'site', 'tabs', 'how-it-wor
 const TX = () => require(path.join(ROOT, 'scripts', 'site', 'texts.js'));
 const TC = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
 const H = require('./lib/site-harness.js');
+const { modesOff } = require(path.join(SCRIPTS, 'tests', 'lib', 'mode-run.js'));
 const { arrancarEmisor } = require('./lib/fake-oidc.js');
 const { crearRepoHttp, hayHttpBackend } = require('./lib/git-http-repo.js');
 const { enCastellano } = require('./lib/spanish-text.js');
@@ -1058,7 +1059,9 @@ test('T32 ComoTrabaja_EnTodoElRecorridoEsUnaEntrada @story-2.61.3 @ac-6 — la �
   const items = [...lista.matchAll(/<li[^>]*>.*?<\/li>/g)].map((x) => x[0]);
   assert.match(items[items.length - 1], /data-step="todo"/, 'la última entrada');
   assert.ok(items[items.length - 2].includes(TX().t('es', 'comoTrabaja.enCualquierPaso')) && items[items.length - 2].includes('ct-aparte'), 'con su separador');
-  const sel = html.slice(html.indexOf('<select data-action="step">'), html.indexOf('</select>'));
+  // el cierre se busca desde esa lista: con los modos prendidos, la página trae antes el selector de los modos
+  const from = html.indexOf('<select data-action="step">');
+  const sel = html.slice(from, html.indexOf('</select>', from));
   assert.match(sel, /<option value="todo">[^<]+<\/option>$/, 'también en la lista del teléfono, al final');
   // su sección es un paso más: el guion que esconde los pasos la esconde a ella
   assert.match(html, /<section class="ct-paso card" id="paso-todo" data-step="todo"/);
@@ -1837,9 +1840,10 @@ const pagina = (m, idioma = 'es') => TAB().renderPage(m, { idioma, publicRepo: P
 // la línea de un modo en un paso, como la dibuja la página
 const lineaDe = (html, paso, modo) => { const sec = seccionDe(html, paso); const i = sec.indexOf(`data-modo="${modo}"`); return i < 0 ? null : sec.slice(i, sec.indexOf('</div>', i)); };
 
-test('T13 HowItWorks_SinLive_ComoHoy @story-9.18 @ac-13 — con los modos apagados, el modelo, la página y su guion no cambian', () => {
+test('T13 HowItWorks_SinLive_ComoHoy @story-9.18 @ac-13 — con los modos apagados, el modelo, la página y su guion no cambian', (t) => {
+  modesOff(t);
   const perfil = perfilModos();
-  assert.strictEqual(HIW().LIVE, false, 'la constante está apagada: se prende el día de salida de los modos');
+  assert.strictEqual(HIW().LIVE, false, 'sin fechas, la constante está apagada');
   const hoy = HIW().buildModel({ treeDir: ROOT, profileDir: perfil });
   assert.ok(!('modos' in hoy), 'sin live, el modelo no trae la clave de los modos');
   assert.deepStrictEqual(HIW().buildModel({ treeDir: ROOT, profileDir: perfil, live: false }), hoy, 'live: false es lo mismo que no decirlo');
@@ -1987,13 +1991,11 @@ test('T16 HowItWorks_AccionesExtra @story-9.18 @ac-16 — «Antes:» y «Despué
   assert.strictEqual(mal.name, 'acme-pagos/avisar', 'el nombre de una acción mal escrita no se muestra: sale su referencia');
   assert.ok(lineaDe(pagina(conModos(malEscrita)), 'plan', 'revision-liviana').includes(esc(TX().t('es', 'modos.motivo.invalid', { detalle: mal.why.detail }))), 'su motivo, en la página');
   assert.deepStrictEqual(antesDelPlan(perfilCon2([{ id: 'otra', name: 'Otra', run: ['a'] }])).why, { key: 'missing' }, 'el paquete está y la acción no');
-  // un modo con acciones en un paso que no hace no se usa, y la página dice por qué
+  // un modo con acciones en un paso que no hace vale y se ofrece: quedan puestas para cuando el paso se prenda
   const apagado = { ...MODO_LIVIANO, steps: { ...MODO_LIVIANO.steps, plan: { on: false, actions: { before: [{ action: 'acme-pagos/avisar' }], after: [] } }, 'plan-review': { on: false } } };
   const conApagado = conModos(perfilModos({ modos: { ...MODOS_ORG, 'revision-liviana': apagado } }));
-  const rechazo = 'modo «revision-liviana» no se usa: steps.plan.actions: el paso está apagado: no lleva acciones extra';
-  assert.ok(conApagado.modos.problems.includes(rechazo), conApagado.modos.problems.join(' · '));
-  assert.ok(!conApagado.modos.list.some((x) => x.id === 'revision-liviana'), 'el modo no está entre los que se ofrecen');
-  assert.ok(pagina(conApagado).includes(esc(rechazo)), 'el motivo, en la página');
+  assert.ok(!conApagado.modos.problems.some((x) => x.includes('revision-liviana')), conApagado.modos.problems.join(' · '));
+  assert.ok(conApagado.modos.list.some((x) => x.id === 'revision-liviana'), 'el modo está entre los que se ofrecen');
   assert.ok(!lineaDe(pagina(conModos(perfilModos())), 'plan', 'revision-liviana').includes(T('modos.noCorren')), 'en un paso que hace, corren');
   // cada motivo posible tiene su texto, en los dos idiomas: ninguno sale crudo en la página
   for (const key of ['missing', 'broken', 'repeated', 'invalid', 'inactive']) for (const idioma of ['es', 'en']) assert.ok(TX().TEXTOS[`modos.motivo.${key}`] && TX().TEXTOS[`modos.motivo.${key}`][idioma], `modos.motivo.${key} en ${idioma}`);
