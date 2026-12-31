@@ -143,10 +143,10 @@ test('ModesLaunch_VersionInstalada_ReconoceLosDosRepos', () => withDates({ harne
 }));
 
 test('ModesLaunch_NingunaVariableCambiaLaFase', () => {
-  // el entorno sólo se usa para vaciar las variables que cambian el grupo; que ninguna cambia nada lo prueba
-  // modes-launch-switch.test.js
+  // el entorno se usa para vaciar las variables que cambian el grupo y para saber si la sesión corre en la nube, que sola
+  // no prende nada; que ninguna cambia nada lo prueba modes-launch-switch.test.js
   const src = fs.readFileSync(LIB, 'utf8');
-  assert.deepEqual(src.match(/process\.env[^}]*/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined "]);
+  assert.deepEqual(src.match(/process\.env(\.\w+|[^}]*)/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined ", 'process.env.CLAUDE_CODE_REMOTE']);
 });
 
 test('Notice_Arnes_ElDiaYLosTresSiguientes', () => withDates({ harness: '2026-12-31' }, () => {
@@ -261,6 +261,26 @@ test('Hook_ConLaFecha_LoVeLaPersonaUnaVezPorDia', () => {
   const background = runHook({ dates, cwd: PRODUCT, env: { CLAUDE_JOB_DIR: first.home } });
   assert.doesNotMatch(background.out, /modo/);
   assert.match(runHook({ dates, cwd: PRODUCT, home: background.home }).out, /prevista/);
+});
+
+test('Hook_EnLaNubeConElPerfilMalEscrito_LoDice', () => {
+  const file = path.join(tmp('modes-team-'), 'team-repos.json');
+  const repoOf = (name) => ({ platform: 'github', org: 'acme', repo: name });
+  const team = { version: 1, public: repoOf('harness'), profile: repoOf('profile'), operations: repoOf('operations') };
+  const says = (extra, env = { CLAUDE_CODE_REMOTE: 'true' }) => {
+    fs.writeFileSync(file, typeof extra === 'string' ? extra : JSON.stringify({ ...team, ...extra }));
+    return runHook({ cwd: PRODUCT, pre: `require(${JSON.stringify(LIB)}).TEAM_REPOS = ${JSON.stringify(file)};\n`, env }).out;
+  };
+  const bad = { modes_in_cloud: 'si' };
+  const json = JSON.parse(says(bad));
+  assert.match(json.systemMessage, /en la nube quedan apagados.*modes_in_cloud: tiene que ser true o false \(es "si"\)/);
+  assert.ok(json.hookSpecificOutput.additionalContext.includes(json.systemMessage), 'lo sabe también el asistente');
+  assert.match(says({ modes_in_clud: true }), /modes_in_clud: clave desconocida/);
+  assert.match(says('{'), /\(no es JSON válido/);
+  // la nube no entra por la terminal ni por el editor: se dice igual
+  assert.match(says(bad, { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_ENTRYPOINT: 'remote' }), /quedan apagados/);
+  // bien escrito, sin la clave o en una máquina, el arranque no dice nada
+  for (const [extra, env] of [[{ modes_in_cloud: true }], [{ modes_in_cloud: false }], [{}], [bad, {}]]) assert.doesNotMatch(says(extra, env), /[Mm]odo/, JSON.stringify([extra, env]));
 });
 
 test('Hook_FueraDeUnRepoODespuesDeUnComando_Calla', () => {

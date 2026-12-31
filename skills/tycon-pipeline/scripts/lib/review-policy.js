@@ -16,6 +16,10 @@ const ENUMS = Object.freeze({
     routine_owner_away: ['review', 'wait', 'skip'],
     // quién aprueba un plan de rutina cuya revisión dio aprobado: la revisión (con coordinadora o sin ella) o una persona
     routine_approval: ['review', 'person'],
+    // quién aprueba el plan de una historia delicada en un trabajo sin modo elegido: una persona, o su revisión. Es un
+    // puente hasta que lo decida una casilla del modo; con un modo no hace nada. `review` es para quien mira el cambio
+    // antes de publicarlo: el arnés no comprueba que alguien lo mire
+    delicate_approval: ['person', 'review'],
   },
   deep_review: {
     delicate: ['always', 'ask'],
@@ -44,7 +48,7 @@ const BOOLEANS = Object.freeze({
 const DEFAULTS = Object.freeze({
   plan_review: Object.freeze({
     delicate: 'always', routine: 'ask', routine_owner_away: 'review', routine_approval: 'review', coordinator_approves: true,
-    rejected_reaches_owner: false, owner_away_minutes: 20, coordinator_wait_minutes: 10, lenses: Object.freeze(['suposicion-falsa', 'demasiado-complicado']),
+    delicate_approval: 'person', rejected_reaches_owner: false, owner_away_minutes: 20, coordinator_wait_minutes: 10, lenses: Object.freeze(['suposicion-falsa', 'demasiado-complicado']),
   }),
   deep_review: Object.freeze({
     delicate: 'always', small_max_files: 6, small_routine_day: 'ask', small_routine_owner_away: 'run', large_routine: 'run',

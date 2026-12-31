@@ -460,7 +460,7 @@ function cierreAccionesDeAntes(c) {
       process.exit(5);
     }
   }
-  if (nuevo && !enElClick(c)) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
+  if (nuevo && !enElClick(c)) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'before', 'pendientes', n);
 }
 
 /** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
@@ -573,8 +573,9 @@ function guardarLoFirmado(c) {
   const { marker, nuevo, n } = c;
   if (!marker.planApproval.planSha) return undefined;
   const ac = (nuevo && marker.workMode && marker.workMode.acciones) || {};
-  const sigue = require('./extra-actions.js').nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
-  if (!['approve-plan.before', 'approve-plan.after', `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
+  const EA = require('./extra-actions.js');
+  const sigue = EA.nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
+  if (![...EA.withPart('approve-plan').flatMap((p) => [`${p}.before`, `${p}.after`]), `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
   marker.planApproval.stepOpen = estaCorrida(marker);
   marker.lastTouch = nowIso();
   writeMarker(marker);
@@ -874,11 +875,13 @@ function cierreAprobarElPlan(c) {
     // con su click, su «aprobado» o «firmo» en su terminal, aprobó la persona: a nombre del usuario de la máquina, porque
     // un nombre escrito en el comando no lo vio nadie. La vía la pone owner-window.js al firmar, no una opción del comando
     const delDueno = require('./approvals.js').deLaPersona(firmaPlan.via, process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'persona');
+    // approvals.jsonl se sube al repo: el modelo que revisó sale como se puede nombrar acá (models.js `publicName`)
+    const laRevision = autoRevision || porRevision ? { tipo: 'automatica', quien: `revisión automática (${require('./models.js').publicName(revision.modelo)})` } : null;
     // la revisión que lanzó la propia sesión no es una delegación de nadie: se anota como lo que es
-    const quienPlan = autoRevision ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})` }
+    const quienPlan = autoRevision ? laRevision
       // la firma de trámite la dio el arnés (automatic-signing.js): no hay coordinadora que nombrar
-      : porRevision && firmaPlan.automatica ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})`, delegacion: 'arnés (firma de trámite)' }
-      : porRevision ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})`, delegacion: `coordinadora (sesión ${PROPIA})` }
+      : porRevision && firmaPlan.automatica ? { ...laRevision, delegacion: 'arnés (firma de trámite)' }
+      : porRevision ? { ...laRevision, delegacion: `coordinadora (sesión ${PROPIA})` }
         : delDueno || quienDeLasOpciones(optVal);
     const viaPlan = autoRevision ? '· revisión automática de la propia sesión' : porRevision ? '· revisión automática' : reemplaza ? '--replace-delegated --approved' : '--approved';
     // el plan y la maqueta aprobados en el mismo comando comparten el registro del cuadro: son la misma aprobación
@@ -912,7 +915,7 @@ function cierreAprobarElPlan(c) {
     }
     if (conPersona(firmaPlan.via)) return guardarLoFirmado(c);
     // sin persona no hay click que cuidar: las de antes, que `enElClick` dejó para después, corren acá
-    if (c.nuevo && enElClick(c)) accionesExtra(marker, 'approve-plan', 'before', 'pendientes', n);
+    if (c.nuevo && enElClick(c)) for (const id of require('./extra-actions.js').withPart('approve-plan')) accionesExtra(marker, id, 'before', 'pendientes', n);
   }
   return undefined;
 }
@@ -1332,6 +1335,7 @@ function cierreCambiosSinDeclarar(c) {
     // una historia que no se encuentra no es «nada declarado»: la ruta llega igual y el control dice que no la leyó
     storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null, registrados,
     consola: consola.lineas, consolaProblemas: consola.problemas, consolaApagada: process.env.TYCON_NO_RUN_CHANGE === '1',
+    conModo: !!marker.workMode, startHead: (marker.workMode && marker.workMode.startHead) || null,
   });
   for (const a of r.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
   if (!r.medido) {
@@ -1934,7 +1938,7 @@ function cierreAccionesDeDespues(c) {
   const { marker, ids, nuevo, n } = c;
   // ── Las acciones extra de después de este paso, con sus propios controles ya pasados: corren antes de anotarlo hecho.
   // Al volver a cerrarlo corren sólo las que no salieron bien (lib/extra-actions.js)
-  if (nuevo) for (const id of ids) accionesExtra(marker, id, 'after', 'no-ok', n);
+  if (nuevo) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'after', 'no-ok', n);
 }
 
 /** El paso hecho: el marcador, las horas del paso, las acciones del que sigue y su renglón. */
@@ -1971,10 +1975,7 @@ function anotarElPasoHecho(c) {
   process.stdout.write(JSON.stringify(marker, null, 2));
   // con el paso cerrado, las acciones de antes del paso que sigue, una sola vez por corrida: una falla avisa y no
   // reabre lo cerrado (lo que frena, lo frena al cerrar ese paso o al editar código antes de Programar)
-  if (nuevo) {
-    const sigue = require('./extra-actions.js').nextStep(marker);
-    if (sigue) accionesExtra(marker, sigue, 'before', 'sin-correr', n, { frena: false });
-  }
+  if (nuevo) for (const id of require('./extra-actions.js').startingSteps(marker)) accionesExtra(marker, id, 'before', 'sin-correr', n, { frena: false });
   if (nuevo) decirRenglonDelPaso(marker, paso);
   avisarContextoAlCerrar(ids);
 }
@@ -2026,7 +2027,7 @@ function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) 
   if (r.frenada && frena) {
     appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso, momento, accion: r.frenada.ref });
     console.error(`accion-extra-freno: ${EA.textoDelFreno(r.frenada, paso, momento)}`);
-    console.error('  Arreglá la acción y volvé a cerrar el paso (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
+    console.error('  Arreglá la acción y repetí este comando (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
     if (marker.planApproval && marker.planApproval.stepOpen === estaCorrida(marker)) console.error('  La aprobación del plan quedó guardada: cerrá el paso sin `--approved`; se vuelve a pedir sólo si cambia el plan o la maqueta.');
     process.exit(5);
   }
@@ -2060,5 +2061,5 @@ function decirRenglonDelPaso(marker, paso) {
 
 module.exports = {
   pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, frenarFiltrada, cmdCompleteStep, avisarContextoAlCerrar,
-  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO,
+  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO, accionesExtra,
 };

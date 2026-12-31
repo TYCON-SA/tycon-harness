@@ -348,8 +348,11 @@ test('T17 Revisar_QueCambiaEnPalabras @story-9.16 @ac-17 — primero lo que saca
     const loses = T(x.id === 'reviewers' ? 'editorModos.pierde.reviewersConFondo' : `editorModos.pierde.${x.id}`, { paso: T('paso.adversarial-pass') });
     assert.ok(line.endsWith(`${loses}${x.id === 'adversarial-pass' ? ', salvo que toque algo delicado.' : '.'}`), line);
   }
-  // las casillas de «Preparar el pull request» no son un control
-  assert.strictEqual(CHANGES.describe(BASE, { ...BASE, work_modes: { improvement: { purpose: 'Para mejorar algo que ya existe y ya se usa.', steps: { 'prepare-commit': { checks: { ci_fix: false } } } } } }, 'es').removes, 0);
+  // las casillas de «Arranque» y de «Preparar el pull request» no son un control: el cambio se cuenta y no saca ninguno
+  for (const steps of [{ start: { checks: { time_tracking: false } } }, { 'prepare-commit': { checks: { ci_fix: false } } }]) {
+    const r = CHANGES.describe(BASE, { ...BASE, work_modes: { improvement: { purpose: 'Para mejorar algo que ya existe y ya se usa.', steps } } }, 'es');
+    assert.deepStrictEqual([r.lines.length, r.removes], [1, 0], r.lines.join('\n'));
+  }
 });
 
 // ════════════════════════════════════════ el sitio ════════════════════════════════════════

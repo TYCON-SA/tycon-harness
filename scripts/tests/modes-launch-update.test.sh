@@ -18,8 +18,8 @@
 # ganchos, y con pocos «ninguno doble» casi no prueba nada.
 #
 # Lo que NO mide, a propósito: no lanza los demás avisos de arranque. Entre ellos hay barridos que miran procesos y
-# carpetas temporales de la máquina de verdad. De ésos comprueba que estén registrados una sola vez. Tampoco mide Codex
-# ni Windows, ni quién decide el modelo de UN revisor que la organización fijó por su nombre (`models.reviewer`).
+# carpetas temporales de la máquina de verdad. De ésos comprueba que estén registrados una sola vez. Tampoco mide Codex,
+# ni quién decide el modelo de UN revisor que la organización fijó por su nombre (`models.reviewer`).
 #
 # Laboratorio: scripts/tests/lib/harness-lab.sh. Nunca ~/.claude ni el checkout real. Los repos son locales y lo que sale
 # afuera va apagado con interruptores; la red no se corta.
@@ -75,9 +75,15 @@ const [settingsFile, tree] = process.argv.slice(2);
 const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
 const list = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'setup', 'hooks-list.json'), 'utf8'));
 const slash = (s) => String(s).split('\\').join('/');
-// el primer guion del comando: es el que corre; los que siguen son sus argumentos
-const scriptOf = (cmd) => { const m = slash(cmd).match(/([\w.-]+\.(?:js|sh|ps1))(?=["'\s]|$)/); return m ? m[1] : null; };
 const specName = (spec) => path.posix.basename(slash(spec).replace(/^@tcg:/, ''));
+// los que lanzan a otro: el piso de Node, el de Windows (ahí van por él todos los `.sh` y los frenos sueltos) y los que
+// nombra la lista. Varios ganchos distintos comparten uno
+const LAUNCHERS = new Set(['node-floor.js', 'run-sh-hook.js', ...list.hooks.filter((h) => h.launcher).map((h) => specName(h.launcher))]);
+// el primer guion del comando que no es un lanzador: es el que corre; los que siguen son sus argumentos
+const scriptOf = (cmd) => {
+  const names = [...slash(cmd).matchAll(/([\w.-]+\.(?:js|sh|ps1))(?=["'\s]|$)/g)].map((m) => m[1]);
+  return names.find((n) => !LAUNCHERS.has(n)) || names[0] || null;
+};
 const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
 
 const expected = new Map();
@@ -208,8 +214,8 @@ make_product() {
     && harness_lab_git "$d" remote add origin https://example.com/acme/product.git && harness_lab_git "$d" checkout -q -b wt/a
 }
 # el aviso de extensiones, que es el que dice desde cuándo hay modos, como lo ve una persona en su terminal
-startup_notice() { # startup_notice <sesión>
-  printf '{"hook_event_name":"SessionStart","source":"startup","session_id":"%s","cwd":"%s"}' "$1" "$LAB/product" > "$LAB_TMP/event.json"
+startup_notice() { # startup_notice <sesión>; la carpeta del evento, como la escribe la herramienta en cada sistema
+  printf '{"hook_event_name":"SessionStart","source":"startup","session_id":"%s","cwd":"%s"}' "$1" "$(native_path "$LAB/product")" > "$LAB_TMP/event.json"
   ( cd "$LAB/product" && harness_lab_isolated env -u CLAUDE_JOB_DIR CLAUDE_CODE_ENTRYPOINT=cli node "$LAB_TREE/scripts/hooks/extension-notices.js" < "$LAB_TMP/event.json" 2>&1 )
 }
 field() { node -e 'let v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); for (const k of process.argv[2].split(".")) v = v == null ? v : v[k]; console.log(v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : v)' "$1" "$2"; }

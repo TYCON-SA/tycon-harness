@@ -114,6 +114,10 @@ opening it checks two things, in order, and if one fails it does not open and sa
 1. The name: only letters, digits, hyphen and underscore, and not used by another live session.
 2. The cap: if as many sessions as the cap are already working, it does not open.
 
+**The owner picks the mode of each task.** Where work modes are on, the coordinator proposes one per task, with its reason
+(`coordination.js propose-modes`); the owner picks with a click and the coordinator opens the session with
+`open … --mode-choice <task>`. How, in [Work modes](work-modes.en.md).
+
 **The names of new sessions.** Without `--name` (or with `--name auto`), `open` takes the first free name from
 `coordination.session_names`. Once the list runs out, it goes on with a number: `Tero-2`, `Hornero-2`, and then
 `Tero-3`. Without that setting it does not open and asks for the name, as always; that is why «auto» no longer works
@@ -279,6 +283,19 @@ slot is not approved, the slot stays taken with its branch and is retried with `
 unless asked. What they are: `guides/git-worktrees.md` §8.
 
 ## Closing a session
+
+**What is finished is closed right then.** When a session's work got into `main` or was discarded, the coordinator closes
+it on the spot with `coordination.js close`. The one that handed its pull request off to the keeper does not wait for it
+to get in (below, «The pull request is handed off when opened»). `stop` is only for the one that will be resumed soon: a
+stopped session leaves its temporary files on the disk and stays in the app's list.
+
+- **On closing, what was left unpushed is decided.** What is already in `main` is cleaned up without asking. What is
+  not is pushed or discarded. Discarding it is decided by the person, seeing what it contains: the coordinator proposes it
+  with its reason and deletes nothing before their yes. With the yes, the reason is written in the task and it is deleted,
+  the branch too, because with the branch not in, `close` does not close. No old folder is left without a decision.
+- **Stopped sessions are reviewed at the start of a coordination shift and at every change of coordinator.**
+  `claude agents --json --all` shows them. Each one is closed with `coordination.js close --id <background id>`, or the
+  reason not to is stated.
 
 The coordinator, or a person in their terminal, closes a session with `coordination.js close --name <name>`, or with
 `--id <background id>` one Claude Code already closed, which has no session file. Before
@@ -719,8 +736,12 @@ count. If they can't be measured, it says «no medido».
 ## The priority of a mode
 
 **It applies where work modes are on:** in the harness repos they already are; in the products, not yet (the date
-is announced beforehand). A profile mode with `priority: true` (out of the box, Urgent) makes its work go first. The priority comes from the dev's choice: the mode record of each change, or the click in the `propose-modes`
-box for a task that has no session yet. It lasts 12 hours from the choice. It applies in four places:
+is announced beforehand). What counts is the task's repo, not the coordinator's: that is why `propose-modes` takes
+`--repo <folder>` for each task. If modes are not on there, it proposes none of them, records nothing and says why;
+`open` with `--mode-choice` or `--proposal` does not open either, and that session is opened without the mode. A
+profile mode with `priority: true` (out of the box, Urgent) makes its work go first. The priority comes from the dev's
+choice: the mode record of each change, or the click in the `propose-modes` box for a task that has no session yet. It
+lasts 12 hours from the choice. It applies in four places:
 
 - **The next session.** `open` only opens the oldest task with priority (`open --mode-choice <id>`); at the cap, it
   says that task goes first when a slot frees up. The notice names it. A task that is no longer needed is dropped with
@@ -763,15 +784,16 @@ the coordinator:
 - **Approves on the owner's behalf only with «approved»** on that same plan, with `plan_review.routine_approval` (O4)
   on `review` and `plan-approval` delegated. Without a coordinator, that same «approved» of the review the session
   launches itself approves the routine plan without a click: it is enough in both cases. With `person`, a routine plan
-  is always signed by a person. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
+  is always signed by a person, with any work mode. With `review` and a mode chosen, the mode says so: in «Mejora»
+  (improvement), for example, a person signs the plan. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
   only by the owner with a click or an «approved» (also in the coordinator's tab), even if the profile names
   `plan-approval:delicada`. From that tab the command carries the quote: `marker.js complete-step approve-plan
   --approved '<the person's quote>' --for-session <session>`; without it nothing is signed and no box is shown.
   **The plan she approves is a part's plan**: if the run recorded its batch (`set-batch`) and the part is valid
   (with its `files:` or, without `files:`, with the files the story ties to it plus those it ties to no batch),
   «delicate» is measured on the part, and the plan stays tied to its list: editing code outside it stops, and at the
-  close the whole diff is measured; if it comes out delicate, the plan goes back to the owner. The deep review
-  still goes by the whole story.
+  close the whole diff is measured, in every repository the story changed; if it comes out delicate, the plan goes back
+  to the owner. The deep review still goes by the whole story.
 - **Gives the code pass its turn.** She launches nothing for the code: with the owner away, she answers on the owner's
   behalf the question whose cell says `review` (`review-answer --for-session`, with «owner away» as the reason), and the
   session itself launches the pass with its turn, as always. If the cell says `skip`, she records it with `--by-profile`:
@@ -1790,7 +1812,8 @@ They come from a whole day of coordinating several sessions. Each says what to d
   check whether it already exists. Why: taking the long road without analyzing it is the most repeated mistake.
 - **A session that finishes is closed, and the next approved thing goes to a new session in that turn.** Always within
   the cap. Why: a free session is wasted machine time, the owner should not have to watch the board to assign, and a
-  chained task rereads all the context of the previous one (above, «One task per session»).
+  chained task rereads all the context of the previous one (above, «One task per session»). How it is closed and what is
+  decided first: above, «Closing a session».
 - **A session that waits for a signature does not sit idle.** The coordinator gives it the light work from the board:
   paperwork, conflicts, drafts. The one that left its task in a pull request (it waits for the CI, the queue or the
   landing) gets nothing: it hands it to the keeper and is closed; if the handoff was not recorded, it watches its pull
@@ -1805,7 +1828,7 @@ They come from a whole day of coordinating several sessions. Each says what to d
   «The cap»).
 - **With a long suite queue, no session is opened to program.** If more than two sessions are waiting for the suite or
   gate turn, a new session is opened only for work that does not need the suite: writing a story, reviewing or
-  researching. Those that only wait for their turn can be closed and resumed with the same conversation when their turn
+  researching. Those that only wait for their turn can be stopped and resumed with the same conversation when their turn
   comes (`coordination.js relaunch --id <id>`), with the order written down. Why: the suite runs one at a time; one more session does not
   speed anything up, it lengthens the queue and takes memory.
 - **A red is not left behind, even if it is not from your own change.** Report it and fix it before going on. Why: tolerated
