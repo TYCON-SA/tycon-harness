@@ -827,7 +827,7 @@ test('T5c WorkPriority_OriginOfFalla_SeDice @story-9.12 @ac-5 @ac-19', () => con
   assert.equal(elegir({ home, dir, tree: perfil(), ahora: AHORA - 10 * MIN }).ok, true);
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const punta = (n) => String(n).padStart(40, 'c');
-  const pedido = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', mergeStatus: 'CLEAN', ciState: 'SUCCESS', reviewDecision: null, author: 'quien',
+  const pedido = (n, o = {}) => ({ number: n, title: `pedido ${n}`, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', mergeStatus: 'CLEAN', ciState: 'SUCCESS', reviewDecision: null, author: 'quien',
     nodeId: `PR_kw${n}`, sourceCommit: punta(n), sourceBranch: `fix/${n}`, createdAt: '2026-10-25T10:00:00Z', constancia: { estado: 'no-hace-falta', punta: punta(n), archivos: [], exige: true }, ...o });
   const leidas = (...prs) => ({ 'acme/harness': { ok: true, value: prs }, 'acme/P/team-profile': { ok: true, value: [] }, 'acme/P/team-operations': { ok: true, value: [] } });
   const primero = pedido(900, { sourceBranch: 'wt/a' });
@@ -851,10 +851,11 @@ test('T5c WorkPriority_OriginOfFalla_SeDice @story-9.12 @ac-5 @ac-19', () => con
   // prioridad ya adentro de la cola, el caído vuelve a entrar
   const reencolados = () => {
     const llamadas = [];
-    const run = (_f, args) => { llamadas.push(args.join(' ')); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+    // la misma respuesta sirve para el título, que se lee justo antes, y para el encolado: se cuentan sólo los encolados
+    const run = (_f, args) => { llamadas.push(args.join(' ')); return { status: 0, stdout: '{"data":{"node":{"title":"un arreglo"},"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
     SPN.reencolarLosListos(estado, [declarado], leidas({ ...primero, inQueue: true }, caido), AHORA, {
       run, env: {}, equipo: { cuentas: ['quien'] }, home, accountHome: home, calidad: { 'acme/harness': { ok: true, value: [] } }, perfil: () => null });
-    return llamadas.filter((c) => c.includes('PR_kw901')).length;
+    return llamadas.filter((c) => c.includes('PR_kw901') && c.includes('enqueuePullRequest')).length;
   };
   assert.equal(sinPoderCargar('./team-repos.js', reencolados), 0, 'encoló sin saber qué pedido va primero');
   assert.equal(reencolados(), 1);

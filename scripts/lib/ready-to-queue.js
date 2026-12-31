@@ -27,6 +27,8 @@
  *   ci              sus comprobaciones de la punta no están en verde
  *   analisis        su análisis de seguridad no está en verde: sin correr, en rojo o corriendo, alertas en la punta o en
  *                   la mezcla, o hallazgos de calidad nuevos (el `codeScanning` del conector)
+ *   no-encolar      su título empieza con «No encolar»: alguien lo retiene a propósito (`retenidoPorTitulo`)
+ *   sin-titulo      no se pudo leer su título: no se sabe si alguien lo retiene
  *   constancia      cambia controles y a esta punta le falta la constancia del dueño, o no se sabe
  *   sin-id          la plataforma no dio su identificador: sin él no se puede encolar
  *   calidad-main    main de su repo tiene hallazgos de calidad abiertos, o no se sabe
@@ -41,6 +43,17 @@ const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, 
 const motivoBreve = (x) => limpio(String((x && (x.detail || x.reason)) || '').replace(/<[^>]*>/g, ' '), 120) || 'sin motivo';
 // el identificador opaco que da la plataforma (base64: también `+` y `/`); nunca empieza con `-`
 const ID_PEDIDO = /^[A-Za-z0-9_=+/][A-Za-z0-9_=+/-]*$/;
+
+/**
+ * Por qué el título de un pedido no deja encolarlo ni traerle main solo, `{ codigo, texto }`, o null. Con «No encolar» al
+ * principio, siga lo que siga, alguien lo retiene a propósito: todo lo que toca un pedido sin que se lo pidan, o propone
+ * encolarlo, pregunta acá. Sin poder leer el título no se sabe si está retenido, y tampoco.
+ */
+function retenidoPorTitulo(p) {
+  const titulo = p && typeof p.title === 'string' ? limpio(p.title, 200) : '';
+  if (!titulo) return { codigo: 'sin-titulo', texto: 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo' };
+  return /^no encolar/i.test(titulo) ? { codigo: 'no-encolar', texto: 'su título dice «No encolar»' } : null;
+}
 
 /** Por qué el análisis de seguridad del pedido no deja darlo por listo, o null (`no-aplica` y `verde` no frenan). */
 function analisisNoVerde(p) {
@@ -84,10 +97,12 @@ function constanciaQueFalta(p) {
 }
 
 /**
- * Por qué no pedir que se encole un pedido que se ve en verde, o null: le falta la constancia, o no se midió porque le falta
- * otra cosa para entrar (entonces dice ésa, que es la que hay que resolver).
+ * Por qué no pedir que se encole un pedido que se ve en verde, o null: lo retiene su título, le falta la constancia, o no se
+ * midió porque le falta otra cosa para entrar (entonces dice ésa, que es la que hay que resolver).
  */
 function porQueNoEncolar(p) {
+  const titulo = retenidoPorTitulo(p);
+  if (titulo) return titulo.texto;
   const sinFirma = constanciaQueFalta(p);
   if (!sinFirma || (p.constancia && p.constancia.punta === p.sourceCommit)) return sinFirma;
   const otro = veredicto(p).motivos.find((m) => m.codigo !== 'constancia');
@@ -176,6 +191,9 @@ function veredicto(p, { calidad, nombre = 'su repo' } = {}) {
   if (p.ciState !== 'SUCCESS') m('ci', `sus comprobaciones no están en verde (${limpio(p.ciState || 'sin leer', 20)})`);
   const sinAnalisis = analisisNoVerde(p);
   if (sinAnalisis) m('analisis', `su análisis de seguridad no está en verde (${sinAnalisis})`);
+  // después de lo que está en rojo, que se dice igual, y antes de la constancia, que a uno retenido no se le mide
+  const titulo = retenidoPorTitulo(p);
+  if (titulo) motivos.push(titulo);
   const sinFirma = constanciaQueFalta(p);
   if (sinFirma) m('constancia', sinFirma);
   if (!ID_PEDIDO.test(String(p.nodeId || ''))) m('sin-id', 'la plataforma no dio su identificador: sin identificador no se puede encolar');
@@ -186,4 +204,4 @@ function veredicto(p, { calidad, nombre = 'su repo' } = {}) {
   return { listo: motivos.length === 0, motivos };
 }
 
-module.exports = { veredicto, analisisNoVerde, calidadDeMain, constanciaQueFalta, porQueNoEncolar, medirConstancia };
+module.exports = { veredicto, retenidoPorTitulo, analisisNoVerde, calidadDeMain, constanciaQueFalta, porQueNoEncolar, medirConstancia };
