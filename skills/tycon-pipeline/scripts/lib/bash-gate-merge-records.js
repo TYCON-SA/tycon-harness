@@ -36,7 +36,7 @@ function repoSinConstancias(base, esConstancia) {
     for (let i = 0; i < carpetas.length; i += 2000) {
       const texto = leer(['cat-file', '--batch'], `${carpetas.slice(i, i + 2000).join('\n')}\n`);
       if (CONTROL_O_SALTEO.test(texto)) return false;
-      for (const m of texto.matchAll(CARPETA_CON_PUNTO)) { conPunto.add(m[1]); ids.add(Buffer.from(texto.substr(m.index + m[0].length, carpetas[0].length / 2), 'latin1').toString('hex')); }
+      for (const m of texto.matchAll(CARPETA_CON_PUNTO)) { conPunto.add(m[1]); ids.add(Buffer.from(texto.substr(m.index + m[0].length, carpetas[i].length / 2), 'latin1').toString('hex')); }
     }
     const vacia = leer(['hash-object', '-t', 'tree', '--stdin'], '').trim();
     const rutas = new Set(leer(['diff-tree', '--stdin', '-r', '-z', '--name-only', '--no-renames'], [...ids].map((id) => `${vacia} ${id}\n`).join('')).split('\0').map((r) => r.replace(/^(?:\w+ \w+\n)+/, '')));
