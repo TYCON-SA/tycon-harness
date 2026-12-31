@@ -263,7 +263,7 @@ firmar, y en la columna tu situación:
 | Nivel | Lo que hay que firmar | Sin coordinadora, estás | Sin coordinadora, no estás | Con coordinadora, estás | Con coordinadora, no estás | La revisión automática |
 |---|---|---|---|---|---|---|
 | 1 · rutina | **Abrir el pull request** (`save`): los pull requests y el push a una rama compartida; el commit y el push a tu rama de trabajo no se firman. Es rutina porque se deshace; si un commit toca algo sensible, pasa a `save:sensible`, de nivel 2. | vos | espera | la coordinadora \* | la coordinadora \* | no aplica |
-| 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La primera vuelta extra de la ejecución sale sin firma, si hay algo que revisar y no quedó nada abierto de seguridad o de datos (desde la tercera vuelta, con su nota de repensar). Desde la segunda la firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código, salvo con el dueño ausente, para que la ejecución no espere días. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora) | la coordinadora, por delegación | no aplica |
+| 2 · excepción | **Pedir otra revisión pasado el tope** (`extra-round`). La primera vuelta extra de la ejecución sale sin firma, si hay algo que revisar y no quedó nada abierto de seguridad o de datos (desde la tercera vuelta, con su nota de repensar). Desde la segunda la firma el dueño: pasado el tope, la coordinadora no firma sola un cambio de código, salvo con el dueño ausente, para que la ejecución no espere días. Una vuelta extra autorizada que no lanzó a ningún revisor se vuelve a pedir sin otra firma; con uno solo lanzado, ya cuenta. Sin su firma, lo cambiado vuelve a lo revisado o va a una historia de arreglo, y una vuelta sin código se cierra sola. | vos | espera | vos (también en la pestaña de la coordinadora) | la coordinadora, por delegación | no aplica |
 | 1 · rutina | **Aprobar el plan** (`plan-approval`) de una historia que no es delicada. Es rutina porque decide qué se construye antes de construirlo, y se cambia. | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, vos | la revisión que lanza la propia sesión, si da aprobado \*\*; si no, espera | vos, o la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | la coordinadora, sólo con el veredicto aprobado de la revisión que ella lanza \*\* | su «aprobado» es lo único con que se aprueba sin vos: con coordinadora la lanza ella; sin ella, la propia sesión. Con `plan_review.routine_approval: person`, aprobás vos siempre |
 | 1 · rutina | **Eximir un comando de la comparación con main** (`compare-waiver`): un comando que la historia modifica y que no se puede comparar con su versión de `main` (por ejemplo, porque usa la red). La firma la coordinadora, aunque el perfil no la nombre; sin coordinadora, la persona que trabaja. El perfil la vuelve tuya con `approvals.owner_only`. | vos | espera | la coordinadora \*, o vos | la coordinadora \* | no aplica |
 | 2 · excepción | **Aprobar el plan de una historia delicada** (`plan-approval` cuando `risk-class` dice `delicate`), con su maqueta | vos, con tu click o tu «aprobado» | espera | vos, con tu click o tu «aprobado» (también en la pestaña de la coordinadora); sin eso, nadie, aunque el perfil nombre `plan-approval:delicada` | espera | ataca el plan y avisa; su «aprobado» nunca aprueba un plan delicado |
@@ -292,7 +292,8 @@ firmar, y en la columna tu situación:
   propia sesión (`marker.js plan-review`, sin `--for-session`), y con «aprobado» sobre ese mismo plan `complete-step
   approve-plan` cierra sin click: el mismo aprobado alcanza con y sin coordinadora. Con
   `plan_review.routine_approval: person` (o su nombre viejo, `plan_review.coordinator_approves: false`) un plan de rutina
-  lo aprueba siempre una persona. Rechazado o sin veredicto, el plan espera a una persona. Una revisión informativa (la
+  lo aprueba siempre una persona, con cualquier modo de trabajo. Sin esa opción, si alcanza con la revisión lo dice el
+  modo elegido (`guides/work-modes.md`). Rechazado o sin veredicto, el plan espera a una persona. Una revisión informativa (la
   de la propia sesión en una historia delicada o con `person`) sólo informa y nunca firma
   (`steps/step-04-approve-plan.md`).
 - **Con tu aprobación escrita, la firma es tuya, también en lo delicado.** Donde la ventana no llega, o cuando la coordinadora
@@ -937,6 +938,16 @@ estrategia y la rama). Sin el prefijo, o con otro salteo, el pedido no se public
 borrador del repo privado entró a main sin que nadie lo aprobara; el voto se sumó después (T-1865): votarlo a favor
 era ese sí, y no lo frenaba nadie.
 
+Publicar y votar van juntos, con un solo click: la coordinadora corre el guion del conector de la plataforma, con el
+prefijo y la clave del repo en team-repos.json (`TYCON_PRIVATE_PR_PUBLISH=1 node
+<arnés>/integrations/azure-devops/scripts/publish-private-pr.js --repo profile --id <n>`). El guion publica el pedido
+y lo vota a favor si la regla de aprobación de su rama pide un voto; en un repo sin esa regla sólo lo publica. El cuadro
+dice el repo, el número, el título y el riesgo que escribió la sesión en un renglón `Riesgo:` de la descripción del
+pedido, tal cual. Sin ese renglón, o sin poder leer el pedido, no hay cuadro y el freno dice por qué. El click vale para
+el último commit del pedido: con un commit nuevo es otro cuadro. Lo que alguien suma después del click entra sin otro
+click si la rama no pide un voto; ya es así hoy (T-2703). Un número por comando, nunca una tanda. Los dos comandos de
+antes (publicar y votar a mano, cada uno con su click) siguen andando hasta que las máquinas tengan el guion (T-2428).
+
 **Cambiar a dónde apunta `origin` (`origin-change`) tampoco se delega.** La pide el freno de la sesión (regla GIT-C8)
 cuando el comando es `git remote set-url origin <url>`, solo y con la dirección a la vista. El cuadro muestra la dirección, y
 el click vale para ese comando y esa dirección, una vez. Una sesión de fondo la deja en tu lista: owner-next le da el
@@ -1062,7 +1073,9 @@ marca de delicada del plan se mide por la parte más lo que el cambio toca, con 
 afloja: una parte que no es delicada la aprueba la revisión automática, en vez del dueño (medido el 31/10: 82 de 115
 partes recientes dejan de ser delicadas). Ese
 plan queda atado a la lista de la parte, la que quedó al aprobar: editar código fuera de ella frena, y al cerrar se
-mide el diff entero; si sale delicado, «Aprobar el plan» vuelve al dueño y el código queda en la rama. Si la revisión
+mide el diff entero, en cada repositorio que cambió la historia; si en alguno sale delicado,
+«Aprobar el plan» vuelve al dueño y el código queda en la rama. El mensaje dice de qué repositorio y de qué rama viene.
+Lo que trajo una unión con `main` o con `dev`, aunque esté sin guardar, no cuenta como del cambio. Si la revisión
 aprobó el plan antes de anotar la tanda, anotarla con el plan igual no lo reabre cuando la parte declara `files:`: el
 plan queda atado a esa lista, la que la historia declaraba al anotarla (después no se amplía); sin `files:` declarado,
 o con el plan cambiado, «Aprobar el plan» vuelve a pendiente. La revisión

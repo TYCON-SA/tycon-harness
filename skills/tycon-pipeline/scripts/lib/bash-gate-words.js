@@ -12,7 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gate.js');
+const { NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 // ── variables del comando ─────────────────────────────────────
 // `SP=<scratchpad>; python3 -c "open('$SP/x.cs','w')"` sale frenado como «EDICIÓN INVISIBLE»: el destino se resuelve
 // tal cual, `<repo>/$SP/x.cs`, y queda adentro del repo de la corrida.
@@ -479,19 +479,13 @@ function conPuntos(t, puntos, cuales) {
   return out;
 }
 
-function conSeparadorTrasElFor(texto) {
-  const t = String(texto);
-  const puntos = puntosDeSeparador(t);
-  return puntos.size ? conPuntos(t, puntos, puntos.keys()) : t;
-}
-
 // hasta cuántas cabeceras se lee una versión por cada una sola
 const TOPE_DE_CABECERAS = 24;
 // hasta cuántos puntos de las otras cabeceras (`puntosDeOtrasCabeceras`) se lee una versión por cada uno solo
 const TOPE_DE_OTROS_SOLOS = 8;
 
 /**
- * Las versiones del comando con el `;` de `conSeparadorTrasElFor` que hay que leer además de la de tal cual: con todas
+ * Las versiones del comando con el `;` de `puntosDeSeparador` que hay que leer además de la de tal cual: con todas
  * las cabeceras y, si son varias, con cada una sola (hasta `TOPE_DE_CABECERAS`). Un `for` real con un señuelo citado
  * en su cuerpo (`for ((…)) do rm $(: 'for ((') h.md`) se ve en la de su cabecera sola. Vacía si no hay ninguna.
  */
@@ -523,59 +517,6 @@ function variantesSinJuntar(t) {
   const solos = puntos.size - puntos.delFor.size > TOPE_DE_OTROS_SOLOS ? puntos.delFor : puntos.keys();
   for (const p of solos) out.push(conPuntos(t, puntos, [p]));
   return out;
-}
-
-/**
- * Agrega a `out` los archivos que edita en su lugar un `sed -i` / `--in-place` o un `perl -i` / `-pi` / `-ni` que empieza
- * `head`: todo token con extensión de código, o que quien llama quiere mirar igual (`keep`). `raw`, el comando entero.
- */
-const sufijoVacioDe = { raw: null, hay: false };
-// una palabra entera del shell: `'…'`, `$'…'` (con sus `\'`), `"…"`, una barra con lo que sigue, o un pedazo suelto
-const PALABRA_DEL_SED = /(?:\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s'"|;&<>\\])+/g;
-/**
- * La palabra sin comillas, como la deja bash. Con `literal` (las rutas), la barra suelta queda: la lee el comodín
- * (`[1\]]`), y por PowerShell no escapa (`C:\r\a.js`).
- */
-const sinComillasDelSed = (w, literal) => w.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
-  (m, a, s, d, e) => (a != null ? a.replace(/\\([\s\S])/g, '$1') : s ?? (d != null ? d.replace(/\\(["\\$`])/g, '$1') : (literal ? m : e))));
-function destinosDelSedEnSitio(head, raw, keep, out) {
-  if (!/^(?:sed|perl)\b/.test(head)) return;
-  // las palabras enteras, como las arma el shell: `'a'"'"'b'` es una sola (`a'b`), no tres con una comilla suelta. Las
-  // opciones se leen sin comillas (`'-i'`, `\-e`, `-'e'` son opciones), no en el texto citado de la expresión
-  const words = head.match(PALABRA_DEL_SED) || [];
-  const sin = words.map((w) => sinComillasDelSed(w));
-  const isSedI = /^sed\b/.test(head)
-    && (/(^|\s)(-i\b|-[a-zA-Z]*i[a-zA-Z]*\b(?=\s)|--in-place)/.test(head) || sin.some((t) => /^(-[a-zA-Z]*i|--in-place)/.test(t)));
-  // (con el separador de registro en el mismo grupo: `-0pi`, `-0777pi`)
-  const isPerlI = /^perl\b/.test(head)
-    && (/(^|\s)-[a-zA-Z0-9]*i\S*(\s|$)/.test(head) || sin.some((t) => /^-[a-zA-Z0-9]*i/.test(t)));
-  if (!isSedI && !isPerlI) return;
-  // el nombre del comando y, si no hay -e / -f, la expresión (el primer argumento) no son archivos: `keep` no los mira
-  const conExpresionAparte = sin.some((t) => /^(-[a-zA-Z]*[ef]|--expression|--file)/.test(t)) || isPerlI;
-  let args = 0;
-  let esValorDeE = false;   // lo que sigue a -e / --expression es la expresión, no un archivo
-  let anterior = null;
-  let finOpciones = false;  // después de `--`, todo es argumento
-  // en el comando escrito, ¿hay un `-i ''` de verdad (el sufijo vacío de Mac) o es una expresión que se vació? (una vez
-  // por comando: con miles de `sed -i` en uno, buscarlo en cada uno lo recorre entero cada vez)
-  if (sufijoVacioDe.raw !== raw) { sufijoVacioDe.raw = raw; sufijoVacioDe.hay = /(^|\s)-i\s+(''|"")(\s|$)/.test(raw); }
-  const sufijoVacio = sufijoVacioDe.hay;
-  for (let k = 1; k < words.length; k++) {
-    const t = sin[k];
-    const previo = anterior; anterior = t;
-    if (!finOpciones && t === '--') { finOpciones = true; continue; }
-    if (!finOpciones && t.startsWith('-')) { esValorDeE = /^(-[a-zA-Z]*e|--expression)$/.test(t); continue; }
-    if (esValorDeE) { esValorDeE = false; continue; }
-    // `sed -i ''` (Mac): el `''` es el sufijo de -i. Si no, una expresión con espacios llega vaciada y ocupa su lugar
-    if (t === '') { if (!(isSedI && previo === '-i' && sufijoVacio)) args++; continue; }
-    args++;
-    const esExpresion = !conExpresionAparte && args === 1;
-    const x = sinComillasDelSed(words[k], true);
-    // una ruta con variable (`$f`, `${D}/x.js`) también es un destino, que se resuelve o se dice que no. Una expresión
-    // de sed que quedó en otro lugar no: lleva espacios o arranca con `s/`, `y/`
-    const rutaConVariable = /\$\{?[A-Za-z_]/.test(x) && !/\s/.test(x) && !/^[sy][^\w\s]/.test(x);
-    if (isCodeFile(x) || isManifestFile(x) || (keep && !esExpresion && keep(x)) || (!esExpresion && rutaConVariable)) out.add(x);
-  }
 }
 
 // ── lo que el registro tampoco ve: un intérprete que escribe en un destino armado, y borrar o deshacer ────────────
@@ -642,9 +583,9 @@ const CORRE_ARCHIVO = /^(?:node|nodejs|python[0-9.]*|perl|ruby|bun|deno|tsx|ts-n
 // lo que el guion escribe se lee entero hasta este tamaño; más grande, cuenta si nombra una historia o una constancia
 const GUION_TOPE = 512 * 1024;
 const GUION_TOPE_DURO = 64 * 1024 * 1024;
-// el recorrido de los módulos locales: hasta cuántos niveles, y cuántos archivos que no son los de main. Lo que queda más
-// allá no se corta callado: se juzga como un guion que no se lee entero
-const RECORRIDO_NIVELES = 28;
+// hasta cuántos niveles de módulos locales recorre, y cuántos archivos que no son los de main. Lo que queda más allá no
+// se corta callado: se juzga sin leerlo entero, y frena de más. gate-walk-depth.test.js cuida que el arnés no llegue ahí
+const RECORRIDO_NIVELES = 64;
 const RECORRIDO_ARCHIVOS = 254;
 // lo que un comando puede hacerle leer al freno entre todos sus guiones y módulos (lo medido en los despachadores son
 // unos 3 MB): el freno corre antes de cada comando, y un guion armado a propósito no le agota la memoria
@@ -1521,4 +1462,4 @@ const REDIRECCION_DE_ENTRADA_O_PROCESO = /(?<![^\s])\{[A-Za-z_]\w*\}(?=[<>])|[<>
 // y la que corre un guion (`-f`, `-File`)
 const ARCHIVO_DE_POWERSHELL = /^(?:--?|\/)(?:f|fi|fil|file)$/i;
 
-module.exports = { noEsHistoriaPorSuLugar, variantesConSeparador, TOPE_DE_CABECERAS, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, sinCuentasSueltas, conSeparadorTrasElFor, RAIZ_DEL_ARNES, dentroDelArnes, archivoQueNoCompila, esPiezaDelArnes, archivoQueNoEsElInstalado, nativePath, Q, tok, SEPARADOR_DE_SEGMENTOS, splitSegments, sinPalabrasDeBloque, PALABRA_DE_REDIRECCION, DESCRIPTOR, REDIRECCION_DE_SALIDA_CON_PALABRA, REDIRECCION_DE_ENTRADA_CON_PALABRA, sinCerrar, palabrasDelComando, ultimosArgumentos, REDIRECCION_DELANTE, sinRedireccionesDelante, CON_PALABRA_PROPIA, EMPIEZA_REDIRECCION, antesDeUnaRedireccion, finDeSustitucion, nombresDelPrograma, ESCRIBE_LO_QUE_NOMBRA, MODIFICADORES_DE_ZSH, sinSustitucionesCerradas, COPIA, leadingCd, SUBCOMANDO_EN_DESTINO, DESTINO_CON_SUBCOMANDO, posicionesDeComando, subcomandosComoComodin, RSYNC_ESCRIBE, archivosDeRsync, cierreDeParentesis, sufijoVacioDe, destinosDelSedEnSitio, INTERPRETES, DESTINO_LITERAL, palabras, argumentosDe, ENTRADAS_LEIDAS, programasPorEntrada, leerProgramasPorEntrada, CORRE_ARCHIVO, GUION_TOPE, GUION_TOPE_DURO, RECORRIDO_NIVELES, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, ESCANEO_REINTENTO_MS, CORCHETE_TOPE, CLASES_POSIX, MENCIONA_HISTORIA, repoConHistorias, EXTENSION_DE, familiaDe, INTERPRETE_DE, palabraExpandida, SOLO_VARIABLE, ANTES_DEL_PROGRAMA, noSeLeeElPrograma, sinGrupo, rutaRealDelGuion, importsLocales, versionadoEnElArbolPropio, versionadoSinMemo, igualAMainDelArbolPropio, isInsideReal, primerArgumento, MODO_SOLO_LEE, ARGUMENTO_CON_NOMBRE, ARGUMENTOS_DE_LECTURA, argumentosDeLlamada, archivoQueAbre, OPEN_LLAMADA, sinEscapesDeComillas, literalesDe, vecesAsignado, leerArmado, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, finDeCuenta, empiezaCuenta, sinBlancosAlBorde, cierresDe, ABRE_O_CIERRA, SIGUE_UN_COMANDO, VALOR_DE_ASIGNACION, PREFIJO, PS_CON_VALOR, REDIRECCION_DE_SALIDA, blancoPorRedireccion, LECTORES_DE_FIND, BORRA_O_MUEVE, expandirLlaves, OPCIONES_DE_TEXTO, CON_MENSAJE, OPCIONES_QUE_EJECUTAN, BUSCADOR_EJECUTA, BUSCADORES, A_UN_SHELL, TOPE_DE_TUBERIAS, vaAUnShell, textosCitados, programaDePerlSoloSustituye, piezasDeTramo, cierreDoble, carpetaDeCd, recorrerCarpetaDeCd, SHELL_CON_C, guionesInternos, TOPE_ANIDADOS, corredoresDeLaOrganizacion, sinComillasDeLosBordes, SED_W_EN_GUION, SED_W_EN_COMANDO, MODULOS_QUE_NO_CORREN, REQUIRE_QUE_NO_CORRE, PROGRAMA_LLEGA_A_PROCESOS, COMANDOS_QUE_NO_CORREN, programasSinProcesos, guionDeSedSinEfectos, TEXTOS };
+module.exports = { noEsHistoriaPorSuLugar, variantesConSeparador, TOPE_DE_CABECERAS, COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, sinCuentasSueltas, RAIZ_DEL_ARNES, dentroDelArnes, archivoQueNoCompila, esPiezaDelArnes, archivoQueNoEsElInstalado, nativePath, Q, tok, SEPARADOR_DE_SEGMENTOS, splitSegments, sinPalabrasDeBloque, PALABRA_DE_REDIRECCION, DESCRIPTOR, REDIRECCION_DE_SALIDA_CON_PALABRA, REDIRECCION_DE_ENTRADA_CON_PALABRA, sinCerrar, palabrasDelComando, ultimosArgumentos, REDIRECCION_DELANTE, sinRedireccionesDelante, CON_PALABRA_PROPIA, EMPIEZA_REDIRECCION, antesDeUnaRedireccion, finDeSustitucion, nombresDelPrograma, ESCRIBE_LO_QUE_NOMBRA, MODIFICADORES_DE_ZSH, sinSustitucionesCerradas, COPIA, leadingCd, SUBCOMANDO_EN_DESTINO, DESTINO_CON_SUBCOMANDO, posicionesDeComando, subcomandosComoComodin, RSYNC_ESCRIBE, archivosDeRsync, cierreDeParentesis, INTERPRETES, DESTINO_LITERAL, palabras, argumentosDe, ENTRADAS_LEIDAS, programasPorEntrada, leerProgramasPorEntrada, CORRE_ARCHIVO, GUION_TOPE, GUION_TOPE_DURO, RECORRIDO_NIVELES, RECORRIDO_ARCHIVOS, RECORRIDO_BYTES, ESCANEO_REINTENTO_MS, CORCHETE_TOPE, CLASES_POSIX, MENCIONA_HISTORIA, repoConHistorias, EXTENSION_DE, familiaDe, INTERPRETE_DE, palabraExpandida, SOLO_VARIABLE, ANTES_DEL_PROGRAMA, noSeLeeElPrograma, sinGrupo, rutaRealDelGuion, importsLocales, versionadoEnElArbolPropio, versionadoSinMemo, igualAMainDelArbolPropio, isInsideReal, primerArgumento, MODO_SOLO_LEE, ARGUMENTO_CON_NOMBRE, ARGUMENTOS_DE_LECTURA, argumentosDeLlamada, archivoQueAbre, OPEN_LLAMADA, sinEscapesDeComillas, literalesDe, vecesAsignado, leerArmado, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, finDeCuenta, empiezaCuenta, sinBlancosAlBorde, cierresDe, ABRE_O_CIERRA, SIGUE_UN_COMANDO, VALOR_DE_ASIGNACION, PREFIJO, PS_CON_VALOR, REDIRECCION_DE_SALIDA, blancoPorRedireccion, LECTORES_DE_FIND, BORRA_O_MUEVE, expandirLlaves, OPCIONES_DE_TEXTO, CON_MENSAJE, OPCIONES_QUE_EJECUTAN, BUSCADOR_EJECUTA, BUSCADORES, A_UN_SHELL, TOPE_DE_TUBERIAS, vaAUnShell, textosCitados, programaDePerlSoloSustituye, piezasDeTramo, cierreDoble, carpetaDeCd, recorrerCarpetaDeCd, SHELL_CON_C, guionesInternos, TOPE_ANIDADOS, corredoresDeLaOrganizacion, sinComillasDeLosBordes, SED_W_EN_GUION, SED_W_EN_COMANDO, MODULOS_QUE_NO_CORREN, REQUIRE_QUE_NO_CORRE, PROGRAMA_LLEGA_A_PROCESOS, COMANDOS_QUE_NO_CORREN, programasSinProcesos, guionDeSedSinEfectos, TEXTOS };

@@ -21,8 +21,9 @@
  *       corrido rompe solo). Sale 1 si algo rompe, 2 si no pudo medir.
  *
  * Qué es un plazo: una constante del núcleo (fuera de pruebas, datos de prueba y librerías copiadas) con una fecha
- * fija, salvo versiones de API (`*VERSION*`, `API`). Qué suites lo alcanzan: las de scripts/tests/suites.json que nombran
- * su archivo, o un archivo del núcleo que lo nombra (un nivel: el portón llega a las pruebas por el pre-commit).
+ * fija, salvo versiones de API (`*VERSION*`, `API`). La que sólo se anuncia (`MODES_PLANNED_PRODUCTS`) sale en `list` y
+ * `check` no la mide. Qué suites lo alcanzan: las de scripts/tests/suites.json que nombran su archivo, o un archivo del
+ * núcleo que lo nombra (un nivel: el portón llega a las pruebas por el pre-commit).
  *
  * El reloj adelantado: Node, con un `--require` en NODE_OPTIONS (lo heredan los procesos de Node que lance la suite), y
  * el `date` del shell, con uno de mentira primero en el PATH. Git y los demás programas siguen con la fecha real.
@@ -38,6 +39,9 @@ const { writeAtomic } = require('../setup/harness/state.js');
 const DIA_MS = 86400000;
 const CONSTANTE = /^\s*const ([A-Z][A-Z0-9_]*)\s*=\s*'(\d{4}-\d{2}-\d{2})(?:T[0-9:.]+Z)?';/;
 const NO_ES_PLAZO = /VERSION|^API$|FIJO/;
+// una fecha que sólo se anuncia: cambia el texto del aviso y no prende ni frena nada. `list` la muestra y `check` no corre
+// pruebas por ella. Va con su nombre entero: la que prende los productos (MODES_FROM_PRODUCTS) sí se mide
+const SOLO_ANUNCIADA = 'MODES_PLANNED_PRODUCTS';
 const TOPE_SUITE_MS = 10 * 60 * 1000;
 const LEJOS = `9999-12-31`; // con acentos graves: entre comillas, CONSTANTE la tomaría por un corte corrido sin reponer
 
@@ -244,7 +248,7 @@ async function revisar({ root, hoy, dias = 7, jobs = 4, yaRojas = [] }) {
   if (sueltos.length) throw new Error(`hay cortes corridos a ${LEJOS} sin reponer y sin diario: ${sueltos.join(', ')}`);
   const hasta = masDias(hoy, dias);
   // el de hoy no cuenta: esa regla ya rige, y las suites de la noche la miden con el reloj de verdad
-  const proximos = plazos(root).filter((p) => p.fecha > hoy && p.fecha <= hasta);
+  const proximos = plazos(root).filter((p) => p.nombre !== SOLO_ANUNCIADA && p.fecha > hoy && p.fecha <= hasta);
   if (!proximos.length) return { hoy, hasta, reloj: null, plazos: [], combinadas: [], sinMedir: [] };
   const ultimo = proximos.map((p) => p.fecha).sort().pop();
   const dia = masDias(ultimo, 1);

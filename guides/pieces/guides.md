@@ -30,6 +30,18 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#guideswhat-the-harness-doesmd)
 
+## guides/work-modes.md
+
+**Qué es:** La guía de los modos de trabajo, en castellano y en inglés: los cuatro de fábrica, cómo se elige uno, el sugerido, qué no apaga ninguno, dónde se configuran y qué cambió para quien ya usaba el arnés.
+
+**Por qué existe:** El modo decide qué pasos lleva un trabajo. Quien lo elige tiene que saber qué gana y qué deja afuera.
+
+**Quién la usa:** Quien ve el cuadro del modo, la coordinadora que propone uno y quien los configura.
+
+**Dónde se prueba:** `scripts/tests/work-modes.test.js`
+
+**Detalle:** [ver](../maintaining/pieces-in-detail.md#guideswork-modesmd)
+
 ## artifacts/mapa-arnes.html
 
 **Qué es:** El mapa visual del arnés en bloques: entrada del trabajo, etapas en orden, quién vigila a los controles y lo que corre sin el dev. Tiene una versión pública que se genera sola.

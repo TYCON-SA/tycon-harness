@@ -354,7 +354,10 @@ function raizDeCarpeta(d) {
     return raiz;
   }
   if (/not a git repository/i.test(r.err)) return null;
-  throw new Error(`no pude preguntarle a git por ${d} (${r.err || 'sin salida'})`);
+  const e = new Error(`no pude preguntarle a git por ${d} (${r.err || 'sin salida'})`);
+  // un clon con `core.bare` puesto contesta lo mismo por sus archivos de trabajo: se pregunta si la carpeta es la de git
+  e.insideGitDir = /must be run in a work tree/i.test(r.err) && git(d, ['rev-parse', '--is-inside-git-dir']).out === 'true';
+  throw e;
 }
 
 /** ¿El repo tiene cambios: algo en `git status`, o commits propios contra su base? */
@@ -424,12 +427,15 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
   // una carpeta puede pasar a ser un repo (`git init`) entre dos preguntas
   const recordadas = new Map();
   const raiz = (p) => raizDe(p, recordadas);
-  const deEventos = new Set((Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean).map(raiz)
+  // un archivo de adentro de la carpeta de git (el exclude de la copia, un gancho) no entra en ningún commit: no suma un
+  // repo. Se anota igual, porque el aviso entre sesiones (on-write-collision.js) lo lee
+  const raizDeArchivo = (p) => { try { return raiz(p); } catch (e) { if (e.insideGitDir) return null; throw e; } };
+  const deEventos = new Set((Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean).map(raizDeArchivo)
     .filter(Boolean));
   const posibles = [
     ...[...deEventos].filter((r) => !deJuguete(r)),
     ...hermanos.map(raiz),
-    ...rutasDeclaradas(marker.storyPath).map(raiz),
+    ...rutasDeclaradas(marker.storyPath).map(raizDeArchivo),
   ].filter(Boolean);
   const out = [...new Set(fijos)];
   for (const r of new Set(posibles)) if (!out.includes(r) && tieneCambios(r)) out.push(r);
