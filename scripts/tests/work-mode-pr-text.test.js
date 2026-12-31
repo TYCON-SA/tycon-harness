@@ -207,6 +207,10 @@ test('PrText_LaRevisionDelPlan_SoloLaDeEsaCorrida @story-9.10 @ac-25', () => {
   moved.review(5, { destino: 's-0', sesion: 's-0' });
   moved.approval(6);
   assert.deepEqual(moved.said(), [UNMEASURED]);
+  // sin la sesión que aprobó no hay con qué atar una revisión
+  const noSession = reviewedBranch();
+  noSession.approval(6, { sessionId: undefined });
+  assert.deepEqual(noSession.said(), [UNMEASURED]);
   // la revisión aprobó el plan: corrió, aunque falte su renglón
   const approved = reviewedBranch();
   approved.approval(6, { aprobador: 'revision' });
@@ -246,6 +250,27 @@ test('PrText_LaRevisionDelPlan_PorTandaYConElModoDeEntonces @story-9.10 @ac-25',
   assert.equal(own.copia.steps['plan-review'].checks.ac_sin_cubrir, true, 'el modo nuevo tiene otras miradas');
   changed.approval(6);
   assert.deepEqual(changed.said(), [LENSES]);
+  // el plan se retocó con el modo nuevo: el juez del cambio anota otro renglón, y las miradas son las de la revisión que corrió
+  changed.review(7, { started: 0.2, cambio: true });
+  changed.approval(8);
+  assert.deepEqual(changed.said(), [LENSES], 'aprobó una persona');
+  changed.approval(9, { aprobador: 'revision' });
+  assert.deepEqual(changed.said(), [LENSES], 'aprobó la revisión');
+  changed.review(10, { started: 0.2 });
+  assert.deepEqual(changed.said(), [LENSES], 'una revisión de después no es la que aprobó');
+  // el modo cambió mientras la revisión corría: sus miradas quedaron fijas al lanzarla
+  const during = reviewedBranch();
+  during.launch(0.5, { started: 0.2 });
+  MR.elegir({ casa: during.casa, dir: during.dir, tree: MR.perfil({ propio: { name: 'Propio' } }), nombre: 'Propio' });
+  during.review(5, { started: 0.2 });
+  during.approval(6);
+  assert.deepEqual(during.said(), [LENSES], 'aprobó una persona');
+  during.approval(7, { aprobador: 'revision' });
+  assert.deepEqual(during.said(), [LENSES], 'aprobó la revisión');
+  const onlyChange = reviewedBranch();
+  onlyChange.review(5, { cambio: true });
+  onlyChange.approval(6);
+  assert.deepEqual(onlyChange.said(), [UNMEASURED], 'falta el renglón de la revisión que corrió');
 
   // dos historias en la misma rama: cada una con lo suyo
   const two = reviewedBranch();

@@ -147,7 +147,9 @@ function convert(doc, options, modes) {
       out = next;
       writes += 1;
     }
-    if (!found) rows.push(`${r.option}: ${r.value} → ningún modo tiene dónde ponerlo (${place})`);
+    const nowhere = `${r.option}: ${r.value} → ningún modo tiene dónde ponerlo (${place})`;
+    // una opción que va a varias casillas lo dice una vez
+    if (!found && !rows.includes(nowhere)) rows.push(nowhere);
   }
   return { doc: out, rows, writes, modes: modes.map(({ id }) => WM.completeMode((out.work_modes || {})[id] || {}, { key: id }).mode) };
 }

@@ -161,6 +161,13 @@ test('Convert_Miradas_VanALosModosQueRevisanElPlan @story-9.10 @ac-27', () => {
   assert.match(one.out, /plan_review\.lenses: prueba-que-falta → en un modo sin «Revisar el plan», la revisión que suma una regla sigue mirando lo que dice la opción/);
 });
 
+test('Convert_Miradas_NingunModoRevisaElPlan_LoDiceUnaVez @story-9.10 @ac-27', () => {
+  const work_modes = { 'new-feature': { steps: { 'plan-review': { on: false, checks: { suposicion_falsa: false, demasiado_complicado: false } }, 'approve-plan': { checks: { by_person: true } } } } };
+  const { modes, out } = written({ plan_review: { lenses: ['ac-sin-cubrir'] }, work_modes });
+  assert.deepEqual(modes, work_modes, 'no escribe nada');
+  assert.equal(out.split('\n').filter((l) => /plan_review\.lenses: ac-sin-cubrir → ningún modo tiene dónde ponerlo/.test(l)).length, 1, out);
+});
+
 test('Convert_Miradas_NoPisaLoQueElModoDice @story-9.10 @ac-27', () => {
   const work_modes = { 'new-feature': step('plan-review', { checks: { suposicion_falsa: true, prueba_que_falta: false } }) };
   const { modes, out } = written({ plan_review: { lenses: ['prueba-que-falta', 'ac-sin-cubrir'] }, work_modes });

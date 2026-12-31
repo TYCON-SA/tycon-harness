@@ -1036,7 +1036,8 @@ const DEMORA_DE_LA_APERTURA_MS = 60000;
  * por la sesión, la historia y la corrida, que empezó antes de esta aprobación y después de la de otra tanda. No se sabe, y se
  * dice así, si la corrida se volvió a abrir después de la revisión (puede ser otra o la misma retomada), si la revisión de
  * esa historia es de otra sesión desde que se eligió el modo (`desde`: la corrida pudo cambiar de sesión), si un renglón de
- * la historia tiene una fecha ilegible, o si falta el veredicto y hay un renglón cortado que podía serlo (`cortado`).
+ * la historia tiene una fecha ilegible, o si falta el veredicto y hay un renglón cortado que podía serlo (`cortado`) o el de
+ * un retoque, que supone una revisión anterior.
  */
 function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado }) {
   const t = (x) => Date.parse(x);
@@ -1049,12 +1050,17 @@ function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado }
   const deLaCorrida = propias.filter((v) => empezo(v) === ultima);
   const abierta = Math.max(0, ...aperturas.filter((x) => x.sesion === a.sessionId && String(x.story) === String(a.story) && t(x.ts) <= t(a.ts)).map((x) => t(x.ts)));
   const da = (estado, en = null) => ({ story: a.story || null, estado, en });
+  // un retoque del plan ya revisado anota otro renglón (`cambio`), con su hora: las miradas son las de la revisión que corrió
+  const conVeredicto = deLaCorrida.filter((v) => v.name === 'plan-review' && !v.cambio && v.veredicto !== 'sin-veredicto'
+    // la que aprobó el plan es de antes de la aprobación; a la persona que no esperó, la suya le termina después
+    && !(a.aprobador === 'revision' && t(v.ts) > t(a.ts))).pop();
+  // sus miradas quedaron fijas al lanzarla: el modo que vale es el de esa hora. Sin el renglón del lanzamiento, la del veredicto
+  const corrio = (v) => da('si', (deLaCorrida.filter((x) => x.name === 'plan-review-launch' && t(x.ts) <= t(v.ts)).pop() || v).ts);
   // la que aprobó el plan corrió, aunque su renglón no esté
-  if (a.aprobador === 'revision') return da('si', a.ts);
+  if (a.aprobador === 'revision') return corrio(conVeredicto || a);
   if (sinFecha || (propias.length && ultima < abierta - DEMORA_DE_LA_APERTURA_MS)) return da('no-medido');
-  const conVeredicto = deLaCorrida.filter((v) => v.name === 'plan-review' && v.veredicto !== 'sin-veredicto').pop();
-  if (conVeredicto) return da('si', conVeredicto.ts);
-  if (cortado) return da('no-medido');
+  if (conVeredicto) return corrio(conVeredicto);
+  if (cortado || deLaCorrida.some((v) => v.cambio)) return da('no-medido');
   if (propias.length) return da('sin-veredicto');
   return da(!a.sessionId || deLaHistoria.some((v) => !(t(v.ts) < desde)) ? 'no-medido' : 'no');
 }
