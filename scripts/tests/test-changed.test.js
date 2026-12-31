@@ -267,6 +267,19 @@ test('T7 TestChanged_Turno_ComoLasCorridasChicas @story-10.3 @ac-6', () => {
   const r3b = tc.runAll({ ...OPTS, prePush: true }, deps({ turn: desdeEmpuje, suites: () => muchas, plan: () => ({ planText: muchas.diarias.map((e) => `RUN\t/r/scripts/${e.ruta}`).join('\n') }), weights: () => ({ default: 0.1, weights: {} }) }));
   assert.equal(r3b.code, 77);
   assert.strictEqual(desdeEmpuje.calls.find((c) => c[0] === 'take')[1].enqueue, false);
+  // con el modo suspendido corre sin turno, pero anotada: sin eso no figuraba en ningún lado (T-1584, T-1590)
+  const suspendida = turno({ ok: true });
+  suspendida.take = () => { suspendida.calls.push(['take']); return { ok: true, taken: false, suspended: '2026-12-31' }; };
+  suspendida.lightStarted = (o) => { suspendida.calls.push(['light', o.what]); return { file: '/l.json' }; };
+  suspendida.lightEnded = () => { suspendida.calls.push(['light-end']); };
+  const conMuchas = () => tc.runAll(OPTS, deps({ turn: suspendida, suites: () => muchas, plan: () => ({ planText: muchas.diarias.map((e) => `RUN\t/r/scripts/${e.ruta}`).join('\n') }), weights: () => ({ default: 0.1, weights: {} }) }));
+  assert.doesNotMatch(conMuchas().lines.join('\n'), /no pude anotar/);
+  assert.deepStrictEqual(suspendida.calls, [['take'], ['light', 'test-changed: 120 suite(s)'], ['light-end']]);
+  // si no la puede anotar, corre igual y lo dice
+  suspendida.lightStarted = () => ({ file: null, error: 'EACCES' });
+  const sinAnotar = conMuchas();
+  assert.equal(sinAnotar.code, 0);
+  assert.match(sinAnotar.lines.join('\n'), /no pude anotar esta ejecución \(EACCES\)/);
   // un corte a mitad (el corredor tira): el portón se borra igual
   const corte = turno({ ok: true, pass: null });
   assert.throws(() => tc.runAll(OPTS, deps({ turn: corte, runPortables: () => { throw new Error('cortado'); } })), /cortado/);

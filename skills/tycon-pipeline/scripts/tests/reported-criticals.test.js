@@ -1653,10 +1653,9 @@ function vencimientoDelPendiente(agent, p, { hoy, env = {} }) {
 test('Preexistentes_LosRevisoresDelNucleoLoEnsenian — cada definición enseña la parte «preexistentes (…)» del veredicto', () => {
   const { CORE_REVIEWERS } = require(PIPELINE);
   const raiz = path.join(SCRIPTS, '..', '..', '..');
-  // pendiente con su motivo y su vencimiento: su examen pide la herramienta de memoria, que la casa de prueba de los
-  // exámenes no tiene; su definición cambia cuando el examen pueda correr con ella. Vencido, la prueba se pone roja y lo
-  // dice: el pendiente no se salta callado
-  const PENDIENTES = new Map([['tycon-deferral-tracker', { motivo: 'su examen necesita la herramienta de memoria', vence: '2026-12-31' }]]);
+  // un revisor que todavía no la enseña va acá con su motivo y su vencimiento (`[revisor, { motivo, vence }]`). Vencido, la
+  // corrida programada se pone roja y lo dice: el pendiente no se salta callado
+  const PENDIENTES = new Map([]);
   for (const [agent, p] of PENDIENTES) {
     const r = vencimientoDelPendiente(agent, p, { hoy: new Date().toISOString().slice(0, 10), env: process.env });
     if (r.aviso) process.stderr.write(`⚠️  ${r.aviso}\n`);

@@ -308,7 +308,10 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y sumarlo al commit: no mira qué modo es ni decide nada por él
   const cierre = ['skills/tycon-pipeline/scripts/lib/marker-complete-step.js', 'skills/tycon-pipeline/scripts/lib/undeclared-changes.js'];
   for (const rel of cierre) assert.deepEqual(fs.readFileSync(path.join(ROOT, rel), 'utf8').match(/'work-mode-choice\.js'\)\)\S*/g).map((x) => x.replace(/^.*\)\)/, '').replace(/\(.*$/, '')), ['.read'], `${rel} sólo pregunta si el registro es bueno`);
-  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, ...cierre, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el portón del modo y el cierre de una historia');
+  // y la lista de lo que la rama ya traía, que sólo usa `una` para limpiar un nombre de archivo en un aviso: no lee el registro
+  const limpia = 'skills/tycon-pipeline/scripts/lib/branch-files.js';
+  assert.deepEqual(fs.readFileSync(path.join(ROOT, limpia), 'utf8').match(/work-mode-choice\.js'\)[^\s(]*/g), ["work-mode-choice.js').una"], `${limpia} sólo limpia nombres`);
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, ...cierre, limpia, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el portón del modo, el cierre de una historia y la lista de lo que la rama ya traía');
   // la elección en la terminal de Codex anda también con los modos apagados: el sello sólo lo da una sesión que la pide
   // las entradas que saben el repo no pasan `live`: decide la fecha de su grupo
   for (const rel of entradas.slice(1)) assert.deepEqual([...new Set(fs.readFileSync(path.join(ROOT, rel), 'utf8').match(/\blive:\s*WMC\.\w+/g))], rel.endsWith('coordination.js') ? ['live: WMC.LIVE'] : [], rel);
@@ -1077,6 +1080,65 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
   const toyModes = WM.FACTORY_MODES.map((m) => factory(m.id));
   toyModes.find((m) => m.id === 'improvement').steps['adversarial-pass'].on = true;
   for (const lang of Object.keys(GUIDE_WORDS)) assert.ok(guideProblems(readGuide(lang), lang, toyModes).length > 0, lang);
+});
+
+// Las dos portadas cuentan los modos en corto: la tabla nombra los de fábrica, en su orden, y enlaza la guía. Y dicen lo
+// mismo: las mismas secciones y el mismo diagrama, con otras palabras.
+const COVERS = Object.freeze([
+  { file: 'README.es.md', header: '| Modo |', guide: '](guides/work-modes.md)' },
+  { file: 'README.md', header: '| Mode |', guide: '](guides/work-modes.en.md)' },
+]);
+const readCover = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
+/** Lo que una portada no cuenta bien de los modos: un renglón por problema, vacío si está bien. */
+function coverProblems(text, { file, header, guide }) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(header));
+  const rows = [];
+  for (let i = start + 2; start >= 0 && i < lines.length && lines[i].startsWith('|'); i++) rows.push(plainCell(lines[i].split('|')[1]));
+  const names = WM.FACTORY_MODES.map((m) => m.name);
+  const problems = [];
+  if (rows.join(', ') !== names.join(', ')) problems.push(`${file}: la tabla de los modos nombra ${rows.join(', ') || 'nada'} y los de fábrica son ${names.join(', ')}`);
+  if (!text.includes(guide)) problems.push(`${file}: no enlaza la guía de los modos`);
+  return problems;
+}
+/** La forma de una portada: el nivel de cada sección y, del diagrama, sus flechas y el color de cada nodo, sin los textos. */
+function coverShape(text) {
+  const diagram = (text.match(/```mermaid\n([\s\S]*?)```/) || [])[1] || '';
+  const bare = diagram.replace(/"[^"]*"/g, '');
+  return {
+    sections: [...text.matchAll(/^(#{2,3}) /gm)].map((m) => m[1]),
+    arrows: [...bare.matchAll(/^\s*(\w+)\S*\s*(?:--\s*)?-->\s*(\w+)/gm)].map((m) => `${m[1]}>${m[2]}`),
+    colors: [...bare.matchAll(/^\s*class (\S+) (\w+)$/gm)].map((m) => `${m[1]} ${m[2]}`),
+  };
+}
+
+test('T2 T3 WorkModesDocs_Portadas_CuentanLosModos @story-9.23 @ac-1 @ac-3 — nombran los de fábrica, enlazan la guía y tienen la misma forma en los dos idiomas', () => {
+  for (const cover of COVERS) assert.deepEqual(coverProblems(readCover(cover.file), cover), []);
+  const [es, en] = COVERS.map(({ file }) => coverShape(readCover(file)));
+  assert.ok(es.arrows.includes('pedir>modo') && es.arrows.length > 10 && es.colors.length > 0, `el diagrama se leyó: ${es.arrows.join(' ')}`);
+  assert.deepEqual(en, es);
+});
+
+test('WorkModesDocs_Portadas_UnaDistinta_Falla @story-9.23 @ac-3 — una portada de juguete con algo cambiado da un problema', () => {
+  const [cover] = COVERS;
+  const text = readCover(cover.file);
+  for (const [what, toy] of [
+    ['un modo menos', text.replace(/^\| \*\*Urgencia\*\* .*\n/m, '')],
+    ['otro nombre', text.replace('| **Mejora** |', '| **Arreglo** |')],
+    ['sin el enlace', text.split(cover.guide).join('](guides/otra.md)')],
+  ]) {
+    assert.notEqual(toy, text, `la copia «${what}» no cambió nada`);
+    assert.ok(coverProblems(toy, cover).length > 0, what);
+  }
+  for (const [what, toy] of [
+    ['una sección de más', text.replace(/^## /m, '## Otra\n\n## ')],
+    ['una flecha menos', text.replace(/^ {2}h5 --> .*\n/m, '')],
+    ['una flecha con texto a otro nodo', text.replace(/^( {2}hay -- "No" --> )r1/m, '$1h4')],
+    ['otro color', text.replace(/^( {2}class \S+),g3 decide$/m, '$1 decide')],
+  ]) {
+    assert.notEqual(toy, text, `la copia «${what}» no cambió nada`);
+    assert.notDeepEqual(coverShape(toy), coverShape(text), what);
+  }
 });
 
 // El índice (INDEX.md) se carga en cada sesión. Sin fecha para ningún grupo (modes-launch.js) no nombra la guía de

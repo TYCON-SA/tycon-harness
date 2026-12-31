@@ -509,6 +509,57 @@ test('T10 CiGateWorkMode_LineaDelPedido @story-9.6 @ac-7', () => {
   assert.doesNotMatch(WMC.renglonDe(reg.registro), /con prioridad/);
 });
 
+// lo que habla de los modos sin afirmar uno, y lo que afirma uno o puede estar afirmándolo
+const SIN_AFIRMAR = ['Modo de trabajo: sin registro', '  Modo de trabajo: sin registro  ', 'Modo de trabajo prendido en los repos del arnés desde el 30/12.',
+  'Modo de trabajo mejorado en la CI.']; // «mejorado» trae «mejora», que es un modo: cuenta sólo la palabra entera
+const AFIRMAN = ['Modo de trabajo: Urgencia · eligió Dev (click) · 2026-12-30 10:00 UTC', 'Modo de trabajo: Urgencia', 'Modo de trabajo, tanda b: Mejora',
+  'Modo de trabajo Urgencia', 'Modo de trabajo elegido por la persona, cambio chico', 'Modo de trabajo Modo Propio', 'Modo de trabajo elegido: uno propio',
+  'Modo de trabajo propio · eligió Dev', 'Modo de trabajo — propio', 'Modo de trabajo: sin registro, lo eligió Dev', 'Modo de trabajo urgent',
+  'Modo de trabajo small-change, eligió Dev (click)', 'Modo de trabajo elegido\uFF1A rápido', 'Modo de trabajo elegido = Rápido',
+  'Modo de trabajo elegido → Rápido', 'Modo de trabajo elegido -> Rápido', 'Modo de trabajo'];
+
+test('CiGateWorkMode_PedidoSinRegistro_SoloFrenaElRenglonQueAfirmaUnModo', () => {
+  const estado = (l) => WMG().compararLinea(`Arregla una cosa.\n${l}\n`, [], [], { sinRegistro: true }).estado;
+  for (const l of SIN_AFIRMAR) assert.equal(estado(l), 'sin-linea', l);
+  for (const l of AFIRMAN) assert.equal(estado(l), 'distinta', l);
+  // en el portón: el que no afirma nada pasa, y no tapa a los que sí
+  const r = repo();
+  r.commit({ 'src/a.js': 'x\n' });
+  const cuerpo = path.join(tmp('wmg-cuerpo-'), 'cuerpo.md');
+  const con = (lineas) => { fs.writeFileSync(cuerpo, `Arregla una cosa.\n${lineas.join('\n')}\n`); return correr(r, { modeGate: 'freno', prBody: cuerpo }); };
+  assert.deepEqual(reglas(con(SIN_AFIRMAR)), []);
+  assert.deepEqual(reglas(con([...SIN_AFIRMAR, ...AFIRMAN])), AFIRMAN.map(() => 'modo-linea-distinta'));
+  // el renglón que pasa es el que da `pr-line` en un repo sin registro
+  assert.deepEqual(WMC.prLine({ repo: r.dir, casa: tmp('wmg-casa-') }), { code: 1, lines: [SIN_AFIRMAR[0]] });
+});
+
+test('CiGateWorkMode_PedidoConRegistro_TodoRenglonSeComparaComoSiempre', () => {
+  const r = repo();
+  const reg = registroDeClick({ respuesta: 'Mejora' });
+  r.commit(enCarpeta(reg));
+  const cuerpo = path.join(tmp('wmg-cuerpo-'), 'cuerpo.md');
+  const suyo = WMC.renglonDe(reg.registro);
+  const todos = [...SIN_AFIRMAR, ...AFIRMAN];
+  for (const l of todos) {
+    assert.equal(WMG().compararLinea(l, [suyo]).estado, 'distinta', l);
+    assert.equal(WMG().compararLinea(`${suyo}\n${l}`, [suyo]).estado, 'distinta', `al lado del suyo: ${l}`);
+  }
+  fs.writeFileSync(cuerpo, [suyo, ...todos].join('\n'));
+  assert.deepEqual(reglas(correr(r, { modeGate: 'freno', prBody: cuerpo })), todos.map(() => 'modo-linea-distinta'));
+  // uno que no vale también es traer un registro
+  const malo = repo();
+  malo.commit(enCarpeta(comoArchivo({ version: 1 })));
+  fs.writeFileSync(cuerpo, todos.join('\n'));
+  assert.deepEqual(reglas(correr(malo, { modeGate: 'freno', prBody: cuerpo })).filter((x) => x === 'modo-linea-distinta'), todos.map(() => 'modo-linea-distinta'));
+  // y sin poder leerlos no se sabe si trae alguno
+  const sinLeer = WMG().revisarModo({ repo: r.dir, base: 'no-existe', staged: false, fase: 'freno', prBody: cuerpo });
+  assert.deepEqual(sinLeer.hallazgos.map((h) => h.regla), ['modo-sin-registro', ...todos.map(() => 'modo-linea-distinta')]);
+  // y tocar uno de la base no es lo mismo que no tener ninguno
+  const toca = repo({ base: enCarpeta(reg) });
+  toca.commit({ [`${CARPETA}/${reg.nombre}`]: null });
+  assert.deepEqual(reglas(correr(toca, { modeGate: 'freno', prBody: cuerpo })), ['modo-registro-cambiado', ...todos.map(() => 'modo-linea-distinta')]);
+});
+
 test('T11 CiGateWorkMode_SinCuerpo_NoComparado @story-9.6 @ac-8', () => {
   const r = repo();
   r.commit(enCarpeta(registroDeClick()));
@@ -969,7 +1020,8 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', (t) => {
   assert.deepEqual(java.etiquetas, ['Funcionalidad nueva', 'Mejora']);
   assert.match(java.c.cuadro.questions[0].question, /src\/Main\.java/);
   const md = elegir({ archivos: { 'docs/a.md': 'hola\n' }, respuesta: 'Cambio chico' });
-  assert.deepEqual(md.etiquetas, ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Urgencia']);
+  // un documento no toca el núcleo: se ofrecen los cuatro, con el sugerido primero
+  assert.deepEqual(md.etiquetas, ['Cambio chico', 'Funcionalidad nueva', 'Mejora', 'Urgencia']);
   assert.equal(md.w.registro.como, 'click');
   assert.equal(WMC.LIVE, false, 'funciona con LIVE en false');
   // un click en un modo fuera de los ofrecidos no escribe
@@ -1180,6 +1232,21 @@ test('T18 OpenPrPerFinding_RegistroSinPersona @story-9.6 @ac-15', () => {
   assert.equal(uno.registros().length, 1);
   assert.equal(JSON.parse(git(uno.remoto, 'show', `${uno.rama}:${uno.registros()[0]}`)).sin_persona_por, 'proceso', 'la noche siguiente lo reconoce por la causa');
   assert.match(uno.pedidos()[0].body, /Modo de trabajo: Funcionalidad nueva/);
+});
+
+test('OpenPrPerFinding_LaPruebaNoHeredaLaCarpetaDelAgente', () => {
+  // en el agente de Azure esa carpeta trae el control del árbol de la corrida de verdad, que no reconoce el de la prueba
+  const agente = tmp('wmg-agente-');
+  escribir(agente, 'arnes-guion/harness-tree.js', 'process.exit(1);\n');
+  ENV_GIT.AGENT_TEMPDIRECTORY = agente;
+  try {
+    const r = nocheDelGuion({ fase: 'apagado' }).correr();
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+    // y con la carpeta puesta a propósito, frena: el caso mide lo que dice
+    const conLaCarpeta = nocheDelGuion({ fase: 'apagado' }).correr({ AGENT_TEMPDIRECTORY: agente });
+    assert.equal(conLaCarpeta.status, 1, `${conLaCarpeta.stdout}${conLaCarpeta.stderr}`);
+    assert.match(`${conLaCarpeta.stdout}${conLaCarpeta.stderr}`, /el árbol ya no es el que dejó la superposición/);
+  } finally { delete ENV_GIT.AGENT_TEMPDIRECTORY; }
 });
 
 // ── el registro en los otros repos de la corrida ───────────────────────────────────────────────────────────────────

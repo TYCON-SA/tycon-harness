@@ -2,9 +2,9 @@
 
 En inglés: [work-modes.en.md](work-modes.en.md).
 
-> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, todavía no: la fecha se avisa
-> antes, y mientras tanto se trabaja como siempre; en la nube de Claude, tu equipo los puede prender antes. Si el arnés no
-> te preguntó el modo, donde trabajás todavía no están prendidos.
+> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, desde el 5 de enero de 2027
+> a las 00:00 de la hora universal; hasta esa hora se trabaja como siempre. En la nube de Claude, tu equipo los puede
+> prender antes. Si el arnés no te preguntó el modo, donde trabajás todavía no están prendidos.
 
 ## Qué elegís y qué te cambia
 
@@ -21,8 +21,8 @@ Vienen cuatro de fábrica:
 | Cambio chico | sin historia | 4 | Validar la historia, Revisar el plan, Revisores, Revisión a fondo, Probar en vivo | no |
 | Urgencia | sin historia | 4 | Validar la historia, Revisar el plan, Revisores, Revisión a fondo, Probar en vivo | sí |
 
-Los pasos son los que cuenta el cuadro al elegir. «Funcionalidad nueva» es el predeterminado: sale primero en el cuadro,
-y es el que corre cuando no hay nadie para elegir.
+Los pasos son los que cuenta el cuadro al elegir. «Funcionalidad nueva» es el predeterminado: el que corre cuando no hay
+nadie para elegir. El cuadro no lo marca, porque ahí hay una persona eligiendo: pone primero el modo sugerido.
 
 Un ejemplo de cada uno:
 
@@ -80,9 +80,30 @@ con historia o sin ella. Sin historia, lo que la necesita no corre: lo dicen cad
 trabajo empezó sin historia y después tiene una, sigue con el modo que elegiste. Una historia también puede ir en
 «Cambio chico» o «Urgencia», sólo si lo elegís vos: si el cambio toca algo delicado, los revisores se suman igual.
 
+**El modo sugerido.** La primera opción del cuadro es la que el arnés sugiere, con el porqué: «Sugerido: un solo archivo de
+prueba, sin programa». Sale de los archivos que va a tocar el cambio y de la historia, con esta regla. Vale el primer
+renglón que se cumple:
+
+| Si el cambio… | Sugiere |
+|---|---|
+| toca accesos, claves, pagos, producción, el despliegue, datos o un control, o no se pudo medir | el modo con más pasos |
+| es una historia nueva | el modo con más pasos |
+| es una historia que corrige o extiende otra | el más corto que tenga revisores |
+| son sólo pruebas o textos | el modo con menos pasos |
+| crea una pantalla | el modo con más pasos |
+| cambia una pantalla que ya existe | el más corto que tenga revisores |
+| toca uno o dos archivos de programa | el modo con menos pasos |
+| toca tres o más archivos de programa | el más corto que tenga revisores |
+
+La regla mira los pasos de cada modo, así que sirve también para los que arme tu organización. Podés elegir cualquier otro,
+con menos pasos o con más: vale con un click, y nada te lo vuelve a preguntar. Un modo con prioridad, como «Urgencia», no se
+sugiere nunca: que algo no puede esperar lo sabés vos. Si el motivo dice que algo está roto, la opción sugerida te lo
+recuerda.
+
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
-  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo.
+  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo. El sugerido lo dice la
+  sesión, al lado del comando: la lista de la terminal marca el predeterminado.
 - **Con una coordinadora,** ella propone un modo para cada tarea, con su porqué:
   `coordination.js propose-modes --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>"`. Vos ves el cuadro con
   el propuesto primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que
@@ -132,6 +153,23 @@ modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo.
 historia también pide los revisores, la revisión a fondo y la prueba en vivo que traiga su modo; y si trae «Aprobar el
 plan», antes de tocar código te muestra un plan para que lo apruebes. Para revisar lo escrito antes de proponerlo:
 `node <arnés>/scripts/lib/work-modes.js check --tree <clon del perfil>`.
+
+## Lo que cambió con los modos
+
+Si ya usabas el arnés, esto es lo que cambia donde los modos están prendidos:
+
+| Antes | Con modos |
+|---|---|
+| Pipeline completo: toda historia hacía todos los pasos | Es «Funcionalidad nueva». Una historia puede llevar menos pasos si elegís otro modo |
+| Camino corto o camino rápido | Se sigue abriendo igual, con su lista de archivos y su tope. Qué pasos lleva lo dice el modo; lo usual, «Cambio chico» o «Urgencia» |
+| Historia delicada o de riesgo alto | Se mide igual. Suma los revisores y la revisión a fondo en cualquier modo, y el pedido dice qué regla los pidió |
+| Quién aprueba un plan de rutina (`plan_review.routine_approval`) | Con `person`, siempre una persona. Con `review`, lo dice el modo |
+| Dejar un plan delicado a la revisión (`plan_review.delicate_approval`) | No vale con un modo: lo aprueba una persona |
+| Las lentes de la revisión del plan (`plan_review.lenses`) | Son controles del paso «Revisar el plan» de cada modo |
+| Cuándo corre la revisión a fondo (`deep_review`) | Primero el modo dice si la trae. Si la trae, o la suma algo delicado, esas opciones siguen igual |
+| El tope de vueltas (`review.max_rounds`) | El del repo sigue mandando. Sin él, vale el del modo y no el de la organización |
+| Horas, tarjeta, aviso de cierre y comentario en el pedido: iguales para todos | Cada modo las prende o las apaga |
+| La maqueta de una historia con pantalla | Se aprueba con el plan. Un modo sin «Aprobar el plan» no la pide |
 
 Para seguir: las acciones propias que un modo corre antes o después de un paso, en
 [extra-actions.md](extra-actions.md); el nivel y el esfuerzo de cada paso, en

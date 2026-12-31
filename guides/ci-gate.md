@@ -588,7 +588,7 @@ productos. Un repo que no se reconoce va con los productos. El día empieza a la
 
 | La fecha del grupo | Fase | Qué hace |
 |---|---|---|
-| `null` (hoy, la de los productos), o faltan más de tres días | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
+| `null`, o faltan más de tres días | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
 | faltan tres días o menos (sólo en los productos) | aviso | Muestra el modo y lo que no tuvo, y avisa lo que está mal en el registro; no frena por el modo ni perdona nada |
 | hoy es ese día o después | freno | Frena un registro que está mal y deja de pedir lo que el modo no tiene |
 
@@ -626,6 +626,11 @@ texto nombra también el de antes; lo que se pide lo decide sólo el vigente. La
 (`--summary`). Sin el texto, el portón dice «el texto del pedido no llegó al portón: la línea no se comparó», y no frena
 por eso. Cuando la ejecución cambió más de un repo, el mismo paso copia el registro a cada uno con `work-mode-choice.js
 copy-to`: el portón de cada pedido mira sólo su repo.
+
+En un pedido con registro, todo renglón que empieza con «Modo de trabajo» tiene que ser uno de los suyos. En uno sin
+registro pasan el que da el propio `pr-line` («Modo de trabajo: sin registro») y el que habla de los modos en prosa
+(«Modo de trabajo prendido en…»). Frena el que afirma un modo o puede estar afirmándolo: con dos puntos, « · », «=» o una
+flecha, con el nombre o el id de un modo de fábrica, o con algo que no es una minúscula después de «Modo de trabajo».
 
 ### Lo que el modo perdona, y lo que no
 

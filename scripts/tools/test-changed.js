@@ -739,6 +739,12 @@ function runAll(opts, d) {
       const t = d.turn.take({ what, enqueue: !opts.prePush });
       if (!t || !t.ok) return noMedido((t && t.message) || 'no hubo turno');
       if (t.taken) suelta = () => d.turn.release({});
+      // con el modo suspendido corre sin turno: se anota sólo para que se vea, no frena a nadie
+      else if (t.suspended) {
+        const l = d.turn.lightStarted({ what });
+        if (l && l.error) say(`🟡 no pude anotar esta ejecución (${l.error}): sigue igual, y la coordinadora no la ve`);
+        suelta = () => d.turn.lightEnded({});
+      }
     } else {
       const b = d.turn.besidePass({ suites: n });
       if (b && !b.ok) return noMedido(b.message || 'hay un pase en vuelo');
@@ -979,6 +985,8 @@ function realDeps(repo, env) {
     besideRecheck: () => (typeof turn.besideRecheck === 'function' ? turn.besideRecheck({}) : { ok: true }),
     gateStarted: (o) => turn.gateStarted(Object.assign({ env }, o)),
     gateEnded: () => turn.gateEnded({}),
+    lightStarted: (o) => turn.lightStarted(Object.assign({ env }, o)),
+    lightEnded: () => turn.lightEnded({}),
   } : null;
   return {
     tmpRoot,

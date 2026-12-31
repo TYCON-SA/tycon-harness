@@ -215,7 +215,9 @@ function cmdPlanReview(argv) {
     if (p.juez) console.error(`ℹ️  ${p.juez}.`);
     const comando = pr.comandoLite(p.argsFile, pr.rutaResultado(STATE_DIR, PROPIA, destino));
     process.stdout.write(`${JSON.stringify({ scriptPath: path.join(SCRIPTS_DIR, 'adversarial-verify.workflow.js'), args: p.args, argsFile: p.argsFile, delicate: p.delicate,
-      informativa: p.informativa, comando, lite: comando, despues: `marker.js plan-review${conSesion} --result <resultado.json> --model ${p.args.model}` }, null, 2)}\n`);
+      informativa: p.informativa, comando, lite: comando, despues: `marker.js plan-review${conSesion} --result <resultado.json> --model ${p.args.model}`, disponible: p.disponible }, null, 2)}\n`);
+    // con modo, en una herramienta que no deja fijar el modelo ni el esfuerzo («no disponible en Codex»)
+    if (p.disponible) console.error(`ℹ️  Revisión del plan: ${p.disponible.replace(/^no disponible /, '')} no se puede elegir el modelo ni el esfuerzo que pide el modo. Sale igual, con el modelo de siempre (${p.args.model}).`);
     // con modo de trabajo, el motivo de quién aprueba (el modo, la regla con su archivo, la máquina); sin modo, el de hoy
     if (p.informativa) {
       console.error(p.conModo && p.aprobador && p.aprobador.motivo

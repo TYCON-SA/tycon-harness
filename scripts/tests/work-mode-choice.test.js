@@ -2582,6 +2582,8 @@ test('T39 WorkModeChoice_AtEntry_Codex_ElComandoDeLaTerminal @story-9.5 @ac-19',
     const { sello } = WMC.askFor(base({ casa, repo: dir, tree, sesion: 'codex-1' }));
     assert.ok(r.cuadro.comando.endsWith(`harness.js" sign work-mode --session codex-1 --seal "${sello}"`), r.cuadro.comando);
     assert.ok(r.motivo.includes(r.cuadro.comando), 'la frase que ve la persona trae el comando');
+    // y el modo sugerido, que la lista de la terminal no trae
+    assert.match(r.motivo, /Sugerido: «Funcionalidad nueva», todavía no se sabe qué archivos toca, conviene el que más controla\. En Codex/);
     // sigue siendo la pausa del arranque
     const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
     assert.equal(RM.modoAlArrancar({ eleccion: r }).id, 'modo-sin-elegir');

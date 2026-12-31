@@ -591,7 +591,7 @@ products. A repo that is not recognized goes with the products. The day starts a
 
 | The group's date | Phase | What it does |
 |---|---|---|
-| `null` (today, the products' one), or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
+| `null`, or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
 | three days away or less (products only) | aviso (warn) | It shows the mode and what it lacked, and warns about what is wrong in the record; it neither blocks over the mode nor forgives anything |
 | today is that day or later | freno (block) | It blocks a record that is wrong and stops asking for what the mode does not have |
 
@@ -629,6 +629,12 @@ changed modes, the text also names the previous one; only the one in force decid
 (`--summary`). Without the text, the gate says «el texto del pedido no llegó al portón: la línea no se comparó» (the
 line was not compared), and does not block over it. When the run changed more than one repo, the same step copies the
 record to each one with `work-mode-choice.js copy-to`: each pull request's gate looks only at its own repo.
+
+In a pull request with a record, every line that starts with «Modo de trabajo» (work mode) has to be one of its own. In
+one without a record, two kinds pass: the line that `pr-line` itself gives («Modo de trabajo: sin registro», no record)
+and one that talks about the modes in prose («Modo de trabajo prendido en…», turned on in…). A line that states a mode,
+or may be stating one, blocks: with a colon, « · », «=» or an arrow, with the name or the id of a factory mode, or with
+anything other than a lowercase letter after «Modo de trabajo».
 
 ### What the mode forgives, and what it does not
 
