@@ -28,7 +28,7 @@
 (*     pedido repetido por la misma sesion). Los dos pedidos dicen lo      *)
 (*     mismo: es el caso mas parecido posible.                             *)
 (***************************************************************************)
-EXTENDS Naturals, Sequences, FiniteSets
+EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS Reqs,        \* los pedidos (cada uno, un gancho y un renglon)
           Coords,      \* las sesiones que pueden ser coordinadora; la primera arranca designada
@@ -221,6 +221,11 @@ Next ==
   \/ \E c \in Coords : Die(c) \/ Relay(c)
 
 Spec == Init /\ [][Next]_vars
+\* Los pedidos son intercambiables mientras nada mira cual es cual. Con SYMMETRY, TLC recorre uno solo de los estados que
+\* son iguales salvo ese nombre. Vale para las invariantes, con los dos de la misma sesion (TwoSessions = FALSE), o con
+\* Seal = "id": ahi la pregunta (Q) es el renglon, y la sesion no se mira. Con TwoSessions = TRUE y otro Seal, no: r2 es
+\* el de la otra sesion, y ese .cfg va sin SYMMETRY.
+Symmetry == Permutations(Reqs)
 \* el gancho sigue su vuelta y el reloj avanza
 LiveSpec == Spec /\ \A r \in Reqs : WF_vars(HookStep(r)) /\ WF_vars(Tick(r))
 \* el gancho sigue su vuelta, sin contar con el plazo

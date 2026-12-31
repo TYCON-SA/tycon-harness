@@ -133,7 +133,9 @@ otra corrida o de otra sesión no cuenta.
   `step-02-bmad-plan.md` de la carpeta de la corrida; (2) **un mensaje de texto tuyo** con ese plan tal cual, sin
   resumirlo — la persona no ve el archivo, ni la salida de los comandos, ni tu razonamiento: sólo tus mensajes.
 - 🗣️ **La pregunta a la persona trae el plan entero**, en tu mensaje: nunca un «¿lo apruebo?» a secas. Cuando el comando frena, su salida normal trae
-  el bloque «Mostrale esto a la persona» con el plan: copialo tal cual. Si creés que ya lo mostraste y el comando dice
+  el bloque «Mostrale esto a la persona» con el plan: copialo tal cual **como último mensaje de tu turno, sin ningún
+  comando después**, y pedí la aprobación en el turno siguiente. De un texto largo escrito antes de un comando, a la
+  persona le llega sólo un resumen de unas 200 letras. Si creés que ya lo mostraste y el comando dice
   que no, no alcanza: escribilo de nuevo. Con riesgo bajo, `--approved` también comprueba que el plan se vio: si la
   conversación se lee y el plan no está en lo que la persona vio, no cierra. Por qué: medido en un laboratorio, el
   agente dijo que el plan ya estaba en sus mensajes sin haberlo mostrado, preguntó a secas y la persona aprobó sin

@@ -31,6 +31,11 @@ const { datesCode, modesOff } = require('./lib/mode-run.js');
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
 
+// las señales de una corrida salen de los paquetes del arnés, que se busca por esta variable o, si falta, en la casa de quien
+// corre la prueba. Donde no está instalado (la noche de Azure) no se encuentra: cuenta como «no medido» y suma los
+// revisores. Se usa el de este árbol
+process.env.TYCON_GUIDES_DIR = process.env.TYCON_GUIDES_DIR || RAIZ;
+
 const AHORA = Date.now();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const temps = [];
@@ -1335,8 +1340,8 @@ function loQueVen(E, m) {
   return git(E.dir, 'diff', '--name-only', b.ref).split('\n').filter(Boolean);
 }
 /** La corrida después de lo que se le suma al cerrar «Preparar»: las señales y las reglas, como marker-complete-step.js. */
-const alPreparar = (m) => {
-  const o = { log: () => {} };
+const alPreparar = (m, log = () => {}) => {
+  const o = { log };
   return require(path.join(SCRIPTS, 'lib', 'rule-check.js')).alCerrar(RM.nucleo(m, { ...o, step: 'prepare-commit' }), { ...o, paso: 'prepare-commit' });
 };
 // el pase a fondo es un paso de bandera: va en los del modo, no en los pendientes
@@ -1652,7 +1657,11 @@ test('PrimeraCorrida_EnDev_LoDeOtrosYaEmpujado_NoCuenta', () => {
   const { m, dijo } = abrir(E, 's-uno');
   assert.equal(m.baseSha, cabeza(E));
   assert.doesNotMatch(dijo, /BASE:/);
-  assert.ok(!LOS_TRES.some((p) => alPreparar(m).workMode.pasos.includes(p)));
+  const notes = [];
+  const end = alPreparar(m, (l) => notes.push(l));
+  // quién sumó el paso, en el primer renglón: el registro de la noche guarda sólo ése
+  const why = { alArrancar: LOS_TRES.filter((p) => m.workMode.pasos.includes(p)), sumados: end.workMode.sumados, delNucleo: end.workMode.delNucleo, anotado: notes };
+  assert.ok(!LOS_TRES.some((p) => end.workMode.pasos.includes(p)), `sumó un paso de revisión: ${JSON.stringify(why)}`);
 });
 
 test('PrimeraCorrida_EnUnaRamaNacidaDeOtra_RevisaLaDeAbajo_YLoDice', () => {

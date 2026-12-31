@@ -21,6 +21,7 @@ const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 // en Windows Node no lanza un guion sin extensión: cada doble lleva su .exe (lib/fake-tool.js); reescribir el guion después
 // no lo pide de nuevo, el .exe lee el guion cada vez
 const { windowsShim } = require('./lib/fake-tool.js');
+const { slowClockEnv } = require('./lib/slow-clock.js');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const { labHouse } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
 // las lecturas en proceso miran el interruptor del aviso en este ambiente: una casa de prueba lo trae en 0
@@ -104,16 +105,25 @@ function escribirEstado(w, estado) { fs.mkdirSync(stateDir(w.home), { recursive:
 const clave = (n, repo = 'harness-maintainers') => `acme/Harness/${repo}#${n}`;
 const llamadas = (w) => { try { return fs.readFileSync(path.join(w.fix, 'llamadas.log'), 'utf8').split('\n').filter((l) => /pullRequests/.test(l)).length; } catch { return 0; } };
 
+// El aviso lee los pedidos con un tope de 5 s. En una máquina cargada el az de mentira tarda más en contestar, y el aviso
+// dice «no medido» en vez de lo que cada prueba mira. Por eso corre con el reloj 12 veces más lento (lib/slow-clock.js):
+// su tope sigue siendo de 5 s, que duran un minuto. HANG_MS corta un aviso que no termina, y la prueba sale roja.
+const SLOWER = 12;
+const HANG_MS = 120000;
+// las pruebas del tope, con un az que no contesta, van con el reloj de verdad: ahí no hay nada que esperar
+const REAL_CLOCK = { TEST_SLOW_CLOCK: '1' };
+const slowNotice = (home) => { const env = comoLaCuenta(home); return { ...env, ...slowClockEnv(SLOWER, env.NODE_OPTIONS) }; };
+
 const entorno = (w, extra = {}) => ({
   PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
   TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
-  TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...comoLaCuenta(w.home), ...extra,
+  TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...slowNotice(w.home), ...extra,
 });
 
 function correr(w, extra = {}, cwd = w.cwd) {
   const env = entorno(w, extra);
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ source: 'startup', cwd, session_id: 't' }), env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ source: 'startup', cwd, session_id: 't' }), env, encoding: 'utf8', timeout: HANG_MS });
   return { rc: r.status, out: String(r.stdout || '').trim(), err: String(r.stderr || ''), ms: Date.now() - t0 };
 }
 
@@ -155,9 +165,8 @@ test('Notice_QuietCases_Silent @story-8.131 @ac-10', () => {
     [clave(1)]: { estado: 'clean+borrador', punta: '1'.padStart(40, 'a'), vistoDesde: HACE_61() },
     [clave(2)]: { estado: 'conflict', punta: '2'.padStart(40, 'a'), vistoDesde: HACE_61() },
   });
-  // Este caso mira qué calla, no cuánto tarda la lectura: los pedidos los lee la lectura de fondo, que acá tiene 30 s
-  // (la guarda de refrescar), seis veces el tope del arranque, y el arranque usa su foto. Leídos por el arranque, con su
-  // tope de 5 s, una máquina cargada dice «no medido» en vez de callar (el tope lo prueban los casos Notice_Timeout_*).
+  // Este caso mira qué calla, no cuánto tarda la lectura: los pedidos los lee la lectura de fondo, y el arranque usa su
+  // foto (el tope del arranque lo prueban los casos Notice_Timeout_*).
   // De lo que deja la lectura de fondo vale sólo la foto de los pedidos: lo demás (las reglas de la rama, lo de afuera,
   // las alertas, los pedidos propios) vuelve a como lo dejó mundo(). Son otros avisos, con sus casos, y en Windows lo de
   // afuera no se lee con el gh de mentira, que es un .js y ahí no se ejecuta solo.
@@ -246,15 +255,15 @@ test('Notice_PlatformNoMedido_SaysSo @story-8.131 @ac-12', () => {
 // EL TOPE SIN RELOJ: ninguna prueba mide cuánto tarda el arranque. Ese tiempo suma lo que el tope no cubre (el arranque
 // de node y el git que dice si el repo es del arnés, que con la máquina cargada pasa su plazo de 3 s y reintenta hasta 7)
 // y depende de la carga. El tope se prueba en tres partes que no dependen de la máquina: el arranque termina solo con un
-// az que no contesta mientras la prueba espera (si esperara al az, la guarda de 30 s de `correr` lo cortaría y no saldría
+// az que no contesta mientras la prueba espera (si esperara al az, la guarda de `correr`, HANG_MS, lo cortaría y no saldría
 // con 0), la lectura recibe una sola hora límite de 5 s para todos los repos, y el conector de Azure no le da al az más
 // tiempo que el que queda hasta esa hora (las dos pruebas que siguen).
 test('Notice_Timeout_NotMeasured @story-8.131 @ac-12', () => {
   const w = mundo([pr(1)]);
   // `exec`: el corte del tope mata al mismo proceso que duerme, y no queda un `sleep` suelto después de la prueba
-  fs.writeFileSync(w.az, '#!/bin/sh\nexec sleep 120\n');
+  fs.writeFileSync(w.az, '#!/bin/sh\nexec sleep 300\n');
   fs.chmodSync(w.az, 0o755);
-  const r = correr(w);
+  const r = correr(w, REAL_CLOCK);
   assert.strictEqual(r.rc, 0, `el arranque no terminó solo: esperó al az que no contesta (salida ${r.rc}) ${r.err}`);
   assert.match(r.out, /^pedidos trabados: no medido \(.*tope/);
   // los tres repos cortados por el tope dicen lo mismo: un tramo, con «sigue midiendo de fondo» una vez (T-665)
@@ -299,7 +308,9 @@ test('Notice_Timeout_AzureReadCutAtTheDeadline @story-8.131 @ac-12', async () =>
     return { status: 0, signal: null, stdout: JSON.stringify({ count: 0, value: [] }), stderr: '', output: [] };
   };
   const t0 = Date.now();
-  const deadlineMs = t0 + 5000;
+  // un minuto, y no los 5 s del aviso: cargar la capa en una máquina lenta puede pasarlos, y el az saldría sin tiempo. Sin
+  // hora límite el conector le da dos
+  const deadlineMs = t0 + 60000;
   let r;
   try {
     r = await require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'))
@@ -531,7 +542,7 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   fs.chmodSync(conPuerta, 0o755);
   windowsShim(conPuerta);
   const extra = { TYCON_ADO_CMD: conPuerta, TYCON_STUCK_PR_REFRESH_MS: '30000' };
-  const r = correr(w, extra);
+  const r = correr(w, { ...extra, ...REAL_CLOCK });
   const fotoConLaPuertaCerrada = fs.existsSync(fotoArchivo(w));
   // la puerta se abre y la lectura de fondo termina antes de cualquier comprobación: si una falla, no queda una lectura
   // suelta que escriba en la casa cuando el archivo ya borró su carpeta. Desde acá cada llamada al az contesta enseguida.
@@ -567,7 +578,7 @@ test('Notice_SlowRead_UsesOldPhotoWithItsAge', () => {
     'acme/Harness/harness-maintainers': { ok: true, value: [prOk] },
   } }));
   escribirEstado(w, { [clave(4)]: { estado: 'conflict', punta: 'c4', vistoDesde: HACE_61() } });
-  const r = correr(w, { TYCON_STUCK_PR_REFRESH_MS: '2000' });
+  const r = correr(w, { TYCON_STUCK_PR_REFRESH_MS: '2000', ...REAL_CLOCK });
   assert.strictEqual(r.rc, 0, r.err);
   assert.match(r.out, /pedido 4 \(harness-maintainers\) en choque hace 1 h/, r.out);
   assert.match(r.out, /con la foto de hace 2 h \(la lectura de ahora no llegó a tiempo y sigue de fondo\)/, r.out);
@@ -1129,7 +1140,7 @@ function clon() {
 function refrescarYa(w, { cuenta = true } = {}) {
   const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', TYCON_REPOS_ROOT: clon().repos, ...(cuenta ? comoLaCuenta(w.home) : {}) };
-  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: HANG_MS });
   sinFondo(w);
   assert.strictEqual(r.status, 0, r.stderr);
 }
@@ -1438,7 +1449,7 @@ function refrescarAhora(w, extra = {}) {
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
     TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...comoLaCuenta(w.home), ...extra,
   };
-  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: HANG_MS });
   sinFondo(w);
   return r;
 }
@@ -1564,7 +1575,7 @@ function ponerAlertas(w, alertas, fail) {
   fs.writeFileSync(w.ghState, JSON.stringify(st));
 }
 function refrescar(w) {
-  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env: entorno(w), encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env: entorno(w), encoding: 'utf8', timeout: HANG_MS });
   sinFondo(w);
   assert.strictEqual(r.status, 0, r.stderr);
 }

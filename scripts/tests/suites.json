@@ -4496,6 +4496,12 @@
       "requiere": []
     },
     {
+      "__nota": "El reloj más lento con que una prueba corre un programa (scripts/tests/lib/slow-clock.js): el que tiene un tope corto llega a leer a uno que tarda, y a uno que no contesta lo sigue cortando.",
+      "raiz": "arnes",
+      "ruta": "tests/slow-clock.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Los lectores que quedan en scripts/publishing/export.js (los usan la verificación diaria, el pedido de su token y los frenos de nombres): objetos por tandas, el nombre del repo público y sus excepciones, y que corrido a mano sale 2.",
       "raiz": "arnes",
       "ruta": "tests/export.test.js",

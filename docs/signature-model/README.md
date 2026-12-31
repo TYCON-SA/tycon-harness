@@ -672,3 +672,13 @@ Cada `.cfg` revisa una sola propiedad, y su primera línea dice qué salida espe
 contraejemplo, 12 con una propiedad rota y 13 con una de liveness rota. `run.sh` compara cada salida con la esperada y
 sale 0 si todas coinciden. Las salidas completas, con la traza de cada contraejemplo, quedan en
 `$TMPDIR/signature-model/`.
+
+Los `.cfg` que esperan 0 y sólo difieren en la invariante recorren los mismos estados: `run.sh` los recorre una vez, con
+todas sus invariantes juntas, y da igual un renglón por cada uno. Si juntos no dan 0, lo dice y corre cada uno solo. Una
+invariante nueva sobre un recorrido que ya está no agrega tiempo; una combinación nueva de constantes, sí.
+
+Cuando un modelo tiene partes intercambiables (dos sesiones, dos consultas, dos puertas), su `.cfg` puede llevar
+`SYMMETRY Symmetry`: TLC recorre uno solo de los estados que son iguales salvo los nombres. `ProdApproval` baja así de 9,7
+a 1,5 millones de estados. Vale sólo para las invariantes, nunca para una propiedad de liveness, y sólo si ningún paso
+mira cuál es cuál. Los `.cfg` con una falla puesta a propósito de esos mismos chequeos también la llevan: así se ve que,
+con la simetría, cada uno sigue encontrando la suya.
