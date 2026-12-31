@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-deferral-tracker.md
-# source_sha256: 7445a4c27f72baae152db9982e8abbc371e31e61cda318f8962c5a2bccd1e97f
+# source_sha256: 3cf50e9c1b38f4525aa14c195b07151508b12b0b152118ff7d11f9a1f3a65dcd
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-deferral-tracker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-deferral-tracker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -201,6 +201,12 @@ Tu reporte final se estructura SIEMPRE así:
    ```text
    Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)
    Veredicto: limpio · resueltos (SEC-C1)
+   ```
+   Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+   «preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+   Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+   ```text
+   Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-W2)
    ```
 
 **Tope duro: 1000 caracteres de prosa** (600 si el prompt no pide lo contrario). Sin hallazgos:

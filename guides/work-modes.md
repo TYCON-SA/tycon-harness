@@ -21,8 +21,8 @@ Vienen cuatro de fábrica:
 | Cambio chico | sin historia | 4 | Validar la historia, Revisar el plan, Revisores, Revisión a fondo, Probar en vivo | no |
 | Urgencia | sin historia | 4 | Validar la historia, Revisar el plan, Revisores, Revisión a fondo, Probar en vivo | sí |
 
-Los pasos son los que cuenta el cuadro al elegir. «Funcionalidad nueva» es el predeterminado: sale primero en el cuadro,
-y es el que corre cuando no hay nadie para elegir.
+Los pasos son los que cuenta el cuadro al elegir. «Funcionalidad nueva» es el predeterminado: el que corre cuando no hay
+nadie para elegir. El cuadro no lo marca, porque ahí hay una persona eligiendo: pone primero el modo sugerido.
 
 Un ejemplo de cada uno:
 
@@ -81,9 +81,30 @@ con historia o sin ella. Sin historia, lo que la necesita no corre: lo dicen cad
 trabajo empezó sin historia y después tiene una, sigue con el modo que elegiste. Una historia también puede ir en
 «Cambio chico» o «Urgencia», sólo si lo elegís vos: si el cambio toca algo delicado, los revisores se suman igual.
 
+**El modo sugerido.** La primera opción del cuadro es la que el arnés sugiere, con el porqué: «Sugerido: un solo archivo de
+prueba, sin programa». Sale de los archivos que va a tocar el cambio y de la historia, con esta regla. Vale el primer
+renglón que se cumple:
+
+| Si el cambio… | Sugiere |
+|---|---|
+| toca accesos, claves, pagos, producción, el despliegue, datos o un control, o no se pudo medir | el modo con más pasos |
+| es una historia nueva | el modo con más pasos |
+| es una historia que corrige o extiende otra | el más corto que tenga revisores |
+| son sólo pruebas o textos | el modo con menos pasos |
+| crea una pantalla | el modo con más pasos |
+| cambia una pantalla que ya existe | el más corto que tenga revisores |
+| toca uno o dos archivos de programa | el modo con menos pasos |
+| toca tres o más archivos de programa | el más corto que tenga revisores |
+
+La regla mira los pasos de cada modo, así que sirve también para los que arme tu organización. Podés elegir cualquier otro,
+con menos pasos o con más: vale con un click, y nada te lo vuelve a preguntar. Un modo con prioridad, como «Urgencia», no se
+sugiere nunca: que algo no puede esperar lo sabés vos. Si el motivo dice que algo está roto, la opción sugerida te lo
+recuerda.
+
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
-  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo.
+  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo. El sugerido lo dice la
+  sesión, al lado del comando: la lista de la terminal marca el predeterminado.
 - **Con una coordinadora,** ella propone un modo para cada tarea, con su porqué:
   `coordination.js propose-modes --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>"`. Vos ves el cuadro con
   el propuesto primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que

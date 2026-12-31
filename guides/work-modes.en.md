@@ -22,8 +22,8 @@ Four come out of the box. Their names are in Spanish, as the harness shows them:
 | Cambio chico (small change) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | no |
 | Urgencia (urgent) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | yes |
 
-The steps are the ones the choice box counts. «Funcionalidad nueva» is the default: it comes first in the box, and it
-is the one that runs when nobody is there to choose.
+The steps are the ones the choice box counts. «Funcionalidad nueva» is the default: the one that runs when nobody is there
+to choose. The box does not mark it, because there a person is choosing: it puts the suggested mode first.
 
 One example of each:
 
@@ -86,9 +86,30 @@ option and the text of the pull request say so. If the work started without a st
 you chose. A story can also go in «Cambio chico» or «Urgencia», only if you choose it yourself: if the change touches
 something sensitive, the reviewers are added anyway.
 
+**The suggested mode.** The first option in the box is the one the harness suggests, with its reason, in Spanish: «Sugerido:
+un solo archivo de prueba, sin programa» (suggested: a single test file, no program code). It comes from the files the
+change will touch and from the story, with this rule. The first line that applies wins:
+
+| If the change… | It suggests |
+|---|---|
+| touches access, keys, payments, production, deployment, data or a control, or could not be measured | the mode with the most steps |
+| is a new story | the mode with the most steps |
+| is a story that fixes or extends another one | the shortest one that has reviewers |
+| is only tests or texts | the mode with the fewest steps |
+| creates a screen | the mode with the most steps |
+| changes a screen that already exists | the shortest one that has reviewers |
+| touches one or two program files | the mode with the fewest steps |
+| touches three or more program files | the shortest one that has reviewers |
+
+The rule looks at each mode's steps, so it also works for the ones your organization builds. You can choose any other, with
+fewer steps or more: one click is enough, and nothing asks you again. A mode with priority, such as «Urgencia», is never
+suggested: you are the one who knows that something cannot wait. If the reason says something is broken, the suggested
+option reminds you of it.
+
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
-  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number.
+  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number. The session tells you the
+  suggested one, next to the command: the list in the terminal marks the default.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
   `coordination.js propose-modes --task "<task>" --repo <folder> --mode <id> --why "<reason>"`. You see the box with the
   proposed one first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If

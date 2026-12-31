@@ -879,9 +879,11 @@ test('T10b AdhocSet_RepetirDespuesDelClick_RegistraElModo @story-9.7 @ac-23', ()
   const primero = pedir(h, 's10b', dir, PEDIDO, { preload: [prendidos] });
   assert.equal(primero.status, 0, primero.stderr);
   assert.equal(carrilDe(h, 's10b').workMode, undefined, 'sin click, abre sin modo');
-  // el cuadro ofrece los mismos modos que una historia; en los de fábrica todo corre también sin ella
+  // el cuadro ofrece los mismos modos que una historia; en los de fábrica todo corre también sin ella. El sugerido, por los
+  // archivos de la lista, va primero
   const cuadro = JSON.parse(primero.stderr.split('— cuadro: ')[1].split('\n')[0]);
-  assert.deepEqual(cuadro.questions[0].options.map((o) => o.label), ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Urgencia']);
+  assert.deepEqual(cuadro.questions[0].options.map((o) => o.label), ['Cambio chico', 'Funcionalidad nueva', 'Mejora', 'Urgencia']);
+  assert.match(cuadro.questions[0].options[0].description, /^Sugerido: un archivo de programa, nada delicado\. · 4 pasos/);
   assert.ok(cuadro.questions[0].options.every((o) => !/Sin historia no corre/.test(o.description)));
   clickDelCuadro(cuentaDe(h), dir, 'Cambio chico', 's10b');
   const otra = pedir(h, 's10b', dir, PEDIDO, { preload: [prendidos] });
@@ -920,6 +922,7 @@ test('Carril_SinModo_GuardaYEsperaEnElPedido @story-9.24 @ac-27', () => {
   const dicho = abrir('s24', prendidos);
   const q = JSON.parse(dicho.match(/cuadro: (\{.*\})/)[1]).questions[0];
   assert.equal(q.options.length, 4);
+  assert.match(q.options[0].description, /^Sugerido: un archivo de programa/, 'un arreglo ya abierto también trae el sugerido');
   assert.deepEqual(carrilDe(h, 's24'), antes);
   // sin la persona no elige solo
   const estadoDeLaCuenta = require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(cuentaDe(h));

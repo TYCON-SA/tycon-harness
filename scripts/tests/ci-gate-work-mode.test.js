@@ -1020,7 +1020,8 @@ test('T17 WorkModeChoice_Choose_MideElNucleo @story-9.6 @ac-14', (t) => {
   assert.deepEqual(java.etiquetas, ['Funcionalidad nueva', 'Mejora']);
   assert.match(java.c.cuadro.questions[0].question, /src\/Main\.java/);
   const md = elegir({ archivos: { 'docs/a.md': 'hola\n' }, respuesta: 'Cambio chico' });
-  assert.deepEqual(md.etiquetas, ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Urgencia']);
+  // un documento no toca el núcleo: se ofrecen los cuatro, con el sugerido primero
+  assert.deepEqual(md.etiquetas, ['Cambio chico', 'Funcionalidad nueva', 'Mejora', 'Urgencia']);
   assert.equal(md.w.registro.como, 'click');
   assert.equal(WMC.LIVE, false, 'funciona con LIVE en false');
   // un click en un modo fuera de los ofrecidos no escribe
