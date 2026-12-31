@@ -175,6 +175,7 @@ function correrSuite(root, suite, reloj) {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(reloj.require)}`.trim(),
       PATH: `${reloj.bin}${path.delimiter}${process.env.PATH || ''}`,
     }, tmp, reloj.corrimiento);
+    delete env.TYCON_HOME;
     // lanzada desde una prueba, la suite heredaría el contexto de node:test y le contaría al de afuera, sin salir con
     // su propio código: el rojo se perdería
     delete env.NODE_TEST_CONTEXT;
