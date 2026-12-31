@@ -697,7 +697,7 @@ test('T30 Gate_PedidoSinEscribirEnLaConversacion_PideRepetir: frena sin decir qu
   conversacion('s30', [...asked, ...validado(p)], 'toolu_otro');
   const missing = promote('s30', missingState);
   assert.ok(missing && missing.block, 'sin poder comprobarlo tiene que frenar');
-  assert.match(missing.block, /NO PUDE COMPROBAR LA VALIDACIÓN/); assert.match(missing.block, /repetí el mismo cambio/);
+  assert.match(missing.block, /NO PUDE COMPROBAR LA VALIDACIÓN/); assert.match(missing.block, /repetí el cambio una vez, tal cual/);
   assert.doesNotMatch(missing.block, /HISTORIA SIN VALIDAR|sign-file/);
   assert.match(gatesLog(missingState), /"kind":"draft-promote-request-missing".*"status":"blocked"/);
   // el de un subagente no llega nunca a esta conversación: el cartel no pide repetirlo, lo manda a la principal
@@ -705,8 +705,9 @@ test('T30 Gate_PedidoSinEscribirEnLaConversacion_PideRepetir: frena sin decir qu
   const subagent = handler.handle({ tool_name: 'Edit', session_id: 's30', tool_use_id: 'toolu_edit', agent_id: 'a1', cwd: path.dirname(p),
     tool_input: { file_path: p, old_string: 'status: draft', new_string: 'status: ready-for-dev' } }, { stateDir: subagentState });
   assert.match(subagent.block, /NO PUDE COMPROBAR LA VALIDACIÓN/); assert.match(subagent.block, /conversación principal/);
-  assert.doesNotMatch(subagent.block, /repetí el mismo cambio/);
+  assert.doesNotMatch(subagent.block, /repetí el cambio/);
   assert.match(gatesLog(subagentState), /"kind":"draft-promote-request-missing-subagent"/);
+  assert.doesNotMatch(gatesLog(subagentState), /textHash/, 'lo de un subagente no se anota para repetir: repetido, se niega igual');
   conversacion('s30', [...asked, ...validado(p)], 'toolu_edit');
   assert.equal(promote('s30', mkState()), null);
   // con el pedido a la vista y sin validador, el cartel y el tipo son los de una historia sin validar
@@ -715,6 +716,138 @@ test('T30 Gate_PedidoSinEscribirEnLaConversacion_PideRepetir: frena sin decir qu
   const unvalidated = promote('s30b', unvalidatedState);
   assert.match(unvalidated.block, /HISTORIA SIN VALIDAR/); assert.match(unvalidated.block, /sign-file story-skill-bypass/);
   assert.match(gatesLog(unvalidatedState), /"kind":"draft-promote",/);
+});
+
+// ── El cambio repetido: se mira desde el pedido que el freno ya negó ───────────────────────────────────────────
+// En una sesión con pantalla o de fondo, Claude Code escribe el pedido y su respuesta cuando el freno ya contestó: nunca
+// está mientras corre, y siempre está cuando sale el siguiente. `promote` hace eso: pide el cambio y después lo escribe.
+const REPEAT = /repetí el cambio una vez, tal cual/;
+const UNVALIDATED = /HISTORIA SIN VALIDAR/;
+const validatorRecord = require(path.join(SCRIPTS, 'lib', 'validator-record.js'));
+function withoutWaiting(t) {
+  const real = validatorRecord.constancia;
+  validatorRecord.constancia = (o) => real({ ...o, waitMs: 0 });
+  t.after(() => { validatorRecord.constancia = real; });
+}
+const failed = (id, text) => ({ type: 'user', timestamp: hace(0), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: [{ type: 'text', text }] }] } });
+const usesEdit = (id, file) => ({ type: 'assistant', timestamp: hace(0), message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: file } }] } });
+const rewritten = (id, file) => [usesEdit(id, file), respuesta(id, 'The file has been updated successfully.')];
+function liveSession(sid, stateDir) {
+  const rows = [];
+  let tip = null;
+  const push = (records, parent) => {
+    let last = parent;
+    for (const r of records) { const uuid = `${sid}-${rows.length}`; rows.push({ ...r, uuid, parentUuid: last }); last = uuid; }
+    const dir = path.join(FAKE_HOME, '.claude', 'projects', '-repo');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${sid}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+    return last;
+  };
+  return {
+    add: (...records) => { tip = push(records, tip); },
+    // agregados al archivo por fuera: cuelgan de lo último, pero lo que sigue de verdad no cuelga de ellos
+    forge: (...records) => { push(records, tip); },
+    promote: (file) => {
+      const id = `toolu_${sid}_${rows.length}`;
+      const r = handler.handle({ tool_name: 'Edit', session_id: sid, tool_use_id: id, cwd: path.dirname(file),
+        tool_input: { file_path: file, old_string: 'status: draft', new_string: 'status: ready-for-dev' } }, { stateDir });
+      tip = push([usesEdit(id, file), r ? failed(id, r.block) : respuesta(id, 'ok')], tip);
+      return r ? r.block : null;
+    },
+  };
+}
+function reviewedDraft() { const p = borrador(mkRepo({ yaml: TOTORA_PATTERN })); revisada(p); return p; }
+
+test('T31 Gate_RepetirElCambio_Pasa: la primera negativa pide repetirlo tal cual, y el cambio repetido pasa sin otra validación ni una firma', (t) => {
+  withoutWaiting(t);
+  const p = reviewedDraft();
+  const st = mkState();
+  const s = liveSession('s31', st);
+  s.add(persona('creá una historia para esto'), ...validado(p));
+  const first = s.promote(p);
+  assert.match(first, REPEAT); assert.doesNotMatch(first, UNVALIDATED); assert.doesNotMatch(first, /sign-file/);
+  assert.equal(s.promote(p), null, 'el rojo: antes la repetida se negaba igual que la primera');
+  assert.match(gatesLog(st), /"kind":"validated"/);
+  // validada después de una negativa: esa negativa no prueba nada, la que sigue a la validación sí
+  const late = liveSession('s31b', mkState());
+  late.add(persona('creá una historia para esto'));
+  assert.match(late.promote(p), UNVALIDATED);
+  late.add(...validado(p));
+  assert.match(late.promote(p), REPEAT);
+  assert.equal(late.promote(p), null);
+});
+
+test('T32 Gate_RepetirSinValidacion_NuncaPasa: sin validador, sobre otra historia, sobre una versión anterior, con error o sin terminar', (t) => {
+  withoutWaiting(t);
+  const p = reviewedDraft();
+  const other = path.join(path.dirname(p), 'otra.md');
+  const prompt = { subagent_type: 'tycon-story-validator', prompt: `Validar la story en ${p}` };
+  const cases = {
+    'nunca corrió': [],
+    'corrió sobre otra historia': validado(other),
+    'corrió sobre una versión anterior': [...validado(p), ...rewritten('toolu_w', p)],
+    'terminó con error': [usoAgente('toolu_val', prompt), failed('toolu_val', 'Agent failed')],
+    'de fondo, sin terminar': [usoAgente('toolu_val', prompt), respuesta('toolu_val', 'Async agent launched successfully. agentId: a1')],
+    'corrió otro revisor': [usoAgente('toolu_val', { ...prompt, subagent_type: 'general-purpose' }), respuesta('toolu_val', 'limpio')],
+  };
+  for (const [i, [name, records]] of Object.entries(cases).entries()) {
+    const s = liveSession(`s32-${i}`, mkState());
+    s.add(persona('creá una historia para esto'), ...records);
+    for (let n = 1; n <= 10; n++) {
+      const block = s.promote(p);
+      assert.ok(block, `${name}: pasó en la vuelta ${n}`);
+      assert.match(block, UNVALIDATED, `${name}: el cartel dice que falta validar`); assert.doesNotMatch(block, REPEAT, name);
+    }
+  }
+});
+
+test('T33 Gate_LoAnotado_ValeParaEsaSesionEsaHistoriaYEseTexto: la negativa de otra sesión, de otra historia o de otro texto no abre nada', (t) => {
+  withoutWaiting(t);
+  const p = reviewedDraft();
+  const st = mkState();
+  const s = liveSession('s33', st);
+  s.add(persona('creá una historia para esto'), ...validado(p));
+  assert.match(s.promote(p), REPEAT);
+  // otra sesión, con el mismo registro y la misma historia
+  const other = liveSession('s33-otra', st);
+  other.add(persona('pasala vos'));
+  for (let n = 0; n < 3; n++) assert.match(other.promote(p) || 'pasó', UNVALIDATED);
+  // otra historia de la misma sesión, sin validar
+  const q = path.join(path.dirname(p), 'story-as2-otra.md');
+  fs.writeFileSync(q, DRAFT.replace('AS-1', 'AS-2')); revisada(q);
+  for (let n = 0; n < 3; n++) assert.match(s.promote(q) || 'pasó', UNVALIDATED);
+  // el texto cambió desde la negativa, aunque la revisión sea de este texto
+  fs.writeFileSync(p, `${DRAFT}\nUn criterio nuevo.\n`); revisada(p);
+  assert.match(s.promote(p) || 'pasó', REPEAT, 'otro texto que el de la negativa');
+  // cada filtro por separado. La sesión: la negativa más nueva del registro es de otra, y no tapa la propia
+  const r = reviewedDraft();
+  const [mine, theirs] = [liveSession('s33-mia', st), liveSession('s33-suya', st)];
+  for (const x of [mine, theirs]) x.add(persona('creá una historia para esto'), ...validado(r));
+  assert.match(mine.promote(r), REPEAT); assert.match(theirs.promote(r), REPEAT);
+  assert.equal(mine.promote(r), null, 'la negativa de la otra sesión tapó la propia');
+  // la historia: con el mismo texto en las dos, la negativa de una no le ahorra la suya a la otra
+  const twin = path.join(path.dirname(r), 'story-as1-gemela.md');
+  fs.writeFileSync(twin, DRAFT); revisada(twin);
+  const both = liveSession('s33-gemela', st);
+  both.add(persona('creá una historia para esto'), ...validado(r));
+  assert.match(both.promote(twin), UNVALIDATED);
+  assert.match(both.promote(r) || 'pasó', REPEAT, 'valió la negativa de otra historia con el mismo texto');
+  // la sesión la reescribió y volvió al mismo texto: la validación es de antes de esas escrituras
+  fs.writeFileSync(p, DRAFT); revisada(p);
+  s.add(...rewritten('toolu_w1', p), ...rewritten('toolu_w2', p));
+  for (let n = 0; n < 3; n++) assert.match(s.promote(p) || 'pasó', UNVALIDATED);
+});
+
+test('T34 Gate_ValidacionAgregadaPorFuera_NuncaPasa: la llamada y su respuesta escritas a mano en la conversación no cuentan, tampoco al repetir', (t) => {
+  withoutWaiting(t);
+  const p = reviewedDraft();
+  const s = liveSession('s34', mkState());
+  s.add(persona('creá una historia para esto'));
+  assert.ok(s.promote(p));
+  for (let n = 1; n <= 5; n++) {
+    s.forge(...validado(p));
+    assert.ok(s.promote(p), `pasó en la vuelta ${n}`);
+  }
 });
 
 test('T9 Gate_EditarBorradorSinCambiarEstado_Pasa: corregir el cuerpo de un borrador pasa siempre', () => {

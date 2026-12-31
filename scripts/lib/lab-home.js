@@ -309,6 +309,20 @@ function cuentaDeLaSuite(env, dir) {
   env.TYCON_TEST_ACCOUNT_HOME = casa;
 }
 
+/**
+ * `entornoDeSuite` para quien lanza una suite entera desde afuera (run-suite.sh del repo privado): la casa de la cuenta es
+ * siempre una nueva. La que ya venga en `env` es de otra corrida, no de esta suite. Tira si no quedó armada: esa suite no
+ * corre con la cuenta de la máquina. También con una carpeta relativa, que el cambio de casa no acepta y no lo dice.
+ */
+function suiteEnvWithOwnAccount(env, dir, o) {
+  if (!path.isAbsolute(dir)) throw new Error(`la carpeta de la suite no es una ruta entera: ${dir}`);
+  const clean = { ...env };
+  delete clean.TYCON_TEST_ACCOUNT_HOME;
+  const out = entornoDeSuite(clean, dir, o);
+  if (!out.TYCON_TEST_ACCOUNT_HOME) throw new Error('no dio la cuenta de prueba');
+  return out;
+}
+
 // Lo que anota la pieza va al lado de la carpeta de la suite: adentro, la suite saldría roja por dejar algo.
 const registroDeCasas = (dir) => `${dir}.home-follow.jsonl`;
 /**
@@ -566,7 +580,7 @@ function leerBaseDeLoQueQueda(archivo) {
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
-  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, suiteEnvWithOwnAccount, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
   procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };
