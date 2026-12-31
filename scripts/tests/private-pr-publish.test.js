@@ -250,7 +250,12 @@ test('Cuadro_OtraFormaDelGuion_NoSeArma', () => {
   const copia = path.join(m.home, 'integrations', 'azure-devops', 'scripts', 'publish-private-pr.js');
   fs.mkdirSync(path.dirname(copia), { recursive: true });
   fs.copyFileSync(TOOL, copia);
-  for (const otro of [`node ${enLaConsola(copia)}`, 'node ./publish-private-pr.js', `node ${enLaConsola(path.relative(process.cwd(), TOOL))}`, `${enLaConsola(path.join(m.home, 'node'))} ${GUION}`]) {
+  // el mismo archivo por una carpeta con un comodín en el nombre: sin comillas, la consola lo cambiaría por otra
+  const comodin = path.join(tmp('comodin-'), 'arnes[1]');
+  fs.symlinkSync(ROOT, comodin, 'junction');
+  const conComodin = enLaConsola(path.join(comodin, path.relative(ROOT, TOOL)));
+  assert.ok(!cuadro(m, `${PREFIJO}=1 node ${conComodin} --repo profile --id 41`).partes.error, 'entre comillas es una ruta más');
+  for (const otro of [`node ${enLaConsola(copia)}`, 'node ./publish-private-pr.js', `node ${enLaConsola(path.relative(process.cwd(), TOOL))}`, `${enLaConsola(path.join(m.home, 'node'))} ${GUION}`, `node ${conComodin.slice(1, -1)}`]) {
     const { partes } = cuadro(m, `${PREFIJO}=1 ${otro} --repo profile --id 41`);
     assert.ok(partes && partes.error, `${otro}: ${JSON.stringify(partes)}`);
   }

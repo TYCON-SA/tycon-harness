@@ -1462,10 +1462,10 @@ function esGuionPrivado(w) {
   const conector = path.basename(path.dirname(path.dirname(real)));
   return path.isAbsolute(real) && !R.remoteAsLocal(w) && fs.existsSync(real) && R.sameFile(real, path.join(INTEGRACIONES, conector, 'scripts', GUION_PRIVADO));
 }
-const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exacta, con el prefijo: node "${INTEGRACIONES.split(path.sep).join('/')}/<conector>/scripts/${GUION_PRIVADO}" --repo <clave> --id <n>`;
+const formaDelGuionPrivado = () => `el comando del guion va solo y en su forma exacta, con el prefijo: node "${rutas().slashPath(INTEGRACIONES)}/<conector>/scripts/${GUION_PRIVADO}" --repo <clave> --id <n>`;
 // una palabra de la consola, entera entre comillas o entera sin ellas, y sin nada que la consola cambie: ni una variable,
-// ni una barra invertida que escape (entre comillas dobles, `C:\Users` llega igual)
-const PALABRA_LITERAL = /(?:"((?:[^"\\$`]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s"'`$|&;<>()\\]+))(?=[ \t]|$)/g;
+// ni un comodín, ni una barra invertida que escape (entre comillas dobles, `C:\Users` llega igual)
+const PALABRA_LITERAL = /(?:"((?:[^"\\$`]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s"'`$|&;<>()\\*?[\]{}~#!]+))(?=[ \t]|$)/g;
 
 /**
  * La clave del repo y el número del comando del guion, leídos como los lee la consola (con o sin comillas en cada
@@ -1482,7 +1482,7 @@ function comandoDelGuionPrivado(comando) {
   const bien = !/[^ \t]/.test(texto.replace(PALABRA_LITERAL, ''))
     && i >= 1 && esGuionPrivado(palabras[i]) && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
     && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length;
-  return bien ? { clave, numero } : { error: FORMA_DEL_GUION_PRIVADO };
+  return bien ? { clave, numero } : { error: formaDelGuionPrivado() };
 }
 
 /** Una operación de la capa de plataforma, esperando su respuesta (el cuadro se arma sin promesas). */
@@ -1528,7 +1528,7 @@ function delPedidoPrivado(comando) {
   if (!c) return null;
   const p = c.error ? c : pedidoPrivado(c.clave, c.numero);
   if (p.error) return { error: `${p.error}: sin eso no hay cuadro` };
-  if (!p.riesgo) return { error: `el pedido ${c.numero} no trae un renglón «Riesgo:» en su descripción: escribilo en el pedido y pedí la firma de nuevo` };
+  if (!p.riesgo) return { error: `el pedido ${c.numero} no trae un renglón «Riesgo:» con texto en su descripción: escribilo en el pedido y pedí la firma de nuevo` };
   const queHace = [`${p.repo.repo} ${c.numero}: «${p.titulo}»`, `Riesgo: ${p.riesgo}`];
   return { que: p.vota ? 'publicar y votar este pedido' : 'publicar este pedido', queHace, todoQueHace: true,
     // sólo la regla que pide un voto lo vuelve a pedir con un commit nuevo: sin ella, el cuadro no lo promete
