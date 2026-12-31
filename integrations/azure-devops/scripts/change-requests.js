@@ -18,7 +18,8 @@
 // El update lleva las cuatro opciones juntas: el create de `az` no manda `completionOptions` si ninguna opción es
 // verdadera ni hay mensaje (medido con un pedido de prueba: `completionOptions: null` después del create), así que el
 // `--squash false` del create no viaja; el que lo fija es el update.
-// Con uno activo para el mismo par de ramas se actualiza, no se crea otro. El asunto es la primera línea sin el prefijo
+// Con uno activo para el mismo par de ramas se actualiza, no se crea otro. Uno retenido por su título («No encolar») no se
+// toca: es un «no» con su número. El asunto es la primera línea sin el prefijo
 // `merge: <rama> -> <destino> — ` y sin marcadores de salteo de CI: un merge con uno deja a la destino sin construir.
 // Si `show` no ve el auto-completar puesto, el pedido quedaría abierto para siempre: es un «no» con su número.
 // En Windows `az` pasa por la consola: el título, el texto y el mensaje van como `@archivo`, y `show` sin `--query`.
@@ -286,6 +287,8 @@ function abrirPedido(args, ctx) {
     if (lista.problem) return lista.problem;
     if (!Array.isArray(lista.value)) return no('no_medido', 'az no devolvió la lista de pedidos abiertos');
     const previo = lista.value[0];
+    const retenido = previo && require(path.join(ctx.root, 'scripts', 'lib', 'ready-to-queue.js')).retenidoPorTitulo(previo);
+    if (retenido) return no('rechazado', `pedido #${previo.pullRequestId}: ${retenido.texto}: no lo toqué, sigue abierto`);
     let id;
     let url = '';
     if (previo) {

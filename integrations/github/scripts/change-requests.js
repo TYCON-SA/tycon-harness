@@ -6,7 +6,8 @@
 // Abrir:
 //   1. el freno de publicación lee el pedido como si fuera `gh pr create --repo … --title '<título>' --body-file <archivo>`:
 //      si frena, no sale nada y el «no» no repite el texto;
-//   2. con uno abierto para el mismo par de ramas se le cambia el título y el cuerpo (PATCH), si no se crea (POST);
+//   2. con uno abierto para el mismo par de ramas se le cambia el título y el cuerpo (PATCH), si no se crea (POST). Uno
+//      retenido por su título («No encolar») no se toca: es un «no» con su número;
 //   3. si el repo permite la entrada automática, se la pide (GraphQL, un commit de merge) y se relee el pedido;
 //   4. si no quedó puesta, se esperan los controles de la punta (sólo el que nombra `check`, si viene) y se mergea con un
 //      commit de merge atado a esa punta y titulado «asunto (#N)». Un control que falla, un conflicto o un merge que
@@ -156,6 +157,8 @@ async function abrirPedido(args, ctx) {
   const l = abiertos();
   if (l.problem) return l.problem;
   const previo = deLaRama(l.value);
+  const retenido = previo && require(path.join(ctx.root, 'scripts', 'lib', 'ready-to-queue.js')).retenidoPorTitulo(previo);
+  if (retenido) return no('rechazado', `pedido #${previo.number}: ${retenido.texto}: no lo toqué, sigue abierto`);
   const escrito = previo
     ? gh(ctx, 'PATCH', `repos/${repo}/pulls/${previo.number}`, { title: titulo, body: texto })
     : gh(ctx, 'POST', `repos/${repo}/pulls`, { title: titulo, body: texto, head: args.sourceBranch, base: args.targetBranch });

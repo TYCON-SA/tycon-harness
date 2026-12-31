@@ -272,6 +272,38 @@ test('GhOpen_ReusesOpenRequest @story-8.85 @ac-13', async () => {
   assert.strictEqual(gh.estado().pulls['acme/widgets'][0].title, 'feat: algo [skip ci]');
 });
 
+test('GhOpen_HeldRequest_IsNotTouched @T-2752', async () => {
+  // «No encolar» al principio del título lo retiene a propósito: volver a publicar su rama no le escribe nada
+  const base = { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-'), pollSeconds: 0, waitMinutes: 0 };
+  const SHA = 'a'.repeat(40);
+  const retenido = (o = {}) => ({ 'acme/widgets': [pullGh(4, { head: { ref: 'feat/x', sha: SHA }, title: 'No encolar: espera al martes', body: 'el de antes', ...o })] });
+  const casos = [
+    ['con la entrada automática del repo', { allow_auto_merge: { 'acme/widgets': true }, autoMerge: 'funciona' }],
+    ['sin ella, que espera los controles y mergea', { merge_sin_git: true, shas: { 'feat/x': SHA }, checks: { [SHA]: [{ name: 'ci', status: 'completed', conclusion: 'success' }] } }],
+  ];
+  for (const [caso, estado] of casos) {
+    for (const draft of [false, true]) {
+      const m = mundo();
+      const gh = conGh(m, { ...estado, pulls: retenido({ draft }) });
+      const r = await abrir(m, base, GH);
+      assert.deepStrictEqual(gh.llamadas().filter((l) => l.method !== 'GET').map((l) => `${l.method} ${l.ruta}`), [], `${caso}: no escribe nada`);
+      assert.deepStrictEqual(gh.estado().pulls, retenido({ draft }), `${caso}: queda como estaba`);
+      assert.strictEqual(C().shapeProblem(r), null, JSON.stringify(r));
+      assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido #4: su título dice «No encolar»: no lo toqué, sigue abierto'], caso);
+    }
+  }
+});
+
+test('AzOpen_HeldRequest_IsNotTouched @T-2752', async () => {
+  // también en el repo que entra sólo con el sí del dueño, donde uno reusado vuelve a borrador
+  for (const m of [mundo(), conMantenimiento(mundo(), AZ)]) {
+    const az = conAz(m, [pedidoAz(55, { title: 'No encolar: espera al martes', isDraft: true })]);
+    const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') }, AZ);
+    assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar'], 'sólo lo lee');
+    assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido #55: su título dice «No encolar»: no lo toqué, sigue abierto'], JSON.stringify(r));
+  }
+});
+
 test('GhOpen_RepoNameWithLeadingDot_IsARepo @story-8.85 @ac-13', async () => {
   // `.github` es un nombre de repo válido en GitHub; «..», un dueño o un nombre que empiezan con «-» no lo son
   const m = mundo();
