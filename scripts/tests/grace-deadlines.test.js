@@ -334,8 +334,10 @@ test('T13 GraceDeadlines_ClockAhead_NeverTouchesTheMachine @ficha-T-2742 — con
     .map((f) => { const p = path.join(maquina, f); return [f, fs.statSync(p).isFile() ? fs.readFileSync(p, 'utf8') : null]; });
   const antes = foto();
   // lo que hace una prueba que abre una ejecución: pregunta si la persona está (eso borra una marca vencida) y anota
+  // texto fijo: dónde está el arnés de verdad va al lado, como dato
+  fs.writeFileSync(path.join(dir, 'scripts/lib/toy-harness.json'), JSON.stringify({ scripts: path.join(ROOT, 'scripts') }));
   fs.writeFileSync(path.join(dir, 'scripts/lib/toy-touch.js'), [
-    `const L = (n) => require(require('path').join(${JSON.stringify(path.join(ROOT, 'scripts'))}, n));`,
+    "const L = (n) => require(require('path').join(require('./toy-harness.json').scripts, n));",
     "const cuenta = L('lib/real-home.js').casaDeLaCuenta();",
     "const estado = L('setup/harness/tycon-home.js').stateDir(cuenta);",
     "const ausente = L('lib/work-mode-choice.js').sinPersonaDe({ casa: cuenta, sesion: 's-1' }) === 'owner-away';",
