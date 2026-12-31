@@ -412,6 +412,11 @@ if (method === 'POST' && base === 'graphql') {
     save();
     out({ data: { enqueuePullRequest: { mergeQueueEntry: { state: 'QUEUED' } } } });
   }
+  // el título de un pull request por su identificador
+  if (/PullRequest\{title\}/.test(qy)) {
+    const x = Object.entries(st.pulls || {}).flatMap(([repo, l]) => l.map((p) => ({ repo, p }))).find(({ repo, p }) => (p.node_id || `PR_${repo}#${p.number}`) === vars.id);
+    out({ data: { node: x ? { title: x.p.title } : null } });
+  }
   // los abiertos de un repo de una sola vez (`pullRequests(states:OPEN`), con su lugar en la cola y su última caída:
   // `queue_drop` (`{ kind: 'removed' | 'auto_merge_disabled', reason, at, before_sha, before_parents }`) es el último
   // evento de GitHub que lo sacó de la cola o le apagó el auto-merge. Como en GitHub, `before_sha` es el commit que armó

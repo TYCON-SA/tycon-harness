@@ -732,8 +732,8 @@ medir, dice «no medido».
 
 ## La prioridad de un modo
 
-**Rige donde los modos de trabajo están prendidos:** en los repos del arnés ya lo están; en los productos, todavía no
-(la fecha se avisa antes). Cuenta el repo de la tarea, no el de la coordinadora: por eso `propose-modes` lleva
+**Rige donde los modos de trabajo están prendidos:** en los repos del arnés ya lo están; en los productos,
+desde el 5 de enero de 2027. Cuenta el repo de la tarea, no el de la coordinadora: por eso `propose-modes` lleva
 `--repo <carpeta>` en cada tarea. Si ahí los modos no están prendidos, no propone ninguna, no anota nada y dice por qué;
 `open` con `--mode-choice` o `--proposal` tampoco abre, y esa sesión se abre sin el modo. Un modo del perfil con
 `priority: true` (de fábrica, Urgencia) hace que su trabajo pase primero. La prioridad sale de la elección del dev: el
