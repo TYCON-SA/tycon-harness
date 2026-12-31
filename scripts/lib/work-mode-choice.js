@@ -1131,7 +1131,8 @@ function modeOpens(o = {}) {
     return p && p.aprobacion === vig.cuadro.aprobacion && !fs.existsSync(openedPath(casa, p.aprobacion)) ? 'ya' : 'usado';
   }
   const p = leerJson(pendientePath(casa, repo));
-  if (p && p.sinPersona !== true && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts), o.tree).ok) return null;
+  // la que quedó sin la persona no nombra una tarea: `propuestaElegida` no la da por elegida
+  if (p && !deOtraRama(repo, p, ramaDe(repo)) && propuestaElegida(casa, p, Date.parse(p.ts), o.tree).ok) return null;
   return sinPersonaDe({ casa, sesion: sesionDe(o), ahora: ahoraDe(o) }) ? null : 'falta';
 }
 

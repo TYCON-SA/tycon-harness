@@ -752,7 +752,8 @@ function firmaDeTramite(e) {
  */
 function caminoCortoPorElModo(e) {
   const a = A();
-  if (!(e.guion === 'adhoc-lane' && e.destino === e.sesion && e.pedida === null)) return SIGO;
+  // sin --for-session, el arreglo es siempre de la propia sesión
+  if (!(e.guion === 'adhoc-lane' && e.pedida === null)) return SIGO;
   const pedido = { palabras: e.can.palabras, cwd: e.evento.cwd || null, casa: e.casa, sesion: e.sesion };
   const preguntaAca = () => (e.enWindows || !a.coordinadoraDeLaSesion({ home: e.casa, sid: e.sesion, ahora: e.ahora, ...(e.lista && e.lista.env ? { env: e.lista.env } : {}) }))
     && !(e.sinVentana && !e.deFondo && a.rutinaSinPermisos({ guion: e.guion, pendientes: e.pendientes, destino: e.destino, topes: e.topes, ...pedido }).ok);
