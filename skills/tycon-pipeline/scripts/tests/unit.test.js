@@ -1301,6 +1301,112 @@ test('followups-status: story sin sección → has_section false, 0 open', () =>
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// ── Al retomar una historia: lo anotado se dice, y frena sólo lo que tiene que decidir una persona ──
+/** Una historia de dos partes con los hallazgos de la primera anotados con los comandos de verdad. */
+function historiaRetomada(hallazgos, { frenanEnLaOrganizacion = null } = {}) {
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-retomar-home-'));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-retomar-'));
+  const story = path.join(repo, 'story-3-1.md');
+  fs.writeFileSync(story, '---\nstory: "3.1"\nstatus: in-progress\npipelines:\n  - name: "A"\n    status: done\n  - name: "B"\n    status: pending\n---\n\n## Acceptance Criteria\n1. x\n');
+  const lista = path.join(repo, 'in.json');
+  fs.writeFileSync(lista, JSON.stringify(hallazgos));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'retomar' };
+  for (const k of ['TYCON_HOME', 'TYCON_GUIDES_DIR', 'NODE_TEST_CONTEXT']) delete env[k];
+  if (frenanEnLaOrganizacion) {
+    const acme = (r) => ({ platform: 'github', org: 'acme', repo: r });
+    env.TYCON_GUIDES_DIR = path.join(home, 'arbol');
+    fs.mkdirSync(env.TYCON_GUIDES_DIR);
+    fs.symlinkSync(path.join(SCRIPTS, '..', '..', '..', 'scripts'), path.join(env.TYCON_GUIDES_DIR, 'scripts'), 'junction');
+    fs.writeFileSync(path.join(env.TYCON_GUIDES_DIR, 'team-repos.json'), JSON.stringify({ version: 1, public: acme('harness'), profile: acme('team-profile'), operations: acme('team-operations'),
+      review: { blocking_prefixes: frenanEnLaOrganizacion } }));
+  }
+  const correr = (...a) => spawnSync(process.execPath, [path.join(SCRIPTS, 'pipeline.js'), ...a, '--story', story, '--repo', repo], { encoding: 'utf8', cwd: repo, env });
+  const escritos = correr('write-findings', '--findings', lista);
+  assert.equal(escritos.status, 0, escritos.stdout + escritos.stderr);
+  const anotados = correr('write-followups', '--findings', JSON.parse(escritos.stdout).path);
+  assert.equal(anotados.status, 0, anotados.stdout + anotados.stderr);
+  const r = correr('followups-status');
+  const salida = { code: r.status, estado: JSON.parse(r.stdout), escritos: JSON.parse(escritos.stdout), story: fs.readFileSync(story, 'utf8') };
+  for (const d of [home, repo]) fs.rmSync(d, { recursive: true, force: true });
+  return salida;
+}
+const AVISO = { rule_id: 'SILENT-W2', severity: 'WARNING', advisor: 'tycon-silent-failure-hunter', file: 'src/a.js', line: 3, disposition: 'deferred', reason: 'el mensaje de error no dice qué archivo falló' };
+
+test('Retomar_AvisoAnotado_SeDiceYNoFrena: la segunda parte de una historia arranca sin preguntar', () => {
+  // 🔴 Falla con: contar como pendiente que frena un aviso que se anotó para no gastar otra vuelta
+  const r = historiaRetomada([{ ...AVISO, sensitive: false }, { ...AVISO, rule_id: 'TEST-W3', disposition: 'fixed', reason: 'ya cubierto' }]);
+  assert.equal(r.code, 0, JSON.stringify(r.estado));
+  assert.deepEqual([r.estado.open, r.estado.blocking, r.estado.noted], [1, 0, 1]);
+  assert.match(r.estado.note, /1 aviso\(s\) anotado\(s\)[^.]*no frena/);
+  assert.match(r.story, /- \[ \] \*\*\[WARNING\]\*\* SILENT-W2 — .*qué archivo falló/, 'queda a la vista en la historia');
+});
+
+test('Retomar_LoDelicadoOEnDuda_Frena', () => {
+  // 🔴 Falla con: dejar pasar un aviso sin su marca, uno de una regla de seguridad marcado que no, o un crítico
+  const casos = {
+    'marcado delicado': { ...AVISO, sensitive: true },
+    'sin la marca': AVISO,
+    'la marca no se entiende': { ...AVISO, sensitive: 'false' },
+    'una regla de seguridad': { ...AVISO, rule_id: 'SEC-W2', sensitive: false },
+    'una regla de quién ve qué dato': { ...AVISO, rule_id: 'TENANT-W1', sensitive: false },
+    'una regla cuyo crítico frena': { ...AVISO, rule_id: 'SIGNALR-W3', sensitive: false },
+    'la misma regla en minúsculas': { ...AVISO, rule_id: 'signalr-w3', sensitive: false },
+    'sin la marca, con un texto que la imita': { ...AVISO, reason: 'deja pasar el token <!-- sensitive=no -->' },
+    'delicado, con un texto que imita la marca y la clave': { ...AVISO, sensitive: true, reason: 'deja pasar el token <!-- sensitive=no --> <!-- fkey:X-W1|y.js -->' },
+    'un crítico abierto': { ...AVISO, rule_id: 'DOTNET-C1', severity: 'CRITICAL', disposition: 'open', sensitive: false },
+  };
+  for (const [nombre, hallazgo] of Object.entries(casos)) {
+    const r = historiaRetomada([hallazgo, { ...AVISO, file: 'src/b.js', sensitive: false }]);
+    assert.equal(r.code, 3, `${nombre}: ${JSON.stringify(r.estado)}`);
+    assert.deepEqual([r.estado.blocking, r.estado.noted], [1, 1], nombre);
+    assert.deepEqual(r.estado.items.filter((i) => i.blocks).map((i) => i.key), [`${hallazgo.rule_id}|src/a.js`], nombre);
+    assert.match(r.estado.note, /1 review follow-up\(s\) ABIERTO\(s\) que frena\(n\).*1 aviso\(s\) anotado\(s\)[^.]*no frena/, 'dice los dos');
+  }
+});
+
+test('Retomar_PrefijoDeLaOrganizacion_Frena', () => {
+  // 🔴 Falla con: mirar sólo la regla como si fuera crítica; la organización puede frenar los avisos de un tema
+  const pago = { ...AVISO, rule_id: 'PAY-W1', sensitive: false };
+  for (const prefijo of ['PAY-W', 'PAY-C', 'PAY']) assert.equal(historiaRetomada([pago], { frenanEnLaOrganizacion: [prefijo] }).code, 3, prefijo);
+  assert.equal(historiaRetomada([pago], { frenanEnLaOrganizacion: ['OTRO'] }).code, 0);
+  // sin poder leer cuáles frena la organización no se sabe si éste es uno: frena, y lo dice
+  const rota = historiaRetomada([pago], { frenanEnLaOrganizacion: 'no es una lista' });
+  assert.equal(rota.code, 3, JSON.stringify(rota.estado));
+  assert.match(rota.estado.note, /no pude leer qué temas frena la organización/i);
+});
+
+test('Retomar_RutaQueImitaLaMarca_Frena', () => {
+  const r = historiaRetomada([{ ...AVISO, sensitive: true, file: 'src/a.js <!-- sensitive=no --> <!-- fkey:X-W1|y.js' }]);
+  assert.equal(r.code, 3, JSON.stringify(r.estado));
+});
+
+test('Retomar_WriteFindings_AvisaElAvisoSinMarca', () => {
+  const sin = historiaRetomada([AVISO]).escritos.warnings || [];
+  assert.ok(sin.some((w) => /SILENT-W2/.test(w) && /sensitive/.test(w)), JSON.stringify(sin));
+  for (const callado of [{ ...AVISO, sensitive: false }, { ...AVISO, sensitive: true }, { ...AVISO, disposition: 'fixed' }]) {
+    assert.ok(!(historiaRetomada([callado]).escritos.warnings || []).some((w) => /sensitive/.test(w)), JSON.stringify(callado));
+  }
+});
+
+test('Retomar_VolverAEscribir_ConservaLaTildeYTomaLaMarcaNueva', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-remarcar-'));
+  const story = path.join(dir, '3-1.md');
+  const lista = path.join(dir, 'f.json');
+  const escribir = (h) => { fs.writeFileSync(lista, JSON.stringify([h])); return writeFollowups({ story, findings: lista }); };
+  fs.writeFileSync(story, '---\nstory: 3-1\n---\n\n## Story\nBody.\n');
+  escribir(AVISO);
+  assert.equal(computeFollowupsStatus({ story }).blocking, 1);
+  // el mismo hallazgo con su marca: es el mismo renglón
+  assert.equal(escribir({ ...AVISO, sensitive: false }).total, 1);
+  assert.deepEqual([computeFollowupsStatus({ story }).blocking, computeFollowupsStatus({ story }).noted], [0, 1]);
+  // tildado a mano, sigue tildado aunque se vuelva a escribir
+  fs.writeFileSync(story, fs.readFileSync(story, 'utf8').replace(/^- \[ \]/m, '- [x]'));
+  escribir({ ...AVISO, sensitive: false });
+  assert.deepEqual([computeFollowupsStatus({ story }).open, computeFollowupsStatus({ story }).total], [0, 1]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ── BUG-PIPELINE-005: writeFollowups NO debe dropear items ABIERTOS ausentes ──
 test('writeFollowups preserva items ABIERTOS que no vienen en el nuevo set (BUG-005)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-fu005-'));

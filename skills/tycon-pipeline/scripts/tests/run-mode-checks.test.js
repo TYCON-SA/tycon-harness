@@ -736,9 +736,11 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   const chico = RM.checksOf(fabrica('small-change'));
   assert.deepEqual(chico.map((c) => c.id), orden, 'en el orden de MODE_CHECKS');
   for (const c of chico) assert.ok(c.nombre && c.paso, JSON.stringify(c));
-  // las miradas y «lo aprueba una persona» no necesitan historia: en un modo sin historia dicen «no», no «no aplica»
+  // las miradas, «lo aprueba una persona» y las integraciones no necesitan historia: en un modo sin historia dicen «no», no
+  // «no aplica»
+  const integraciones = ['time_tracking', 'card_active', 'close_notice', 'status_comment'];
   const sinHistoriaTambien = ['ac_sin_cubrir', 'suposicion_falsa', 'riesgo_sin_defensa', 'prueba_que_falta', 'demasiado_complicado', 'by_person',
-    'coverage_min', 'ci_fix', 'final_summary'];
+    'coverage_min', 'ci_fix', 'final_summary', ...integraciones];
   assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => !sinHistoriaTambien.includes(id)));
   assert.equal(chico.find((c) => c.id === 'coverage_min').estado, 'no');
   assert.equal(RM.checksOf(MODOS_ORG['chico-con-cobertura']).find((c) => c.id === 'coverage_min').estado, 'si');
@@ -748,7 +750,7 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   assert.deepEqual(deEstado(fabrica('improvement'), false), chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id));
   const mejora = RM.checksOf(fabrica('improvement'));
   assert.ok(!mejora.some((c) => c.estado === 'no-aplica'), 'un modo con historia no tiene no-aplica');
-  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
+  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
   const E = entorno();
   E.elegirAca('Cambio chico', { historia: null });
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
@@ -837,7 +839,7 @@ test('LasSeis_CuentanEnElPedidoYLaSubida @story-9.10 @ac-16 @ac-25', () => {
   assert.deepEqual(prendidas(E.leer('s-pedido')), ['suposicion_falsa', 'demasiado_complicado'], 'la corrida las guarda');
   // el pedido dice qué miró la revisión, y no lista las miradas apagadas como controles que faltan
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
-  assert.ok(lines.includes('Qué miró la revisión del plan: mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
+  assert.ok(lines.includes('Qué miró la revisión del plan: no medido en esta máquina; el modo pide mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
   const faltan = lines.find((l) => l.startsWith('Controles que este modo no tiene')) || '';
   for (const c of DEL_PLAN.filter((x) => x.lens)) assert.ok(!faltan.includes(c.name), faltan);
   assert.ok(faltan.includes('lo aprueba una persona'), faltan);

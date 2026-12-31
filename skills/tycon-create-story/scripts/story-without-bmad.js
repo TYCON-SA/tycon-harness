@@ -14,8 +14,10 @@
  * repo; `stories.remote` dice qué clonar; es opcional) y, si no declara ninguno, los otros repos del mismo producto
  * (lib/product-siblings.js: compañeros declarados, o al lado y en el mismo proyecto de su remoto). Con alguno,
  * `{"mode":"existing", places, ask, message}`: dónde están, cuántas y cómo numeran, y la pregunta cuando hay más de un
- * lugar. Con el repo declarado sin clonar, sale 2 diciendo qué clonar. Sólo sin nada de eso es el modo primera vez, con
- * la carpeta (`specs/` si existe, si no `stories/`), el número siguiente de la primera épica y la carpeta absoluta.
+ * lugar. Las que un producto tiene en `.specs/`, donde las pone el alta, son `existing` con cualquier numeración. Con el
+ * repo declarado sin clonar, sale 2 diciendo qué clonar. Sólo sin nada de eso es el modo primera vez, con la carpeta (la
+ * que tiene historias; si no, `.specs/`, `specs/` o `stories/`, la primera que exista, o `stories/`), el número siguiente
+ * de la primera épica y la carpeta absoluta.
  * `--this-repo` (cuando la persona dice que este repo arranca solo) no mira los otros repos del producto.
  *
  * `write` escribe la historia desde las respuestas ya convertidas en criterios y pruebas. El formato sale de acá y no
@@ -48,6 +50,11 @@ const { companionRoots, resolveDeclared } = require(path.join(PIPELINE_LIB, 'com
 
 const BMAD_CONFIG = path.join('_bmad', 'bmm', 'config.yaml');
 const EPIC = 1;
+// Las carpetas de historias de un repo sin BMAD 6, en orden: la única lista, para la carpeta, el número y el mapa de
+// épicas. `.specs/` es la que pone el alta de productos: una carpeta por tema, con `epics.md` y `sprint-status.yaml` al lado.
+const PRODUCT_DIR = '.specs';
+const SPECS_DIRS = [PRODUCT_DIR, 'specs'];
+const STORY_DIRS = [...SPECS_DIRS, 'stories'];
 
 class Refusal extends Error {}
 
@@ -154,9 +161,9 @@ function cleanedPaths(repo) {
       const hijas = conHistorias.filter((o) => o !== c && o.startsWith(c + path.sep));
       return !hijas.length || hasStories(c, hijas);
     });
-    // una carpeta de la 6 vacía vale sólo si las historias no están en otro lado: si `specs/` o `stories/` tienen, el
+    // una carpeta de la 6 vacía vale sólo si las historias no están en otro lado: si una de `STORY_DIRS` tiene, el
     // modo sigue como sin BMAD (las nombra `existing`, o las toma `epics`)
-    const elsewhere = () => ['specs', 'stories'].some((d) => hasStories(path.join(repo, d)));
+    const elsewhere = () => STORY_DIRS.some((d) => hasStories(path.join(repo, d)));
     if (withStories.length > 1) candidates = withStories;
     else impl = withStories[0] || (existing.length && !elsewhere() ? existing[0] : null);
     if (!impl && !candidates) return null;
@@ -246,13 +253,12 @@ function epicNumberOf(file) {
 
 /**
  * La carpeta de las historias y el número siguiente de la primera épica (por el `story:` de cada .md, no por su nombre).
- * Cuenta `specs/` y `stories/` las dos: un repo con historias en las dos no puede recibir un número repetido.
+ * Cuenta todas las de `STORY_DIRS`: un repo con historias en más de una no puede recibir un número repetido.
  */
 function nextStory(repo) {
-  const folder = fs.existsSync(path.join(repo, 'specs')) ? 'specs' : 'stories';
-  const dir = path.join(repo, folder);
+  const { folder, dir } = storiesOf(repo);
   let max = 0;
-  for (const f of ['specs', 'stories'].flatMap((d) => markdownFiles(path.join(repo, d)))) max = Math.max(max, epicNumberOf(f));
+  for (const f of STORY_DIRS.flatMap((d) => markdownFiles(path.join(repo, d)))) max = Math.max(max, epicNumberOf(f));
   return { folder, dir, number: `${EPIC}.${max + 1}` };
 }
 
@@ -262,16 +268,24 @@ function nextStory(repo) {
 // invitarlo a crear una historia duplicada en el lugar equivocado.
 const FIRST_TIME_ID = new RegExp(`^${EPIC}\\.\\d+$`);
 
-/** Las historias de la carpeta de historias de un repo: `{ folder, dir, ids }`. */
+/**
+ * Las historias de la carpeta de historias de un repo: `{ folder, dir, ids, firstTime }`. La carpeta es la primera de
+ * `STORY_DIRS` que tiene alguna; sin ninguna, la primera que existe, o `stories/`. `firstTime`: el repo sigue en el modo
+ * primera vez, porque todas son de la primera épica; en `.specs/`, además, todas las tiene que haber escrito este guion:
+ * otra 1.1 ahí es de un producto que ya se organiza por tema.
+ */
 function storiesOf(repo) {
-  const folder = fs.existsSync(path.join(repo, 'specs')) ? 'specs' : 'stories';
-  const dir = path.join(repo, folder);
-  const ids = [];
-  for (const f of markdownFiles(dir)) {
-    const s = probeStoryFile(f);
-    if (s) ids.push(String(s.id).replace(/\s+#.*$/, ''));   // `story: 1.3 # nota`: el comentario no es parte del número
+  for (const folder of STORY_DIRS) {
+    const dir = path.join(repo, folder);
+    const found = markdownFiles(dir).map((f) => ({ f, s: probeStoryFile(f) })).filter((x) => x.s);
+    if (!found.length) continue;
+    const ids = found.map((x) => String(x.s.id).replace(/\s+#.*$/, ''));   // `story: 1.3 # nota`: el comentario no es parte del número
+    const firstTime = ids.every((id) => FIRST_TIME_ID.test(id))
+      && (folder !== PRODUCT_DIR || found.every((x) => /^origin:\s*first-time\s*$/m.test((readOrNull(x.f) || '').split(/^---\s*$/m)[1])));
+    return { folder, dir, ids, firstTime };
   }
-  return { folder, dir, ids };
+  const folder = STORY_DIRS.find((d) => fs.existsSync(path.join(repo, d))) || 'stories';
+  return { folder, dir: path.join(repo, folder), ids: [], firstTime: true };
 }
 
 /** Un texto del repo (ruta, remoto, número) como va en el mensaje: una línea, sin comillas invertidas ni controles, corto. */
@@ -297,7 +311,8 @@ function placeOf(repo, own = null) {
   }
   const place = { repo, dir: s.dir, count: s.ids.length, numbering: s.ids.length ? numbering(s.ids) : null, bmad };
   if (!bmad && s.ids.length && s.ids.every((id) => FIRST_TIME_ID.test(id))) {
-    place.next = `${EPIC}.${Math.max(...s.ids.map((id) => Number(id.split('.')[1]))) + 1}`;
+    // si otra carpeta del repo no se puede leer, el lugar va sin número: no se adivina
+    try { place.next = nextStory(repo).number; } catch (e) { if (!(e instanceof Refusal)) throw e; }
   }
   return place;
 }
@@ -380,7 +395,7 @@ function declaredStoriesPlace(repo) {
 function storyPlaces(repo, { thisRepo = false } = {}) {
   const places = [];
   const own = storiesOf(repo);
-  if (own.ids.length && !own.ids.every((id) => FIRST_TIME_ID.test(id))) places.push(placeOf(repo, own));
+  if (!own.firstTime) places.push(placeOf(repo, own));
   const declared = declaredStoriesPlace(repo);
   if (declared) {
     if (declared.abs !== repo) places.push(placeOf(declared.abs));
@@ -413,9 +428,11 @@ function implementationArtifactsDir(repo) {
 // tiene varios repos). Un renglón por mapa y `merge=union`, como `.tycon/estimates.jsonl`: dos ramas que suman un mapa
 // no chocan. Sin registro, se buscan en las carpetas de siempre, para los mapas escritos a mano o antes del registro.
 const EPIC_MAPS = path.join('.tycon', 'epic-maps.jsonl');
-const MAP_DIRS = ['specs/planning-artifacts', 'specs', '_bmad-output/planning-artifacts', '_bmad-output', 'stories', 'docs'];
+const MAP_DIRS = [...SPECS_DIRS.flatMap((d) => [`${d}/planning-artifacts`, d]), '_bmad-output/planning-artifacts', '_bmad-output', 'stories', 'docs'];
 const SPRINT_DEPTH = 3;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'fixtures', 'templates', 'test', 'tests', '__tests__']);
+/** ¿Se saltea la carpeta al buscar historias y estados? Las ocultas también, salvo las de `STORY_DIRS`. */
+const skipDir = (name) => SKIP_DIRS.has(name) || (name.startsWith('.') && !STORY_DIRS.includes(name));
 const FIX = 'Si sabés dónde quedó el mapa, decímelo y sigo con `mode --epic-map <ruta del mapa>`';
 
 /** Las claves `<épica>-<n>-<título>: backlog` del estado del sprint, en su orden. */
@@ -458,7 +475,7 @@ function existingStories(repo) {
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (depth < 5 && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(p, depth + 1); continue; }
+      if (e.isDirectory()) { if (depth < 5 && !skipDir(e.name)) walk(p, depth + 1); continue; }
       if (!e.isFile() || !e.name.endsWith('.md')) continue;
       names.add(e.name.slice(0, -3));
       let s = null;
@@ -593,7 +610,7 @@ function sprintFiles(repo) {
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       if (e.isFile() && e.name === 'sprint-status.yaml') out.push(path.join(dir, e.name));
-      else if (e.isDirectory() && depth < SPRINT_DEPTH && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(path.join(dir, e.name), depth + 1);
+      else if (e.isDirectory() && depth < SPRINT_DEPTH && !skipDir(e.name)) walk(path.join(dir, e.name), depth + 1);
     }
   };
   walk(repo, 0);

@@ -207,3 +207,66 @@ test('T8 Report_ByNameOrAll: el cumplimiento de una medida, o el de las tres', (
   const all = l.report('--all');
   assert.ok(heads.every((h) => h.test(all)));
 });
+
+// ── la lista de modos de trabajo que el arnés le pide al agente que escriba («Ver los demás») ──
+const { stateDir: stateDirOf } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const MODE_ROWS = Array.from({ length: 20 }, (_, i) => `${i + 1}. **Área ${i + 1}** — Para lo que pide el sector ${i + 1}, con sus controles y su revisión de siempre · 9 pasos`);
+const HOW_TO_CHOOSE = 'Escribí el número o el nombre del que querés.';
+const MODE_LIST = `Los 20 modos. Los tres primeros son los del cuadro; los demás van por orden alfabético.\n\n${MODE_ROWS.join('\n')}\n\n${HOW_TO_CHOOSE}`;
+
+/** Guarda la lista con la forma que le da work-mode-choice.js; `raw` reemplaza el archivo entero. */
+function saveList(l, { session = 's1', hoursAgo = 0, raw } = {}) {
+  const file = path.join(stateDirOf(l.home), 'work-mode-choices', 'lists', '0123456789ab.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const pregunta = `¿Con qué modo de trabajo va el cambio wt/a? Queda registrado con el cambio. (modo de trabajo · sesión ${session} · código 0123456789ab)`;
+  const orden = MODE_ROWS.map((_, i) => ({ id: `area-${i + 1}`, name: `Área ${i + 1}`, porque: null }));
+  fs.writeFileSync(file, raw === undefined ? `${JSON.stringify({ pregunta, orden, texto: MODE_LIST, resto: {} })}\n` : raw);
+  // stable-data: la antigüedad es relativa a ahora, el mismo reloj que mira el gancho
+  const when = new Date(Date.now() - hoursAgo * 3600000);
+  fs.utimesSync(file, when, when);
+}
+
+/** Lo que el medidor del largo anotó de un turno que cierra con `message`, y lo que avisó después (`notice`). */
+function charged(l, message) {
+  assert.strictEqual(l.stop({ last_assistant_message: message }), '');
+  return { ...l.log('response-style').pop(), notice: l.ask() };
+}
+
+test('T14 ModeList_NotCharged: la lista que guardó el arnés, escrita tal cual, no cuenta; tampoco la parte que da la búsqueda', () => {
+  const l = lab();
+  saveList(l);
+  const whole = charged(l, MODE_LIST);
+  assert.deepStrictEqual([whole.over, whole.proseChars, whole.notice], [false, 0, '']);
+  assert.strictEqual(whole.chars, MODE_LIST.length, 'el largo del mensaje se anota entero');
+  // la lista de la búsqueda no se guarda: son renglones de la entera, cada uno con el número que ya tenía
+  const part = charged(l, `${MODE_ROWS.slice(2).join('\r\n')}\r\n\r\n${HOW_TO_CHOOSE}`);
+  assert.deepStrictEqual([part.over, part.proseChars, part.notice], [false, 0, '']);
+});
+
+test('T15 ModeListWithProse_OnlyTheProse: con un párrafo largo al lado cobra, y sólo por el párrafo', () => {
+  const l = lab();
+  saveList(l);
+  const r = charged(l, `${LONG}\n\n${MODE_LIST}\n\n\`\`\`\nuno\n\ndos\n\`\`\``);
+  assert.deepStrictEqual([r.over, r.prose, r.proseChars, r.reasons.length, r.fenced], [true, 1, LONG.trim().length, 1, 5]);
+  assert.ok(r.notice.includes(`se pasó de largo: ${LONG.trim().length} caracteres de prosa`), r.notice);
+  assert.ok(fs.readFileSync(r.savedTo, 'utf8').includes(MODE_ROWS[19]), 'el texto archivado es el mensaje entero');
+});
+
+test('T16 OtherLists_StillCharged: sin lista guardada, o con una de otra sesión, vieja, rota o mal formada, cuenta entera', () => {
+  const plain = charged(lab(), MODE_LIST);
+  assert.deepStrictEqual([plain.over, plain.prose], [true, 22]);
+  const cases = {
+    'otra sesión': { session: 's2' }, vieja: { hoursAgo: 13 }, rota: { raw: '{ roto' }, nula: { raw: 'null' },
+    'sin texto': { raw: JSON.stringify({ pregunta: '(modo de trabajo · sesión s1 · código 0123456789ab)' }) }, 'sin pregunta': { raw: JSON.stringify({ texto: MODE_LIST }) },
+  };
+  for (const [name, saved] of Object.entries(cases)) {
+    const l = lab();
+    saveList(l, saved);
+    const r = charged(l, MODE_LIST);
+    assert.deepStrictEqual([r.over, r.proseChars, r.reasons], [true, plain.proseChars, plain.reasons], name);
+  }
+  const l = lab();
+  saveList(l);
+  const own = charged(l, Array.from({ length: 20 }, (_, i) => `${i + 1}. Revisé el archivo ${i + 1}, con sus controles y su revisión de siempre.`).join('\n'));
+  assert.deepStrictEqual([own.over, own.prose], [true, 20], 'una lista numerada del agente, con la del arnés guardada');
+});

@@ -47,7 +47,7 @@ const { stateDir: stateDirOf } = require(path.join(__dirname, '..', 'setup', 'ha
 const models = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'models.js'));
 
 const VALIDATORS = new Set(['tycon-story-validator', 'tycon-story-adversarial-reviewer']);
-const HELPERS = new Set(['general-purpose', 'Explore', 'Plan', 'tycon-adversarial-agent', 'tycon-single-review']);
+const HELPERS = new Set(['general-purpose', 'Explore', 'Plan', 'tycon-adversarial-agent', 'tycon-single-review', 'tycon-step-helper']);
 const CLASSES = ['validator', 'reviewer', 'adversarial', 'helper', 'other'];
 const SAFE_NAME = /^[A-Za-z0-9._:[\]-]{1,80}$/;
 

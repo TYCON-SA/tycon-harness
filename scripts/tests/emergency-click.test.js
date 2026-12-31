@@ -15,12 +15,17 @@ const { spawnSync } = require('child_process');
 
 const od = require('../lib/owner-decisions.js');
 const oa = require('../lib/owner-approvals.js');
+const ow = require('../lib/owner-window.js');
 const hs = require('../lib/harness-sign.js');
 const { casaDePrueba } = require('../lib/lab-home.js');
 
 const SES = 'ses-emergencia-1';
-// el proceso de la prueba hace de la herramienta: el pase lo busca entre los procesos vivos, como el freno
+// el proceso de la prueba hace de la herramienta: el pase lo busca entre los procesos vivos, como el freno. La lista de
+// procesos es de mentira: la de verdad, en Windows, la da un PowerShell, que con la máquina cargada pasa su plazo de 15 s
+// (esa lectura la prueba owner-decisions.test.js). `procesos` en null es la lista que no se pudo leer
 const HERRAMIENTA = { pid: process.pid, nombre: 'claude' };
+let procesos = [{ pid: process.pid, ppid: 1, comando: 'claude', ejecutable: '/usr/local/bin/claude' }];
+ow.arbolDeLaPlataforma = () => procesos;
 const TS = '2026-12-16T03:00:00.000Z';
 const MOTIVO = 'borrar la carpeta de pruebas colgada';
 const GUION = path.join(__dirname, '..', 'lib', 'harness-sign.js');
@@ -166,6 +171,22 @@ test('el cuadro de la emergencia que contestó un gancho no deja ningún permiso
   const { avisos, corridas } = clickConElGuion(casa, r, reg);
   assert.equal(corridas[0].code, 1);
   assert.match(corridas[0].lines.join('\n'), /lo contestó un gancho, no la persona/);
+  assert.match(avisos[0], /no se aplicó/);
+  assert.equal(reg.renglones.length, 0);
+  assert.equal(hs.permisos(casa).length, 0);
+});
+
+test('si la lista de procesos no se pudo leer, el click no deja ningún permiso y dice por qué', (t) => {
+  const casa = casaNueva(t);
+  const reg = registro();
+  const r = pedir(casa, argsDe(numeroDe(casa, 'rm -rf /tmp/x')));
+  anotarClick(casa, r.pregunta);
+  const leidos = procesos;
+  t.after(() => { procesos = leidos; });
+  procesos = null;
+  const { avisos, corridas } = clickConElGuion(casa, r, reg);
+  assert.equal(corridas[0].code, 1);
+  assert.match(corridas[0].lines.join('\n'), /no pude leer los procesos de la máquina/);
   assert.match(avisos[0], /no se aplicó/);
   assert.equal(reg.renglones.length, 0);
   assert.equal(hs.permisos(casa).length, 0);

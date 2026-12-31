@@ -43,7 +43,7 @@ const fs = require('fs');
 const argv = process.argv.slice(2);
 let entrada = '';
 try { entrada = fs.readFileSync(0, 'utf8'); } catch (_) { entrada = ''; }
-fs.appendFileSync(${JSON.stringify(path.join(lab, 'llamadas.jsonl'))}, JSON.stringify({ argv, entrada }) + '\\n');
+fs.appendFileSync(${JSON.stringify(path.join(lab, 'llamadas.jsonl'))}, JSON.stringify({ argv, entrada, porAmbiente: 'TYCON_WFLITE_PROMPT' in process.env }) + '\\n');
 const i = argv.indexOf('-o');
 if (i >= 0) fs.writeFileSync(argv[i + 1], JSON.stringify({ eco: 'ok' }));
 `);
@@ -100,11 +100,14 @@ test('T2 WorkflowLite_CodexLeeElPedidoDeLaEntrada — un pedido más largo que l
   fs.writeFileSync(argsFile, JSON.stringify({ pedido: PEDIDO }));
   const out = path.join(lab, 'resultado.json');
   const r = spawnSync(process.execPath, [LITE, wf, '--args-file', argsFile, '--out', out, '--runners', 'codex'],
-    { cwd: lab, env: entorno(lab, bin), encoding: 'utf8', timeout: 60000 });
+    // como adentro de otra corrida, que deja puesta la suya
+    { cwd: lab, env: { ...entorno(lab, bin), TYCON_WFLITE_PROMPT: 'el pedido de la corrida de afuera' }, encoding: 'utf8', timeout: 60000 });
   let llamadas = [];
   try { llamadas = fs.readFileSync(path.join(lab, 'llamadas.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch (_) { llamadas = []; }
   assert.ok(llamadas.length >= 1, `el codex de juguete no se lanzó: ${r.stderr}`);
-  const { argv, entrada } = llamadas[0];
+  const { argv, entrada, porAmbiente } = llamadas[0];
+  // Windows topa cada variable de ambiente en unos 32.000 caracteres: el mismo pedido repetido ahí no se podría lanzar
+  assert.strictEqual(porAmbiente, false, 'el que lo lee de la entrada no lo recibe además por una variable');
   assert.strictEqual(argv[0], 'exec');
   assert.strictEqual(argv[argv.length - 1], '-', `los argumentos: ${JSON.stringify(argv).slice(0, 300)}`);
   assert.ok(!argv.some((a) => a.includes(MARCA)), 'el pedido no llegó como argumento');

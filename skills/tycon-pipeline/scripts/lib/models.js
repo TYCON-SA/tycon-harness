@@ -389,6 +389,21 @@ function normalizeSessionModel(name, equivalences = {}) {
   return m ? m[1] : null;
 }
 
+/** Lo que dice `publicName` de un modelo del que no se sabe el nivel. */
+const NO_LEVEL = 'modelo sin nivel conocido';
+
+/**
+ * Cómo se nombra un modelo en algo que se sube a un repo (un commit, una constancia). Es la única que contesta si se puede:
+ * quien lo escribe le pasa el modelo y pone lo que devuelve. En la nube de Claude la sesión tiene prohibido nombrarlo ahí:
+ * da su nivel o, si no tiene uno conocido, lo dice (`NO_LEVEL`): un hueco se leería como que no hubo modelo. En cualquier
+ * otro lado, el modelo tal cual; sin modelo, lo que vino. La señal es la que documenta Claude Code: `CLAUDE_CODE_REMOTE`
+ * vale `true` en una sesión de la nube.
+ */
+function publicName(model, env = process.env) {
+  if (!model || !env || env.CLAUDE_CODE_REMOTE !== 'true') return model;
+  return levelOf(normalizeSessionModel(model)) || levelOf(model) || NO_LEVEL;
+}
+
 /** Por qué la tabla de Cursor se guarda y no se aplica: todavía no se midió cómo pedirle un modelo por orden. */
 const CURSOR_NOT_APPLIED = 'Cursor está en prueba: no se midió cómo se pide un modelo por orden, así que el arnés no le pasa ninguno (usa su «Auto»)';
 
@@ -477,7 +492,7 @@ function readOrgModels({ dir, teamRepos } = {}) {
 module.exports = {
   STEP_AGENTS,
   MODELS, LEVELS, EFFORTS, EFFORT_CEILINGS, effortCeilingOf, capEffort, isLevel, modelOf, levelOf, ANTHROPIC_API_IDS, anthropicApiId, toClaudeModels, PROVIDERS, isProvider, INHERIT, DEFAULTS, TIERS, JOBS, rank, isModel, capAt, ceilingOf, frontmatterModel, defaultFor, reviewerExists,
-  resolveReviewers, resolveAdversarial, resolveStoryReview, STORY_REVIEWER, resolveHelpers, resolveSession, resolveModels, normalizeSessionModel, isJobName,
+  resolveReviewers, resolveAdversarial, resolveStoryReview, STORY_REVIEWER, resolveHelpers, resolveSession, resolveModels, normalizeSessionModel, publicName, isJobName,
   resolveProviderModel, CURSOR_NOT_APPLIED,
   readOrgModels, agentsDirDefault,
 };

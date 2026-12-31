@@ -6,7 +6,8 @@
 //   · sin fechas, el portón no mira el modo y la entrada no pregunta nada, en ningún repo;
 //   · la fecha del arnés no prende un producto, ni en la entrada ni en el portón;
 //   · ninguna variable de la máquina cambia la fecha ni el grupo de un repo;
-//   · un pedido sin modo elegido no se frena por eso, traiga documentos o programas.
+//   · un pedido sin modo elegido no se frena por eso, traiga documentos o programas;
+//   · en la nube de Claude un producto se prende sólo con la clave del perfil, y en una máquina la clave no hace nada.
 //
 // stable-data: las fechas se fijan dentro del proceso y el día se pasa como argumento; los repos son temporales y sin red.
 const test = require('node:test');
@@ -16,6 +17,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { fakeHomeEnv } = require('../../skills/tycon-pipeline/scripts/tests/lib/fake-home.js');
+const MR = require('../../skills/tycon-pipeline/scripts/tests/lib/mode-run.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib');
@@ -95,7 +97,7 @@ test('ModesSwitch_SinSaberElRepo_AlcanzaConUnaDeLasDosFechas @story-9.24 @ac-3',
     });
   }
   withDates({ harness: '2999-01-01' }, () => assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false]));
-  assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false], 'sin fechas, nada');
+  withDates({}, () => assert.deepEqual([WMG.faseDe(), WMC.LIVE], ['apagado', false], 'sin fechas, nada'));
 });
 
 test('ModesSwitch_FechaMalEscrita_ElPortonFrena @story-9.24 @ac-2', () => withDates({ harness: '31/12/2026' }, () => {
@@ -126,7 +128,8 @@ test('ModesSwitch_NingunaVariableCambiaElGrupoNiLaFecha @story-9.24 @ac-4', () =
   // una carpeta propia del arnés que declara el producto como su clon de mantenimiento
   const ownHome = tmp('modes-switch-home-');
   write(ownHome, { 'config.json': JSON.stringify({ paths: { maintainers: PRODUCT.dir } }) });
-  for (const env of [{ TYCON_HOME: ownHome },{ TYCON_HARNESS_IDENTITIES: PRODUCT_URL }, { MODES_FROM_PRODUCTS: '2000-01-01' }, { MODES_FROM_HARNESS: '2999-01-01' }, { TYCON_MODES_FROM: '2000-01-01' }]) {
+  for (const env of [{ TYCON_HOME: ownHome },{ TYCON_HARNESS_IDENTITIES: PRODUCT_URL }, { MODES_FROM_PRODUCTS: '2000-01-01' }, { MODES_FROM_HARNESS: '2999-01-01' }, { TYCON_MODES_FROM: '2000-01-01' },
+    { CLAUDE_CODE_REMOTE: 'true' }, { CLAUDE_CODE_REMOTE: 'true', MODES_IN_CLOUD: 'true', modes_in_cloud: 'true' }]) {
     assert.equal(run(env), 'salida antes', JSON.stringify(env));
   }
 });
@@ -203,7 +206,7 @@ test('CiGate_SoloConstancias_MiraLaFechaDelGrupo @story-9.24 @ac-3 @ac-15', () =
   const home = tmp('modes-switch-home-');
   const rules = (r, dates, where) => {
     const pre = path.join(tmp('modes-switch-pre-'), 'dates.js');
-    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify(dates)});\n`);
+    fs.writeFileSync(pre, `Object.assign(require(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}), ${JSON.stringify({ MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: null, ...dates })});\n`);
     const p = spawnSync(process.execPath, ['-r', pre, path.join(ROOT, 'scripts', 'ci', 'tycon-ci-gate.js'), '--repo', r.dir, ...where, '--only-signed-records', '--json'],
       { encoding: 'utf8', env: { ...process.env, ...fakeHomeEnv(home), TYCON_CI_BASE: '' } });
     const found = JSON.parse(p.stdout).hallazgos.map((h) => h.regla);
@@ -237,4 +240,116 @@ test('Gate_SinModoElegido_NoFrena_ConDocumentosNiConProgramas @story-9.24 @ac-15
     // el día ya frena: un registro que no se puede leer no pasa por «sin modo»
     assert.deepEqual(gateSays(unreadable(PRODUCT_URL), '2027-01-05').frena, ['modo-registro-rechazado']);
   });
+});
+
+// ── la nube de Claude: los productos se prenden con las dos cosas, la nube y la clave del perfil ─────────────────────
+
+const REJECTED = unreadable(PRODUCT_URL);
+/** El `team-repos.json` de un perfil, con `extra`; un texto va tal cual, y null es una instalación sin perfil. */
+function teamFile(extra) {
+  const file = path.join(tmp('modes-switch-team-'), 'team-repos.json');
+  const at = (name) => ({ platform: 'github', org: 'acme', repo: name });
+  if (extra !== null) fs.writeFileSync(file, typeof extra === 'string' ? extra : JSON.stringify({ version: 1, public: at('harness'), profile: at('profile'), operations: at('operations'), ...extra }));
+  return file;
+}
+/** Corre `fn` con esa señal de la nube (`remote`, o null en una máquina) y ese perfil instalado. */
+function installed(remote, extra, fn) {
+  const before = [process.env.CLAUDE_CODE_REMOTE, ML.TEAM_REPOS];
+  const setRemote = (v) => { if (v == null) delete process.env.CLAUDE_CODE_REMOTE; else process.env.CLAUDE_CODE_REMOTE = v; };
+  setRemote(remote);
+  ML.TEAM_REPOS = teamFile(extra);
+  try { return fn(); } finally { setRemote(before[0]); ML.TEAM_REPOS = before[1]; }
+}
+/** Todo lo que contesta la llave ese día: el producto, el arnés y lo que no sabe el repo; la entrada, el portón y el aviso. */
+function answers(today) {
+  const ahora = Date.parse(`${today}T12:00:00Z`);
+  const enter = (r) => WMC.atEntry({ repo: r.dir, casa: tmp('modes-switch-casa-'), sesion: 'ses-1', presencia: { causa: null }, ahora });
+  return {
+    phases: [PRODUCT.dir, HARNESS.dir, null].map((r) => ML.phase(r, today)), any: ML.anyLive(today), unknown: WMG.faseDe({ hoy: today }),
+    asks: [PRODUCT, HARNESS].map((r) => Boolean((enter(r) || {}).cuadro)), gate: gateSays(REJECTED, today),
+    notices: [PRODUCT.dir, HARNESS.dir].map((r) => ML.notice(r, ahora)),
+  };
+}
+const CLOUD_ON = { modes_in_cloud: true };
+
+test('ModesCloud_UnaSolaDeLasDos_TodoIgualQueHoy', () => {
+  const today = '2027-01-04';
+  const cases = {
+    'una máquina del equipo con la clave escrita por error': [null, CLOUD_ON],
+    'la nube sin la clave': ['true', {}], 'la nube con la clave en no': ['true', { modes_in_cloud: false }], 'la nube sin perfil': ['true', null],
+    'una señal que no es la de la nube': ['false', CLOUD_ON], 'otra': ['1', CLOUD_ON], 'vacía': ['', CLOUD_ON],
+  };
+  for (const dates of [{ harness: '2026-12-30', planned: '2027-01-05' }, {}]) {
+    withDates(dates, () => {
+      const asToday = installed(null, null, () => answers(today));
+      assert.deepEqual([asToday.phases[0], asToday.asks[0], asToday.gate], ['antes', false, 'apagado'], 'hoy un producto va sin modos');
+      for (const [name, [remote, extra]] of Object.entries(cases)) assert.deepEqual(installed(remote, extra, () => answers(today)), asToday, name);
+    });
+  }
+});
+
+test('ModesCloud_EnUnaMaquina_NiSeLeeElPerfil', () => {
+  // un perfil roto en una máquina del equipo no cambia nada ni dice nada por acá
+  installed(null, '{', () => assert.deepEqual(ML.cloud(), { on: false, problem: null }));
+});
+
+test('ModesCloud_LasDos_ElProductoSePrendeYElArnesSigueConSuFecha', () => {
+  withDates({ harness: '2026-12-31', planned: '2027-01-05' }, () => {
+    const before = installed('true', CLOUD_ON, () => answers('2026-12-30'));
+    assert.deepEqual(before.phases, ['salida', 'antes', 'salida'], 'el arnés espera su fecha; un repo que no se reconoce va con los productos');
+    assert.deepEqual([before.any, before.unknown, before.asks, before.gate], [true, 'freno', [true, false], { avisa: [], frena: ['modo-registro-rechazado'] }]);
+    const after = installed('true', CLOUD_ON, () => answers('2026-12-31'));
+    assert.deepEqual([after.phases, after.asks], [['salida', 'salida', 'salida'], [true, true]]);
+    assert.equal(after.notices[0], null, 'no anuncia para después lo que ya está prendido');
+    assert.deepEqual(after.notices[1], installed(null, null, () => answers('2026-12-31')).notices[1], 'el aviso del arnés, el mismo');
+  });
+  withDates({}, () => assert.deepEqual(installed('true', CLOUD_ON, () => [ML.live(PRODUCT.dir), ML.live(HARNESS.dir), WMC.LIVE]), [true, false, true], 'sin ninguna fecha, sólo los productos'));
+});
+
+test('ModesCloud_LaFechaDeLosProductos_MandaEnTodosLados', () => withDates({ harness: '2026-12-30', products: '2027-01-05' }, () => {
+  const phase = (remote, extra, today) => installed(remote, extra, () => ML.phase(PRODUCT.dir, today));
+  for (const [remote, extra] of [[null, CLOUD_ON], ['true', {}], ['true', { modes_in_cloud: false }], ['true', { modes_in_cloud: 'si' }]]) {
+    assert.deepEqual(['2027-01-01', '2027-01-04', '2027-01-05'].map((d) => phase(remote, extra, d)), ['antes', 'aviso', 'salida'], JSON.stringify([remote, extra]));
+  }
+  for (const today of ['2027-01-01', '2027-01-04', '2027-01-05']) assert.equal(phase('true', CLOUD_ON, today), 'salida', today);
+}));
+
+test('ModesCloud_MalEscrita_SigueApagadoYDiceQue', () => withDates({ harness: '2026-12-30' }, () => {
+  const cases = [[{ modes_in_cloud: 'true' }, /^modes_in_cloud: tiene que ser true o false \(es "true"\)$/], [{ modes_in_cloud: 1 }, /es 1\)/], [{ modes_in_cloud: null }, /es null\)/],
+    [{ modes_in_clud: true }, /^modes_in_clud: clave desconocida$/], ['{', /^no es JSON válido/], [{ ...CLOUD_ON, profile: null }, /^profile: /]];
+  for (const [extra, says] of cases) {
+    installed('true', extra, () => {
+      assert.match(ML.cloud().problem, says);
+      assert.deepEqual([ML.live(PRODUCT.dir), ML.live(HARNESS.dir)], [false, true], JSON.stringify(extra));
+    });
+  }
+  // un problema en otra parte del perfil que no lo deja sin leer no los apaga
+  installed('true', { ...CLOUD_ON, context_notice: 5 }, () => assert.deepEqual(ML.cloud(), { on: true, problem: null }));
+}));
+
+test('ModesCloud_LaHistoria_CorreConLosPasosDelModoElegido', (t) => {
+  t.after(() => MR.limpiar());
+  const [machine, cloud] = [MR.entorno(), MR.entorno()];
+  const run = (E, sid, remote) => {
+    const pre = path.join(E.casa, 'installed.js');
+    fs.writeFileSync(pre, `${MR.datesCode(false)}\nrequire(${JSON.stringify(path.join(LIB, 'modes-launch.js'))}).TEAM_REPOS = ${JSON.stringify(teamFile(CLOUD_ON))};\n`);
+    const r = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous'], sid,
+      { env: { NODE_OPTIONS: `${E.env(sid).NODE_OPTIONS} --require ${pre}`, CLAUDE_CODE_REMOTE: remote } });
+    assert.ok(E.json(r), r.stderr + r.stdout);
+    return (E.json(r).pauses || []).find((x) => x.id === 'modo-sin-elegir');
+  };
+  assert.equal(run(machine, 's-maquina', ''), undefined, 'en una máquina arranca como hoy');
+  assert.equal(machine.leer('s-maquina').workMode, undefined);
+  const asToday = machine.leer('s-maquina').stepsPending;
+  const pause = run(cloud, 's-nube', 'true');
+  assert.ok(pause, 'en la nube pide el modo');
+  MR.clickear(cloud.casa, 's-nube', pause.cuadro.questions[0].question, 'Mejora', Date.now());
+  assert.equal(run(cloud, 's-nube', 'true'), undefined, 'con el click, arranca');
+  const { workMode, stepsPending } = cloud.leer('s-nube');
+  assert.equal(workMode.id, 'improvement');
+  assert.deepEqual(stepsPending, asToday, 'los pasos de siempre, los mismos: «Mejora» los trae todos');
+  // y de los que corren según el cambio, los del modo
+  const has = (on) => Object.entries(MR.fabrica('improvement').steps).filter(([, s]) => s.on === on).map(([id]) => id);
+  assert.deepEqual([has(true).filter((id) => !workMode.pasos.includes(id)), has(false).filter((id) => workMode.pasos.includes(id))], [[], []]);
+  assert.deepEqual(has(false), ['plan-review', 'adversarial-pass', 'live-check']);
 });

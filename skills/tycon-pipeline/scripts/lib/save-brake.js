@@ -3725,12 +3725,18 @@ function frenoDelModo(a, sid, home, { medida, registrar }) {
   };
   try {
     const M = require('./mode-owed.js');
-    const f = M.freno(a, medida);
+    // lo que suma una regla propia queda anotado con su regla, como en una historia: de ahí lo dice el pedido
+    const d = M.debe(a, medida);
+    for (const r of (d && d.reglas) || []) {
+      anotar({ name: 'rule-added', status: 'ok', repo: r.repo, rama: gitEn(r.repo, ['rev-parse', '--abbrev-ref', 'HEAD']), tanda: null, step: 'guardar', paso: r.paso, regla: r.regla,
+        archivo: r.archivo, renglon: r.texto });
+    }
+    const f = M.freno(a, medida, d);
     if (f) {
       anotar({ reason: `falta lo que pide el modo de trabajo: ${f.faltan.map((x) => x.nombre).join(', ')}`, modo: f.id });
       return { texto: f.texto };
     }
-    const mostrar = M.aviso(a);
+    const mostrar = M.aviso(a, d);
     return mostrar ? { mostrar } : null;
   } catch (e) {
     anotar({ reason: `lo que pide el modo de trabajo, sin medir: ${e.message}` });
