@@ -56,8 +56,9 @@
  *   `stories/*.md`): puede frenar un índice o una nota con ese nombre. El mensaje lo dice ("por el
  *   nombre parece") y el log lo distingue (`*-by-name`) para medir cuánto ruido mete. Renombrar o
  *   copiar una story EXISTENTE (`mv a.md b.md`) pasa y queda medido (`unknown-rename`).
- * · La constancia prueba que el validador corrió, no qué dijo: una respuesta con problemas cuenta igual.
- *   Y se busca en la conversación de la sesión que escribe: un validador de otra sesión no se ve.
+ * · Frena si la última validación terminó con `bloquea: sí`. Un informe sin su renglón de veredicto, o con uno
+ *   que no se entiende, cuenta porque corrió, y queda anotado en gates.log.
+ * · La constancia se busca en la conversación de la sesión que escribe: un validador de otra sesión no se ve.
  * · Codex:
  * Codex no expone la llamada a un revisor como evento ni deja leer la conversación, así que del lado
  * Codex NO hay constancia mecánica posible. Frenar ahí obligaría al escape en CADA story legítima.
@@ -225,10 +226,12 @@ function renglonesDeLaFirma(firma, filePath) {
 
 /** Texto del bloqueo: qué pasó, por qué frena, y la salida concreta. */
 // `firma`: lo que dijo la ventana (`{ comando, comandoTerminal, renglones, motivo }`): el cartel da las dos formas.
-function blockMessage(r, { filePath, via, byName = false, firma = null } = {}) {
+// `reglas`: las de la última validación. `problem`: por qué repetir el cambio no va a alcanzar, si se sabe.
+function blockMessage(r, { filePath, via, byName = false, firma = null, reglas = null, problem = null } = {}) {
   const rel = path.basename(String(filePath || ''));
   if (/-sin-revision$/.test(r.kind)) return mensajeSinRevision(r, { filePath, via, firma });
-  if (/-request-missing\b/.test(r.kind)) return requestMissingMessage({ filePath, via, fromSubagent: /-subagent\b/.test(r.kind) });
+  if (/-validation-blocks\b/.test(r.kind)) return validationBlocksMessage({ filePath, via, firma, reglas });
+  if (/-request-missing\b/.test(r.kind)) return requestMissingMessage({ filePath, via, problem, fromSubagent: /-subagent\b/.test(r.kind) });
   const promote = /^draft-promote/.test(r.kind);
   const terminal = promote && /terminal/.test(r.reason || '');
   const what = promote
@@ -286,8 +289,30 @@ function mensajeSinRevision(r, { filePath, via, firma }) {
   ].filter((l) => l !== '').join('\n');
 }
 
+/** El cartel cuando el validador corrió y su última respuesta dice que algo bloquea. */
+function validationBlocksMessage({ filePath, via, firma, reglas }) {
+  const cuales = Array.isArray(reglas) && reglas.length ? ` (${reglas.join(', ')})` : '';
+  return [
+    `🔴 LA VALIDACIÓN DICE QUE ALGO BLOQUEA — escritura DENEGADA: "${path.basename(String(filePath || ''))}" no puede dejar el borrador: la`,
+    `   última vez que corrió, el validador de historias (tycon-story-validator) terminó con «bloquea: sí»${cuales}.`,
+    via ? `   (vía ${via})` : '',
+    '',
+    '   Por qué frena: lo que el validador marca como bloqueo hace que la historia no se pueda programar tal como está.',
+    '',
+    '   Qué hacer AHORA:',
+    '',
+    '   (a) Arreglá lo que encontró y volvé a correr el validador sobre ese archivo. Cuando termine sin nada que bloquee,',
+    '       hacé este cambio otra vez. Repetirlo sin eso se niega igual.',
+    '',
+    '   (b) Pasarla con el bloqueo lo decide la persona, no vos. Si te lo pide, la firma:',
+    ...renglonesDeLaFirma(firma, filePath),
+    '       y, con su «Sí», repetí esta escritura con Edit o Write. La firma vale una vez y queda anotada.',
+    firma && firma.motivo ? `       (No hay firma: ${firma.motivo}.)` : '',
+  ].filter((l) => l !== '').join('\n');
+}
+
 /** El cartel cuando el pedido que se juzga no apareció en la conversación: no se sabe si el validador corrió. */
-function requestMissingMessage({ filePath, via, fromSubagent = false }) {
+function requestMissingMessage({ filePath, via, fromSubagent = false, problem = null }) {
   return [
     `🔴 NO PUDE COMPROBAR LA VALIDACIÓN — escritura DENEGADA: "${path.basename(String(filePath || ''))}" no cambió.`,
     via ? `   (vía ${via})` : '',
@@ -300,6 +325,7 @@ function requestMissingMessage({ filePath, via, fromSubagent = false }) {
       '   respuesta, y desde ahí se ve si el validador de historias (tycon-story-validator) corrió antes.',
       '   Qué hacer AHORA: repetí el cambio una vez, tal cual, sin tocar antes la historia. No hace falta correr de nuevo',
       '   el validador ni pedir una firma.',
+      problem ? `   Ojo: ${problem}, y sin ese registro repetirlo no alcanza.` : '',
       '   Si lo repetís y vuelve a salir, avisale a la persona: es una falla del arnés, no de la historia.',
     ]),
   ].filter((l) => l !== '').join('\n');
