@@ -464,7 +464,9 @@ function nucleo(marker, { log = gatesLog, step = null } = {}) {
   const wm = marker && marker.workMode;
   if (!wm || (wm.pasos || []).includes('reviewers') || !marker.repoPath) return marker;
   const SS = require('./source-signals.js');
-  const primera = (e) => String((e && e.message) || e).split('\n')[0];
+  // sin el arnés, packs.js lo dice en el detalle: el primer renglón de su error habla de un paquete roto, y no hay ninguno
+  const sinArnes = (e) => Array.isArray(e && e.errores) && e.errores.length > 0 && e.errores.every((x) => x.archivo === 'el arnés');
+  const primera = (e) => (sinArnes(e) ? 'no encuentro el arnés' : String((e && e.message) || e).split('\n')[0]);
   const noMedido = (file) => ({ id: 'no-medido', strength: 'strong', repo: marker.repoPath, file });
   // los hermanos que no se pudieron leer no se miden: cuenta como no medido, y vuelven los revisores
   const faltas = [];
