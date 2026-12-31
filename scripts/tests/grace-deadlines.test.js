@@ -321,7 +321,7 @@ test('T8 GraceDeadlines_Clock_BehavesLikeDate — el reloj corrido se porta como
 });
 
 // 🔴 mutación: buscar el diario en otro lugar cuando el árbol no es un repo de git.
-test('T13 GraceDeadlines_OutsideARepo_NoJournal — fuera de un repo de git no hay diario: no mide y no escribe ningún archivo', (t) => {
+test('T15 GraceDeadlines_OutsideARepo_NoJournal — fuera de un repo de git no hay diario: no mide y no escribe ningún archivo', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-out-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const [root, temporal] = ['arbol', 'tmp'].map((n) => { const d = path.join(base, n); fs.mkdirSync(d); return d; });
