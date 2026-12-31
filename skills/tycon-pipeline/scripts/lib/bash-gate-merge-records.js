@@ -5,8 +5,70 @@
  */
 const fs = require('fs');
 const path = require('path');
+// si el repo de un `git remote add origin` ya tiene origin, o es uno de juguete que el mismo comando acaba de crear
+const origen = require('./bash-gate-origin.js');
+const { ACCIONES_QUE_ESCRIBEN_CONFIG, formaDeGitConfig, opcionDesconocida } = origen;
+const { recordado } = require('./bash-gate-decision-memo.js');
 
+// los git que no traen nada de otro repo ni arman una versión con archivos elegidos de a uno
+const SIN_NADA_DE_AFUERA = /^(?:cat-file|commit-tree|diff|grep|log|ls-files|ls-remote|ls-tree|merge-base|merge-tree|read-tree|rev-list|rev-parse|show|status|symbolic-ref|update-ref)$/;
+// lo que nombra una carpeta guardada en git: el control que usa las constancias, o la del salteo del pase, que vale donde
+// esté; y las carpetas que empiezan con punto, donde viven las demás (detrás de cada nombre viene su id, en binario)
+const CONTROL_O_SALTEO = / (?:run-base-controls\.sh|controls-from-base\.json|adversarial-skips\.jsonl)\0/i;
+const CARPETA_CON_PUNTO = /40000 (\.[\w.-]+)\0/g;
 
+/**
+ * ¿Ninguna versión guardada en el repo de `base` tiene una constancia (`esConstancia`) ni el control que las usa? Mira
+ * todo lo que git guarda ahí: de cualquier rama, de ninguna o prestado de otro repo, con un solo git para todas las
+ * carpetas. Contesta que no si git falla, o si ese repo baja al correr lo que le falta o mueve sus submódulos: no se sabe.
+ */
+function repoSinConstancias(base, esConstancia) {
+  const hasta = Date.now() + 10000;
+  const leer = (argv, input) => {
+    const r = require('./path-resolver.js').spawnGit(base, ['--no-replace-objects', ...argv], { timeout: 5000, maxBuffer: 64 * 1024 * 1024, binary: true, input });
+    if (r.error || r.status !== 0 || Date.now() > hasta) throw new Error('git no contestó');
+    return r.stdout.toString('latin1');
+  };
+  try {
+    if (/^(?:extensions\.partialclone|remote\..*\.promisor|submodule\.recurse)=/im.test(leer(['config', '--list']))) return false;
+    const carpetas = [...leer(['cat-file', '--batch-all-objects', '--unordered', '--batch-check=%(objecttype) %(objectname)']).matchAll(/^tree (\w+)$/gm)].map((m) => m[1]);
+    const [conPunto, ids] = [new Set(), new Set()];
+    for (let i = 0; i < carpetas.length; i += 2000) {
+      const texto = leer(['cat-file', '--batch'], `${carpetas.slice(i, i + 2000).join('\n')}\n`);
+      if (CONTROL_O_SALTEO.test(texto)) return false;
+      for (const m of texto.matchAll(CARPETA_CON_PUNTO)) { conPunto.add(m[1]); ids.add(Buffer.from(texto.substr(m.index + m[0].length, carpetas[0].length / 2), 'latin1').toString('hex')); }
+    }
+    const vacia = leer(['hash-object', '-t', 'tree', '--stdin'], '').trim();
+    const rutas = new Set(leer(['diff-tree', '--stdin', '-r', '-z', '--name-only', '--no-renames'], [...ids].map((id) => `${vacia} ${id}\n`).join('')).split('\0').map((r) => r.replace(/^(?:\w+ \w+\n)+/, '')));
+    return ![...rutas].some((r) => [...conPunto].some((carpeta) => esConstancia(`${carpeta}/${r}`)));
+  } catch (_) { return false; }
+}
+
+/** ¿Se lee lo que corre `tramo`, y no cambia de repo ni de carpeta sin que se vea, ni trae algo de otro lado? */
+function nadaDeAfuera(tramo) {
+  const { nombreDeComando, palabrasEnteras, pelarEnv, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
+  if (/\bGIT_(?!(?:AUTHOR|COMMITTER)_)[A-Z_]+|\bobjects\//.test(tramo)) return false;
+  // lo de adentro de un `$(…)` es otro tramo de la lista: acá cuenta como una palabra
+  let t = String(tramo);
+  for (let antes = ''; antes !== t;) { antes = t; t = t.replace(/\$\(\([^()]*\)\)|\$\([^()]*\)/g, '_'); }
+  const w = palabrasEnteras(sinPalabrasDelShell(pelarEnv(t).resto)).filter((x) => x !== '');
+  if (/^(?:popd|source|\.|eval|alias)$|^[$`]/.test(w[0] || '') || (w[0] === '_' && w.length > 1)) return false;
+  return nombreDeComando(w[0]) !== 'git' || SIN_NADA_DE_AFUERA.test(w.find((x, k) => k > 0 && !x.startsWith('-') && !/^-[Cc]$/.test(w[k - 1])) || '');
+}
+
+/**
+ * ¿Se sabe que este `git read-tree` o `git update-ref` no trae una constancia, aunque la versión se arme al correr
+ * (`"$arbol"`)? Sí, cuando se ve la carpeta donde corre, nada en el comando trae algo de otro lado y en ese repo no hay de
+ * dónde sacarla. Una variable donde podría ir una opción frena: en `read-tree`, la versión va detrás de `--`.
+ */
+function noHayDeDondeTraerla(c, args, base, esConstancia, { tramo, todos, bases }) {
+  if (!todos || !bases || bases.sinResolver) return false;
+  const hastaLosGuiones = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
+  const aLaVista = c === 'git read-tree' ? hastaLosGuiones.every((w) => /^(?:-[imnquv]+|--reset|\w[\w.@^~/-]*)$/.test(w))
+    : c === 'git update-ref' && args.length === 2 && /^refs\/heads\//.test(args[0]);
+  return aLaVista && !require('./bash-gate-git-batch.js').repoDeOtroLadoEn(require('./bash-gate-expansions.js').sinPalabrasDelShell(tramo))
+    && recordado('nada-de-afuera', todos, () => todos.every(nadaDeAfuera)) && recordado('repo-sin-constancias', base, () => repoSinConstancias(base, esConstancia));
+}
 
 /**
  * Las constancias que un comando de git trae de otra ref al árbol, al índice o a la historia de una rama, con el motivo:
@@ -15,20 +77,15 @@ const path = require('path');
  * una rama por fuera (`branch -f|-M|-C`, `update-ref`, `fetch . a:b`, `push . a:b`). Las que la rama principal del
  * remoto ya tiene iguales pasan, porque llegaron por un pedido; esa rama vale sólo si su copia la escribió git al bajarla
  * (su registro), y por eso escribir a mano las copias del remoto o cambiar a dónde apunta `origin` no pasa. Si git no
- * contesta, la ref no se pudo mirar y no pasa. Fuera de alcance: editar a mano los archivos de `.git`.
- * `extra.tramo`: el tramo entero, con lo de antes del comando · `extra.anidado(cmd)`: lo mismo para un comando adentro.
+ * contesta, la ref no se pudo mirar y no pasa (salvo `noHayDeDondeTraerla`). Fuera de alcance: editar a mano los archivos
+ * de `.git`. `extra.tramo`: el tramo entero, con lo de antes del comando · `extra.todos`: los de todo lo que corre ·
+ * `extra.anidado(cmd)`: lo mismo para un comando adentro.
  */
-// si el repo de un `git remote add origin` ya tiene origin, o es uno de juguete que el mismo comando acaba de crear
-const origen = require('./bash-gate-origin.js');
-const { ACCIONES_QUE_ESCRIBEN_CONFIG, formaDeGitConfig, opcionDesconocida } = origen;
-const { recordado } = require('./bash-gate-decision-memo.js');
-
 function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
   const { spawnGit } = require('./path-resolver.js');
   // todas son lecturas: dentro de una decisión, la misma pregunta se contesta una vez (lib/bash-gate-decision-memo.js, T-1106)
   const git = (argv) => recordado('git', [base, ...argv].join('\0'), () => {
-    // (con lugar para la lista de un repo de formularios, donde main trae miles de archivos: pasado el tope de lectura,
-    // git no contestaba y el merge de main frenaba con «no pude ver qué constancias trae», T-1223)
+    // (con lugar para la lista de un repo de formularios, donde main trae miles de archivos: pasado el tope, no contesta)
     const r = spawnGit(base, argv, { timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
     return r.error || r.status !== 0 ? null : String(r.stdout);
   });
@@ -65,6 +122,7 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
   const comparar = (desde, hasta, nombre, rutas = [], acepta = null) => {
     if (/^-/.test(desde) || /^-/.test(hasta)) { out.push(`no pude ver qué constancias trae ${nombre}`); return; }
     const r = git(['diff', '--name-only', '--no-renames', '--diff-filter=d', '--end-of-options', desde, hasta, ...(rutas.length ? ['--', ...rutas] : [])]);
+    if (r === null && noHayDeDondeTraerla(c, args, base, isControlApproval, extra)) return;
     if (r === null) { out.push(`no pude ver qué constancias trae ${nombre}${principal ? '' : ' (la rama principal no está confirmada: git fetch)'}`); return; }
     const traidas = r.split(/\r?\n/).filter(Boolean).filter((x) => isControlApproval(x));
     const deHasta = blobs(hasta, traidas);
@@ -86,6 +144,7 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
   // mover la rama `nombre` (o crearla) a `ref`: lo que trae es lo que cambia en su historia
   const mover = (nombre, ref) => {
     if (/^refs\/remotes\//.test(nombre)) { out.push(`${nombre}: la copia del remoto la escribe git fetch, no a mano`); return; }
+    if (!commit(ref) && noHayDeDondeTraerla(c, args, base, isControlApproval, extra)) return;
     if (!commit(ref)) { out.push(`no pude ver qué constancias trae ${ref}`); return; }
     const antes = commit(nombre) || commit(/^refs\//.test(nombre) ? nombre : `refs/heads/${nombre}`);
     if (antes) comparar(antes, ref, ref); else fusion(ref);
