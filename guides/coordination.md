@@ -269,6 +269,18 @@ vuelve a quedar libre. Al cerrar, un puesto se suelta, no se borra. Nada crea pu
 
 ## Cerrar una sesión
 
+**Lo terminado se cierra en el momento.** Cuando el trabajo de una sesión entró a `main` o se descartó, la coordinadora
+la cierra ahí mismo con `coordination.js close`. La que traspasó su pedido al cuidador no espera a que entre (abajo, «El
+pedido se traspasa al abrirlo»). `stop` queda sólo para la que se va a retomar pronto: una sesión parada deja en el disco
+sus archivos temporales y sigue en la lista de la app.
+
+- **Al cerrar se decide lo que quedó sin subir.** Lo que ya está en `main` se limpia sin preguntar. Lo que no
+  está se sube o se descarta. Descartarlo lo decide la persona, viendo qué contiene: la coordinadora se lo propone con su
+  motivo y no borra nada antes de su sí. Con el sí, se anota el motivo en la ficha y se borra, también la rama, porque
+  con la rama sin entrar `close` no cierra. Ninguna carpeta vieja queda sin decisión.
+- **Las paradas se revisan al empezar la jornada de coordinación y en cada relevo.** `claude agents --json --all` las
+  muestra. Cada una se cierra con `coordination.js close --id <id de fondo>`, o se dice por qué no.
+
 La coordinadora, o una persona en su terminal, cierra una sesión con `coordination.js close --name <nombre>`, o con
 `--id <id de fondo>` la que ya cerró Claude Code, que no tiene archivo de sesión. Antes de
 cerrar mira cinco cosas, y si falta una no cierra y dice cuál:
@@ -711,10 +723,13 @@ medir, dice «no medido».
 
 ## La prioridad de un modo
 
-**Apagada hasta que salgan los modos de trabajo.** Un modo del perfil con `priority: true` (de fábrica, Urgencia) hace
-que su trabajo pase primero. La prioridad sale de la elección del dev: el registro del modo de cada cambio, o el click en
-el cuadro de `propose-modes` para una tarea que todavía no tiene sesión. Vale 12 horas desde la elección. Manda en
-cuatro lugares:
+**Rige donde los modos de trabajo están prendidos:** en los repos del arnés ya lo están; en los productos, todavía no
+(la fecha se avisa antes). Cuenta el repo de la tarea, no el de la coordinadora: por eso `propose-modes` lleva
+`--repo <carpeta>` en cada tarea. Si ahí los modos no están prendidos, no propone ninguna, no anota nada y dice por qué;
+`open` con `--mode-choice` o `--proposal` tampoco abre, y esa sesión se abre sin el modo. Un modo del perfil con
+`priority: true` (de fábrica, Urgencia) hace que su trabajo pase primero. La prioridad sale de la elección del dev: el
+registro del modo de cada cambio, o el click en el cuadro de `propose-modes` para una tarea que todavía no tiene sesión.
+Vale 12 horas desde la elección. Manda en cuatro lugares:
 
 - **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
   que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
@@ -763,7 +778,8 @@ una, la coordinadora:
   **El plan que aprueba es el de una parte**: si la ejecución anotó su tanda (`set-batch`) y la parte vale (con su
   `files:` o, sin `files:`, con los archivos que la historia le ata a la tanda más los que no ata a ninguna), la delicada
   se mide por la parte, y el plan queda atado a su lista: editar código fuera de ella frena, y al cerrar se mide el diff
-  entero; si sale delicado, el plan vuelve al dueño. La revisión a fondo sigue por la historia entera.
+  entero, en cada repositorio que cambió la historia; si sale delicado, el plan vuelve al dueño. La revisión a fondo
+  sigue por la historia entera.
 - **Da el turno del pase del código.** Del código no lanza nada: con el dueño ausente, contesta en su nombre la pregunta
   cuya celda dice `review` (`review-answer --for-session`, con «dueño ausente» como motivo), y el pase lo lanza la
   propia sesión con su turno, como siempre. Si la celda dice `skip`, lo anota con `--by-profile`: el guion comprueba
@@ -1767,7 +1783,8 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   si ya existe. Por qué: ir por el camino largo sin analizarlo es el error que más se repite.
 - **Una sesión que termina se cierra, y lo siguiente de lo aprobado va a una sesión nueva en ese turno.** Siempre dentro
   del tope. Por qué: una sesión libre es tiempo de máquina perdido, el dueño no tiene que mirar el tablero para asignar, y
-  una ficha encadenada relee todo el contexto de la anterior (arriba, «Una ficha por sesión»).
+  una ficha encadenada relee todo el contexto de la anterior (arriba, «Una ficha por sesión»). Cómo se cierra y qué se
+  decide antes: arriba, «Cerrar una sesión».
 - **Una sesión que espera una firma no queda quieta.** La coordinadora le da lo liviano de la fila: papeleo, choques,
   borradores. La que dejó su ficha en un pedido (espera la CI, la cola o que entre) no recibe nada: lo traspasa al cuidador y se
   cierra; si el traspaso no se anotó, vigila su pedido y se cierra al entrar. Una historia nueva con pipeline va siempre en una sesión nueva. Con dos o más esperando el portón, la coordinadora para las últimas de la fila
@@ -1779,7 +1796,7 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   libre arriba del piso; el aviso lo dijo y se ignoró. Esta regla la mide un freno (arriba, «El tope»).
 - **Con la fila de la suite larga no se abre una sesión para programar.** Si más de dos sesiones esperan turno de suite o
   portón, una sesión nueva se abre sólo para trabajo que no pide suite: escribir una historia, revisar o investigar. Las
-  que sólo esperan su turno se pueden cerrar y retomar con su misma conversación cuando les toca (`coordination.js relaunch --id <id>`),
+  que sólo esperan su turno se pueden parar y retomar con su misma conversación cuando les toca (`coordination.js relaunch --id <id>`),
   con el orden anotado. Por qué: la suite corre de a una; una sesión más no adelanta nada, alarga la fila y ocupa memoria.
 - **Un rojo no se deja, aunque no sea del cambio propio.** Se avisa y se arregla antes de seguir. Por qué: los rojos
   tolerados tapan a los nuevos.

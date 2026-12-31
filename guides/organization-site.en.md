@@ -496,7 +496,7 @@ done by hand in the profile repo.
 **What to do:** if a piece is unclear or something is missing, "Suggest an improvement". If a pack of your organization
 says it cannot be used, it is fixed by hand in the profile repo: until then the harness does not load it either.
 
-**Work modes (off until the day work modes ship).** With work modes on, the tab adds a selector with your organization's
+**Work modes.** With work modes on, the tab adds a selector with your organization's
 active modes, the default first; without the profile repo, the four factory modes. A mode with a problem is not offered,
 and the problem is shown above the selector. When you pick a mode, without reloading the page:
 

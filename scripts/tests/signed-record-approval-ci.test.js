@@ -30,6 +30,7 @@ const LIB = path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js');
 const GATE = path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js');
 const SRA = require(LIB);
 const gate = require(GATE);
+const { llave, withModes } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 const MODO_DE_FABRICA = SRA.MODO;
 
 const FECHA = '2026-11-25T10:00:00Z';
@@ -400,18 +401,20 @@ test('T23 CI_ComoHoy: las líneas de la base no se miran ni se reescriben; sin a
   const sinCatalogo = repo(t);
   sinCatalogo.commit({ 'README.md': 'y\n' });
   const sinRepo = (j) => { const { repo: _r, base: _b, ...resto } = j; return resto; };
-  for (const modo of ['aviso', 'freno']) {
-    const res = porton(modo, r);
+  // con los modos de trabajo apagados y prendidos, sea cual sea el día: prendidos, el portón suma `modo` y nada más
+  for (const [modo, prendida] of [['aviso', false], ['freno', false], ['aviso', true], ['freno', true]]) {
+    const fechas = llave({ dir: r.raiz, prendida });
+    const res = withModes(() => porton(modo, r), prendida);
     assert.deepStrictEqual([...delCuadro(res.hallazgos), ...delCuadro(res.avisos)], []);
     assert.strictEqual(nivelDe(res), undefined, 'un pedido que no trae constancias no suma nada');
     // la salida es la misma que en un repo sin archivos del catálogo
-    const j1 = consola(r, modo, ['--base', r.base, '--json']);
-    const j2 = consola(sinCatalogo, modo, ['--base', sinCatalogo.base, '--json']);
+    const j1 = consola(r, modo, ['--base', r.base, '--json'], fechas);
+    const j2 = consola(sinCatalogo, modo, ['--base', sinCatalogo.base, '--json'], fechas);
     assert.strictEqual(j1.code, 0, j1.salida);
     assert.deepStrictEqual(sinRepo(j1.j), sinRepo(j2.j));
-    assert.deepStrictEqual(Object.keys(j2.j).sort(), ['aprobaciones', 'archivos', 'avisos', 'base', 'exenciones', 'hallazgos', 'repo', 'revisadas', 'staged', 'verificacion']);
+    assert.deepStrictEqual(Object.keys(j2.j).sort(), ['aprobaciones', 'archivos', 'avisos', 'base', 'exenciones', 'hallazgos', ...(prendida ? ['modo'] : []), 'repo', 'revisadas', 'staged', 'verificacion']);
     // antes del pedido (la base contra sí misma), tampoco
-    const antes = consola(r, modo, ['--base', 'HEAD', '--json']);
+    const antes = consola(r, modo, ['--base', 'HEAD', '--json'], fechas);
     assert.strictEqual(antes.code, 0, antes.salida);
     assert.deepStrictEqual(delCuadro(antes.j.avisos), []);
   }

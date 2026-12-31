@@ -57,7 +57,8 @@ harness sessions and product sessions, on any machine, with no list of machines.
   (a repo it cannot place, an unreadable `team-repos.json`, a list mixed with a product, a risk it could not measure), a
   person opens it. Nothing changes in a product. From 6 to 8 code files, a person opens it in the harness too.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
-  nothing about security or data is open. From the second on, the owner signs it.
+  nothing about security or data is open. From the second on, the owner signs it. An authorized extra round that launched
+  no reviewer is asked for again without another signature; with a single one launched, it already counts.
 
 ## A file signature for another session
 

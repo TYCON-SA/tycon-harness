@@ -497,7 +497,7 @@ repo del perfil.
 **Qué hacer:** si una pieza no se entiende o falta algo, «Proponer una mejora». Si un paquete de tu organización dice
 que no se puede usar, se arregla a mano en el repo del perfil: hasta entonces el arnés tampoco lo carga.
 
-**Los modos de trabajo (apagados hasta el día de salida de los modos).** Con los modos prendidos, la pestaña suma un
+**Los modos de trabajo.** Con los modos prendidos, la pestaña suma un
 selector con los modos activos de tu organización, el predeterminado primero; sin el repo del perfil, los cuatro de
 fábrica. Un modo con un problema no se ofrece, y el problema se dice arriba del selector. Al elegir un modo, sin volver
 a cargar la página:

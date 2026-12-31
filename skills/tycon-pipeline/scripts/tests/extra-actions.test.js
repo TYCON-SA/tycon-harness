@@ -32,6 +32,7 @@ const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
+const { llave } = require('./lib/mode-run.js');
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
 const PACKS_STUB = path.join(__dirname, 'lib', 'harness-packs-stub.js');
 const EA = () => require(EA_PATH);
@@ -185,9 +186,13 @@ function casaConPaquetes() {
   return casa;
 }
 
-/** La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. */
+/**
+ * La casa, el repo, los paquetes y cómo correr los guiones del pipeline en ese mundo. Con `modos`, los guiones corren con
+ * los modos de trabajo prendidos (true) o apagados (false), sea cual sea el día (modes-launch.js); sin él, como estén.
+ */
 function entorno(opts = {}) {
   const casa = casaConPaquetes();
+  const previas = opts.modos === undefined ? process.env.NODE_OPTIONS : llave({ dir: casa, prendida: opts.modos }).NODE_OPTIONS;
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
   const R = repoDePrueba(opts);
@@ -199,7 +204,7 @@ function entorno(opts = {}) {
     TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
     TYCON_PACKS_DIR: vacia, TYCON_PACKS_DEFAULT: '', EA_COUNT: cuenta, EA_FLAG: path.join(casa, 'bandera'),
     TYCON_TEST_ACCOUNT_HOME: casa, TYCON_TEST_HARNESS_PACKS: packsDir,
-    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB} --require ${PACKS_STUB}`.trim(), ...extra,
+    NODE_OPTIONS: `${previas || ''} --require ${STUB} --require ${PACKS_STUB}`.trim(), ...extra,
   });
   const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: R.dir });
   const estado = () => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
@@ -326,7 +331,7 @@ test('T6 ExtraActions_List @story-9.14 @ac-6', () => {
 // --- sin registro, como hoy --------------------------------------------------------------------------------------------
 
 test('T7 SinRegistro_NingunaAccion @story-9.14 @ac-7 @ac-28', () => {
-  const E = entorno();
+  const E = entorno({ modos: false });
   // un perfil cuyo modo trae acciones, sin registro de la rama: no cuenta
   perfil({ improvement: conAcciones('improvement', 'improvement', 'Mejora', { 'start.before': [a('exit-one', true)], 'plan.after': [a('exit-zero')] }) });
   let r = E.arrancar('s-t7');
@@ -773,19 +778,76 @@ test('T14 Orden_YFrenoCortaLasSiguientes @story-9.14 @ac-14', () => {
   } finally { if (antes === undefined) delete process.env.EA_FLAG; else process.env.EA_FLAG = antes; }
 });
 
-test('T15 CopiaConAccionEnControl_NoCorre @story-9.14 @ac-15', () => {
-  const R = repoDePrueba();
-  const r = correrMomento({ repo: R.dir, paso: 'reviewers', momento: 'after', lista: [a('exit-zero')] });
-  assert.equal(r.resultados.length, 0, 'no corre');
-  const l = r.renglones.find((x) => x.name === 'extra-action-ignored');
-  assert.ok(l && l.paso === 'reviewers', JSON.stringify(r.renglones));
-  // una copia sin `actions` (anterior a la historia): listas vacías, sin falla
+/** El resultado de una revisión a fondo que midió sus lentes y no confirmó nada, con la prueba guardada de cada una. */
+function resultadoDelPase(runDir) {
+  const lentes = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js')).LENTES_DEL_PASE.map((lens) => {
+    const probeDir = path.join(runDir, 'step-05b-probes', `caza-${lens}`);
+    fs.mkdirSync(probeDir, { recursive: true });
+    fs.writeFileSync(path.join(probeDir, 'COMO-SE-CORRIO.txt'), 'cd laboratorio && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n');
+    fs.writeFileSync(path.join(probeDir, 'probe.js.txt'), 'assert.deepEqual(recorrer([]), []) // la sonda\n');
+    return { lens, estado: 'medida', count: 0, probe_dir: probeDir };
+  });
+  const archivo = path.join(runDir, 'step-05b-adversarial.json');
+  fs.writeFileSync(archivo, JSON.stringify({ confirmed: [], lentes, lentes_sin_medir: [], detalle: [] }));
+  return archivo;
+}
+
+test('T15 PasosDeControl_CorrenAntesYDespues @story-9.14 @ac-3 @ac-15', () => {
+  const E = entorno();
+  const sid = 's-t15';
+  const claves = WM.CONTROL_STEPS.flatMap((p) => [`${p}.before`, `${p}.after`]);
+  // las de los pasos que no cierra `complete-step` frenan: ninguno queda hecho hasta que la suya sale bien
+  const frenan = ['plan-review.after', 'adversarial-pass.before', 'adversarial-pass.after', 'live-check.after'];
+  const acciones = Object.fromEntries(claves.map((k) => [k, [frenan.includes(k) ? a('flag-file', true) : a('exit-zero')]]));
+  elegir({ casa: E.casa, dir: E.dir, tree: perfil({ controles: conAcciones('new-feature', 'controles', 'Controles', acciones) }), nombre: 'Controles' });
+  const correr = (args, extra) => E.correr('marker.js', args, sid, extra);
+  const bien = (args, extra) => { const r = correr(args, extra); assert.equal(r.status, 0, `${args.slice(0, 2).join(' ')}: ${r.stderr}`); };
+  const bandera = path.join(E.casa, 'bandera');
+  /** Con su acción en falla el comando sale 5 y `hecho` sigue en falso; con la acción arreglada, `otra` (o el mismo) lo hace. */
+  const frenaYDespues = (args, hecho, { extra, otra = args } = {}) => {
+    const r = correr(args, extra);
+    assert.equal(r.status, 5, `${args[0]}: ${r.stderr}`);
+    assert.match(r.stderr, /accion-extra-freno: la acción extra flag file/);
+    assert.ok(!hecho(E.leer(sid)), `${args[0]}: no queda hecho`);
+    fs.writeFileSync(bandera, 'x');
+    bien(otra);
+    assert.ok(hecho(E.leer(sid)), `${args[0]}: ahora sí`);
+    fs.rmSync(bandera);
+  };
+  const corrieron = (n, donde) => assert.deepEqual(E.log('gates.log').filter((x) => x.name === 'extra-action-ok').map((x) => `${x.paso}.${x.momento}`), claves.slice(0, n), donde);
+  assert.equal(E.arrancar(sid).status, 0);
+  corrieron(1, 'al cerrar el Arranque, las de antes de «Validar la historia»');
+  bien(['complete-step', 'validate-story']);
+  corrieron(2, 'al cerrarla, las de después');
+  bien(['complete-step', 'plan']);
+  corrieron(3, 'con el plan armado, las de antes de «Revisar el plan»');
+  fs.writeFileSync(planDe(E, sid), '# Plan\n\n## Pasos\n\n1. Hacer algo.\n');
+  assert.notEqual(correr(['complete-step', 'approve-plan']).status, 0, 'sin aprobación no cierra');
+  corrieron(3, 'y las de después de revisar el plan esperan');
+  frenaYDespues(['complete-step', 'approve-plan', '--approved', 'va'], (m) => m.stepsCompleted.includes('approve-plan'), { extra: conClick(E), otra: ['complete-step', 'approve-plan'] });
+  corrieron(4, 'al aprobar el plan, las de después de revisarlo, sin gastar otra firma');
+  bien(['complete-step', 'implement']);
+  corrieron(5, 'las de antes de «Correr las pruebas»');
+  // los dos controles en verde, como los deja quien los corre
+  const at = new Date().toISOString();
+  E.escribir(sid, { ...E.leer(sid), checks: { tests: 'green', advisors: 'green' }, checksProvenance: { tests: 'test-gate', advisors: 'run-check' }, checksAt: { tests: at, advisors: at } });
+  bien(['complete-step', 'run-tests']);
+  corrieron(7, 'las de después, y las de antes de «Revisores»');
+  bien(['complete-step', 'reviewers']);
+  corrieron(8, 'al cerrarlos, las de después');
+  frenaYDespues(['freeze-adversarial'], (m) => m.adversarialFrozen);
+  corrieron(9, 'antes de congelar lo que mira la «Revisión a fondo»');
+  frenaYDespues(['mark-adversarial-result', '0', '--result', resultadoDelPase(E.leer(sid).runDir)], (m) => m.deepReviewDone);
+  corrieron(10, 'con su resultado, las de después');
+  fs.writeFileSync(path.join(E.leer(sid).runDir, 'findings.json'), '[]\n');
+  bien(['complete-step', 'findings']);
+  corrieron(11, 'las de antes de «Probar en vivo»');
+  frenaYDespues(['mark-dod-runtime-checked', JSON.stringify({ verdict: 'PASS' })], (m) => m.dodRuntimeChecked);
+  corrieron(12, 'una vez cada una, en orden');
+  // una copia sin `actions` (anterior a las acciones): listas vacías, sin falla
   const vieja = fabrica('improvement');
   for (const s of Object.values(vieja.steps)) delete s.actions;
   assert.deepEqual(EA().momentsOf(vieja), {});
-  // y una copia con acciones en un paso de control las resume, para anotarlas al llegar el momento
-  const aMano = conAcciones('improvement', 'a-mano', 'A mano', { 'reviewers.after': [a('exit-zero')] });
-  assert.deepEqual(EA().momentsOf(aMano), { 'reviewers.after': [{ action: 'acciones-de-prueba/exit-zero', stop_on_fail: false }] });
 });
 
 test('T16 ComoCorre_ContextoYSalida @story-9.14 @ac-16', () => {
@@ -880,7 +942,8 @@ test('T19 Guia_DiceLoQueTieneQueDecir @story-9.14 @ac-19', () => {
   }
   assert.match(es, /extra-actions\.js try/);
   assert.match(es, /secreto/);
-  assert.match(es, /paso de control/);
+  assert.match(es, /no para tocar el código/);
+  for (const paso of WM.MODE_STEPS.filter((s) => WM.CONTROL_STEPS.includes(s.id))) assert.ok(es.replace(/\s+/g, ' ').includes(paso.name), `la guía nombra ${paso.name}`);
   const en = leer('extra-actions.en.md');
   for (const t of ['## What an extra action is', '## Where it lives', '## How to declare it', '## Which steps take one', '## What it receives',
     '## What counts as a failure', '## «Stop on fail»', '## What the pull request says', '## What an action does not do', '## How to try it']) {
@@ -1159,9 +1222,16 @@ test('T29 AprobarPlan_MaquetaCambiada_PideFirma @story-9.14 @ac-29', () => {
   assert.ok(!abierto(E, 's-t29m'));
 });
 
-test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', () => {
-  const E = entorno({ pipelines: ['a', 'b'] });
+/** La historia con dos tandas y los modos apagados, o prendidos y con el predeterminado elegido para la tanda `a`. */
+function conTandas(modos) {
+  const E = entorno({ pipelines: ['a', 'b'], modos });
+  if (modos) elegir({ casa: E.casa, dir: E.dir, tree: null, nombre: WM.FACTORY_MODES.find((m) => m.default).name, tanda: 'a' });
+  return E;
+}
+const esquemaViejo = (modos) => () => {
+  const E = conTandas(modos);
   assert.equal(E.arrancar('s-t30', ['--batch', 'a']).status, 0);
+  assert.equal(Boolean(E.leer('s-t30').workMode), modos);
   const { stepScheme: _nuevo, ...m } = E.leer('s-t30');
   E.escribir('s-t30', { ...m, stepsCompleted: [0, 1, 2, 3], stepsPending: [4, 5, 6, 7, 8] });
   fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('status: in-progress', 'status: review'));
@@ -1169,7 +1239,9 @@ test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', () => 
   assert.match(r.stdout, /ya tenía anotada la tanda a; no cambié nada/);
   assert.doesNotMatch(r.stdout, /PIPE-C4|PIPE-C5/);
   assert.match(fs.readFileSync(E.story, 'utf8'), /^status: review$/m);
-});
+};
+test('T30 Arranque_EsquemaViejo_ConTanda_NoRearranca @story-9.14 @ac-30', esquemaViejo(false));
+test('T30b Arranque_EsquemaViejo_ConTanda_ConModo_NoRearranca @story-9.14 @ac-30', esquemaViejo(true));
 
 test('T31 Retry_ConArranqueAbierto_CorreAntesDeProgramar @story-9.14 @ac-31', () => {
   const E = conModo('arranque-abierto', { 'start.after': [a('flag-file', true)], 'implement.before': [a('exit-zero', true)] });
@@ -1242,13 +1314,17 @@ test('T33 MoveStart_Ilegible_GuardaCopia @story-9.14 @ac-33', () => {
 });
 
 test('T34 CopiaConAccionEnPasoApagado_NoCorre @story-9.14 @ac-34', () => {
-  // la copia registrada no se revalida: su acción en un paso apagado no entra en el resumen, no corre y queda anotada
-  const copia = conAcciones('improvement', 'apagado', 'Apagado', { 'approve-plan.after': [a('exit-zero', true)], 'plan.after': [a('exit-zero')] }, { 'approve-plan': { on: false } });
+  // la acción de un paso apagado no entra en el resumen y no corre; al arrancar se dice, y queda anotada
+  // «Revisar el plan» se hace adentro de «Aprobar el plan»: con ése apagado, las suyas tampoco corren
+  const copia = conAcciones('improvement', 'apagado', 'Apagado', { 'plan-review.before': [a('exit-one')], 'approve-plan.after': [a('exit-zero', true)], 'plan.after': [a('exit-zero')] },
+    { 'approve-plan': { on: false }, 'plan-review': { on: true } });
   assert.deepEqual(Object.keys(EA().momentsOf(copia)), ['plan.after']);
   const renglones = [];
-  EA().startBefore({ vigente: { copia, modo: 'apagado', nombre: 'Apagado' }, repo: '/r', clave: '9.9', rama: 'wt/a', log: (l) => renglones.push(l) });
+  const { avisos } = EA().startBefore({ vigente: { copia, modo: 'apagado', nombre: 'Apagado' }, repo: '/r', clave: '9.9', rama: 'wt/a', log: (l) => renglones.push(l) });
+  const motivo = 'ese paso no se hace en este modo: queda puesta y no corre';
   assert.deepEqual(renglones.map((l) => [l.name, l.paso, l.momento, l.accion, l.motivo]),
-    [['extra-action-ignored', 'approve-plan', 'after', 'acciones-de-prueba/exit-zero', 'el paso está apagado: no lleva acciones extra']]);
+    [['extra-action-ignored', 'plan-review', 'before', 'acciones-de-prueba/exit-one', motivo], ['extra-action-ignored', 'approve-plan', 'after', 'acciones-de-prueba/exit-zero', motivo]]);
+  assert.deepEqual(avisos, [`ℹ️  acción extra acciones-de-prueba/exit-one (antes de Revisar el plan): ${motivo}`, `ℹ️  acción extra acciones-de-prueba/exit-zero (después de Aprobar el plan): ${motivo}`]);
 });
 
 test('T35 Tope_CortaUnaQueIgnoraSIGTERM @story-9.14 @ac-35', () => {
@@ -1272,8 +1348,8 @@ test('T36 ErrorInterno_NoAnotaLasQueSalieronBien @story-9.14 @ac-36', () => {
   assert.ok(!WMC.prLine({ repo: E.dir, casa: E.casa }).lines.some((l) => /exit.zero/.test(l)));
 });
 
-test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', () => {
-  const E = entorno({ pipelines: ['a', 'b'] });
+const tandaYCierreFallan = (modos) => () => {
+  const E = conTandas(modos);
   const falla = (...cmds) => conRequire(E, `if (/marker\\.js$/.test(process.argv[1] || '') && ${JSON.stringify(cmds)}.includes(process.argv[2])) { process.stderr.write('roto a propósito\\n'); process.exit(1); }\n`);
   const arrancar = (extra) => JSON.parse(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous', '--batch', 'a'], 's-t37', extra).stdout);
   const ids = (out) => (out.pauses || []).map((p) => p.id);
@@ -1284,7 +1360,10 @@ test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', 
   assert.equal(arrancar({}).ready, true);
   assert.equal(E.leer('s-t37').batch, 'a');
   assert.ok(E.leer('s-t37').stepsCompleted.includes('start'));
-});
+  assert.equal(Boolean(E.leer('s-t37').workMode), modos);
+};
+test('T37 Arranque_TandaYCierreFallan_DevuelveLasDosPausas @story-9.14 @ac-37', tandaYCierreFallan(false));
+test('T37b Arranque_TandaYCierreFallan_ConModo_DevuelveLasDosPausas @story-9.14 @ac-37', tandaYCierreFallan(true));
 
 test('T38 SinCarpeta_NingunResultadoPrevioVale @story-9.14 @ac-38', () => {
   const E = conModo('sin-carpeta', { 'implement.before': [a('exit-zero', true)] });

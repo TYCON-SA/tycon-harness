@@ -126,7 +126,7 @@ const COMMANDS = {
   // pasa a `install` tal cual, que es quien las valida (`passthrough`: `parse` entrega los argumentos sin mirarlos)
   npx:       { opts: {}, passthrough: true, help: 'lo que sigue a la bajada de `npx @tyconsa/harness@latest` (el paquete baja este árbol y lo corre con el commit en TYCON_NPX_COMMIT): revisa los requisitos (Node, tar; bash y python3, o pwsh 7 en Windows) y que haya Claude Code o Codex, y dice lo que falta sin instalar nada; sin preguntas, es para mí (--team <repo> para sumarte a un equipo, --audience team|org para elegir, org da de alta tu organización), con la instalación mínima, ninguna conexión opcional y sin paquete; después corre install --version latest --defaults de este árbol: muestra un plan de cinco renglones y pregunta una sola vez «¿Instalo? [s/N]». Con el arnés ya instalado no lo reinstala: dice si está al día, o pregunta «¿Actualizo? [s/N]» y corre el update de este árbol. Sin nadie delante, --yes acepta el plan. Sale 0 bien o nada que hacer, 1 si falta algo, 2 por un uso mal hecho o una confirmación pendiente' },
   // `extraPositional`: el id de la firma lo valida el catálogo, no la tabla
-  sign:      { opts: { '--reason': 'value', '--request': 'value', '--commit': 'flag', '--target': 'value', '--ordered-by': 'value', '--session': 'value', '--seal': 'text', '--text': 'text' }, extraPositional: () => true, help: 'firma un id del catálogo (guides/owner-signatures.md) en tu terminal y lo anota en el registro común de firmas; una excepción (nivel 2) o más pide --reason, y el nivel es el mayor entre el catálogo y lo que sube el perfil del equipo (approvals.levels). La emergencia, la única salida de un freno: `sign emergency --reason "<por qué>" --request <número>` deja pasar una vez el comando que frenó el freno con ese número (la terminal lo muestra antes de firmar); `--commit` en vez de --request deja pasar el próximo commit de este repo. Los dos valen 30 minutos y una sola vez. --target dice sobre qué, --ordered-by quién la pidió. La constancia de Codex: `sign acknowledge --session <sesión> --seal <sello> --text <texto>` contesta en tu terminal lo que te mostró esa sesión de Codex y la anota en el registro de aprobaciones (no en el común); vale 30 minutos y una sola vez. El modo de trabajo de lo que encarga una sesión de Codex: `sign work-mode --session <sesión> --seal <sello>` lista los modos y anota el número que elegís (apagado hasta que salgan los modos). Sale 0 firmó, 1 no firmó o el registro no escribió, 2 uso mal hecho o sin terminal' },
+  sign:      { opts: { '--reason': 'value', '--request': 'value', '--commit': 'flag', '--target': 'value', '--ordered-by': 'value', '--session': 'value', '--seal': 'text', '--text': 'text' }, extraPositional: () => true, help: 'firma un id del catálogo (guides/owner-signatures.md) en tu terminal y lo anota en el registro común de firmas; una excepción (nivel 2) o más pide --reason, y el nivel es el mayor entre el catálogo y lo que sube el perfil del equipo (approvals.levels). La emergencia, la única salida de un freno: `sign emergency --reason "<por qué>" --request <número>` deja pasar una vez el comando que frenó el freno con ese número (la terminal lo muestra antes de firmar); `--commit` en vez de --request deja pasar el próximo commit de este repo. Los dos valen 30 minutos y una sola vez. --target dice sobre qué, --ordered-by quién la pidió. La constancia de Codex: `sign acknowledge --session <sesión> --seal <sello> --text <texto>` contesta en tu terminal lo que te mostró esa sesión de Codex y la anota en el registro de aprobaciones (no en el común); vale 30 minutos y una sola vez. El modo de trabajo de lo que encarga una sesión de Codex: `sign work-mode --session <sesión> --seal <sello>` lista los modos y anota el número que elegís (sirve aunque los modos estén apagados). Sale 0 firmó, 1 no firmó o el registro no escribió, 2 uso mal hecho o sin terminal' },
 };
 
 function usage() {
@@ -2104,7 +2104,7 @@ function releaseHelpers(ctx) {
     takeSnapshot, finishSnapshot, runApplier, applierReportEnv, noteHooksPath, hooksPathUnattended, runHealth, preloadRecovery, recordPieces, ensureLink, linkResolvesTo, ensureImport, copyBootstrap,
     healSplitFixedCopy, catchUpFixedCopy, foldSplitConfig: (c, o) => mod('move-home').foldSplitConfig(c, o), settingsPath, policyOf, fixedLine, applyPolicy, installQuestions, codegraphInstall, writeAnswers, profileOf, machineProfile, holdText, availableText,
     applyHint, releaseApplyHint, REEVALUATED_NOTICE, engramOn, engramClaudeInstall, engramClaudeLaunch, missingRequirement, installNodeProblem, profileSwitch, dropForProfile, profileSwitchNotes, toolChoice, withAnswers, toolNotice,
-    harnessNodeNotice, packRetiredLine, registryCheckNotice,
+    harnessNodeNotice, packRetiredLine, registryCheckNotice, restoreFixedCopy, rollbackOutcome,
     engramSync: (c) => {
       if (!findInPath('engram', c.env)) return;
       const rehecho = rebuildLocalEngramIndex(process.cwd());
@@ -2605,15 +2605,15 @@ function syncSourceCommits(ctx, state) {
     if (h) s.commit = h;
   }
 }
-/** Repone la copia fija desde el árbol tras una vuelta atrás: null si salió bien, o el motivo del fallo. */
-function restoreFixedCopy(ctx, tree, state) {
-  try { copyBootstrap(ctx, tree, state); return null; } catch (e) { return e.message; }
+/** Repone la copia fija desde el árbol tras una vuelta atrás: null si salió bien, o el motivo del fallo. La versión bajada pasa su número (`version`). */
+function restoreFixedCopy(ctx, tree, state, version = null) {
+  try { copyBootstrap(ctx, tree, state, { version }); return null; } catch (e) { return e.message; }
 }
 /** Cómo terminó la vuelta atrás, para el aviso: volvió, volvió sin poder reponer la copia fija, o no pudo volver. Una
- *  copia fija que no se repuso hace fallar la próxima actualización, así que el aviso lo dice y nombra el arreglo. */
-function rollbackOutcome(restored, number, copyError) {
+ *  copia fija que no se repuso hace fallar la próxima actualización, así que el aviso lo dice y nombra el arreglo (`fix`). */
+function rollbackOutcome(restored, number, copyError, fix = 'harness.js install') {
   if (!restored.ok) return `NO pudo volver sola (${(restored.lines || [])[0] || 'sin detalle'}): harness.js rollback`;
-  if (copyError) return `volvió a ${number}, pero NO pude reponer la copia fija de arranque (${copyError}): la próxima actualización va a fallar hasta que la repongas con harness.js install`;
+  if (copyError) return `volvió a ${number}, pero NO pude reponer la copia fija de arranque (${copyError}): la próxima actualización va a fallar hasta que la repongas con ${fix}`;
   return `volvió sola a ${number}`;
 }
 /**

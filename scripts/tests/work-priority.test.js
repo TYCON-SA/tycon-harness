@@ -24,6 +24,7 @@ const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const oa = require(path.join(ROOT, 'scripts', 'lib', 'owner-approvals.js'));
 const HOOK = require(path.join(ROOT, 'scripts', 'hooks', 'owner-approval-record.js'));
 const SCRIPTS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts');
+const { modesOff } = require(path.join(SCRIPTS, 'tests', 'lib', 'mode-run.js'));
 const stateDir = (casa) => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
 const WP_PATH = path.join(ROOT, 'scripts', 'lib', 'work-priority.js');
 const WP = () => require(WP_PATH);
@@ -115,7 +116,8 @@ const tareas = (home) => path.join(stateDir(home), 'work-mode-choices', 'tareas'
 const CLAVES_FICHA = ['version', 'origen', 'cambio', 'tanda', 'sesion', 'modo', 'nombre', 'prioridad', 'en', 'registro', 'carpeta'];
 const CLAVES_TAREA = ['version', 'id', 'encargo', 'modo', 'nombre', 'prioridad', 'desde', 'coordinadora'];
 
-test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', () => {
+test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', (t) => {
+  modesOff(t);
   const home = casa({ vivas: ['ses-1'] });
   const wp = WP();
   const sin = wp.ofSession({ casa: home, sid: 'ses-1', now: AHORA });
@@ -137,11 +139,11 @@ test('T1 WorkPriority_SinFichas_ComoHoy @story-9.12 @ac-1', () => {
   // el orden sin ninguna con prioridad es el que ya tenían
   const xs = [{ sid: 'b' }, { sid: 'a' }, { sid: 'c' }];
   assert.deepEqual(wp.order(xs, () => null).map((x) => x.sid), ['b', 'a', 'c']);
-  // apagado de fábrica: `record` con el LIVE de verdad no escribe registro ni ficha
+  // sin fechas: `record` con el LIVE de verdad no escribe registro ni ficha
   const dir = repo();
   const r = WMC.record({ casa: home, repo: dir, tree: perfil(), sesion: 'ses-1', live: WMC.LIVE });
   assert.equal(r.ok, false);
-  assert.equal(WMC.LIVE, false, 'los modos siguen apagados: lo prende la 9.24');
+  assert.equal(WMC.LIVE, false, 'sin fechas, los modos están apagados');
   assert.equal(fichas(home).length, 0);
   // el renglón del pedido de un registro sin prioridad no cambia
   const home2 = casa({ vivas: ['ses-1'] });
@@ -736,3 +738,124 @@ test('TurnQueue_ElPaseTieneTurnoDeSesion_NoTapaALaSiguiente — su pase va con s
   const dicho = ownerWait(m);
   assert.ok(conArranca(m).includes('s-uma'), dicho);
 });
+
+// ── Lo que faltaba fijar de la ficha y de la clave del repo ──────────────────────────────────────────────────────────
+const { withModes, llave } = require(path.join(SCRIPTS, 'tests', 'lib', 'mode-run.js'));
+/** Corre `fn` con los modos apagados y otra vez prendidos, con las fechas puestas acá: tiene que dar lo mismo. */
+const conLasDosFechas = (fn) => { for (const prendidos of [false, true]) withModes(() => fn(prendidos ? 'prendidos' : 'apagados'), prendidos); };
+
+// 🔴 mutación: poner la ficha al día antes de rechazar la bajada le da la prioridad del modo rechazado a un cambio que
+// sigue en el suyo.
+test('T2b WorkPriority_BajarConCodigo_NoTocaLaFicha @story-9.12 @ac-2', () => conLasDosFechas((modos) => {
+  const home = casa({ vivas: ['ses-1'] });
+  const dir = repo();
+  const tree = perfil();
+  assert.equal(elegir({ home, dir, tree, respuesta: 'Funcionalidad nueva', ahora: AHORA - 30 * MIN }).ok, true);
+  const foto = () => fs.readdirSync(vigentes(home)).sort().map((n) => [n, fs.readFileSync(path.join(vigentes(home), n), 'utf8')]);
+  const antes = foto();
+  assert.equal(antes.length, 1);
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'module.exports = 1;\n');
+  const r = elegir({ home, dir, tree, respuesta: 'Urgencia', ahora: AHORA - 10 * MIN });
+  assert.equal(r.ok, false, `con los modos ${modos}`);
+  assert.match(r.motivo, /src\/a\.js.*El vigente sigue siendo «Funcionalidad nueva»/);
+  assert.deepEqual(foto(), antes, 'la ficha queda como estaba, byte por byte');
+  const p = WP().ofSession({ casa: home, sid: 'ses-1', now: AHORA });
+  assert.deepEqual([p.nombre, p.prioridad], ['Funcionalidad nueva', false]);
+  // la misma bajada sin código sí la cambia: lo que la frenó fue el código
+  fs.rmSync(path.join(dir, 'src'), { recursive: true });
+  assert.equal(elegir({ home, dir, tree, respuesta: 'Urgencia', ahora: AHORA - 5 * MIN }).ok, true);
+  assert.equal(WP().ofSession({ casa: home, sid: 'ses-1', now: AHORA }).prioridad, true);
+}));
+
+// 🔴 mutación: un cartel propio para las fichas cuando se las toca por la consola.
+test('T4b StoryGate_FichasPorConsola_ElMismoCartel @story-9.12 @ac-4', () => {
+  const home = tmp('wp-gate-');
+  const en = (carpeta, nombre) => path.join(stateDir(home), 'work-mode-choices', carpeta, nombre);
+  const pendiente = en('pending', 'p.json');
+  const deLaPrioridad = [en('vigentes', 'x.json'), en('tareas', 'y.json')];
+  for (const f of [pendiente, ...deLaPrioridad]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '{}\n'); }
+  const q = (p) => `'${p.split("'").join("'\\''")}'`;
+  const comandos = { 'echo >': (f) => `echo '{"prioridad":true}' > ${q(f)}`, mv: (f) => `mv ${q(f)} ${q(path.join(home, 'z.json'))}`, rm: (f) => `rm ${q(f)}` };
+  /** El cartel del freno de la consola, con la ruta cambiada por «<ruta>» y sin el comando que repite, que va recortado. */
+  const cartel = (que, f, env) => {
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], { input: JSON.stringify({ session_id: 's-wp', tool_name: 'Bash', cwd: home, tool_input: { command: comandos[que](f) } }), env, encoding: 'utf8', cwd: home });
+    const dicho = `${r.stdout || ''}${r.stderr || ''}`;
+    assert.ok(r.status === 2 || /"permissionDecision"\s*:\s*"deny"|"decision"\s*:\s*"block"/.test(dicho), `${que} no frenó en ${f}\n${dicho}`);
+    return slashText(dicho).replace(/\(detectado en Bash: .*\)/, '(detectado en Bash)').split(slashPath(f)).join('<ruta>');
+  };
+  for (const prendida of [false, true]) {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, ...llave({ dir: home, prendida }) };
+    delete env.TYCON_HOME;
+    for (const que of Object.keys(comandos)) {
+      const deLasElecciones = cartel(que, pendiente, env);
+      assert.match(deLasElecciones, /<ruta>/, `${que}: el cartel nombra el archivo`);
+      for (const f of deLaPrioridad) assert.equal(cartel(que, f, env), deLasElecciones, `${que}: el cartel de la carpeta de las elecciones`);
+    }
+  }
+  for (const f of [pendiente, ...deLaPrioridad]) assert.equal(fs.readFileSync(f, 'utf8'), '{}\n', 'nada cambió');
+});
+
+/** Corre `fn` sin que work-priority.js pueda cargar `modulo`; los demás lo cargan como siempre. */
+function sinPoderCargar(modulo, fn) {
+  const Module = require('module');
+  const original = Module._load;
+  Module._load = function cargar(pedido, quien, ...resto) {
+    if (pedido === modulo && quien && path.basename(String(quien.filename)) === 'work-priority.js') throw new Error(`no se pudo cargar ${modulo}`);
+    return original.call(this, pedido, quien, ...resto);
+  };
+  try { return fn(); } finally { Module._load = original; }
+}
+
+// 🔴 mutación: dar `null` cuando no se puede armar la clave del repo confunde «no lo pude mirar» con «no tiene prioridad»:
+// la cola deja pasar a los demás y nadie se entera.
+test('T5c WorkPriority_OriginOfFalla_SeDice @story-9.12 @ac-5 @ac-19', () => conLasDosFechas(() => {
+  const declarado = { platform: 'github', org: 'acme', repo: 'harness' };
+  assert.equal(WP().originOf(declarado), 'github.com/acme/harness');
+  sinPoderCargar('./team-repos.js', () => {
+    assert.throws(() => WP().originOf(declarado), /no se pudo cargar \.\/team-repos\.js/);
+    assert.equal(WP().originOf('https://github.com/Acme/Harness.git'), 'github.com/acme/harness', 'la dirección de origin no lo necesita');
+  });
+  // `record`: el registro queda, sin ficha, y lo dice
+  const home = casa({ vivas: ['ses-1'] });
+  const dir = repo({ url: 'https://github.com/acme/harness.git' });
+  const r = sinPoderCargar('./harness-repo.js', () => elegir({ home, dir, tree: perfil(), ahora: AHORA - 20 * MIN }));
+  assert.equal(r.ok, true, r.motivo);
+  assert.match(r.motivo_ficha, /^no pude escribir la ficha de la prioridad \(no se pudo cargar \.\/harness-repo\.js\)$/);
+  assert.equal(fichas(home).length, 0, 'ninguna ficha con una clave a medias');
+  // la cola de main: el pedido con prioridad (la rama wt/a) y otro del mismo repo que se cayó de la cola
+  assert.equal(elegir({ home, dir, tree: perfil(), ahora: AHORA - 10 * MIN }).ok, true);
+  const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
+  const punta = (n) => String(n).padStart(40, 'c');
+  const pedido = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', mergeStatus: 'CLEAN', ciState: 'SUCCESS', reviewDecision: null, author: 'quien',
+    nodeId: `PR_kw${n}`, sourceCommit: punta(n), sourceBranch: `fix/${n}`, createdAt: '2026-10-25T10:00:00Z', constancia: { estado: 'no-hace-falta', punta: punta(n), archivos: [], exige: true }, ...o });
+  const leidas = (...prs) => ({ 'acme/harness': { ok: true, value: prs }, 'acme/P/team-profile': { ok: true, value: [] }, 'acme/P/team-operations': { ok: true, value: [] } });
+  const primero = pedido(900, { sourceBranch: 'wt/a' });
+  const caido = pedido(901, { headCommittedAt: '2026-11-06T15:00:00Z', lastQueueDrop: { cause: 'ci', reason: 'failed_checks', at: '2026-11-06T14:00:00Z', commit: 'vieja' } });
+  const tree = perfil({});
+  const estado = stateDir(home);
+  const lecturas = leidas(primero, caido);
+  fs.writeFileSync(path.join(estado, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(AHORA).toISOString(), repos: Object.keys(lecturas), lecturas }));
+  fs.writeFileSync(path.join(estado, 'main-security-alerts.json'), JSON.stringify({ at: new Date(AHORA).toISOString(), lecturas: {} }));
+  // las líneas de la coordinadora miran el interruptor del aviso en este proceso: una casa de prueba lo trae en 0
+  const interruptor = process.env.TYCON_STUCK_PR_NOTICE;
+  delete process.env.TYCON_STUCK_PR_NOTICE;
+  try {
+    const lineas = () => SPN.coordinatorLines({ home, tree, now: AHORA, enLaCola: () => null });
+    assert.match(String(sinPoderCargar('./team-repos.js', lineas).problem), /no pude leer la prioridad de los pedidos \(no se pudo cargar \.\/team-repos\.js\)/);
+    const bien = lineas();
+    assert.doesNotMatch(String(bien.problem), /prioridad/);
+    assert.match(bien.lines.join('\n'), /pedido 900 \(harness\) \(prioridad, modo Urgencia\)/);
+  } finally { if (interruptor !== undefined) process.env.TYCON_STUCK_PR_NOTICE = interruptor; }
+  // el re-encolado falla cerrado: sin saber a quién retiene la prioridad, no encola a nadie. Con la clave a mano y el de
+  // prioridad ya adentro de la cola, el caído vuelve a entrar
+  const reencolados = () => {
+    const llamadas = [];
+    const run = (_f, args) => { llamadas.push(args.join(' ')); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+    SPN.reencolarLosListos(estado, [declarado], leidas({ ...primero, inQueue: true }, caido), AHORA, {
+      run, env: {}, equipo: { cuentas: ['quien'] }, home, accountHome: home, calidad: { 'acme/harness': { ok: true, value: [] } }, perfil: () => null });
+    return llamadas.filter((c) => c.includes('PR_kw901')).length;
+  };
+  assert.equal(sinPoderCargar('./team-repos.js', reencolados), 0, 'encoló sin saber qué pedido va primero');
+  assert.equal(reencolados(), 1);
+}));

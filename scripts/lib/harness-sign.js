@@ -363,7 +363,8 @@ function dejarElPermiso({ casa, pedido, request, comando, motivo, firmante, comm
  * terminal: lo que la emergencia permite no cambia, sólo cómo se firma. Sin el pase de una decisión tomada por el gancho
  * y el click de la persona anotado por él, no firma nada: por este camino no hay delegación ni terminal.
  * El pedido no lleva la palabra `sign`: el freno de seguridad (ESC-C3) frena cualquier `harness … sign` que corra un
- * agente, y pedir el cuadro no es firmar.
+ * agente, y pedir el cuadro no es firmar. Hoy `request` no muestra ese cuadro (owner-decisions.js `main` dice por qué):
+ * la emergencia se firma en la terminal.
  */
 
 /** Lee el pedido de la decisión: `{ motivo, request, commit }` o `{ problema }`. */
@@ -428,7 +429,7 @@ function porLaDecision({ argv = process.argv.slice(1), env = process.env, casa, 
   const no = (code, ...lines) => ({ code, lines });
   const OD = require('./owner-decisions.js');
   const codigo = env[OD.PASE];
-  if (!codigo) return no(2, 'emergency: por este camino la emergencia se firma sólo con el click de la persona en el cuadro de su decisión (owner-decisions.js request emergency); en la terminal, con `harness.js sign emergency`');
+  if (!codigo) return no(2, 'emergency: por este camino la emergencia se firma sólo con el click de la persona en el cuadro de su decisión, que hoy no se ofrece: la firma en su terminal, con `harness.js sign emergency`');
   const deLaCuenta = casa === undefined ? casaDeLaCuenta() : casa;
   const p = leerElPedido(argv.slice(1));
   if (p.problema) return no(2, `emergency: ${p.problema}`);

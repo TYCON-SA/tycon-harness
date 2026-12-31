@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 
 /**
  * models.test.js — los modelos de cada trabajo del pipeline, configurables por el admin del equipo.
@@ -1053,4 +1054,27 @@ test('T20 WorkflowLite_SlugPorProveedor @story-2.73 @ac-16', () => {
   const fuera = [];
   assert.equal(slugFor('sonnet', eq, (t) => fuera.push(t), { org: { allowed: { openai: ['gpt-5.6-sol'] } }, provider: 'openai' }), null);
   assert.match(fuera.join('\n'), /no está entre los permitidos de openai/);
+});
+
+// 🔴 Falla con: un modelo nombrado en lo que se sube desde la nube de Claude, que ahí está prohibido, o que deja de
+// nombrarse fuera de ella
+test('NombrePublico_EnLaNubeElNivel_AfueraElModelo', () => {
+  const M = models();
+  const nube = { CLAUDE_CODE_REMOTE: 'true' };
+  for (const [m, nivel] of [['claude-sonnet-5-6', 'balanced'], ['claude-opus-5-6[1m]', 'strong'], ['Haiku', 'economy'], ['fable', 'max'], ['strong', 'strong'], ['modelo-x', 'modelo sin nivel conocido']]) {
+    assert.strictEqual(M.publicName(m, nube), nivel, m);
+    for (const env of [{}, { CLAUDE_CODE_REMOTE: 'false' }, { CLAUDE_CODE_REMOTE: '' }]) assert.strictEqual(M.publicName(m, env), m, `${m} ${JSON.stringify(env)}`);
+  }
+  for (const vacio of [null, undefined, '']) assert.strictEqual(M.publicName(vacio, nube), vacio, 'sin modelo no hay nada que decir');
+  // sin ambiente, el del proceso: así la llaman los ganchos y los comandos
+  const antes = process.env.CLAUDE_CODE_REMOTE;
+  try {
+    process.env.CLAUDE_CODE_REMOTE = 'true';
+    assert.strictEqual(M.publicName('claude-sonnet-5-6'), 'balanced');
+    delete process.env.CLAUDE_CODE_REMOTE;
+    assert.strictEqual(M.publicName('claude-sonnet-5-6'), 'claude-sonnet-5-6');
+  } finally { if (antes !== undefined) process.env.CLAUDE_CODE_REMOTE = antes; }
+  // y una suite corrida dentro de la nube no la ve
+  const { sinMarcasDeLaSesion } = require(path.join(RAIZ, 'scripts', 'lib', 'lab-home.js'));
+  assert.deepStrictEqual(sinMarcasDeLaSesion({ ...nube, PATH: '/bin' }), { PATH: '/bin' });
 });

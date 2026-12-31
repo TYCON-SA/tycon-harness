@@ -44,6 +44,11 @@
  *     `home-command.test.js` (el comando impreso con su casa) y el núcleo neutral de `platform-texts.test.js`. Unos 9 s
  *     entre las siete. Y los dos T25 de `brakes-path-shape.test.js`: el censo de las comparaciones de rutas hechas a
  *     mano en los frenos, que sólo baja, y su caso sembrado (1,3 s).
+ *   · ocho que cuentan en todo el árbol contra una línea de base o una lista (T-2397): el caso del árbol real de
+ *     `quality-on-touch`, `growth-census`, `slow-suites-goal`, `team-log-citations`, `script-output`, `escape-expiry` y
+ *     `topics`, y `pieces-cards` entero. En ocho días estaban en 26 de las 79 vueltas de pedidos en rojo. De 6 a 10 s entre
+ *     las ocho con la máquina cargada. El de `slow-suites-goal` compara con un commit viejo: en un clon recortado no se
+ *     mide, se dice y no frena.
  * Un commit cuya suite todavía no trae un caso (una rama sin main al día) no lo corre y lo dice: no es un rojo.
  * Frenan desde el primer día, sin pasar por la sombra de los frenos nuevos (lib/shadow-mode.js): la CI del pedido o la
  * de la cola ya frena el mismo caso, así que no suman una falsa alarma; sólo adelantan el rojo.
@@ -96,6 +101,15 @@ const SUITES = [
   'scripts/tests/home-command.test.js',
   'scripts/tests/platform-texts.test.js',
   'scripts/tests/brakes-path-shape.test.js',
+  // cuentan en todo el árbol sin nombrar lo tocado, y el selector de las pruebas de lo tocado no las elige (T-2397)
+  'scripts/tests/quality-on-touch.test.js',
+  'scripts/tests/growth-census.test.js',
+  'scripts/tests/slow-suites-goal.test.js',
+  'scripts/tests/team-log-citations.test.js',
+  'scripts/tests/pieces-cards.test.js',
+  'scripts/tests/script-output.test.js',
+  'scripts/tests/escape-expiry.test.js',
+  'skills/tycon-pipeline/scripts/tests/topics.test.js',
 ];
 // los argumentos que van detrás de la ruta: el control de CODEOWNERS no es una suite, es un subcomando del guion
 const ARGS = {
@@ -124,6 +138,13 @@ const CASES = {
   'scripts/tests/home-command.test.js': ['T1 ComandoImpreso_ConHome_EnLasLineas '],
   'scripts/tests/platform-texts.test.js': ['Texts_NeutralInCore '],
   'scripts/tests/brakes-path-shape.test.js': ['@story-10.25 @ac-26 T25 '],
+  'scripts/tests/quality-on-touch.test.js': ['T4 QualityOnTouch_LineaDeBase_SoloBaja '],
+  'scripts/tests/growth-census.test.js': ['Arbol_NingunContadorPasaSuTecho '],
+  'scripts/tests/slow-suites-goal.test.js': ['T19 Lentas_MismosCasos '],
+  'scripts/tests/team-log-citations.test.js': ['T15 PublicTree_NoIncidentLogCitation '],
+  'scripts/tests/script-output.test.js': ['T3 NingunGuionDeScripts_EscribeYSaleSinSalidaEntera '],
+  'scripts/tests/escape-expiry.test.js': ['T5 EscapeExpiry_ListasDelRepo_ConSuForma'],
+  'skills/tycon-pipeline/scripts/tests/topics.test.js': ['T20 Topics_NadieLoUsaEnLaCorrida '],
 };
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // lo que va delante de la ruta al correr la suite con node: el filtro de esos casos
@@ -134,10 +155,14 @@ const COLOR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 /**
  * Los casos de `casos` (todos los de la suite, si no se dice) que no se ven pasar en su salida. Un filtro que no
  * encuentra un caso sale 0 sin correrlo: eso no es verde. Sirve para el formato de consola, con o sin color, y para TAP.
+ * El único salteo que vale es el que no tiene en este clon el commit contra el que compara: ahí lo mide la CI, y se dice acá
+ * para que lo digan los dos que la usan (el empuje y las pruebas de lo tocado).
  */
+const SIN_EL_COMMIT = 'NO MEDIDO: .*sin el commit de antes';
 function casesNotRun(suite, salida, casos = CASES[suite] || []) {
   const limpia = String(salida || '').replace(COLOR, '');
-  return casos.filter((c) => !new RegExp(`^[ \\t]*(?:✔ |ok \\d+ - )${literal(c)}`, 'm').test(limpia));
+  if (new RegExp(SIN_EL_COMMIT).test(limpia)) decir(`${suite}: no se midió, este clon no tiene el commit contra el que compara; lo mide la CI.`);
+  return casos.filter((c) => !new RegExp(`^[ \\t]*(?:(?:✔ |ok \\d+ - )${literal(c)}|﹣ ${literal(c)}.*${SIN_EL_COMMIT})`, 'm').test(limpia));
 }
 /** Los casos de la suite que el archivo de este commit nombra entre comillas: uno que todavía no existe no se corre. */
 function casesInFile(suite, texto) {
@@ -267,7 +292,7 @@ function correrReglas(dir, deadline) {
       return `la regla ${suite} salió 0 sin correr su caso «${sinCorrer.map((c) => c.trim()).join('», «')}» (${previos.join(' ')}): ¿se renombró? Para mirarla, en la raíz del repo: ` +
         `node ${[...previos.map((a) => (/\s/.test(a) ? `"${a}"` : a)), suite].join(' ')}`;
     }
-    corridas += 1;
+    if (!new RegExp(SIN_EL_COMMIT).test(r.stdout || '')) corridas += 1;
   }
   decir(`${corridas} de ${corridas} en verde.`);
   return null;

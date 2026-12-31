@@ -15,7 +15,7 @@ const R = require('../lib/review-roster.js');
 const linea = (advisor, extra = {}) => ({ ts: '2026-08-30T21:00:00Z', advisor, repo: '/r', story: '9.4', ...extra });
 
 test('arma el roster desde el ledger: revisores = subagentes, implementador = la sesión', () => {
-  const r = R.build({ lines: [linea('a', { model: 'opus' }), linea('b')], story: '9.4', sessionId: 's1' });
+  const r = R.build({ lines: [linea('a', { model: 'opus' }), linea('b')], story: '9.4', sessionId: 's1', env: {} });
   assert.equal(r.implementer.kind, 'sesion-principal');
   assert.equal(r.implementer.session_id, 's1');
   assert.deepEqual(r.reviewers.map((x) => x.agent), ['a', 'b']);
@@ -112,6 +112,14 @@ test('RosterIlegible_ElFrenoLocalDelCommit_Frena', () => {
 test('los agentes de exploración libre NO son revisores', () => {
   const r = R.build({ lines: [linea('general-purpose'), linea('Explore'), linea('claude'), linea('tycon-plugin-security-basics')], story: '9.4', sessionId: 's1' });
   assert.deepEqual(r.reviewers.map((x) => x.agent), ['tycon-plugin-security-basics']);
+});
+
+test('el ayudante que hace un paso (tycon-step-helper) NO es un revisor en ninguna de las listas @story-9.13', () => {
+  const r = R.build({ lines: [linea('tycon-step-helper'), linea('tycon-plugin-security-basics')], story: '9.4', sessionId: 's1' });
+  assert.deepEqual(r.reviewers.map((x) => x.agent), ['tycon-plugin-security-basics'], 'el registro de quién revisó');
+  assert.equal(require('../lib/round-seen.js').esRevisor('tycon-step-helper'), false, 'la vuelta de revisores');
+  const fuentes = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'nightly', 'dashboard', 'sources.json'), 'utf8'));
+  assert.ok(fuentes.prune.not_reviewers.includes('tycon-step-helper'), 'el tablero de la noche');
 });
 
 test('sólo cuentan los spawns POSTERIORES al arranque de la ronda de revisión', () => {
@@ -306,4 +314,23 @@ test('Roster_RevisorDeLaPruebaEnVivo_Firma @story-8.63 @ac-10', () => {
   const w = spawnSync(process.execPath, [path.join(SCRIPTS, 'pipeline.js'), 'write-findings', '--story', story, '--repo', repo, '--findings', f], { cwd: repo, env, encoding: 'utf8' });
   assert.equal(w.status, 0, `${w.stdout}${w.stderr}`);
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+// 🔴 Falla con: la constancia de la nube, que se sube al repo, con el nombre de un modelo (también el de una vuelta
+// anterior, hecha fuera de la nube)
+test('en la nube la constancia lleva el nivel de cada uno, nunca el modelo; afuera, el modelo', () => {
+  const lines = [linea('validador', { model: 'haiku' }), { event: 'step5-start', expected: ['a'], story: '9.4' }, linea('a', { model: 'opus' }), linea('b'), linea('c', { model: 'modelo-x' })];
+  const afuera = R.build({ lines, story: '9.4', sessionId: 's1', implementerModel: 'claude-sonnet-5-6', env: {}, agentsDir: '/no-esta' });
+  assert.equal(afuera.implementer.model, 'claude-sonnet-5-6');
+  assert.equal(afuera.reviewers[0].model, 'opus');
+  const nube = { CLAUDE_CODE_REMOTE: 'true' };
+  for (const previo of [undefined, afuera]) {
+    const r = R.build({ lines, story: '9.4', sessionId: 's1', implementerModel: 'claude-sonnet-5-6', env: nube, agentsDir: '/no-esta', previo });
+    assert.equal(r.implementer.model, 'balanced');
+    assert.deepEqual(r.reviewers.map((x) => [x.agent, x.model]), [['a', 'strong'], ['b', null], ['c', 'modelo sin nivel conocido']]);
+    assert.doesNotMatch(JSON.stringify(r), /opus|sonnet|haiku|claude|modelo-x/i);
+    assert.equal(R.validate(r).ok, true, JSON.stringify(R.validate(r)));
+  }
+  // lo que no se midió se sigue diciendo así: no es un modelo
+  assert.equal(R.build({ lines, story: '9.4', sessionId: 's1', implementerModel: R.NOT_MEASURED, env: nube }).implementer.model, R.NOT_MEASURED);
 });

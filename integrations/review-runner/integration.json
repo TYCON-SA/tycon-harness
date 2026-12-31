@@ -1,5 +1,5 @@
 {
-  "__doc": "Con qué corren la revisión del plan y la del código (workflow-lite.js). La organización elige la lista en team-repos.json → review_runner.order (de fábrica claude); si uno falla o llega a su tope, el agente se relanza con el siguiente. Cada corredor dice cómo se lanza, dónde deja la respuesta, de qué proveedor salen sus modelos, cómo se reconoce su tope y si corre confinado: en el modo código sólo corre uno confinado. Un corredor que lee el pedido de la entrada estándar sólo si se lo dice un argumento lo declara en `stdin_arg` (va al final de la línea): en Windows la línea de comando topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa más. `bin_paths` dice, por sistema, dónde buscar su programa cuando no está en el PATH (una sesión de una extensión del editor no siempre lo tiene): con `~` y `*`, gana el más nuevo. `effort_args` dice cómo recibe el esfuerzo del modo (`{effort}` se cambia por el pedido, traducido por `effort_map` si lo declara); el que no lo declara corre con su esfuerzo y se avisa. Guía: guides/automatic-reviews.md.",
+  "__doc": "Con qué corren la revisión del plan y la del código (workflow-lite.js). La organización elige la lista en team-repos.json → review_runner.order (de fábrica claude); si uno falla o llega a su tope, el agente se relanza con el siguiente. Cada corredor dice cómo se lanza, dónde deja la respuesta, de qué proveedor salen sus modelos, cómo se reconoce su tope y si corre confinado: en el modo código sólo corre uno confinado. Un corredor que lee el pedido de la entrada estándar sólo si se lo dice un argumento lo declara en `stdin_arg` (va al final de la línea): en Windows la línea de comando topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa más. `bin_paths` dice, por sistema, dónde buscar su programa cuando no está en el PATH (una sesión de una extensión del editor no siempre lo tiene): con `~` y `*`, gana el más nuevo. `effort_args` dice cómo recibe el esfuerzo del modo (`{effort}` se cambia por el pedido, traducido por `effort_map` si lo declara); el que no lo declara corre con su esfuerzo y se avisa. `lite_args` es cómo corre un agente que sólo contesta sobre lo que recibe, sin herramientas ni instrucciones de la máquina (`{lite}` se cambia por su pedido de sistema); el que no lo declara corre como siempre. `cost_field` es el campo de la respuesta con lo que costó, en dólares. Guía: guides/automatic-reviews.md.",
   "name": "review-runner",
   "label": "Revisores automáticos",
   "kind": "reviewRunner",
@@ -26,6 +26,8 @@
       "text_field": "result",
       "error_field": "is_error",
       "usage_field": "usage",
+      "cost_field": "total_cost_usd",
+      "lite_args": ["--setting-sources", "", "--tools", "", "--disable-slash-commands", "--system-prompt", "{lite}"],
       "models": "anthropic",
       "settings_flag": "--settings",
       "settings": { "disableAllHooks": true, "sandbox": { "enabled": true, "autoAllowBashIfSandboxed": true } },
@@ -74,6 +76,7 @@
       "text_field": "result",
       "error_field": "is_error",
       "usage_field": "usage",
+      "lite_args": ["--setting-sources", "", "--tools", "", "--disable-slash-commands", "--system-prompt", "{lite}"],
       "models": "ollama",
       "env": { "ANTHROPIC_BASE_URL": "http://localhost:11434", "ANTHROPIC_AUTH_TOKEN": "ollama", "ANTHROPIC_API_KEY": "" },
       "settings_flag": "--settings",

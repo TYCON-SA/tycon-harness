@@ -191,6 +191,43 @@ function sinSeguirEnLaFoto(huellas, startedAt, { tocados = null } = {}) {
     + ` Decidí cada uno: si va en el pedido, \`git add <archivo>\`; si no va, agregalo al exclude de la copia (la ruta va arriba) o al .gitignore, o sacalo de la copia. Después volvé a cerrar «Preparar el pull request».`;
 }
 
+/**
+ * Suma al commit que se prepara lo que el arnés escribió del modo de trabajo y nadie agregó: el registro de la rama
+ * (`.tycon/work-mode-choices/`) y la constancia de la historia (lib/run-mode.js). Va en el pedido, que sin eso no dice con
+ * qué modo se hizo. Mira el repo de la ejecución y el de la historia. Sólo suma un registro que el arnés da por bueno
+ * (work-mode-choice.js `read`: con el click de la persona): uno escrito a mano, el de otra rama y uno que ya estaba
+ * guardado y cambió siguen como estaban, para los otros controles. Devuelve lo que sumó; si git no puede, tira.
+ */
+function sumarElModoAlCommit(marker) {
+  const { runGit, sameFile } = require('./path-resolver.js');
+  const { MODO_DE_LA_RAMA, raizDe } = require('./save-ok.js');
+  const lugar = require('./run-mode.js').stampPath({ storyPath: resolveStoryPath(marker.storyPath, marker), tanda: marker.batch == null ? null : marker.batch });
+  const sumado = [];
+  for (const raiz of new Set([marker.repoPath, lugar && lugar.repo].filter(Boolean).map((p) => raizDe(p)).filter(Boolean))) {
+    const rama = runGit(raiz, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    const estado = runGit(raiz, ['status', '--porcelain', '-z', '-uall', '--', '.tycon/work-mode-choices']);
+    if (!rama.ok) continue; // un repo sin commits: no hay a qué sumar
+    if (!estado.ok) throw new Error(`git status: ${estado.err}`);
+    if (!estado.raw) continue;
+    const buenos = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-choice.js')).read({ repo: raiz }).aceptados
+      .filter((r) => r.cambio === rama.out).map((r) => JSON.stringify(r));
+    const suyos = estado.raw.split('\0').map((l) => l.slice(3)).filter((f) => {
+      try {
+        const abs = path.join(raiz, f);
+        if (!fs.lstatSync(abs).isFile()) return false;
+        if (lugar && sameFile(lugar.file, abs)) return true;
+        return MODO_DE_LA_RAMA.test(f) && buenos.includes(JSON.stringify(JSON.parse(fs.readFileSync(abs, 'utf8'))));
+      } catch (_) { return false; }
+    });
+    if (!suyos.length) continue;
+    // los nombres tal cual: sin esto git lee un `*` como «todos»
+    const suma = runGit(raiz, ['--literal-pathspecs', 'add', '--', ...suyos]);
+    if (!suma.ok) throw new Error(`git add: ${suma.err}`);
+    sumado.push(...suyos);
+  }
+  return sumado;
+}
+
 
 /**
  * Un paso que se cierra con su bandera (el pase adversarial, «Probar en vivo») y ya la tiene, vigente en ESTA ejecución:
@@ -423,7 +460,7 @@ function cierreAccionesDeAntes(c) {
       process.exit(5);
     }
   }
-  if (nuevo && !enElClick(c)) for (const id of ids) accionesExtra(marker, id, 'before', 'pendientes', n);
+  if (nuevo && !enElClick(c)) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'before', 'pendientes', n);
 }
 
 /** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
@@ -536,8 +573,9 @@ function guardarLoFirmado(c) {
   const { marker, nuevo, n } = c;
   if (!marker.planApproval.planSha) return undefined;
   const ac = (nuevo && marker.workMode && marker.workMode.acciones) || {};
-  const sigue = require('./extra-actions.js').nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
-  if (!['approve-plan.before', 'approve-plan.after', `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
+  const EA = require('./extra-actions.js');
+  const sigue = EA.nextStep({ stepsPending: (marker.stepsPending || []).filter((s) => s !== 'approve-plan') });
+  if (![...EA.withPart('approve-plan').flatMap((p) => [`${p}.before`, `${p}.after`]), `${sigue}.before`].some((k) => (ac[k] || []).length)) return undefined;
   marker.planApproval.stepOpen = estaCorrida(marker);
   marker.lastTouch = nowIso();
   writeMarker(marker);
@@ -837,11 +875,13 @@ function cierreAprobarElPlan(c) {
     // con su click, su «aprobado» o «firmo» en su terminal, aprobó la persona: a nombre del usuario de la máquina, porque
     // un nombre escrito en el comando no lo vio nadie. La vía la pone owner-window.js al firmar, no una opción del comando
     const delDueno = require('./approvals.js').deLaPersona(firmaPlan.via, process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'persona');
+    // approvals.jsonl se sube al repo: el modelo que revisó sale como se puede nombrar acá (models.js `publicName`)
+    const laRevision = autoRevision || porRevision ? { tipo: 'automatica', quien: `revisión automática (${require('./models.js').publicName(revision.modelo)})` } : null;
     // la revisión que lanzó la propia sesión no es una delegación de nadie: se anota como lo que es
-    const quienPlan = autoRevision ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})` }
+    const quienPlan = autoRevision ? laRevision
       // la firma de trámite la dio el arnés (automatic-signing.js): no hay coordinadora que nombrar
-      : porRevision && firmaPlan.automatica ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})`, delegacion: 'arnés (firma de trámite)' }
-      : porRevision ? { tipo: 'automatica', quien: `revisión automática (${revision.modelo})`, delegacion: `coordinadora (sesión ${PROPIA})` }
+      : porRevision && firmaPlan.automatica ? { ...laRevision, delegacion: 'arnés (firma de trámite)' }
+      : porRevision ? { ...laRevision, delegacion: `coordinadora (sesión ${PROPIA})` }
         : delDueno || quienDeLasOpciones(optVal);
     const viaPlan = autoRevision ? '· revisión automática de la propia sesión' : porRevision ? '· revisión automática' : reemplaza ? '--replace-delegated --approved' : '--approved';
     // el plan y la maqueta aprobados en el mismo comando comparten el registro del cuadro: son la misma aprobación
@@ -875,7 +915,7 @@ function cierreAprobarElPlan(c) {
     }
     if (conPersona(firmaPlan.via)) return guardarLoFirmado(c);
     // sin persona no hay click que cuidar: las de antes, que `enElClick` dejó para después, corren acá
-    if (c.nuevo && enElClick(c)) accionesExtra(marker, 'approve-plan', 'before', 'pendientes', n);
+    if (c.nuevo && enElClick(c)) for (const id of require('./extra-actions.js').withPart('approve-plan')) accionesExtra(marker, id, 'before', 'pendientes', n);
   }
   return undefined;
 }
@@ -1295,6 +1335,7 @@ function cierreCambiosSinDeclarar(c) {
     // una historia que no se encuentra no es «nada declarado»: la ruta llega igual y el control dice que no la leyó
     storyPath: resolveStoryPath(marker.storyPath, marker) || marker.storyPath || null, registrados,
     consola: consola.lineas, consolaProblemas: consola.problemas, consolaApagada: process.env.TYCON_NO_RUN_CHANGE === '1',
+    conModo: !!marker.workMode, startHead: (marker.workMode && marker.workMode.startHead) || null,
   });
   for (const a of r.avisos) console.error(`⚠️  complete-step ${n}: ${a}`);
   if (!r.medido) {
@@ -1306,6 +1347,9 @@ function cierreCambiosSinDeclarar(c) {
     for (const f of r.sobra) console.error(`   · ${f}`);
     console.error('   Si son parte de la historia, sumalos al File List del Dev Agent Record (o a files_to_modify); si no, revertilos.');
     console.error('   Un lock cuenta como declarado cuando su manifiesto lo está.');
+    if (r.sobra.some((f) => require('./save-ok.js').MODO_DE_LA_RAMA.test(f))) {
+      console.error('   El registro del modo de trabajo (.tycon/work-mode-choices/) no lo reconoce esta máquina: casi siempre es porque el modo se eligió en otra, con este trabajo ya abierto acá. No lo reviertas, que borra lo que eligió la persona: sumalo al File List de la historia y volvé a cerrar el paso.');
+    }
     process.exit(1);
   } else {
     appendLog('gates.log', { name: 'undeclared-changes', action: 'verde', story: marker.storyId || null, deletes: r.borrados.length });
@@ -1505,7 +1549,7 @@ function bloqueoDeLasAprobaciones(c) {
     try {
       const pl = require('../pipeline.js');
       const runDir = storyAbs ? pl.resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
-      r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval });
+      r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval, marker });
       // el plan que viaja es la copia aprobada: si el borrador cambió después, se dice en una línea y no frena
       const planCambiado = runDir ? require('./approvals.js').avisoDelPlanCambiado(runDir) : null;
       if (planCambiado) {
@@ -1537,7 +1581,8 @@ function bloqueoDeLasAprobaciones(c) {
       }
       console.error('   Si la story se cerró sin pipeline, la exención de los revisores (`advisors_exempt`) la decide la persona, con su firma sobre la historia.');
     } else {
-      appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length });
+      appendLog('gates.log', { name: 'approvals-story-repo', status: 'ok', story: marker.storyId || null, step: 8, proyecciones: r.proyecciones.length,
+        ...(r.perdonadas.length ? { perdonadas: r.perdonadas, modo: marker.workMode.id } : {}) });
     }
   }
   return bloqueoAprobaciones;
@@ -1833,12 +1878,16 @@ function cierreFotoDelPedido(c) {
     delete marker.riskScore;
     const so = require('./save-ok.js');
     let foto;
+    let noPude = 'sumar al commit el modo de trabajo';
     try {
+      const modo = sumarElModoAlCommit(marker);
+      if (modo.length) console.error(`ℹ️  complete-step ${n}: sumé al commit lo del modo de trabajo: ${modo.join(', ')}`);
+      noPude = 'ubicar los repos de la corrida para la foto del pull request';
       const repos = so.reposDeLaCorrida({ marker, hermanos: hermanosDeLaCorrida(marker) });
       // con la historia, los controles del privado encuentran el público de la rama que la nombra (save-ok.js)
       foto = repos.length ? so.fotoDelPedido({ repos, story: resolveStoryPath(marker.storyPath, marker) || null, sesion: estado.SID || null }) : { codigo: 2, motivo: 'no pude ubicar los repos de la corrida para la foto del pull request (ninguno)' };
     } catch (e) {
-      foto = { codigo: 2, motivo: `no pude ubicar los repos de la corrida para la foto del pull request (${e.message})` };
+      foto = { codigo: 2, motivo: `no pude ${noPude} (${e.message})` };
     }
     // un archivo sin seguir que entraría en la foto: el remoto no lo va a tener nunca si nadie lo commitea, y el freno de
     // guardar lo descubre recién al abrir el pedido. La sesión lo decide ahora (T-605)
@@ -1889,7 +1938,7 @@ function cierreAccionesDeDespues(c) {
   const { marker, ids, nuevo, n } = c;
   // ── Las acciones extra de después de este paso, con sus propios controles ya pasados: corren antes de anotarlo hecho.
   // Al volver a cerrarlo corren sólo las que no salieron bien (lib/extra-actions.js)
-  if (nuevo) for (const id of ids) accionesExtra(marker, id, 'after', 'no-ok', n);
+  if (nuevo) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'after', 'no-ok', n);
 }
 
 /** El paso hecho: el marcador, las horas del paso, las acciones del que sigue y su renglón. */
@@ -1926,10 +1975,7 @@ function anotarElPasoHecho(c) {
   process.stdout.write(JSON.stringify(marker, null, 2));
   // con el paso cerrado, las acciones de antes del paso que sigue, una sola vez por corrida: una falla avisa y no
   // reabre lo cerrado (lo que frena, lo frena al cerrar ese paso o al editar código antes de Programar)
-  if (nuevo) {
-    const sigue = require('./extra-actions.js').nextStep(marker);
-    if (sigue) accionesExtra(marker, sigue, 'before', 'sin-correr', n, { frena: false });
-  }
+  if (nuevo) for (const id of require('./extra-actions.js').startingSteps(marker)) accionesExtra(marker, id, 'before', 'sin-correr', n, { frena: false });
   if (nuevo) decirRenglonDelPaso(marker, paso);
   avisarContextoAlCerrar(ids);
 }
@@ -1981,7 +2027,7 @@ function accionesExtra(marker, paso, momento, filtro, n, { frena = true } = {}) 
   if (r.frenada && frena) {
     appendLog('gates.log', { name: 'extra-action-stop', status: 'blocked', story: marker.storyId, step: String(n), paso, momento, accion: r.frenada.ref });
     console.error(`accion-extra-freno: ${EA.textoDelFreno(r.frenada, paso, momento)}`);
-    console.error('  Arreglá la acción y volvé a cerrar el paso (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
+    console.error('  Arreglá la acción y repetí este comando (o `marker.js extra-actions retry`), o pedí a quien mantiene los modos que la saque.');
     if (marker.planApproval && marker.planApproval.stepOpen === estaCorrida(marker)) console.error('  La aprobación del plan quedó guardada: cerrá el paso sin `--approved`; se vuelve a pedir sólo si cambia el plan o la maqueta.');
     process.exit(5);
   }
@@ -2015,5 +2061,5 @@ function decirRenglonDelPaso(marker, paso) {
 
 module.exports = {
   pruebasQueFallan, portonAcotadoPorElRepo, frenarSinTurno, frenarFiltrada, cmdCompleteStep, avisarContextoAlCerrar,
-  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO,
+  markerStoryHasScreens, decirRenglonDelPaso, modoDeLaGuiaDelRepo, sinSeguirEnLaFoto, CIERRES_DEL_PASO, accionesExtra,
 };

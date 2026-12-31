@@ -74,7 +74,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Why it exists:** On Windows the antivirus scans every process that starts: eleven separate brakes meant waiting about 5 s per command. They all run and a «no» from any of them wins, as before.
 
-**Who uses it:** The installer writes it instead of the brakes the list marks with `"group": "pre-bash"`. If a brake leaves no result, it runs on its own and goes to `hook-errors.log`. Codex still registers them one by one.
+**Who uses it:** The installer writes it instead of the brakes the list marks with `"group": "pre-bash"`. If a brake crashes in its thread, it runs on its own and goes to `hook-errors.log`; if it runs out of time, it stops the command there and asks to repeat it. Codex still registers them one by one.
 
 **Where it is tested:** `scripts/tests/pre-bash-group.test.js` and `scripts/tests/pre-bash-parity.test.js`
 

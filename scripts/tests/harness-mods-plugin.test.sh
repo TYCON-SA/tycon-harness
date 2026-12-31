@@ -37,8 +37,8 @@ if [ -z "$CLAUDE" ]; then
   done
 fi
 if [ -z "$CLAUDE" ]; then
-  echo "  ⏭  NO MEDIDO: ningún claude de esta máquina trae «plugin test» — se saltea CON CONSTANCIA"
-  echo "✅ harness-mods-plugin: 0 de 0 (no medido)"
+  # la marca que los corredores leen como «no medida»: con un «✅» al final, la noche la contaba como verde
+  echo "⏭ harness-mods-plugin: NO MEDIDO — ningún claude de esta máquina trae «plugin test»"
   exit 0
 fi
 echo "  claude: $CLAUDE ($("$CLAUDE" --version 2>/dev/null | head -1))"

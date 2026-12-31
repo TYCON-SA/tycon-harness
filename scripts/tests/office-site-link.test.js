@@ -22,6 +22,7 @@ const PAGE = path.join(ROOT, 'scripts', 'tools', 'office', 'page.js');
 const OWNER_WINDOW = path.join(ROOT, 'scripts', 'lib', 'owner-window.js');
 const WebSocket = require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const { datesCode } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 const WIN = process.platform === 'win32';
 // una carpeta personal inventada, armada por partes: entera en el archivo la frena el control de publicación
 const USERS_HOME = ['', 'Users', 'dev-a'].join('/');
@@ -1023,6 +1024,39 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   await site.stop();
 });
 
+// Una precarga que en el proceso de la oficina y en su hilo de la foto crea y suelta objetos, como una foto, y anota en `dir`
+// hasta cuánto creció la zona de lo recién creado (`proceso` y `foto`, en MB).
+function newSpaceProbe() {
+  const dir = tmp('office-zona-');
+  const file = path.join(dir, 'zona.js');
+  fs.writeFileSync(file, `const wt = require('worker_threads');
+const who = wt.isMainThread ? (/office[\\\\/]server\\.js$/.test(process.argv[1] || '') && 'proceso') : (wt.workerData && wt.workerData.officePhoto && 'foto');
+if (who) {
+  let kept = [];
+  for (let i = 0; i < 1500000; i += 1) { kept.push({ i, v: [i] }); if (kept.length > 40000) kept = []; }
+  const zone = require('v8').getHeapSpaceStatistics().find((s) => s.space_name === 'new_space');
+  require('fs').writeFileSync(require('path').join(${JSON.stringify(dir)}, who), String(zone.space_size / 1048576));
+}\n`);
+  const read = (who) => { try { return Number(fs.readFileSync(path.join(dir, who), 'utf8') || NaN); } catch { return NaN; } };
+  return { read, options: (m) => ({ NODE_OPTIONS: `${comoLaCuenta(m.home).NODE_OPTIONS} --require ${JSON.stringify(file.replace(/\\/g, '/'))}` }) };
+}
+
+test('Memoria_LoRecienCreadoTieneTope @T-2500: lanzada por el gancho o con --open, ni el proceso ni su hilo de la foto juntan más de 16 MB de lo recién creado', async () => {
+  const site = await toySite();
+  const launches = { gancho: [withSite(toy(), site.url), hook], '--open': [toy(), openLocal] };
+  for (const [how, [m, launch]] of Object.entries(launches)) {
+    const probe = newSpaceProbe();
+    const r = await launch(m, probe.options(m));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(await until(() => probe.read('proceso') > 0 && probe.read('foto') > 0, 15000), `${how}: midió el proceso y su hilo`);
+    started.office(readLock(m));
+    // con el tope son 8 MB; sin él, los dos llegan a 32 o 64
+    for (const who of ['proceso', 'foto']) assert.ok(probe.read(who) <= 16,`${how}, ${who}: ${probe.read(who)} MB`);
+    await stopServer(m);
+  }
+  await site.stop();
+});
+
 const LINE = (shown) => `Esta máquina pidió el alta en la oficina del sitio (huella ${shown}): la aprueba quien mantiene, no tenés que hacer nada`;
 
 test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, el buzón, sin red, 4404 y dos a la vez', async (t) => {
@@ -1310,6 +1344,11 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   const story = path.join(m.home, 'story-7.1.md');
   fs.writeFileSync(story, '---\nstory: "7.1"\ntitle: "La oficina en el sitio"\n---\n# Story\n');
   const markerEnv = envOf(m, { CLAUDE_CODE_SESSION_ID: 's1' });
+  // el marcador toma como repo la carpeta donde corre la prueba, que es el arnés: esta prueba no es de los modos de
+  // trabajo, así que el guion corre con los modos apagados y cerrar un paso no pide elegir uno
+  const modesOff = path.join(m.home, 'modes-off.js');
+  fs.writeFileSync(modesOff, `${datesCode(false, inTree('scripts', 'lib', 'modes-launch.js'))}\n`);
+  markerEnv.NODE_OPTIONS = `${markerEnv.NODE_OPTIONS} --require ${JSON.stringify(modesOff.replace(/\\/g, '/'))}`;
   const set = await run(MARKER(), ['set', JSON.stringify({ storyId: '7.1', storyPath: story, stepsCompleted: ['start'], stepsPending: ['validate-story', 'implement'] })], markerEnv);
   assert.strictEqual(set.status, 0, set.stderr);
   assert.ok(await until(() => says(page, 'La oficina en el sitio') && says(site, 'La oficina en el sitio'), 30000), 'llegó a la página y al sitio');
@@ -2488,6 +2527,35 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   assert.deepStrictEqual(forSite(conv(2)), conv(2));
   link.stop();
   await site.stop();
+});
+
+test('Charla_SeRecortaSinArmarlaPorCadaMensaje @T-2500: de 700 mensajes quedan los más nuevos que entran, y el texto se arma a lo sumo tres veces', async (t) => {
+  const { MAX_MESSAGE_BYTES } = fields();
+  const site = await toySite();
+  site.puede = ['charla'];
+  const { link } = linkOf(toy(), site, 'aprobada');
+  // la forma de la coordinadora: sus mensajes con la persona y los de cada sesión, mezclados en el tiempo
+  const message = (i) => ({ de: 'Alfa', texto: `${i} ${'ñandú «x» '.repeat(20 + (i % 40))}`, at: 1000 + i });
+  const all = Array.from({ length: 700 }, (_, i) => message(i));
+  const datos = { conVos: all.filter((m, i) => i % 3 === 0), conSesiones: [1, 2].map((k) => ({ sesion: `S${k}`, at: k, mensajes: all.filter((m, i) => i % 3 === k) })) };
+  let built = 0;
+  const real = JSON.stringify;
+  t.after(() => { JSON.stringify = real; });
+  JSON.stringify = (v, ...more) => { if (v && v.type === 'charla') built += 1; return real(v, ...more); };
+  link.update(FOTO());
+  link.charla('Alfa', datos);
+  link.start();
+  assert.ok(await until(() => site.charlas.length === 1), 'llega la conversación');
+  JSON.stringify = real;
+  link.stop();
+  await site.stop();
+  const [got] = site.charlas;
+  assert.strictEqual(got.datos.recortada, true);
+  const at = [...got.datos.conVos, ...got.datos.conSesiones.flatMap((s) => s.mensajes)].map((m) => m.at).sort((a, b) => a - b);
+  assert.deepStrictEqual(at, all.slice(-at.length).map((m) => m.at), 'quedan los más nuevos, sin huecos');
+  assert.ok(got.bytes <= MAX_MESSAGE_BYTES, `${got.bytes} bytes`);
+  assert.ok(got.bytes + Buffer.byteLength(real(all[700 - at.length - 1])) >= MAX_MESSAGE_BYTES, 'el siguiente más viejo ya no entraba');
+  assert.ok(built >= 1 && built <= 3, `el texto se armó ${built} veces`);
 });
 
 test('T55 Charla_LeeSoloLoQueCrecio_YReintentaLoQueFalla: qué conversación se lee en cada foto', () => {
