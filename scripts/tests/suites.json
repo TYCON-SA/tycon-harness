@@ -2993,6 +2993,13 @@
       "requiere": []
     },
     {
+      "__nota": "el freno de escrituras lee entera la cadena de archivos que cargan coordination.js, marker.js y heavy-turn.js: mide su profundidad en el árbol real y nombra al que pasa del tope y a quién lo carga; en repos de juguete, una historia o una constancia escritas por un archivo hondo siguen frenadas. Unos segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-walk-depth.test.js",
+      "requiere": [],
+      "census": true
+    },
+    {
       "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
