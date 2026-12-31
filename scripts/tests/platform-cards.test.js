@@ -260,6 +260,11 @@ test('T3b Read_ElHtmlDificil @story-12.1 @ac-3 — un bloque de código por reng
     ['una lista en markdown', '- uno\n- <b>dos</b>\n- tres\n  - <i>cuatro</i>\n  - cinco', '- uno\n- **dos**\n- tres\n  - *cuatro*\n  - cinco'],
     ['una imagen antes de un título', '<img src="https://acme.example/x.png">\n\n## Notas', '![](https://acme.example/x.png)\n\n## Notas'],
     ['un corte adentro de una fila en markdown', '| a | b |\n| --- | --- |\n| uno<br>dos | tres |\n\nfin<br>de verdad', '| a | b |\n| --- | --- |\n| uno dos | tres |\n\nfin\nde verdad'],
+    // lo que no se ve en una página no llega, aunque le falte el cierre
+    ['un guion sin cerrar', '<p>antes</p><script>alert("<b>no</b>")', 'antes'],
+    ['declaraciones de adelante', '<?xml version="1.0"?><!DOCTYPE html><p>texto</p>', 'texto'],
+    ['caracteres por su número', '<p>&#xE1;&#xe9; &#160;x&#10;y &#1; &#x110000; &#xD800; &nada;</p>', 'áé  x\ny &#1; &#x110000; &#xD800; &nada;'],
+    ['un correo', '<a href="mailto:ana@acme.example">escribile</a>', '[escribile](mailto:ana@acme.example)'],
     // las que cortan el renglón también dicen que es HTML
     ['secciones', '<section>Hola</section><section>usar a &lt; b</section>', 'Hola\nusar a < b'],
     ['una página entera', '<html><body><article>uno</article><kbd>dos</kbd></body></html>', 'uno\ndos'],
@@ -426,6 +431,11 @@ test('T14 Connector_SoloParaLeer @story-12.1 @ac-14 — la fila de cada herramie
     assert.strictEqual(JSON.parse(cli.out).value.enlace, enlaceDe(m, 41), `${plataforma}: ${cli.out}${cli.err}`);
     const conIgual = await correr(PLATFORM, ['work-item', 'read', `--connector=${plataforma}`, '--args', JSON.stringify({ id: fila.id, proyecto: fila.proyecto, repoDir: ajena })], m.env);
     assert.strictEqual(conIgual.out, cli.out, `${plataforma}: con el signo igual, lo mismo`);
+    // sin el nombre no se lee de la del equipo: no se sabe cuál se quiso
+    for (const mal of ['--connector', '--connector=']) {
+      const sinNombre = await correr(PLATFORM, ['work-item', 'read', '--args', JSON.stringify({ id: fila.id, repoDir: m.repo }), mal], m.env);
+      assert.strictEqual(JSON.parse(sinNombre.out).reason, 'sin_plataforma', `${plataforma}: ${mal}`);
+    }
     const suya = await correr(PLATFORM, ['assigned.list', '--connector', plataforma, '--args', JSON.stringify({ mine: true, repoDir: ajena, ...(plataforma === 'clickup' ? { org: ESPACIO } : {}) })], m.env);
     assert.deepStrictEqual(JSON.parse(suya.out), lista, `${plataforma}: la lista también`);
     const cierre = await correr(PLATFORM, ['work-item', 'close', '--connector', plataforma, '--args', JSON.stringify({ id: fila.id, hours: 1, repoDir: m.repo })], m.env);
@@ -459,6 +469,17 @@ test('T14 Connector_SoloParaLeer @story-12.1 @ac-14 — la fila de cada herramie
       assert.deepStrictEqual([fila.host, propia.host], ['gitlab.com', 'gitlab.example.com']);
       const suTarjeta = await P().run('work-item.read', { ...propia, repoDir: ajena }, opts);
       assert.strictEqual(suTarjeta.value.enlace, propia.enlace, 'la misma de la fila');
+      // una fila sin servidor (de antes) va al único que declara la organización; con un team-repos.json roto, a ninguno
+      const repos = path.join(m.tree, 'team-repos.json');
+      const sanos = JSON.parse(fs.readFileSync(repos, 'utf8'));
+      fs.writeFileSync(repos, JSON.stringify({ ...sanos, merge_suites: { repos: [{ repo: { platform: 'gitlab', host: 'gitlab.example.com', namespace: 'producto', repo: 'servicio' }, rule: 'automatico' }] } }));
+      const { host: sinHost, ...vieja } = fila;
+      void sinHost;
+      assert.strictEqual((await P().run('work-item.read', { ...vieja, repoDir: ajena }, opts)).value.enlace, propia.enlace);
+      fs.writeFileSync(repos, '{');
+      const rotas = [await P().run('work-item.read', { ...vieja, repoDir: ajena }, opts), await P().run('assigned.list', { mine: true }, opts)];
+      assert.deepStrictEqual(rotas.map((x) => [x.ok, x.reason]), [[false, 'no_medido'], [false, 'no_medido']]);
+      fs.writeFileSync(repos, JSON.stringify(sanos));
     }
   }
 });

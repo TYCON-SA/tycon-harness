@@ -275,6 +275,12 @@ test('12.1-T16c MyAssigned_EscribeDespuesDeCadaUna @story-12.1 @ac-16: si la seg
   const p = capa('azure-devops', { principal: una(5, 'la principal'), github: () => { visto = leerArchivo(m); return una(7, 'la otra'); } });
   await leerEn(m, p, T0);
   assert.deepStrictEqual([visto.estado, visto.pedidos.map((x) => x.titulo)], ['medido', ['la principal']], 'escrita antes de pedir la segunda');
+  // y si la segunda se rompe en vez de contestar, es la falla de ésa y nada más
+  const q = capa('azure-devops', { principal: una(5, 'la principal'), github: () => { throw new Error('se cortó'); } });
+  const rota = await leerEn(m, q, T0 + 5 * MINUTO);
+  assert.deepStrictEqual([rota.estado, rota.otras[0].estado, rota.otras[0].motivo], ['medido', 'no_medido', 'no_medido']);
+  assert.match(rota.otras[0].nota, /se cortó/);
+  assert.strictEqual(rota.otras[0].ultimo_medido.pedidos[0].titulo, 'la otra');
 });
 
 // 🔴 Falla con: un perfil del equipo que no se puede leer tomado por «no hay otra herramienta»: su lista se borraría callada.
