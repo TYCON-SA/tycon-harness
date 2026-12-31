@@ -228,8 +228,8 @@ stories sanas con hallazgos que eran del propio control.
 [
   { "rule_id": "SEC-W1", "severity": "WARNING", "advisor": "tycon-plugin-security-basics",
     "file": "Features/Armado/ArmadoService.cs", "disposition": "waived", "reason": "auto_waive en .tycon/advisors.yaml", "sensitive": true },
-  { "rule_id": "DOTNET-W3", "severity": "WARNING", "advisor": "tycon-plugin-dotnet-conventions",
-    "file": "Features/Armado/ArmadoService.cs", "disposition": "deferred", "reason": "falta el token de cancelación", "sensitive": false }
+  { "rule_id": "SILENT-W1", "severity": "WARNING", "advisor": "tycon-silent-failure-hunter",
+    "file": "Features/Armado/ArmadoService.cs", "disposition": "deferred", "reason": "el valor por defecto tapa la llamada que falla", "sensitive": false }
 ]
 ```
 

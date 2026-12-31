@@ -276,7 +276,7 @@ Core advisors skip automatically if they do not apply to the repo:
 ### When NOT to invoke advisors
 
 - **Spikes / exploratory prototypes**: if the user marks the task as a spike, advisors do not apply. Advisors are for code that goes to production.
-- **Off-hours P0 hotfixes**: the dev can skip the full pipeline with an explicit override. The retrospective-capturer records it.
+- **Something broken that cannot wait**: the dev picks the «Urgencia» (urgent) work mode, which brings no reviewers (`work-modes.en.md`). If the change touches something delicate, they run anyway.
 - **Purely non-code tasks**: documentation refactors, guide updates, config changes that do not touch executable logic.
 - **Retrospective of a tests/docs-only push**: since 2026-09-16 the `retro-pending.js` hook decides it, not the agent — exempt if EVERYTHING the push brought lives under `tests/`/`__tests__/`, is `.md`, `.dashboard/` or `.engram/` and does not close a story (nothing under `.advisors/`, no `status:` that changes); it leaves a record in the ledger (`exento: 'solo-tests-docs'`, the exemption value as the hook writes it) and the startup notice counts exempt vs with a retrospective. Rule 10b («one retro per repo on each merge») does not change: a story merge always asks for it — and that retro is the one-second heartbeat (`retro-heartbeat.js`), not an agent. Measured before: over 30 days, 346 of 1812 pushes were of that kind and 82 of 119 retrospectives had no story.
 
