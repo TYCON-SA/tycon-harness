@@ -9,8 +9,8 @@
  * `soloCadena`), donde el agente no escribe: un renglón agregado al archivo por fuera no cuenta.
  *
  * La respuesta es el `tool_result` de la llamada, sin error. Un validador lanzado de fondo contesta primero con el
- * acuse de lanzamiento, que no alcanza: cuenta el aviso de fin (`<task-notification>` con el número de la llamada y
- * `completed`), que la herramienta agrega a la conversación al terminar el subagente.
+ * acuse de lanzamiento, que no alcanza: cuenta su informe entregado (`entregaDe`) o el aviso de fin (`<task-notification>`
+ * con el número de la llamada y `completed`), que la herramienta agrega al terminar el subagente: lo que llegue primero.
  *
  * La ruta se reconoce como la nombra un agente: absoluta, relativa al repo, con `~`, o sólo el nombre del archivo.
  * También dice si la última validación terminó con `bloquea: sí`, y si no se le pudo leer el veredicto. Sólo mira la
@@ -168,6 +168,8 @@ function respuestas(registros) {
     }
     const entrega = entregaDe(r);
     if (entrega) dichos.push(entrega);
+    // un agente entrega su informe al terminar: es su fin, aunque el aviso de la herramienta llegue después
+    if (entrega && agentes.has(entrega.agente)) terminados.add(agentes.get(entrega.agente));
   }
   const respondio = (id) => { const res = resultados.get(id); return !!res && !res.error && (!res.acuse || terminados.has(id)); };
   return { resultados, respondio, dichos: dichos.map((d) => ({ llamada: d.llamada || agentes.get(d.agente), informe: d.informe })) };
