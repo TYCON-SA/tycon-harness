@@ -439,6 +439,9 @@ async function leerPedido(args, ctx) {
       mergedAt: entro && p.closedDate ? String(p.closedDate) : null,
       mergeCommit: entro && /^[0-9a-f]{40}$/i.test(fusion) ? fusion.toLowerCase() : null,
       title: String(p.title || ''),
+      // la descripción y el último commit de la rama: lo que firma quien publica un pedido del repo que entra sólo con su sí
+      description: String(p.description || ''),
+      headCommit: (p.lastMergeSourceCommit && p.lastMergeSourceCommit.commitId) || null,
       commitMessages: commits,
       // la rama de origen sin `refs/heads/`; null si Azure no la dio (quien la lee no la toma por ninguna)
       sourceBranch: /^refs\/heads\/./.test(String(p.sourceRefName || '')) ? String(p.sourceRefName).slice('refs/heads/'.length) : null,

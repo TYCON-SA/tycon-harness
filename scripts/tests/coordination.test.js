@@ -365,8 +365,12 @@ test('A335 Status_SuiteLivianaCorriendo_NoEsperaTurno: con su suite liviana anot
   fs.mkdirSync(light, { recursive: true });
   fs.writeFileSync(path.join(light, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sid: 's-1', session: 'Uno', what: '12 suites de repo', at: mins(2) }));
   assert.deepStrictEqual(C.status(t.opts).suiteWaiting, []);
-  // y la fila del «arrancá» no la ve como un portón: una suite liviana no ocupa el turno
-  assert.doesNotMatch(C.statusText(C.status(t.opts)), /12 suites de repo/);
+  // y la fila del «arrancá» no la ve como un portón: una suite liviana no ocupa el turno. Se ve en su propio renglón (T-1584)
+  const s = C.status(t.opts);
+  assert.deepStrictEqual([s.gates, s.heavyTurn], [[], null]);
+  assert.strictEqual(C.turnIsFree({ home: t.home, env: {}, now: NOW, s }), true);
+  assert.doesNotMatch(C.statusText(s), /Portón acotado en curso/);
+  assert.match(C.statusText(s), /Pruebas en curso sin ocupar el turno: Uno \(12 suites de repo, desde las \d\d:\d\d\)/);
 });
 
 test('T10 Signature_TerminalPath_WritesOnceOrPrints @story-8.122 @ac-10: uno escrito y ejecutable con su pendiente; el segundo no; sin carpeta sólo imprime; done borra los dos', () => {

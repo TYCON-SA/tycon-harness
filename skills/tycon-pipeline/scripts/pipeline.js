@@ -114,6 +114,14 @@ function main() {
   if (otra) { process.stderr.write(otra); process.exit(2); }
   if (cmd === 'review-rounds') return cargar('pipeline-rounds.js').cmdReviewRounds(cmd, args);
 
+  // Lo que la rama ya traía y nadie nombró: se suma acá, una sola vez, para que todos los comandos reciban la misma lista.
+  if (args.files.length && !args.adhoc) {
+    const branch = require('./lib/branch-files.js');
+    if (branch.COMMANDS.includes(cmd)) {
+      branch.addBranchFiles(args, { cmd, marker: shared.readSessionMarker(), say: (t) => process.stderr.write(`ℹ️  ${cmd}: ${t}.\n`) });
+    }
+  }
+
   // Los revisores y el pase sobre el camino rápido de la sesión, sin corrida (lib/adhoc-base.js arma sus archivos).
   if (args.adhoc && ['advisors', 'check-count', 'deep-review-gate'].includes(cmd)) {
     cargar('pipeline-lane.js').cmdRevisoresDelCarril(cmd, args);

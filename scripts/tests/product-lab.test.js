@@ -187,6 +187,27 @@ test('Lab_Remotos_SinMantenimientoDeFondo', () => {
   });
 });
 
+// 🔴 Falla con: un comando del laboratorio que ve la cuenta de la máquina. Con la persona ausente ahí, el arnés registra
+// solo el modo de trabajo: el caso que espera la pregunta da rojo, y el registro queda en el estado de verdad.
+test('Lab_CasaDeLaCuenta_EsLaDelCasoYNoLaDeLaMaquina', () => {
+  const machine = carpeta();
+  const account = path.join(carpeta(), 'account.js');
+  fs.writeFileSync(account, "const os = require('os'); const real = os.userInfo; os.userInfo = (...a) => ({ ...real(...a), homedir: process.env.TEST_MACHINE_HOME });");
+  const ask = (env) => {
+    const r = spawnSync(process.execPath, ['-p', 'require(process.argv[1]).casaDeLaCuenta()', path.join(RAIZ, 'scripts', 'lib', 'real-home.js')], {
+      encoding: 'utf8', windowsHide: true, env: { ...env, TEST_MACHINE_HOME: machine, NODE_OPTIONS: `--require ${JSON.stringify(account)} ${env.NODE_OPTIONS || ''}` } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  lab.conBase({ tmp: carpeta() }, (base) => {
+    const env = base.entorno();
+    assert.strictEqual(ask({ ...env, NODE_OPTIONS: '' }), machine, 'sin lo que carga el laboratorio, es la de la máquina');
+    const seen = ask(env);
+    assert.ok(seen.startsWith(env.TMPDIR + path.sep), `la cuenta del caso está en su carpeta: ${seen}`);
+    assert.deepStrictEqual(fs.readdirSync(seen), [], 'sin la marca de ausente: la persona está presente');
+  });
+});
+
 test('T2 Lab_Fusion_TieneDosPadres @story-8.193 @ac-1', () => {
   lab.conBase({ tmp: carpeta() }, (base) => {
     const backend = base.repos['Lab-Backend'];

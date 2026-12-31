@@ -396,7 +396,7 @@ _abrir el detalle completo en `.advisors/story-<N.M>-report.md`_
 
 ---
 
-**Severity CRITICAL bloquea merge.** WARNING/INFO son advisory — humano decide.
+**Severity CRITICAL bloquea merge.** WARNING/INFO no frenan: quedan anotados en la historia.
 **Tiempo total del pipeline**: 42s
 ```
 
