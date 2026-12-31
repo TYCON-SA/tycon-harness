@@ -1501,18 +1501,29 @@ test('T74 Maqueta_ModoConPlan_ApproveMockupAntesDelPlan_Niega; sumado a mitad y 
   assert.doesNotMatch(r.stderr, /marker\.js approve-mockup/, 'con el paso en el modo, la maqueta va con el plan');
 });
 
-// 🔴 Falla con: la rama cambia de nombre antes de cerrar, la corrida pierde su modo en el mismo comando y el pedido sale
-// sin que nadie haya visto la maqueta.
-test('T77 Maqueta_LaCorridaPierdeSuModo_FrenaIgual', () => {
+// 🔴 Falla con: una corrida sin modo y con el plan pendiente frena por una maqueta que main no le pide; o la que lo pierde
+// porque la rama cambió de nombre no dice por qué dejó de pedirla.
+test('T77 Maqueta_LaCorridaPierdeSuModo_NoFrena_YLoDice; con el nombre devuelto, la vuelve a pedir', () => {
   const C = corridaEnModo('Cambio chico');
   listaParaPreparar(C);
   MR.git(C.dir, 'branch', '-m', 'wt/otra');
-  const r = C.marker(['complete-step', 'prepare-commit']);
-  assert.match(r.stderr, FRENO);
+  let r = C.marker(['complete-step', 'prepare-commit']);
+  assert.doesNotMatch(r.stderr, FRENO);
+  assert.match(r.stderr, /^MODO: esta ejecución perdió su modo \(«Cambio chico»\): no encuentro su registro en la rama «wt\/otra»/m);
+  MR.git(C.dir, 'branch', '-m', 'wt/a');
+  r = C.marker(['complete-step', 'prepare-commit']);
   assert.notStrictEqual(r.status, 0);
-  // sin modo manda a aprobar el plan: con el modo todavía puesto diría approve-mockup, y no se probaría la pérdida
-  assert.match(r.stderr, /complete-step approve-plan --approved "[^"]+" --mockup-approved/);
-  assert.doesNotMatch(r.stderr, /marker\.js approve-mockup/);
+  assert.match(r.stderr, FRENO);
+  assert.match(r.stderr, /marker\.js approve-mockup --approved/);
+  assert.doesNotMatch(r.stderr, /^MODO: /m);
+});
+
+test('T78 Maqueta_SinModoYConElPlanPendiente_NoFrena', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const S = corridaEnModo(null);
+  hechos(S, HASTA_LAS_PRUEBAS.filter((x) => x !== 'approve-plan'));
+  assert.ok(S.m().stepsPending.includes('approve-plan'));
+  assert.deepStrictEqual(mockupStep8(S.m(), S.story), { block: null, skip: false, compare: false, screenNow: null });
 });
 
 test('T75 Maqueta_ModosApagados_IgualQueHoy; y con modo, la historia que no se lee frena', () => {

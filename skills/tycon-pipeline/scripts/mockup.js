@@ -729,17 +729,6 @@ function approvedAlone(marker) {
   return Boolean(marker && marker.workMode) && !require(path.join(__dirname, 'lib', 'run-facts.js')).has(marker, 'approve-plan');
 }
 
-/**
- * ¿Nadie aprobó el plan de una corrida que ya va a preparar el pedido? Con el plan aprobado, la pantalla se miró ahí. Con
- * modo, el paso no está hecho. Sin modo, quedó pendiente: es la corrida que perdió el suyo (la rama cambió de nombre y el
- * cierre vuelve a los pasos de siempre). Un marcador del esquema viejo no cambia.
- */
-function planNotApproved(marker) {
-  const F = require(path.join(__dirname, 'lib', 'run-facts.js'));
-  if (!marker || F.schemeOf(marker) !== 2 || F.isDone(marker, 'approve-plan')) return false;
-  return Boolean(marker.workMode) || F.isPending(marker, 'approve-plan');
-}
-
 /** Cómo se arma, se mira y se aprueba la maqueta que falta de la story `storyPath`, según el modo de la corrida. */
 function howToApprove(marker, storyPath) {
   const aprobar = approvedAlone(marker) ? '`marker.js approve-mockup --approved "<cita>"` (un solo click: este modo no trae plan)'
@@ -750,7 +739,7 @@ function howToApprove(marker, storyPath) {
 /**
  * Qué hace «Preparar el pull request» con la maqueta. `{ block, skip, compare, screenNow }`:
  *   block   — la story ganó una pantalla después de aprobar el plan sin maqueta (el paso «Aprobar el plan» anotó `screen: false`),
- *             o nadie aprobó el plan (`planNotApproved`: el modo de trabajo no lo trae, o quedó pendiente) y la story tiene
+ *             o nadie aprobó el plan (en una corrida con modo de trabajo: no lo trae, o quedó pendiente) y la story tiene
  *             pantalla sin maqueta aprobada.
  *   skip    — tenía maqueta aprobada y no se detecta pantalla: no se compara, se dice y se anota.
  *   compare — hay maqueta aprobada y la story sigue con pantalla (o no se pudo leer: «no pude mirar» no saltea).
@@ -759,7 +748,8 @@ function mockupStep8(marker, storyPath) {
   const ap = marker && marker.mockupApproval;
   const dec = marker && marker.mockupDecision;
   const none = { block: null, skip: false, compare: false, screenNow: null };
-  const sinMirar = !ap && !dec && planNotApproved(marker);
+  // con el plan aprobado, la pantalla se miró ahí
+  const sinMirar = !ap && !dec && Boolean(marker && marker.workMode) && !require(path.join(__dirname, 'lib', 'run-facts.js')).isDone(marker, 'approve-plan');
   if (!ap && !sinMirar && !(dec && dec.screen === false)) return none;
   let screenNow = null; let leerError = null;
   try { screenNow = screenStory(storyPath).screen; } catch (e) { screenNow = null; leerError = e.code || e.message; }

@@ -2120,3 +2120,82 @@ test('BaseDeLaCorrida_UnBorrado_NoSeAnunciaComoQueSeSumaSolo', () => {
   assert.match(dijo.join('\n'), /ya traía 2 archivo\(s\).*no pude saber cuáles se suman solos \(git no contestó\)/);
   assert.doesNotMatch(dijo.join('\n'), /sin nombrarlos/);
 });
+
+// --- una corrida que pierde su modo lo dice, con cómo recuperarlo (T-2757) -----------------------------------------------
+
+const PERDIO = (modo, rama) => `MODO: esta ejecución perdió su modo («${modo}»): no encuentro su registro en la rama «${rama}», y ahora pide todos los pasos. `
+  + 'Si la rama cambió de nombre, devolvele el de antes (git branch -m <nombre de antes>) y corré `pipeline.js next`: '
+  + 'si pregunta el modo, elegilo de nuevo. Con código ya escrito puede no aceptar uno que pida menos.';
+const PERDIO_SIN_RAMA = (modo) => `MODO: esta ejecución perdió su modo («${modo}»): la copia no está en una rama, y ahora pide todos los pasos. `
+  + 'Volvé a la rama de la ejecución y corré `pipeline.js next`: si pregunta el modo, elegilo de nuevo. Con código ya escrito puede no aceptar uno que pida menos.';
+const renglonesDeModo = (texto) => String(texto).split('\n').filter((l) => l.startsWith('MODO: '));
+/** Una corrida abierta en «Cambio chico», y lo que queda después de pedir el paso que sigue: `[modo, avisos, pendientes]`. */
+function conCambioChico(sid, historia = '9.9') {
+  const E = entorno();
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico', historia });
+  abrir(E, sid);
+  const sigue = () => { const { r } = seguirConModos(E, sid); const m = E.leer(sid); return [m.workMode && m.workMode.nombre, renglonesDeModo(r.stderr), m.stepsPending]; };
+  return { E, sigue, suyos: E.leer(sid).stepsPending };
+}
+
+// 🔴 Falla con: la rama cambia de nombre y la corrida pasa a pedir todos los pasos sin decir por qué.
+test('ModoPerdido_LaRamaCambiaDeNombre_LoDice_YConElNombreDevueltoVuelve', () => {
+  const { E, sigue, suyos } = conCambioChico('s-uno');
+  assert.deepEqual(sigue(), ['Cambio chico', [], suyos], 'con su modo no avisa');
+  git(E.dir, 'branch', '-m', 'wt/otra');
+  assert.deepEqual(sigue(), [undefined, [PERDIO('Cambio chico', 'wt/otra')], NUEVE.filter((id) => id !== 'start')]);
+  assert.deepEqual(sigue()[1], [], 'guardada la pérdida, no se repite');
+  git(E.dir, 'branch', '-m', 'wt/a');
+  assert.deepEqual(sigue(), ['Cambio chico', [], suyos]);
+});
+
+// 🔴 Falla con: la persona sigue el aviso, elige el mismo modo en la pregunta y la corrida queda sin él.
+for (const [caso, historia, vuelveSinElegir] of [['elegido para la historia', '9.9', true], ['elegido para un arreglo, sin historia', null, false]]) {
+  test(`ModoPerdido_SiguiendoElAviso_SeRecupera: ${caso}`, () => {
+    const { E, sigue, suyos } = conCambioChico('s-uno', historia);
+    git(E.dir, 'branch', '-m', 'wt/otra');
+    assert.equal(sigue()[1].length, 1);
+    git(E.dir, 'branch', '-m', 'wt/a');
+    const { j } = seguirConModos(E, 's-uno');
+    assert.equal(Boolean(E.leer('s-uno').workMode), vuelveSinElegir);
+    const [pregunta] = j.pending_action.cuadro.questions;
+    clickear(E.casa, 's-uno', pregunta.question, 'Cambio chico', Date.now());
+    assert.deepEqual(sigue(), ['Cambio chico', [], suyos]);
+    assert.equal(seguirConModos(E, 's-uno').j.pending_action, undefined, 'y ya no lo pregunta');
+  });
+}
+
+test('ModoPerdido_SinDevolverElNombre_NextLlegaAPreguntarlo', () => {
+  const { E } = conCambioChico('s-uno');
+  git(E.dir, 'branch', '-m', 'wt/otra');
+  assert.equal(renglonesDeModo(seguirConModos(E, 's-uno').r.stderr).length, 1);
+  const { j } = seguirConModos(E, 's-uno');
+  assert.match(j.note, /^ANTES, el modo de trabajo: /);
+  assert.ok(j.pending_action.cuadro.questions.length, 'trae el cuadro para elegirlo');
+});
+
+test('ModoPerdido_SinRama_DiceQueVuelvaALaSuya', () => {
+  const { E, sigue, suyos } = conCambioChico('s-uno');
+  git(E.dir, 'checkout', '-q', '--detach');
+  assert.deepEqual(sigue().slice(0, 2), [undefined, [PERDIO_SIN_RAMA('Cambio chico')]]);
+  git(E.dir, 'checkout', '-q', 'wt/a');
+  assert.deepEqual(sigue(), ['Cambio chico', [], suyos]);
+});
+
+test('ModoPerdido_UnaParteNueva_OUnaCorridaSinModo_NoAvisan', () => {
+  const E = entorno({ pipelines: ['a', 'b'] });
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora', tanda: 'a' });
+  assert.equal(E.arrancar('s-uno', ['--batch', 'a']).status, 0);
+  const m = E.leer('s-uno');
+  assert.equal(m.workMode.tanda, 'a');
+  const dijo = [];
+  const deVerdad = console.error;
+  console.error = (t) => dijo.push(String(t));
+  let parte; let sin;
+  try {
+    parte = RM.sync({ ...m, batch: 'b' }, { casa: E.casa, log: () => {} }).marker;
+    sin = RM.sync({ ...m, batch: 'b', workMode: undefined }, { casa: E.casa, log: () => {} }).marker;
+  } finally { console.error = deVerdad; }
+  assert.deepEqual([parte.workMode, sin.workMode], [undefined, undefined], 'la parte b todavía no eligió el suyo');
+  assert.deepEqual(renglonesDeModo(dijo.join('\n')), []);
+});
