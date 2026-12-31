@@ -300,9 +300,26 @@ function horaDelDisco(raiz) {
 }
 
 /**
+ * La carpeta de los arranques: una por usuario en el temporal, con su número en el nombre y permisos sólo suyos. Si la
+ * que está no es una carpeta, propia y sin escritura de otros, la corrida usa una nueva, de nombre único, que queda en el
+ * temporal: borrarla al terminar dejaría sin arranque a un node que el comando dejó de fondo. En Windows no hay número de
+ * usuario ni permisos de Unix, y el temporal ya es de cada usuario: se mira sólo que sea una carpeta y no un enlace.
+ */
+function carpetaDeArranques() {
+  const uid = process.getuid ? process.getuid() : null;
+  const dir = path.join(os.tmpdir(), uid === null ? 'tycon-red' : `tycon-red-${uid}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = fs.lstatSync(dir);
+    if (st.isDirectory() && (uid === null || (st.uid === uid && (st.mode & 0o022) === 0))) return dir;
+  } catch (_) { /* no se pudo crear ni mirar: va la nueva, que si tampoco se puede crear lo dice */ }
+  return fs.mkdtempSync(`${dir}-`);
+}
+
+/**
  * El archivo que carga la red con lo que vigila (`real-home-guard.js`, `CARRIED`). No vive en la carpeta de la ejecución,
  * que se borra al terminar el comando: un node que el comando dejó de fondo y arranca después no lo encontraría y no
- * correría. Va en el temporal, con nombre por su contenido; los de más de un día se borran al escribir uno nuevo.
+ * correría. Va en `carpetaDeArranques`, con nombre por su contenido; los de más de un día se borran al escribir uno nuevo.
  */
 function arranqueDeLaRed(lleva) {
   const texto = [
@@ -312,8 +329,7 @@ function arranqueDeLaRed(lleva) {
     `require(${JSON.stringify(GUARD)});`,
     '',
   ].join('\n');
-  const dir = path.join(os.tmpdir(), 'tycon-red');
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = carpetaDeArranques();
   const archivo = path.join(dir, `${require('crypto').createHash('sha256').update(texto).digest('hex').slice(0, 32)}.js`);
   if (!fs.existsSync(archivo)) {
     const parcial = `${archivo}.${process.pid}.tmp`;
