@@ -167,8 +167,11 @@ The `TYCON_FULL_SUITE=1` escape hatch works when it goes with the test command: 
   declared portable suite), the same as with a misspelled path.
 
 - **To save a short path, the tests of what you touched.** `marker.js adhoc test -- node scripts/tools/test-changed.js
-  --lane` runs, from the pull request's list, only the touched suites and the ones that name a touched code file. What
-  you touched is what changed since the last green short-path run in that copy of the repo, not the whole branch (what
+  --lane` runs, from the pull request's list, only the touched suites, the ones that name a touched code file, and
+  the ones that use it without naming it: through a `pipeline.js` or `marker.js` command that the touched file serves, or
+  because they copy the harness and the copy would lack a file the touched one loads. The pull request's CI uses the same
+  rule. When there is no way to know who uses what you touched, one line says how many suites are left for the merge
+  queue. What you touched is what changed since the last green short-path run in that copy of the repo, not the whole branch (what
   came from `main` does not count). Pushing is not testing: a branch with no such green run is tested whole, pushed or
   not. If nothing changed since the green run, it is green without running. The cap is 30 suites: the touched ones
   always run and, of the rest, the shortest; what is left runs in the pull request's CI. Adding a line to

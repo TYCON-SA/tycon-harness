@@ -1605,3 +1605,214 @@ test('A349 Installer_NoDependeDeLaCarpetaDelSitioEntera: installer-ps1 depende d
   assert.deepStrictEqual(carpetas, []);
   assert.strictEqual(D.touchedBy({ ...deps, wholeRepo: false }, ['scripts/site/check-deploy.js']), false, 'un cambio sólo de check-deploy.js toca installer-ps1');
 });
+
+// ── Lo que una suite usa sin nombrarlo: un comando de pipeline.js o marker.js, o una copia del arnés (T-2661) ──────────
+const DEPS = require(path.join(__dirname, '..', 'ci', 'suite-deps.js'));
+const PARTS = 'skills/tycon-pipeline/scripts/lib';
+
+// 🔴 Falla con: un comando nuevo, o uno que pasa a escribirse de otra forma, que la tabla no lee. Sin él en la tabla, la
+//    parte que lo atiende se toca y las suites que lo corren quedan para la cola de merge sin que nada lo diga.
+test('CommandTable_HasEveryCommandOfTheRealPrograms @T-2661 — la tabla sale del texto: se compara con los comandos de cada programa', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-home-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const usage = (program, arg) => {
+    const r = spawnSync(process.execPath, [path.join(REPO, program), arg], { encoding: 'utf8', windowsHide: true, cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home } });
+    return `${r.stdout}\n${r.stderr}`;
+  };
+  const [pipeline, marker] = DEPS.DISPATCHERS;
+  const written = {
+    // lo que el programa dice de sí mismo, corrido de verdad, más cada comando que su código compara
+    [pipeline]: (text) => [...usage(pipeline, '--help').matchAll(/^\s*node pipeline\.js ([a-z][\w-]*)/gm), ...text.matchAll(/cmd === '([\w-]+)'/g)].map((m) => m[1]),
+    [marker]: (text) => [...(/<([\w|-]+)>/.exec(usage(marker, 'no-es-un-comando')) || ['', ''])[1].split('|'), ...[...text.matchAll(/^ {2}case '([\w-]+)':/gm)].map((m) => m[1])],
+  };
+  for (const program of DEPS.DISPATCHERS) {
+    const text = fs.readFileSync(path.join(REPO, program), 'utf8');
+    const table = DEPS.commandTable(program, text);
+    const known = new Set(table.map((c) => c.command));
+    const real = new Set(written[program](text));
+    assert.ok(real.size > 20, `${program}: leí sólo ${real.size} comandos del programa: la prueba no mide nada`);
+    assert.deepStrictEqual([...real].filter((c) => !known.has(c)), [], `${program}: comandos que la tabla no lee`);
+    assert.deepStrictEqual(table.filter((c) => !fs.existsSync(path.join(REPO, c.part))), [], `${program}: partes que no están`);
+  }
+});
+
+// 🔴 Falla con: el pedido 3670. Tocaba dos partes de pipeline.js, su CI dio verde y la cola lo rechazó por estas dos suites.
+//    Mutación: sacar `reach.elects` de directSkip.
+test('Direct_CommandOfATouchedPart_RunsTheSuitesOf3670 @T-2661 — en el repo real, tocar la parte que atiende un comando corre las suites que lo usan', { skip: NO_RULE }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'suites-for-change-command-'));
+  clones.push(tmp);
+  const touched = [`${PARTS}/pipeline-advisor-context.js`, `${PARTS}/pipeline-findings.js`];
+  const changed = path.join(tmp, 'changed.txt');
+  fs.writeFileSync(changed, `${touched.join('\n')}\n`);
+  const r = spawnSync(process.execPath, [SCRIPT, '--suites', path.join(REPO, 'scripts', 'tests', 'suites.json'), '--scripts', path.join(REPO, 'scripts'),
+    '--skills', SKILLS, '--heavy', path.join(REPO, 'scripts', 'ci', 'heavy-suites.json'),
+    '--changed', changed, '--changed-with-docs', changed, '--direct', '--net-queue'], { encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^SKIP\t/m, `el plan saltea algo: si corre todo, la prueba no mide nada\n${r.stderr}`);
+  const run = r.stdout.split('\n').filter((l) => l.startsWith('RUN\t')).map((l) => path.basename(l.split('\t')[1]));
+  const { names } = require(SCRIPT);
+  for (const n of ['criticals-to-confirm.test.js', 'findings-disposition.test.js']) {
+    const rel = `skills/tycon-pipeline/scripts/tests/${n}`;
+    const text = fs.readFileSync(path.join(REPO, rel), 'utf8');
+    assert.ok(!touched.some((f) => names(text, f, { rel })), `${n} ya nombra lo tocado: con la regla de antes también corría, elegí otro caso`);
+    assert.ok(run.includes(n), `${n} quedó para la cola de merge`);
+  }
+});
+
+// Un arnés de juguete con los dos despachadores, y suites que llegan a una parte de cada forma.
+function commandRepo() {
+  const dir = depsRepo({ whole: false });
+  const put = (rel, body) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  put('skills/tycon-pipeline/scripts/pipeline.js', [
+    "const CARGAS = { 'pipeline-findings.js': () => require('./lib/pipeline-findings.js') };",
+    "if (args.adhoc && ['advisors'].includes(cmd)) {\n  cargar('pipeline-lane.js').cmdLane(cmd);\n}",
+    "if (cmd === 'write-findings') return cargar('pipeline-findings.js').cmdWrite(cmd);",
+    "if (cmd === 'smart-reloop') return cargar('pipeline-rounds.js').cmdReloop(cmd);", ''].join('\n'));
+  put('skills/tycon-pipeline/scripts/marker.js', [
+    "const cmdSetCheck = (...a) => parte(() => require('./lib/marker-checks.js'), 'marker-checks.js').cmdSetCheck(...a);",
+    'switch (cmd) {', "  case 'set-check':", '    cmdSetCheck(arg1);', '    break;', '  default:', '}', ''].join('\n'));
+  put(`${PARTS}/pipeline-findings.js`, 'module.exports = {};\n');
+  put(`${PARTS}/pipeline-lane.js`, 'module.exports = {};\n');
+  put(`${PARTS}/pipeline-rounds.js`, "const C = require('./pipeline-context.js');\nconst E = require(path.join(ROOT, 'scripts', 'lib', 'estimates.js'));\n");
+  put(`${PARTS}/pipeline-context.js`, 'module.exports = {};\n');
+  put(`${PARTS}/marker-checks.js`, "const A = require('./check-io.js');\n");
+  put(`${PARTS}/check-io.js`, "const B = require('./check-store.js');\n");
+  // a tres cargas de la parte, y en círculo con ella
+  put(`${PARTS}/check-store.js`, "const C = require('./marker-checks.js');\nconst T = require('../../../../scripts/lib/tariffs.js');\n");
+  put('scripts/lib/tariffs.js', 'module.exports = {};\n');
+  put('scripts/lib/estimates.js', 'module.exports = {};\n');
+  put('scripts/tests/lib/run-check.js', "// lo carga './lab.js'\nexports.check = () => spawnSync('node', [path.join(S, 'marker.js'), 'set-check', 'x']);\n");
+  put('scripts/tests/lib/lab.js', "exports.check = require('./run-check.js').check;\n");
+  const suites = {
+    'writes.test.js': "const P = path.join(S, 'pipeline.js'); run([P, 'write-findings', '--story', s]);\n",
+    'shell.test.sh': 'P="$S/pipeline.js"\nnode "$P" write-findings --story "$ST"\n',
+    'template.test.js': 'const P = "pipeline.js"; sh(`node ${P} write-findings`);\n',
+    'reloop.test.js': "const P = path.join(S, 'pipeline.js'); run([P, 'smart-reloop']);\n",
+    'lane.test.js': "const P = path.join(S, 'pipeline.js'); run([P, 'advisors', '--adhoc']);\n",
+    'helper.test.js': "require('./lib/lab.js').check();\n",
+    'word.test.js': "// la palabra write-findings, sin el programa, no corre nada\nconst x = 'write-findings';\n",
+  };
+  const file = path.join(dir, 'scripts', 'tests', 'suites.json');
+  const list = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const [n, body] of Object.entries(suites)) { put(`scripts/tests/${n}`, body); list.diarias.push({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] }); }
+  fs.writeFileSync(file, JSON.stringify(list));
+  return { dir, put, suites: Object.keys(suites) };
+}
+
+// 🔴 Falla con: una de las formas de llegar a la parte sin nombrarla (en Node, en consola, en un texto armado, por la lista
+//    `[…].includes(cmd)`, por otra parte que la carga, por un ayudante de pruebas que carga otro) que no elige la suite.
+test('Direct_CommandOfATouchedPart_EachWayToReachIt @T-2661 — sólo las suites del comando que atiende la parte tocada', { skip: NO_RULE }, () => {
+  const { dir, suites } = commandRepo();
+  const cases = [
+    ['pipeline-findings.js', ['shell.test.sh', 'template.test.js', 'writes.test.js'], 'la parte que atiende el comando'],
+    ['pipeline-context.js', ['reloop.test.js'], 'una parte que carga la que atiende el comando'],
+    ['pipeline-lane.js', ['lane.test.js'], 'un comando de una lista'],
+    ['marker-checks.js', ['helper.test.js'], 'por un ayudante que carga otro'],
+  ];
+  for (const [part, want, why] of cases) {
+    const p = directPlan(dir, [`${PARTS}/${part}`, 'scripts/lib/util.js'], { queue: true });
+    assert.deepStrictEqual(p.run.filter((n) => suites.includes(n)).sort(), want, `${why} (${part})\n${p.err}`);
+    assert.doesNotMatch(p.err, /pueden usar lo tocado/, 'no hay nada que avisar: se sabe cuáles son');
+  }
+});
+
+// 🔴 Falla con: lo tocado es una biblioteca que carga una parte y nadie dice que hay suites que la pueden usar y no corren.
+test('Direct_LibraryOfAPart_SaysHowManyMayUseIt @T-2661 — cuando no se puede saber, un renglón con la cuenta y sin la lista', { skip: NO_RULE }, () => {
+  const { dir, put, suites } = commandRepo();
+  const p = directPlan(dir, ['scripts/lib/estimates.js', 'scripts/lib/util.js'], { queue: true });
+  assert.deepStrictEqual(p.run.filter((n) => suites.includes(n)), [], 'no se sabe si la usan: no corren');
+  const said = p.err.split('\n').filter((l) => /pueden usar lo tocado/.test(l));
+  assert.deepStrictEqual(said, ['ℹ️  1 suite(s) pueden usar lo tocado por un comando y no corren acá: las corre la cola de merge antes de main']);
+  // con la noche de red, el renglón nombra a la noche
+  nightlyRan(dir, { ran: ['a.test.js', 'b.test.sh', 'd.test.js', ...suites], complete: true });
+  assert.match(directPlan(dir, ['scripts/lib/estimates.js', 'scripts/lib/util.js']).err, /^ℹ️ {2}1 suite\(s\) pueden usar .*: las corre el banco nocturno$/m);
+  // lo que carga lo que ella carga, a cualquier distancia, también cuenta
+  assert.match(directPlan(dir, ['scripts/lib/tariffs.js', 'scripts/lib/util.js'], { queue: true }).err, /^ℹ️ {2}1 suite\(s\) pueden usar/m);
+  // y escrito sin su extensión
+  put(`${PARTS}/check-store.js`, "const T = require('../../../../scripts/lib/tariffs');\n");
+  assert.match(directPlan(dir, ['scripts/lib/tariffs.js', 'scripts/lib/util.js'], { queue: true }).err, /^ℹ️ {2}1 suite\(s\) pueden usar/m);
+  // lo que ninguna parte carga no dice nada
+  assert.doesNotMatch(directPlan(dir, ['scripts/lib/util.js'], { queue: true }).err, /pueden usar lo tocado/);
+});
+
+// 🔴 Falla con: un despachador, una parte o un ayudante que está y no se lee vale como «no usa nada»: las suites se saltean
+//    sin que nada lo diga. Mutación: que `read` devuelva '' sin anotarlo en `unread`.
+test('Direct_WhatCannotBeRead_RunsMoreAndSaysSo @T-2661 — ante la duda suma suites, nunca calla', { skip: NO_RULE }, () => {
+  const { dir, put, suites } = commandRepo();
+  const plan = () => directPlan(dir, [`${PARTS}/pipeline-findings.js`, 'scripts/lib/util.js'], { queue: true });
+  const mine = (p) => p.run.filter((n) => suites.includes(n)).sort();
+  const known = ['shell.test.sh', 'template.test.js', 'writes.test.js'];
+  const big = `// ${'x'.repeat(2 * 1024 * 1024)}\n`;
+  const dispatcher = 'skills/tycon-pipeline/scripts/pipeline.js';
+  const before = fs.readFileSync(path.join(dir, dispatcher), 'utf8');
+  // con otro reparto, o más grande que lo que se lee, no se sabe qué parte atiende a quién: corren todas las que lo nombran
+  for (const body of ["const TABLA = { 'write-findings': 'pipeline-findings.js' };\n", big]) {
+    put(dispatcher, body);
+    const p = plan();
+    assert.deepStrictEqual(mine(p), ['lane.test.js', 'reloop.test.js', ...known], p.err);
+    assert.match(p.err, /^ℹ️ {2}no pude leer skills\/tycon-pipeline\/scripts\/pipeline\.js: /m);
+    // con una biblioteca tocada no corren, pero se cuentan: el renglón no promete lo que no hace
+    const l = directPlan(dir, ['scripts/lib/tariffs.js', 'scripts/lib/util.js'], { queue: true });
+    assert.deepStrictEqual(mine(l), []);
+    assert.match(l.err, /^ℹ️ {2}6 suite\(s\) pueden usar/m, 'las cinco que lo nombran y la de marker.js');
+  }
+  put(dispatcher, before);
+  const markerJs = 'skills/tycon-pipeline/scripts/marker.js';
+  const markerBefore = fs.readFileSync(path.join(dir, markerJs), 'utf8');
+  put(markerJs, 'const TABLA = {};\n');
+  assert.deepStrictEqual(mine(plan()), ['helper.test.js', ...known], 'lo mismo con marker.js');
+  put(markerJs, markerBefore);
+  assert.deepStrictEqual(mine(plan()), known, 'leído otra vez, sólo las del comando');
+  put(`${PARTS}/pipeline-rounds.js`, big);
+  assert.deepStrictEqual(mine(plan()), ['reloop.test.js', ...known], 'una parte que no se lee puede cargar lo tocado');
+  put('scripts/tests/lib/run-check.js', big);
+  const p = plan();
+  assert.deepStrictEqual(mine(p), ['helper.test.js', 'reloop.test.js', ...known], 'un ayudante que no se lee puede correr el comando');
+  assert.match(p.err, /no pude leer .*pipeline-rounds\.js, .*run-check\.js/);
+  // una suite más grande que lo que se lee corre
+  put('scripts/tests/lane.test.js', big);
+  assert.ok(mine(plan()).includes('lane.test.js'));
+});
+
+// 🔴 Falla con: el pedido 3391. shell-parse-texts.js pasó a cargar tycon-home.js, de otra carpeta; manual-checks copiaba
+//    scripts/lib y el pipeline a un arnés de juguete, y el freno no cargó ahí. Su CI dio verde y la cola lo rechazó.
+test('Direct_CopyWithoutWhatTheProgramLoads_RunsTheSuiteOf3391 @T-2661 — la copia a la que le va a faltar un archivo corre; la que lo trae, no', { skip: NO_RULE }, () => {
+  const { dir, put } = commandRepo();
+  // los dos renglones con que manual-checks.test.js armaba su copia en ese pedido, y los del arreglo
+  const before = ["fs.cpSync(path.join(REAL, 'skills', 'tycon-pipeline'), path.join(d, 'skills', 'tycon-pipeline'), { recursive: true });",
+    "fs.cpSync(path.join(REAL, 'scripts', 'lib'), path.join(d, 'scripts', 'lib'), { recursive: true });", ''].join('\n');
+  const fixed = `${before}fs.copyFileSync(path.join(REAL, 'scripts', 'setup', 'harness', 'tycon-home.js'), path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js'));\n`;
+  const bodies = {
+    'copy-before.test.js': before,
+    'copy-fixed.test.js': fixed,
+    'copy-shell.test.sh': 'cp -R "$ROOT/scripts/lib" "$LAB/scripts/" 2>/dev/null\n',
+    'copy-inside.test.sh': 'cp -r "$ROOT/scripts/lib/." "$T/lib/"\n',
+    'copy-all.test.js': "fs.cpSync(path.join(ROOT, 'scripts'), path.join(d, 'scripts'), { recursive: true });\n",
+    'copy-other.test.js': "fs.cpSync(path.join(ROOT, 'scripts', 'hooks'), path.join(d, 'x'), { recursive: true });\n",
+    'copy-loop.test.js': "for (const d of ['scripts/lib', 'scripts/hooks']) {\n  fs.cpSync(path.join(ROOT, d), path.join(lab, d), { recursive: true });\n}\n",
+    'copy-helper.test.js': "require('./lib/lab-copy.js').build();\n",
+    'names-folder.test.js': "const lib = path.join(ROOT, 'scripts', 'lib');\n",
+    // copia otra cosa, y lejos de ahí arma una ruta con la carpeta
+    'copy-template.test.js': "fs.cpSync(template.dir, dir, { recursive: true });\n\n\n\n\nfs.mkdirSync(path.join(dir, 'scripts/lib'));\n",
+  };
+  put('scripts/tests/lib/lab-copy.js', "exports.build = () => fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(d, 'scripts', 'lib'), { recursive: true });\n");
+  const file = path.join(dir, 'scripts', 'tests', 'suites.json');
+  const list = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const [n, body] of Object.entries(bodies)) { put(`scripts/tests/${n}`, body); list.diarias.push({ raiz: 'arnes', ruta: `tests/${n}`, requiere: [] }); }
+  fs.writeFileSync(file, JSON.stringify(list));
+  put('scripts/setup/harness/tycon-home.js', 'module.exports = {};\n');
+  const chosen = () => directPlan(dir, ['scripts/lib/shell-parse-texts.js', 'scripts/lib/util.js'], { queue: true }).run.filter((n) => bodies[n]).sort();
+  put('scripts/lib/shell-parse-texts.js', "const S = require('./util.js');\n");
+  assert.deepStrictEqual(chosen(), [], 'lo que carga está en la misma carpeta: viaja con la copia');
+  put('scripts/lib/shell-parse-texts.js', "const casa = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'));\n");
+  assert.deepStrictEqual(chosen(), ['copy-before.test.js', 'copy-helper.test.js', 'copy-inside.test.sh', 'copy-loop.test.js', 'copy-shell.test.sh']);
+  // un programa tocado que no se lee puede cargar cualquier cosa: corren todas las que copian su carpeta
+  put('scripts/lib/shell-parse-texts.js', `// ${'x'.repeat(2 * 1024 * 1024)}\n`);
+  assert.deepStrictEqual(chosen(), ['copy-all.test.js', 'copy-before.test.js', 'copy-fixed.test.js', 'copy-helper.test.js', 'copy-inside.test.sh', 'copy-loop.test.js', 'copy-shell.test.sh']);
+  // en una suite de una skill, `scripts/lib` es la carpeta de la skill
+  put(`${PARTS}/check-io.js`, "const T = require('../../../../scripts/setup/harness/tycon-home.js');\n");
+  const text = "fs.cpSync(path.join(SKILL, 'scripts', 'lib'), dest, { recursive: true });\n";
+  const skill = DEPS.reach(dir, [`${PARTS}/check-io.js`]);
+  assert.strictEqual(skill.elects(text, 'skills/tycon-pipeline/scripts/tests/x.test.js'), true);
+  assert.strictEqual(skill.elects(text, 'skills/otra/scripts/tests/x.test.js'), false);
+});

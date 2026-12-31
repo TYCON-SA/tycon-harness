@@ -81,6 +81,18 @@ function makeResolver(repoRoot) {
 }
 
 /**
+ * Lo que carga un módulo, como rutas del repo: `require('./x')` y `require(path.join(__dirname, …))`.
+ */
+function loadsOf(text, fromDir, resolve) {
+  const out = [];
+  for (const m of text.matchAll(/require\(\s*(?:(['"`])(\.{1,2}\/[^'"`]+)\1|path\.join\(\s*__dirname\s*,([^()]*)\))\s*\)/g)) {
+    const raw = m[2] || [...m[3].matchAll(/(['"`])([^'"`$]+)\1/g)].map((x) => x[2]).join('/');
+    for (const cand of [raw, `${raw}.js`, `${raw}/index.js`]) { const r = resolve(cand, fromDir); if (r && r.kind === 'file') { out.push(r.rel); break; } }
+  }
+  return out;
+}
+
+/**
  * Las dependencias de una suite. `cache` (opcional, compartido entre suites) guarda lo leído de cada archivo.
  * Devuelve { files: Set<rel>, dirs: Set<rel>, wholeRepo: bool }.
  */
@@ -101,13 +113,8 @@ function suiteDeps(repoRoot, suiteRel, cache = new Map()) {
     const fromDir = path.posix.dirname(rel);
     const mentions = [];
     for (const c of candidates(text)) { const r = resolve(c, fromDir); if (r) mentions.push(r); }
-    // lo que el módulo carga: require('./x') y require(path.join(__dirname, …)) — su grafo de módulos se sigue entero
-    const requires = [];
-    for (const m of text.matchAll(/require\(\s*(?:(['"`])(\.{1,2}\/[^'"`]+)\1|path\.join\(\s*__dirname\s*,([^()]*)\))\s*\)/g)) {
-      const raw = m[2] || [...m[3].matchAll(/(['"`])([^'"`$]+)\1/g)].map((x) => x[2]).join('/');
-      for (const cand of [raw, `${raw}.js`, `${raw}/index.js`]) { const r = resolve(cand, fromDir); if (r && r.kind === 'file') { requires.push(r.rel); break; } }
-    }
-    const out = { mentions, requires, whole: WHOLE_REPO.test(text), unreadable };
+    // su grafo de módulos se sigue entero
+    const out = { mentions, requires: loadsOf(text, fromDir, resolve), whole: WHOLE_REPO.test(text), unreadable };
     cache.set(rel, out);
     return out;
   };
@@ -152,6 +159,200 @@ function touchedBy(deps, changed) {
   return changed.some((f) => deps.files.has(f) || [...deps.dirs].some((d) => f === d || f.startsWith(`${d}/`)));
 }
 
+// ── Lo que una suite usa sin nombrarlo ───────────────────────────────────────────────────────────────────────────
+// La CI de un pedido elige las suites por su texto: las que nombran el archivo tocado. Una suite que corre
+// `pipeline.js write-findings` usa lib/pipeline-findings.js sin nombrarlo, y una que copia scripts/lib a un arnés de
+// juguete usa todo lo de esa carpeta: con lo tocado ahí, su rojo salía recién en la cola de merge (T-2661).
+
+// Los programas que reparten sus comandos en partes de su carpeta lib/ (`pipeline-*.js`, `marker-*.js`). Las partes de
+// otro programa se eligen sólo por su nombre: para sumarlo acá, `commandTable` tiene que saber leer su reparto.
+const DISPATCHERS = ['skills/tycon-pipeline/scripts/pipeline.js', 'skills/tycon-pipeline/scripts/marker.js'];
+const DISPATCHER_PART = /^skills\/tycon-pipeline\/scripts\/lib\/(pipeline|marker)-[\w-]+\.js$/;
+// donde viven los ayudantes de las pruebas: una suite usa también los comandos que corre su ayudante
+const HELPER_DIRS = ['scripts/tests/lib', 'skills/tycon-pipeline/scripts/tests/lib'];
+// una copia de carpeta entera: `cpSync(` en Node, `cp -R`, `cp -r` o `cp -a` en consola
+const COPIES_FOLDER = /\bcpSync\s*\(|\bcp\s+-[A-Za-z]*[Rra]/;
+// lo que copia: el `path.join(…)` de Node, o lo escrito en consola hasta el fin de la orden
+const COPY_CALL = /\bcpSync\s*\(\s*(?:path\.(?:join|resolve)\(([^()]*)\))?|\bcp\s+-[A-Za-z]*[Rra][A-Za-z]*\s+([^\n;&|]*)/g;
+// cuántos renglones antes de la copia se miran cuando la carpeta viene en una variable (la lista de un `for`)
+const COPY_LINES_BEFORE = 3;
+
+/**
+ * Qué parte atiende cada comando de un despachador, leído de su texto: `[{ command, part }]`. Las tres formas que usan:
+ * `cmd === 'x') … cargar('parte.js')` y `['x', 'y'].includes(cmd)) { cargar('parte.js')` (pipeline.js), y
+ * `case 'x':` con un `cmdX(` definido arriba como `const cmdX = … require('./lib/parte.js')` (marker.js). La prueba
+ * compara la tabla con los comandos de los programas: uno escrito de otra forma la pone en rojo.
+ */
+function commandTable(program, text) {
+  const lib = `${path.posix.dirname(program)}/lib`;
+  const out = [];
+  for (const m of text.matchAll(/cmd === '([\w-]+)'\)[^\n]*?cargar\('([\w.-]+)'\)/g)) out.push({ command: m[1], part: `${lib}/${m[2]}` });
+  for (const m of text.matchAll(/\[([^\]\n]*)\]\.includes\(cmd\)\)\s*\{\s*cargar\('([\w.-]+)'\)/g)) {
+    for (const c of m[1].matchAll(/'([\w-]+)'/g)) out.push({ command: c[1], part: `${lib}/${m[2]}` });
+  }
+  const handlers = new Map([...text.matchAll(/const (cmd\w+) = [^\n]*?\('\.\/lib\/([\w.-]+)'\)/g)].map((m) => [m[1], m[2]]));
+  for (const m of text.matchAll(/\n {2}case '([\w-]+)':([\s\S]*?)(?=\n {2}(?:case |default))/g)) {
+    for (const h of m[2].matchAll(/\b(cmd\w+)\(/g)) if (handlers.has(h[1])) out.push({ command: m[1], part: `${lib}/${handlers.get(h[1])}` });
+  }
+  return out;
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Los comandos escritos en un texto: entre comillas (`'set'`, `'set 1.2'`) o después del programa o de una variable. */
+function commandsPattern(program, commands) {
+  if (!commands.size) return null;
+  const any = [...commands].map(escapeRe).join('|');
+  return new RegExp(`['"\`](?:${any})(?=['"\`\\s])|(?:${escapeRe(path.posix.basename(program))}|\\$\\w+|\\})["'\`]?[ \\t]+(?:${any})(?![\\w-])`);
+}
+
+/**
+ * Las carpetas que copia un texto (`rel` es su archivo): las escritas en cada llamada que copia y, de dos tramos o más,
+ * las de su renglón y los de antes: `for (const d of ['scripts/lib', 'scripts/setup']) fs.cpSync(path.join(ROOT, d), …)`.
+ * Una carpeta nombrada en otra parte del texto no cuenta: la suite que arma una ruta con ella no la copia.
+ */
+function copiedFolders(text, rel) {
+  // `scripts/lib/.` (el contenido de la carpeta, en `cp`) es la misma carpeta
+  const clean = (n) => n.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/\.$/, '').replace(/^\/+|\/+$/g, '');
+  const names = [];
+  for (const m of text.matchAll(COPY_CALL)) {
+    if (m[1] !== undefined) names.push(clean([...m[1].matchAll(/(['"`])([^'"`$]+)\1/g)].map((x) => x[2]).join('/')));
+    // en consola, lo último que se escribe es adónde va la copia, no lo que se copia
+    else if (m[2] !== undefined) names.push(...[...candidates(m[2].replace(/\s*\d?>\S*/g, '').trim().split(/\s+/).slice(0, -1).join(' '))].map(clean));
+    let from = m.index;
+    for (let i = 0; i <= COPY_LINES_BEFORE && from > 0; i++) from = text.lastIndexOf('\n', from - 1);
+    const end = text.indexOf('\n', m.index);
+    names.push(...[...candidates(text.slice(Math.max(0, from), end < 0 ? text.length : end))].map(clean).filter((c) => c.includes('/')));
+  }
+  const skill = /^skills\/[^/]+\//.exec(rel);
+  const out = new Set(names.filter(Boolean));
+  // `scripts/lib` en una suite de una skill es también la de la skill
+  if (skill) for (const c of [...out]) out.add(skill[0] + c);
+  return [...out];
+}
+
+/**
+ * Lo que alcanza un cambio (`files`, rutas del repo) por un comando o por una copia. Devuelve:
+ *   elects(text, rel)  ¿la suite de texto `text` corre? Sí si usa, ella o un ayudante suyo, un comando de una parte
+ *                      tocada (o de una que carga directo la parte tocada); o si copia, ella o un ayudante, la carpeta de
+ *                      un programa tocado sin copiar ni nombrar un archivo de otra carpeta que ese programa carga: en la
+ *                      copia va a faltar. Ante la duda corre: si a un despachador no se le lee ningún comando, todas las
+ *                      que lo nombran; si no se lee un ayudante, las que lo usan.
+ *   loose(text)        ¿usa un comando de una parte que llega a lo tocado por otro lado (una biblioteca que carga, o que
+ *                      carga lo que ella carga)? No la elige: serían casi todas las que usan el programa. Quien elige dice
+ *                      cuántas quedan sin correr.
+ *   unread             lo que está y no se pudo leer (un Set que se llena al elegir): quien elige lo dice.
+ */
+function reach(repoRoot, files) {
+  const resolve = makeResolver(repoRoot);
+  // lo que está y no se deja leer (sin permiso, o más grande que MAX_FILE) no es «no usa nada»: hace correr de más
+  const unread = new Set();
+  const read = (rel) => {
+    const abs = path.join(repoRoot, rel);
+    try {
+      if (fs.statSync(abs).size <= MAX_FILE) return fs.readFileSync(abs, 'utf8');
+      unread.add(rel);
+    } catch (e) { if (e.code !== 'ENOENT') unread.add(rel); }
+    return '';
+  };
+  const programs = files.filter((f) => /\.c?js$/.test(f) && !/(^|\/)tests\//.test(f));
+  const known = new Map();   // archivo → { loads, touched: si nombra algo tocado }: lo que comparten las partes se lee una vez
+  // cómo termina el nombre de algo tocado dentro de comillas: con extensión, o sin ella después de una barra (`'./kit'`)
+  const ends = programs.flatMap((f) => ["'", '"', '`'].flatMap((q) => [path.posix.basename(f) + q, `/${path.posix.basename(f).replace(/\.c?js$/, '')}${q}`]));
+  const about = (rel) => {
+    if (!known.has(rel)) {
+      const text = read(rel);
+      // una biblioteca se carga también con la ruta armada (`path.join(RAIZ, 'scripts', 'lib', 'x.js')`): alcanza el nombre
+      known.set(rel, { loads: loadsOf(text, path.posix.dirname(rel), resolve), touched: unread.has(rel) || ends.some((e) => text.includes(e)) });
+    }
+    return known.get(rel);
+  };
+  const loads = (rel) => about(rel).loads;
+  // ¿una parte llega a algo tocado por lo que carga, a cualquier distancia?
+  const mayUse = (part) => {
+    const seen = new Set([part]);
+    for (const f of seen) {
+      if (about(f).touched) return true;
+      for (const next of loads(f)) seen.add(next);
+    }
+    return false;
+  };
+  const byCommand = [];
+  for (const program of programs.length ? DISPATCHERS : []) {
+    const text = read(program);
+    const table = commandTable(program, text);
+    // está y no se le leyó ningún comando: no se sabe qué parte atiende a quién. Con una parte tocada corren todas las que
+    // lo nombran; con otra cosa tocada, se cuentan
+    if (!table.length && (text || unread.has(program))) {
+      const part = programs.some((f) => DISPATCHER_PART.test(f));
+      byCommand.push({ name: path.posix.basename(program), own: part ? /(?:)/ : null, loose: part ? null : /(?:)/ });
+      unread.add(program);
+      continue;
+    }
+    const touched = new Map();   // parte → 'own' (es ella o carga una parte tocada) | 'loose' (llega a otra cosa tocada)
+    for (const part of new Set(table.map((t) => t.part))) {
+      if (programs.includes(part) || loads(part).some((f) => programs.includes(f) && DISPATCHER_PART.test(f)) || unread.has(part)) touched.set(part, 'own');
+      else if (mayUse(part)) touched.set(part, 'loose');
+    }
+    const of = (kind) => new Set(table.filter((t) => touched.get(t.part) === kind).map((t) => t.command));
+    if (touched.size) byCommand.push({ name: path.posix.basename(program), own: commandsPattern(program, of('own')), loose: commandsPattern(program, of('loose')) });
+  }
+  // lo que cada programa tocado carga de otra carpeta; null, si no se lee y no se sabe qué carga
+  const outside = programs.flatMap((f) => {
+    const far = loads(f).filter((t) => !t.startsWith(`${path.posix.dirname(f)}/`)).map((t) => [f, t]);
+    return unread.has(f) ? [[f, null]] : far;
+  });
+  // qué despachadores nombra un texto y qué comandos tocados usa; con los ayudantes que nombra, y los que nombran ellos
+  const factsOf = (text) => byCommand.map((b) => ({ named: text.includes(b.name), own: Boolean(b.own && b.own.test(text)), loose: Boolean(b.loose && b.loose.test(text)) }));
+  let helpers = null;   // nombre del ayudante → { rel, text, facts, dirs }; lo suyo se calcula una vez
+  let anyHelper = null;
+  const helpersIn = (text) => {
+    if (!helpers) {
+      helpers = new Map();
+      for (const dir of HELPER_DIRS) {
+        let names = [];
+        // una carpeta que está y no se deja leer sube el error: el selector falla y corren todas
+        try { names = fs.readdirSync(path.join(repoRoot, dir)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        for (const n of names) {
+          if (!CODE.test(n)) continue;
+          const rel = `${dir}/${n}`;
+          const same = helpers.get(n) || { text: '', lost: false };   // dos carpetas con un ayudante del mismo nombre: valen los dos
+          helpers.set(n, { rel, text: `${same.text}\n${read(rel)}`, lost: same.lost || unread.has(rel), facts: null, dirs: null });
+        }
+      }
+      // una sola expresión con todos los nombres: de a uno, sobre el texto de todas las suites, son varios segundos
+      if (helpers.size) anyHelper = new RegExp(`[/'"\`](${[...helpers.keys()].map(escapeRe).join('|')})`, 'g');
+    }
+    return new Set(anyHelper ? [...text.matchAll(anyHelper)].map((m) => m[1]) : []);
+  };
+  const helpersOf = (text) => {
+    const seen = helpersIn(text);
+    for (const n of seen) for (const other of helpersIn(helpers.get(n).text)) seen.add(other);
+    return [...seen].map((n) => helpers.get(n));
+  };
+  const uses = (kind, text) => {
+    if (!byCommand.some((b) => b[kind])) return false;
+    const used = helpersOf(text);
+    if (used.some((h) => h.lost)) return true;   // un ayudante que no se lee: no se sabe qué corre
+    const facts = [factsOf(text), ...used.map((h) => (h.facts = h.facts || factsOf(h.text)))];
+    return byCommand.some((_, i) => facts.some((f) => f[i].named) && facts.some((f) => f[i][kind]));
+  };
+  const copyLacks = (text, rel) => {
+    if (!outside.length) return false;
+    const foldersOf = (t, at) => (COPIES_FOLDER.test(t) ? copiedFolders(t, at) : []);
+    const copies = [{ text, dirs: foldersOf(text, rel) }, ...helpersOf(text)];
+    if (copies.some((c) => c.lost)) return true;   // ni qué copia
+    for (const c of copies) c.dirs = c.dirs || foldersOf(c.text, c.rel);
+    const inside = (f, dirs) => dirs.some((d) => f.startsWith(`${d}/`));
+    // lo que falta lo trae otra copia de la suite, o lo nombra ella o el que copia
+    const brought = (t, c) => t !== null && (copies.some((x) => inside(t, x.dirs)) || [text, c.text].some((x) => x.includes(path.posix.basename(t))));
+    return outside.some(([f, t]) => copies.some((c) => inside(f, c.dirs) && !brought(t, c)));
+  };
+  // una suite más grande que lo que se lee corre: recorrerla con estas expresiones puede no terminar
+  const huge = (text) => (byCommand.length > 0 || outside.length > 0) && text.length > MAX_FILE;
+  return { elects: (text, rel) => huge(text) || uses('own', text) || copyLacks(text, rel), loose: (text) => uses('loose', text), unread };
+}
+
 function main(argv) {
   const [repo, suite] = argv;
   if (!repo || !suite) { process.stderr.write('uso: suite-deps.js <repo> <suite relativa al repo> [--changed <archivo>]\n'); return 2; }
@@ -184,4 +385,4 @@ function wholeRepoSha(text) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { suiteDeps, touchedBy, candidates, wholeRepoLines, wholeRepoSha, TOO_BROAD };
+module.exports = { suiteDeps, touchedBy, candidates, wholeRepoLines, wholeRepoSha, reach, commandTable, DISPATCHERS, TOO_BROAD };

@@ -646,6 +646,39 @@ test('TestChanged_Lane_SuiteQueLeeLaCarpeta_SeElige @T-1831', () => {
   assert.deepStrictEqual(real, ['tests/pieces-cards.test.js'], 'tocar una ficha de guides/pieces/ elige pieces-cards.test.js');
 });
 
+// 🔴 Falla con: tocar una parte de pipeline.js y que el camino corto no corra la suite que usa su comando sin nombrarla: el
+//    pedido 3670 dio verde acá y en su CI, y lo rechazó la cola de merge. Mutación: sacar `reach.elects` de laneSuites.
+test('TestChanged_Lane_ComandoDeLaParteTocada_EligeLaSuiteQueLoUsa @T-2661', () => {
+  const sel = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  const suitesOf = ['criticals-to-confirm', 'findings-disposition', 'save-brake-common-reader'].map((n) => `tycon-pipeline/scripts/tests/${n}.test.js`);
+  for (const ruta of suitesOf) assert.ok(fs.existsSync(path.join(RAIZ, 'skills', ruta)), `${ruta} ya no está: elegí otra`);
+  const alcanzadas = [];
+  const choose = (reach) => {
+    const files = ['skills/tycon-pipeline/scripts/lib/pipeline-advisor-context.js', 'skills/tycon-pipeline/scripts/lib/pipeline-findings.js'];
+    return tc.laneSuites({
+      rutas: suitesOf, files, suites: { diarias: suitesOf.map((ruta) => ({ raiz: 'agent-skills', ruta, requiere: [] })), semanales: [] },
+      dirs: { scriptsDir: path.join(RAIZ, 'scripts'), skillsDir: path.join(RAIZ, 'skills') }, repo: RAIZ, names: sel.names, ambiguous: null,
+      reach: reach ? sel.reach(RAIZ, files) : null, read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs), alcanzadas,
+    });
+  };
+  assert.deepStrictEqual(choose(false), [], 'con la regla de los nombres sola no corría ninguna');
+  assert.deepStrictEqual(choose(true), suitesOf.slice(0, 2), 'las dos que usan el comando; la que no lo usa, no');
+  assert.deepStrictEqual(alcanzadas, suitesOf.slice(0, 2), 'y quedan anotadas para que el tope las deje al final');
+});
+
+// 🔴 Falla con: la máquina dice «lo demás lo corre la CI del pedido» y calla las que tampoco corren ahí.
+test('TestChanged_DiceCuantasQuedanParaLaCola @T-2661 — el renglón del selector se repite, y no cuando la CI corre todas', () => {
+  const note = 'ℹ️  12 suite(s) pueden usar lo tocado por un comando y no corren acá: las corre la cola de merge antes de main';
+  const planText = 'RUN\t/r/scripts/tests/a.test.js\nRUN\t/r/scripts/tests/b.test.js\n';
+  const says = (over) => tc.runAll({ ...OPTS, lane: true }, deps({ laneSuites: () => ({ run: ['tests/a.test.js'] }), ...over })).lines.filter((l) => l === note).length;
+  assert.equal(says({ plan: () => ({ planText, notes: ['ℹ️  no pude leer x.js: …', note] }) }), 1);
+  assert.equal(says({ plan: () => ({ planText, notes: [] }) }), 0);
+  assert.equal(says({ changedFiles: () => ({ files: ['scripts/ci/public-ci.sh'] }), plan: () => ({ planText, notes: [note] }) }), 0, 'la CI corre todas: no queda ninguna para la cola');
+  // los dos renglones que se repiten son los que el selector escribe
+  const { LANE_NOTES } = require(path.join(RAIZ, 'scripts', 'ci', 'suites-for-change.js'));
+  assert.ok(note.includes(LANE_NOTES[1]) && LANE_NOTES[0] === 'no pude leer', LANE_NOTES.join(' · '));
+});
+
 // 🔴 Falla con: un cambio que agrega un lanzamiento de procesos no elige la suite que revisa todos los lanzamientos (la
 //    ventana oculta), y su rojo sale recién en la CI (T-1293).
 test('TestChanged_Lane_LoTocadoLanzaProcesos_EligeLaSuiteDeLosLanzamientos (T-1293)', () => {
@@ -1380,6 +1413,22 @@ test('T32 TestChanged_Lane_ConTope_PrimeroLasQueLlevanElNombreDeLoCambiado', () 
   tc.runAll({ ...OPTS, lane: true }, d);
   assert.ok(d.llamadas.runner[0].includes('tests/inventario.test.js'), d.llamadas.runner[0].join(' '));
   assert.strictEqual(d.llamadas.runner[0].length, tc.LANE_MAX_SUITES);
+});
+
+// 🔴 Falla con: las que usan lo tocado sin nombrarlo pueden ser cien y muchas son cortas: ordenadas sólo por duración, con
+//    el tope le sacan el lugar a las que lo nombran. Mutación: sacar `lejos` del orden de laneCap, o no pasarle `alcanzadas`.
+test('TestChanged_Lane_ConTope_LasQueNoLoNombranVanAlFinal @T-2661', () => {
+  const byName = Array.from({ length: 10 }, (_, i) => `tests/n${i}.test.js`);
+  const byCommand = Array.from({ length: 60 }, (_, i) => `tests/c${i}.test.js`);
+  const run = byCommand.concat(byName);
+  const weights = { default: 3, weights: Object.fromEntries(byName.map((s) => [path.posix.basename(s), 500])) };
+  const cap = tc.laneCap({ run, alcanzadas: byCommand, weights, max: tc.LANE_MAX_SUITES, files: ['scripts/lib/x.js'] });
+  assert.deepStrictEqual(cap.run.filter((s) => byName.includes(s)), byName, 'las que lo nombran corren todas aunque sean largas');
+  assert.strictEqual(cap.run.length, tc.LANE_MAX_SUITES, 'las otras llenan lo que queda del tope');
+  // en la corrida, el tope recibe cuáles son
+  const d = deps({ weights: () => weights, laneSuites: () => ({ run, propias: [], alcanzadas: byCommand }) });
+  tc.runAll({ ...OPTS, lane: true }, d);
+  assert.deepStrictEqual(byName.filter((s) => !d.llamadas.runner[0].includes(s)), []);
 });
 
 // 🔴 Falla con: sumar un renglón a suites.json elegía 110 suites que lo nombran.

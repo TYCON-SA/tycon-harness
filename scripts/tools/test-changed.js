@@ -35,7 +35,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Para guardar un camino corto (`marker.js adhoc test -- node scripts/tools/test-changed.js --lane`) alcanzan las pruebas
  * de lo tocado: de la lista del pedido, sólo las suites tocadas y las que nombran un archivo de código tocado (la regla
  * `names` del selector, o un renglón `lane-covers: <patrón>` de la suite, o `lane-covers-launches` si lo tocado lanza procesos),
- * y las que leen la carpeta donde cae un .md tocado (`readsTouchedFolder` del selector). Las que recorren el repo entero o se eligen porque el cambio toca cómo
+ * las que leen la carpeta donde cae un .md tocado (`readsTouchedFolder` del selector) y las que usan lo tocado por un
+ * comando de pipeline.js o marker.js, o por una copia del arnés (`reach`, en scripts/ci/suite-deps.js). Las que recorren el repo entero o se eligen porque el cambio toca cómo
  * corren las pruebas no van: las corre la CI de cada pedido, y la cola de merge corre todas antes de main. Avisa además,
  * sin cambiar el resultado, si a un freno que trae la rama le falta su caso de Windows en el banco (el paso
  * brake-windows-case de la parte `checks`, que en la CI es rojo). Sale 0 en
@@ -258,18 +259,19 @@ function sinceSaved({ repo, env, tree, green, base }) {
 /**
  * El tope del camino corto: hasta `max` suites. Las tocadas (`propias`) corren siempre; después, las que llevan el
  * nombre de un programa cambiado de `files` (`x.js` → `x.test.js`, `x.p2.test.sh`), que son las que lo prueban (la de
- * una biblioteca cambiada quedaba afuera por larga y daba rojo recién en la CI); después, el resto. Dentro de cada grupo,
- * de la más corta a la más larga por el peso de la CI pública (no por los tiempos de esta máquina, que cambian con cada
+ * una biblioteca cambiada quedaba afuera por larga y daba rojo recién en la CI); después, las que nombran lo tocado; y al
+ * final las que lo usan sin nombrarlo (`alcanzadas`), que pueden ser cien y no le sacan el lugar a ninguna. Dentro de
+ * cada grupo, de la más corta a la más larga por el peso de la CI pública (no por los tiempos de esta máquina, que cambian con cada
  * ejecución y harían otra lista en la siguiente). `{ run, left }`, cada una en el orden de `run`.
  */
-function laneCap({ run, propias = [], weights, max, files = [] }) {
+function laneCap({ run, propias = [], alcanzadas = [], weights, max, files = [] }) {
   if (run.length <= max) return { run: run.slice(), left: [] };
   const programas = new Set(files.filter((f) => LANE_PROGRAM.test(f) && !LANE_TEST.test(f))
     .map((f) => path.posix.basename(f).replace(/\.[^.]+$/, '')));
   const delNombre = (ruta) => programas.has(path.posix.basename(ruta).replace(LANE_TEST, ''));
   const fijas = run.filter((s) => propias.includes(s));
-  const resto = run.filter((s) => !propias.includes(s)).map((ruta, i) => ({ ruta, i, nombre: delNombre(ruta), ms: estimateMs(ruta, {}, weights || {}) }))
-    .sort((a, b) => b.nombre - a.nombre || a.ms - b.ms || a.i - b.i);
+  const resto = run.filter((s) => !propias.includes(s)).map((ruta, i) => ({ ruta, i, nombre: delNombre(ruta), lejos: alcanzadas.includes(ruta), ms: estimateMs(ruta, {}, weights || {}) }))
+    .sort((a, b) => b.nombre - a.nombre || a.lejos - b.lejos || a.ms - b.ms || a.i - b.i);
   const entran = new Set(fijas.concat(resto.slice(0, Math.max(0, max - fijas.length)).map((x) => x.ruta)));
   return { run: run.filter((s) => entran.has(s)), left: run.filter((s) => !entran.has(s)) };
 }
@@ -324,13 +326,13 @@ function portablesToRun({ planText, suites, scriptsDir, skillsDir }) {
  * viven sus casos, y tocar el entero la elige. Una suite que no se deja leer corre: ante la duda, corre. `read(abs)`
  * devuelve el texto o tira; `exists(abs)` dice si el entero está. Con `readsFolder` (la regla de las carpetas del
  * selector), también la que lee la carpeta donde cae un .md tocado (`docs`); `isDir(abs)` dice si la carpeta está
- * (T-1831). Los archivos de código no entran en esa regla acá: la que lee una carpeta de código la elige la CI del
+ * (T-1831). Con `reach` (la del selector), también la que usa lo tocado por un comando o una copia. Los archivos de código no entran en esa regla acá: la que lee una carpeta de código la elige la CI del
  * pedido, y sumarla multiplicaba por cinco las suites del camino corto (de 27 a 154 al tocar una parte de marker.js).
  * Devuelve las rutas elegidas, en el orden de `rutas`; con `tocadas` (una lista), suma ahí las que fueron tocadas, que
- * el tope no deja afuera. La lista de suites y sus pesos (`LANE_NO_NAMES`) no eligen por nombre: sumarles un renglón no
+ * el tope no deja afuera; con `alcanzadas`, las que sólo eligió `reach`, que el tope deja para el final. La lista de suites y sus pesos (`LANE_NO_NAMES`) no eligen por nombre: sumarles un renglón no
  * cambia lo que leen las suites que los nombran.
  */
-function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists, names, ambiguous, readsFolder = null, isDir = exists, tocadas = null, coversLaunches = require('../ci/suites-for-change.js').coversTouchedLaunches }) {
+function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists, names, ambiguous, readsFolder = null, reach = null, isDir = exists, tocadas = null, alcanzadas = null, coversLaunches = require('../ci/suites-for-change.js').coversTouchedLaunches }) {
   const porRuta = new Map([].concat(suites.diarias || [], suites.semanales || []).filter((e) => e && typeof e.ruta === 'string').map((e) => [e.ruta, e]));
   const tocados = new Set(files);
   const nombrables = files.filter((f) => !LANE_NO_NAMES.test(f));
@@ -378,6 +380,8 @@ function laneSuites({ rutas, files, docs = [], suites, dirs, repo, read, exists,
       // la que lee una carpeta entera sin nombrar cada archivo (pieces-cards con guides/pieces/, T-1831)
       if (readsFolder && readsFolder({ text: texto, rel: rel(a), code: [], docs, cache: carpetas, isDir: (d) => isDir(path.resolve(repo, d)) })) { nombra = true; break; }
     }
+    // la que lo usa sin nombrarlo: por un comando de una parte tocada, o porque copia su carpeta (T-2661)
+    if (!nombra && reach && propias.some((a) => reach.elects(read(a), rel(a)))) { nombra = true; if (alcanzadas) alcanzadas.push(ruta); }
     if (nombra) out.push(ruta);
   }
   return out;
@@ -663,6 +667,9 @@ function runAll(opts, d) {
   const porQue = corredor.length ? `el cambio toca cómo corren: ${corredor.join(', ')}`
     : pick.noRun ? 'el selector no eligió ninguna' : pick.allSkipped ? 'el plan saltearía todas' : null;
   if (porQue) say(`test-changed: la CI va a correr todas las portables (${porQue}); ${opts.lane ? 'corro las de lo tocado' : `corro las que entran en ${opts.budget} s`}`);
+  // lo que el selector no pudo saber: qué no leyó, y cuántas pueden usar lo tocado por un comando y tampoco corren en el
+  // pedido: las mide recién la cola (T-2661)
+  if (!porQue) for (const n of plan.notes || []) say(n);
   const candidatas = porQue ? pick.all : pick.run;
   let elegidas;
   // el camino corto con lo anotado de su ejecución anterior: las suites de lo tocado, la huella y lo que sirve de antes
@@ -688,7 +695,7 @@ function runAll(opts, d) {
     // el tope en local (T-1795): las tocadas siempre; de las demás, las más cortas. Con `--all`, sin tope
     let deLoTocado = lane.run;
     if (!opts.all && lane.run.length > LANE_MAX_SUITES) {
-      const cap = laneCap({ run: lane.run, propias: lane.propias || [], weights: d.weights(), max: LANE_MAX_SUITES, files: splitLists(tocado).code });
+      const cap = laneCap({ run: lane.run, propias: lane.propias || [], alcanzadas: lane.alcanzadas || [], weights: d.weights(), max: LANE_MAX_SUITES, files: splitLists(tocado).code });
       deLoTocado = cap.run;
       cuenta.capped = cap.left.length;
       const muestra = cap.left.slice(0, LEFT_SHOWN).join(', ') + (cap.left.length > LEFT_SHOWN ? ` y ${cap.left.length - LEFT_SHOWN} más` : '');
@@ -990,7 +997,8 @@ function realDeps(repo, env) {
         { cwd: repo, env: cleanEnv(env), encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
       if (r.error) return { error: r.error.message };
       if (r.status !== 0) return { error: lineas(r.stderr).pop() || `salió ${r.status}` };
-      return { planText: r.stdout };
+      const { LANE_NOTES } = require('../ci/suites-for-change.js');
+      return { planText: r.stdout, notes: lineas(r.stderr).filter((l) => l.startsWith('ℹ️') && LANE_NOTES.some((n) => l.includes(n))) };
     },
     suites: () => suitesJson,
     laneSuites: (rutas, codeFiles, docFiles = []) => {
@@ -998,15 +1006,17 @@ function realDeps(repo, env) {
       if (typeof sel.names !== 'function') return { error: 'el selector no exporta su regla de nombres (names)' };
       const ambiguous = typeof sel.repeatedNames === 'function' ? sel.repeatedNames(repo) : null;
       const propias = [];
+      const alcanzadas = [];
       const run = laneSuites({
         rutas, files: codeFiles, docs: docFiles, suites: suitesJson, repo, names: sel.names, ambiguous,
         readsFolder: typeof sel.readsTouchedFolder === 'function' ? sel.readsTouchedFolder : null,
+        reach: typeof sel.reach === 'function' ? sel.reach(repo, codeFiles) : null,
         ...(typeof sel.coversTouchedLaunches === 'function' ? { coversLaunches: sel.coversTouchedLaunches } : {}),
         isDir: (abs) => { try { return fs.statSync(abs).isDirectory(); } catch (_) { return false; } },
         dirs: { scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') },
-        read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs), tocadas: propias,
+        read: (abs) => fs.readFileSync(abs, 'utf8'), exists: (abs) => fs.existsSync(abs), tocadas: propias, alcanzadas,
       });
-      return { run, propias };
+      return { run, propias, alcanzadas };
     },
     savedPoint: realSavedPoint(repo, env, tmpRoot),
     dirs: () => ({ scriptsDir: path.join(repo, 'scripts'), skillsDir: path.join(skillsRepo, 'skills') }),

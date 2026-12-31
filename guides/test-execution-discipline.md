@@ -175,8 +175,10 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   que con una ruta mal escrita.
 
 - **Para guardar un camino corto, las pruebas de lo tocado.** `marker.js adhoc test -- node
-  scripts/tools/test-changed.js --lane` corre, de la lista del pedido, sólo las suites tocadas y las que nombran un
-  archivo de código tocado. Lo tocado es lo que cambió desde la última ejecución en verde del camino corto en esa
+  scripts/tools/test-changed.js --lane` corre, de la lista del pedido, sólo las suites tocadas, las que nombran un
+  archivo de código tocado y las que lo usan sin nombrarlo: por un comando de `pipeline.js` o `marker.js` que atiende lo
+  tocado, o porque copian el arnés y a la copia le faltaría un archivo que lo tocado carga. La CI del pedido usa la misma
+  regla. Si no se puede saber quién usa lo tocado, un renglón dice cuántas suites quedan para la cola de merge. Lo tocado es lo que cambió desde la última ejecución en verde del camino corto en esa
   copia del repo, no la rama entera (lo que trajo `main` no cuenta). Empujar no es probar: una rama sin esa verde se
   prueba entera, esté empujada o no. Si nada cambió desde la verde, sale verde sin correr. El tope es de 30 suites:
   las tocadas corren siempre y, de las demás, las más cortas; lo que queda lo corre la CI del pedido. Sumar un renglón
