@@ -520,7 +520,10 @@ const deLaPlataforma = (mapa, prefijo, valor, idioma) => {
   const k = typeof valor === 'string' ? mapa[valor.trim().toLowerCase()] : null;
   return k ? t(idioma, `${prefijo}.${k}`) : String(valor || '');
 };
-/** El renglón de una tarea asignada: «título · tipo · estado · N días»; los días van sólo si la herramienta los da. */
+/**
+ * El renglón de una tarea asignada: «título · tipo · estado · N días», con el tipo y el estado en el idioma del sitio. Los
+ * días van sólo si la herramienta los da.
+ */
 function renglonDePedido(p, idioma = POR_DEFECTO) {
   const partes = [p.titulo ? esc(p.titulo) : null, esc(deLaPlataforma(TIPOS_DE_PLATAFORMA, 'plataforma.tipo', p.tipo, idioma)) || null,
     esc(deLaPlataforma(ESTADOS_DE_PLATAFORMA, 'plataforma.estado', p.estado, idioma)) || null, Number.isFinite(p.dias) ? esc(dias(p.dias, idioma)) : null].filter(Boolean);
