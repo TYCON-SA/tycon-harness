@@ -71,7 +71,9 @@ const correr = (E, args, sid) => new Promise((resolve) => {
 async function recorrido(t, { modos = null, nombre = null }, sid) {
   const canal = await canalDeAvisos();
   t.after(() => canal.cerrar());
-  const E = L.entorno({ modos, nombre, env: { TYCON_INTEGRATIONS_DIR: herramientaDeHoras(), TYCON_TIME_TRACKING: 'fake', TYCON_STATUS_COMMENT: '',
+  // «sin modo» se mide con las fechas de los modos vacías: con una cumplida, el Arranque pide elegir uno
+  const { NODE_OPTIONS } = L.cuentaDePrueba(null, L.llave({ dir: L.tmp('ibm-fechas-'), prendida: false }).NODE_OPTIONS);
+  const E = L.entorno({ modos, nombre, env: { ...(nombre ? {} : { NODE_OPTIONS }), TYCON_INTEGRATIONS_DIR: herramientaDeHoras(), TYCON_TIME_TRACKING: 'fake', TYCON_STATUS_COMMENT: '',
     TYCON_TELEGRAM_API: canal.url, TELEGRAM_BOT_TOKEN: '1:falso', TYCON_TELEGRAM_CHAT_ID: '5' } });
   // la historia trae su tarjeta
   fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('status: ready-for-dev', 'status: ready-for-dev\nwork_item: 4321'));

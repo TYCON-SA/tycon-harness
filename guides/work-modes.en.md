@@ -2,8 +2,8 @@
 
 In Spanish: [work-modes.md](work-modes.md).
 
-> **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
-> beforehand, and until then work goes on as always; in the Claude cloud, your team can turn them on earlier. If the
+> **Since when.** In the harness repos they are already on. In the products, from January 5, 2027 at
+> 00:00 UTC; until that time work goes on as always. In the Claude cloud, your team can turn them on earlier. If the
 > harness did not ask you for a mode, they are not on yet where you work.
 
 ## What you choose and what it changes for you
