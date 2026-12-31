@@ -2,9 +2,9 @@
 
 In Spanish: [work-modes.md](work-modes.md).
 
-> **Since when.** They are turned on by group of repos. In the harness repos they are already on; in the products, from a
-> date announced beforehand, and until then work goes on as always. In the Claude cloud, your team can turn them on
-> earlier. If the harness did not ask you for a mode, they are not on yet where you work.
+> **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
+> beforehand, and until then work goes on as always; in the Claude cloud, your team can turn them on earlier. If the
+> harness did not ask you for a mode, they are not on yet where you work.
 
 ## What you choose and what it changes for you
 

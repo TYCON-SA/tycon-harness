@@ -2,9 +2,9 @@
 
 En inglés: [work-modes.en.md](work-modes.en.md).
 
-> **Desde cuándo.** Se prenden por grupo de repos. En los del arnés ya están prendidos; en los productos, desde una
-> fecha que se avisa antes, y hasta entonces se trabaja como siempre. En la nube de Claude, tu equipo los puede prender
-> antes. Si el arnés no te preguntó el modo, donde trabajás todavía no están prendidos.
+> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, todavía no: la fecha se avisa
+> antes, y mientras tanto se trabaja como siempre; en la nube de Claude, tu equipo los puede prender antes. Si el arnés no
+> te preguntó el modo, donde trabajás todavía no están prendidos.
 
 ## Qué elegís y qué te cambia
 
