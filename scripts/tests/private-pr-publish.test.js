@@ -15,6 +15,9 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOL = path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'publish-private-pr.js');
+// una ruta como se escribe en la consola: entre comillas y con barras comunes, que valen igual en Windows
+const enLaConsola = (p) => `"${p.split(path.sep).join('/')}"`;
+const GUION = enLaConsola(TOOL);
 const FAKE_AZ = path.join(__dirname, 'lib', 'fake-az.sh');
 const PREFIJO = ['TYCON', 'PRIVATE', 'PR', 'PUBLISH'].join('_');
 const FIRMA = `escape:${PREFIJO}`;
@@ -63,7 +66,7 @@ function publicar(m, args = ['--repo', 'profile', '--id', '41'], conFirma = true
 }
 
 /** El cuadro de la firma para el comando del guion, armado en otro proceso con la casa de prueba. */
-function cuadro(m, comando = `${PREFIJO}=1 node ${TOOL} --repo profile --id 41`) {
+function cuadro(m, comando = `${PREFIJO}=1 node ${GUION} --repo profile --id 41`) {
   const codigo = `const ow = require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'))});
 const s = require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'signature-sources.js'))});
 const partes = s.partesDe({ firma: ${JSON.stringify(FIRMA)}, comando: ${JSON.stringify(comando)}, cwd: ${JSON.stringify(m.home)} });
@@ -96,10 +99,11 @@ test('UnClick_ElPedidoDelCuadro_EsElUnicoQuePublicaYVota', () => {
     const [uno] = leer();
     fs.writeFileSync(est, JSON.stringify([uno, { ...uno, pullRequestId: 42, title: 'Cambio de permisos', description: 'Riesgo: alto, cambia quién entra.', sourceRefName: 'refs/heads/wt/permisos' }]));
     // el mismo comando arma el cuadro y corre: los dos leen el número del mismo texto
-    const comando = `${PREFIJO}=1 node ${TOOL} --repo profile --id ${numero}`;
-    const { pregunta } = cuadro(m, comando);
+    const comando = `${PREFIJO}=1 node ${GUION} --repo profile --id ${numero}`;
+    const { partes, pregunta } = cuadro(m, comando);
+    assert.ok(partes && !partes.error, JSON.stringify(partes));
     assert.ok(pregunta.includes(`perfil ${numero}: «${titulo}»`), pregunta);
-    const r = publicar(m, comando.slice(comando.indexOf(TOOL) + TOOL.length + 1).split(' '));
+    const r = publicar(m, comando.split(`${GUION} `)[1].split(' '));
     assert.strictEqual(r.code, 0, r.out);
     const como = (n) => { const p = leer().find((x) => x.pullRequestId === n); return { borrador: p.isDraft, votos: p.votos || [] }; };
     assert.deepStrictEqual(como(numero), { borrador: false, votos: ['approve'] }, `publica y vota el ${numero}`);
@@ -166,6 +170,25 @@ test('UnClick_SinPoderLeerElPedido_NoPublicaYSale1', () => {
   assert.ok(!llamadas(m).some((l) => l.paso === 'pr-actualizar'), r.out);
 });
 
+test('UnClick_SinPoderLeerLaReglaDeLaRama_VotaIgual', () => {
+  // un voto de más no hace daño donde no se pide; uno de menos deja el pedido esperando sin decirlo
+  const m = mundo();
+  m.env.TYCON_AZ_FAIL = 'politicas';
+  const r = publicar(m);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(llamadas(m).some((l) => l.paso === 'politicas'), 'la regla se pidió');
+  assert.ok(llamadas(m).some((l) => l.paso === 'pr-votar'), 'y sin ella lo vota');
+});
+
+test('UnClick_ListaDeReposRota_NoPublicaYSale1', () => {
+  const m = mundo();
+  fs.writeFileSync(path.join(m.tree, 'team-repos.json'), '{');
+  const r = publicar(m);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /no pude leer team-repos\.json/);
+  assert.ok(!llamadas(m).some((l) => l.paso === 'pr-actualizar'), r.out);
+});
+
 test('UnClick_MalLlamadoORepoNoDeclarado_NoTocaNada', () => {
   const m = mundo();
   for (const args of [['--repo', 'profile', '--id', '0'], ['--repo', 'profile', '--id', '41', 'otro'], ['--id', '41', '--repo', 'profile'], ['--repo', '', '--id', '41']]) {
@@ -191,25 +214,43 @@ test('Cuadro_DiceRepoNumeroTituloYRiesgo', () => {
 
 test('Cuadro_ConComillasEnCadaPalabra_EsElMismo', () => {
   const m = mundo();
-  const { partes, pregunta } = cuadro(m, `${PREFIJO}=1 'node' "${TOOL}" '--repo' 'profile' '--id' '41'`);
+  const { partes, pregunta } = cuadro(m, `${PREFIJO}=1 'node' ${GUION} '--repo' 'profile' '--id' '41'`);
   assert.ok(partes && !partes.error, JSON.stringify(partes));
   assert.ok(pregunta.includes('Riesgo: bajo, cambia sólo instrucciones'), pregunta);
 });
 
+test('Cuadro_ElMismoGuionEscritoDeOtraForma_SeArma', () => {
+  const m = mundo();
+  // el mismo archivo por una carpeta con un espacio en el nombre
+  const enlace = path.join(tmp('con espacio '), 'el arnes');
+  fs.symlinkSync(ROOT, enlace, 'junction');
+  const formas = [`'${TOOL}'`, `"${TOOL}"`, enLaConsola(path.join(enlace, path.relative(ROOT, TOOL)))];
+  // en Windows, además, la unidad como la escribe Git Bash
+  if (path.sep !== '/') formas.push(TOOL.replace(/^([A-Za-z]):/, (_, u) => `/${u.toLowerCase()}`).split(path.sep).join('/'));
+  for (const f of formas) {
+    const { partes } = cuadro(m, `${PREFIJO}=1 node ${f} --repo profile --id 41`);
+    assert.ok(partes && !partes.error, `${f}: ${JSON.stringify(partes)}`);
+  }
+});
+
 test('Cuadro_OtraFormaDelGuion_NoSeArma', () => {
   const m = mundo();
-  for (const cola of [' 2>&1', ' | tail -3', ' && echo listo', ' --id 42']) {
-    const { partes } = cuadro(m, `${PREFIJO}=1 node ${TOOL} --repo profile --id 41${cola}`);
+  for (const cola of [' 2>&1', ' | tail -3', ' && echo listo', ' --id 42', '\necho listo', ' "$X"', '"2"']) {
+    const { partes } = cuadro(m, `${PREFIJO}=1 node ${GUION} --repo profile --id 41${cola}`);
     assert.ok(partes && partes.error, `${cola}: ${JSON.stringify(partes)}`);
     assert.match(partes.error, /forma exacta/);
   }
   // otra variable delante cambiaría el repo o la consola del guion, y el cuadro mostraría otro pedido
   for (const delante of ['TYCON_TREE=otro ', 'TYCON_ADO_CMD=x ']) {
-    const { partes } = cuadro(m, `${delante}${PREFIJO}=1 node ${TOOL} --repo profile --id 41`);
+    const { partes } = cuadro(m, `${delante}${PREFIJO}=1 node ${GUION} --repo profile --id 41`);
     assert.ok(partes && partes.error, `${delante}: ${JSON.stringify(partes)}`);
   }
-  // otra copia del guion, u otro node, correrían otro código con el click dado a este cuadro
-  for (const otro of [`node ${path.join(m.home, 'publish-private-pr.js')}`, 'node ./publish-private-pr.js', `${path.join(m.home, 'node')} ${TOOL}`]) {
+  // otra copia del guion (también en una carpeta con la misma forma), una ruta que depende de dónde corre, u otro node:
+  // correrían otro código con el click dado a este cuadro
+  const copia = path.join(m.home, 'integrations', 'azure-devops', 'scripts', 'publish-private-pr.js');
+  fs.mkdirSync(path.dirname(copia), { recursive: true });
+  fs.copyFileSync(TOOL, copia);
+  for (const otro of [`node ${enLaConsola(copia)}`, 'node ./publish-private-pr.js', `node ${enLaConsola(path.relative(process.cwd(), TOOL))}`, `${enLaConsola(path.join(m.home, 'node'))} ${GUION}`]) {
     const { partes } = cuadro(m, `${PREFIJO}=1 ${otro} --repo profile --id 41`);
     assert.ok(partes && partes.error, `${otro}: ${JSON.stringify(partes)}`);
   }
@@ -217,7 +258,7 @@ test('Cuadro_OtraFormaDelGuion_NoSeArma', () => {
 
 test('Cuadro_RepoSinVoto_DicePublicar', () => {
   const m = mundo({ repo: 'mantenimiento', regla: false });
-  const { pregunta } = cuadro(m, `${PREFIJO}=1 node ${TOOL} --repo maintainers --id 41`);
+  const { pregunta } = cuadro(m, `${PREFIJO}=1 node ${GUION} --repo maintainers --id 41`);
   assert.match(pregunta, /^¿Publicar este pedido\?/);
   assert.ok(!pregunta.includes('hay que aprobar de nuevo'), `sin regla de voto, un commit nuevo no pide otra aprobación: ${pregunta}`);
 });
@@ -234,11 +275,27 @@ test('Cuadro_TituloConSaltos_EnUnRenglon', () => {
   assert.strictEqual(partes.queHace[1], 'Riesgo: bajo, cambia sólo instrucciones.');
 });
 
+test('Cuadro_RiesgoConCaracteresQueNoSeVen_SeMuestraSinEllos', () => {
+  // el que pinta la consola, un salto de renglón de control y el que da vuelta el sentido de lectura
+  const [pinta, salto, daVuelta] = [27, 0x85, 0x202e].map((n) => String.fromCharCode(n));
+  const { partes } = cuadro(mundo({ descripcion: `Riesgo: alto${pinta}[2K,${salto}cambia${daVuelta} permisos.` }));
+  assert.strictEqual(partes.queHace[1], 'Riesgo: alto [2K, cambia permisos.');
+});
+
 test('Cuadro_SinRiesgoEscrito_NoSeArma', () => {
-  const m = mundo({ descripcion: 'Qué cambia: una guía.' });
+  for (const descripcion of ['Qué cambia: una guía.', 'Riesgo:', `Riesgo: ${String.fromCharCode(0x200b)}\nQué cambia: una guía.`]) {
+    const { partes } = cuadro(mundo({ descripcion }));
+    assert.ok(partes && partes.error, `${JSON.stringify(descripcion)}: ${JSON.stringify(partes)}`);
+    assert.match(partes.error, /Riesgo:/);
+  }
+});
+
+test('Cuadro_ListaDeReposRota_DiceQueNoSePudoLeer', () => {
+  const m = mundo();
+  fs.writeFileSync(path.join(m.tree, 'team-repos.json'), '{');
   const { partes } = cuadro(m);
   assert.ok(partes && partes.error, JSON.stringify(partes));
-  assert.match(partes.error, /Riesgo:/);
+  assert.match(partes.error, /no pude leer team-repos\.json/);
 });
 
 test('Cuadro_SinPoderLeer_NoSeArmaYDiceElMotivo', () => {

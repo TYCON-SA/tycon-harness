@@ -1452,11 +1452,20 @@ function deSaltearLaCola(comando, cwd) {
 }
 
 // el guion que publica y vota un pedido del repo que entra sólo con el sí del dueño: el del conector de este arnés, no
-// una copia de otra carpeta, que correría otro código con el click dado a este cuadro
+// una copia de otra carpeta, que correría otro código con el click dado a este cuadro. Se compara el archivo y no el texto
+// de la ruta: en Windows la misma se escribe `C:\…`, `C:/…` o `/c/…`
 const INTEGRACIONES = path.join(__dirname, '..', '..', 'integrations');
-const esGuionPrivado = (w) => path.basename(w) === 'publish-private-pr.js' && path.basename(path.dirname(w)) === 'scripts'
-  && path.dirname(path.dirname(path.dirname(w))) === INTEGRACIONES && fs.existsSync(w);
-const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exacta, con el prefijo: node ${INTEGRACIONES}/<conector>/scripts/publish-private-pr.js --repo <clave> --id <n>`;
+const GUION_PRIVADO = 'publish-private-pr.js';
+function esGuionPrivado(w) {
+  const R = rutas();
+  const real = R.nativePath(w);
+  const conector = path.basename(path.dirname(path.dirname(real)));
+  return path.isAbsolute(real) && !R.remoteAsLocal(w) && fs.existsSync(real) && R.sameFile(real, path.join(INTEGRACIONES, conector, 'scripts', GUION_PRIVADO));
+}
+const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exacta, con el prefijo: node "${INTEGRACIONES.split(path.sep).join('/')}/<conector>/scripts/${GUION_PRIVADO}" --repo <clave> --id <n>`;
+// una palabra de la consola, entera entre comillas o entera sin ellas, y sin nada que la consola cambie: ni una variable,
+// ni una barra invertida que escape (entre comillas dobles, `C:\Users` llega igual)
+const PALABRA_LITERAL = /(?:"((?:[^"\\$`]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s"'`$|&;<>()\\]+))(?=[ \t]|$)/g;
 
 /**
  * La clave del repo y el número del comando del guion, leídos como los lee la consola (con o sin comillas en cada
@@ -1465,13 +1474,14 @@ const FORMA_DEL_GUION_PRIVADO = `el comando del guion va solo y en su forma exac
  */
 function comandoDelGuionPrivado(comando) {
   const texto = String(comando == null ? '' : comando).trim();
-  if (!/publish-private-pr\.js/.test(texto)) return null;
-  const palabras = texto.split(/\s+/).map((w) => (/^(['"])(.*)\1$/.exec(w) || [null, null, w])[2]);
-  const i = palabras.findIndex((w) => /(^|\/)publish-private-pr\.js$/.test(w));
+  if (!texto.includes(GUION_PRIVADO)) return null;
+  const palabras = [...texto.matchAll(PALABRA_LITERAL)].map((m) => m[1] ?? m[2] ?? m[3]);
+  const i = palabras.findIndex((w) => w.endsWith(GUION_PRIVADO));
   const [o1, clave, o2, numero, ...resto] = palabras.slice(i + 1);
-  const bien = i >= 1 && esGuionPrivado(palabras[i]) && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
-    && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length
-    && !palabras.some((w) => /["'`$|&;<>()\\]/.test(w));
+  // lo que no es una palabra literal (una tubería, un salto de renglón, una variable) queda afuera de la lista: se ve acá
+  const bien = !/[^ \t]/.test(texto.replace(PALABRA_LITERAL, ''))
+    && i >= 1 && esGuionPrivado(palabras[i]) && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
+    && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length;
   return bien ? { clave, numero } : { error: FORMA_DEL_GUION_PRIVADO };
 }
 
@@ -1493,15 +1503,17 @@ function pedidoPrivado(clave, numero, env = process.env) {
   try {
     const tree = require('./platform/platform.js').teamTree({ env });
     repo = JSON.parse(fs.readFileSync(path.join(tree, 'team-repos.json'), 'utf8').replace(/^﻿/, ''))[clave] || null;
-  } catch (_) { repo = null; }
+  } catch (e) { return { error: `no pude leer team-repos.json (${e.code || 'no se entiende'}), donde está el repo «${clave}»` }; }
   if (!repo || !repo.platform || !repo.repo) return { error: `team-repos.json no declara el repo «${clave}»` };
   const p = deLaPlataforma('change-request.read', repo, { number: Number(numero) }, env);
   const v = p && p.ok ? p.value : null;
   if (!v || !v.headCommit) return { error: `no pude leer el pedido ${numero} en la plataforma (${(p && p.detail) || 'sin su último commit'})` };
   const regla = deLaPlataforma('branch-rules.read', repo, {}, env);
   const a = regla && regla.ok ? regla.value.approval : null;
-  // el título en un renglón: un salto de línea adentro se leería como otro renglón del cuadro
-  return { repo, titulo: String(v.title || '').replace(/[\s\p{Cc}]+/gu, ' ').trim(), riesgo: (/^[ \t]*Riesgo:[ \t]*(\S.*?)\s*$/m.exec(v.description || '') || [])[1] || null, commit: v.headCommit,
+  // lo que escribió quien armó el pedido, en un renglón y sin caracteres que no se ven: un salto de línea se leería como
+  // otro renglón del cuadro, y uno de control o de sentido de lectura lo mostraría distinto de lo que dice
+  const aLaVista = (s) => String(s || '').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
+  return { repo, titulo: aLaVista(v.title), riesgo: aLaVista((/^[ \t]*Riesgo:(.*)$/m.exec(v.description || '') || [])[1]) || null, commit: v.headCommit,
     vota: !(regla && regla.ok) || Boolean(a && a.enabled && a.blocking && a.minimum > 0), origen: v.sourceBranch };
 }
 

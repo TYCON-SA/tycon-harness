@@ -943,8 +943,9 @@ prefijo y la clave del repo en team-repos.json (`TYCON_PRIVATE_PR_PUBLISH=1 node
 y lo vota a favor si la regla de aprobación de su rama pide un voto; en un repo sin esa regla sólo lo publica. El cuadro
 dice el repo, el número, el título y el riesgo que escribió la sesión en un renglón `Riesgo:` de la descripción del
 pedido, tal cual. Sin ese renglón, o sin poder leer el pedido, no hay cuadro y el freno dice por qué. El click vale para
-el último commit del pedido: con un commit nuevo es otro cuadro. Un número por comando, nunca una tanda. Los dos comandos
-de antes (publicar y votar a mano, cada uno con su click) siguen andando hasta que las máquinas tengan el guion (T-2428).
+el último commit del pedido: con un commit nuevo es otro cuadro. Lo que alguien suma después del click entra sin otro
+click si la rama no pide un voto; ya es así hoy (T-2703). Un número por comando, nunca una tanda. Los dos comandos de
+antes (publicar y votar a mano, cada uno con su click) siguen andando hasta que las máquinas tengan el guion (T-2428).
 
 **Cambiar a dónde apunta `origin` (`origin-change`) tampoco se delega.** La pide el freno de la sesión (regla GIT-C8)
 cuando el comando es `git remote set-url origin <url>`, solo y con la dirección a la vista. El cuadro muestra la dirección, y
