@@ -5653,6 +5653,12 @@
       "requiere": []
     },
     {
+      "__nota": "El modo de trabajo que sugiere el cuadro (tycon-pipeline/scripts/lib/mode-suggestion.js): los cuatro cuadros de ejemplo letra por letra, la regla entera, los modos de una organización, lo que no se pudo medir y el recordatorio de la urgencia; el click de un cuadro sin sugerencia sigue valiendo, elegir menos pasos que el sugerido no pregunta de nuevo y sin nadie corre el predeterminado. Unos 25 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-suggestion.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",

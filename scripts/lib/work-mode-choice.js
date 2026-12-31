@@ -197,14 +197,20 @@ function noCorreDe(modo) {
 }
 
 // `def`: el predeterminado; `activos` puede venir filtrada y no traerlo, y entonces no lleva la marca ninguno
-function opcionesDe(activos, { def = activos[0], primero = null, porque = null, conHistoria = false } = {}) {
-  const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
-  const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
-    label: m.name,
-    // la frase primero: es lo que se lee sin desplegar la opción
-    description: [fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, soloPrecio(m), conHistoria ? null : noCorreDe(m)]
-      .filter(Boolean).join(' · '),
-  }));
+// `sugerido`: lo que da `sugeridoDe`; va primero, y su frase dice por qué lo es
+function opcionesDe(activos, { def = activos[0], primero = null, porque = null, sugerido = null, conHistoria = false } = {}) {
+  const va = sugerido ? sugerido.mode : primero;
+  const orden = va ? [va, ...activos.filter((m) => m !== va)] : activos;
+  const opciones = orden.slice(0, MAX_OPCIONES).map((m) => {
+    const s = sugerido && m === va ? sugerido : null;
+    return {
+      label: m.name,
+      // la frase primero: es lo que se lee sin desplegar la opción. Con uno sugerido o propuesto el predeterminado no se
+      // marca: corre cuando no hay nadie para elegir, y acá hay una persona
+      description: [s ? `Sugerido: ${una(s.why, 160)}.` : fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def && !va ? '(predeterminado)' : null,
+        soloPrecio(m), conHistoria ? null : noCorreDe(m), s && s.tip].filter(Boolean).join(' · '),
+    };
+  });
   if (orden.length > MAX_OPCIONES) {
     const ult = opciones[opciones.length - 1];
     ult.description = `${ult.description} · Otro modo: escribí su nombre exacto en «Other» (${orden.slice(MAX_OPCIONES).map((m) => m.name).join(', ')})`;
@@ -234,6 +240,28 @@ function ofrecidos(activos, o) {
   return Array.isArray(o.modos) ? activos.filter((m) => o.modos.includes(m.id)) : activos;
 }
 
+/**
+ * El modo que sugiere el cuadro entre `activos`, y por qué (mode-suggestion.js, la regla). Cambia sólo el orden y el texto de
+ * las opciones: la pregunta, el sello y los nombres son los mismos con sugerencia o sin ella, y el click de un cuadro que
+ * no la traía vale igual. null si la regla falla: el cuadro sale sin sugerencia, y se dice.
+ */
+function sugeridoDe(o, activos) {
+  try {
+    const WM = require('./work-modes.js');
+    const repo = real(o.repo || process.cwd());
+    // las integraciones (horas, tarjeta, avisos) no son controles
+    const weigh = (m) => ({ steps: WM.stepsOf(m).length, controls: WM.MODE_CHECKS.filter((c) => !c.integration && m.steps[c.step].on === true && m.steps[c.step].checks[c.id] === true).length });
+    // contra la base de la rama: un archivo que la rama ya creó sigue siendo nuevo
+    const base = baseDe(repo, o.base);
+    const mb = base && puntoComun(repo, base);
+    const isNew = mb ? (rel) => git(repo, ['cat-file', '-e', `${mb}:${rel}`]) == null : null;
+    return require(path.join(LIB, 'mode-suggestion.js')).suggestMode({ modes: activos, weigh, story: o.historia, storyPath: o.storyPath, repo, change: o.change, isNew });
+  } catch (e) {
+    process.stderr.write(`⚠️  el cuadro del modo sale sin uno sugerido (${una(e.message, 160)})\n`);
+    return null;
+  }
+}
+
 const PREGUNTA = '¿Con qué modo de trabajo va';
 const laHistoria = ({ historia, tanda }) => `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}`;
 function askFor(o = {}) {
@@ -255,7 +283,10 @@ function askFor(o = {}) {
   const objeto = historia ? laHistoria({ historia, tanda }) : `el cambio ${cambio}`;
   const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
   const pregunta = `${PREGUNTA} ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
-  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def, conHistoria: historia != null }) }], pregunta, sello };
+  // `sugerir`: lo piden las entradas y `choose`, que muestran el cuadro; `record` lo arma sólo para buscar el click
+  const s = o.sugerir === true ? sugeridoDe(o, activos) : null;
+  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def, sugerido: s, conHistoria: historia != null }) }], pregunta, sello,
+    ...(s ? { sugerido: `Sugerido: «${s.mode.name}», ${s.why}${s.tip ? `. ${s.tip}` : ''}` } : {}) };
 }
 
 // --- los clicks ------------------------------------------------------------------------------------------------------
@@ -372,11 +403,11 @@ function onlyFromStart(repo, mb, p, ignore) {
 }
 
 /**
- * El primer archivo de código del cambio (commits desde la base y lo que no está commiteado), o null si no hay. Si git
- * no deja mirar (sin base, sin merge-base, un diff o un ls-files que fallan) devuelve `{ ciego: <por qué> }`: no poder
- * mirar no es «no hay código».
+ * Los archivos del cambio (commits desde la base y lo que no está commiteado), con la ruta desde la raíz de git aunque `repo`
+ * sea una subcarpeta: `{ cambiados, cuenta }`; `cuenta(p)` dice si es del cambio y no algo que escribe el arnés. Si git no deja mirar (sin base, sin merge-base, un diff o un ls-files que
+ * fallan) devuelve `{ ciego: <por qué> }`: no poder mirar no es «no hay código».
  */
-function primerCodigo(repo, base) {
+function cambiadosDe(repo, base) {
   const cambiados = [];
   const b = baseDe(repo, base);
   if (!b) return { ciego: base ? `la base ${base} no existe` : 'no encontré la base (origin/main, origin/master, main ni master)' };
@@ -384,9 +415,10 @@ function primerCodigo(repo, base) {
   if (!mb) return { ciego: `git merge-base con ${b} falló` };
   // la carpeta y lo preparado contra el punto en común, no los commits más el estado contra HEAD: con una mezcla de main
   // sin cerrar, el estado muestra lo que trae la mezcla como tocado, y no es del cambio
-  // con `-z`, cada nombre llega tal cual es: `onlyFromStart` lee el archivo con él
-  const diff = git(repo, ['diff', '--name-only', '-z', mb]);
-  const preparado = git(repo, ['diff', '--name-only', '-z', '--cached', mb]);
+  // con `-z`, cada nombre llega tal cual es: `onlyFromStart` lee el archivo con él. Con `--no-renames`, un archivo movido
+  // cuenta también en su lugar de antes: uno de accesos que sale de su carpeta toca accesos
+  const diff = git(repo, ['diff', '--no-renames', '--name-only', '-z', mb]);
+  const preparado = git(repo, ['diff', '--no-renames', '--name-only', '-z', '--cached', mb]);
   if (diff == null || preparado == null) return { ciego: 'git diff falló' };
   cambiados.push(...diff.split('\0'), ...preparado.split('\0'));
   // todo el repo y desde su raíz, como el diff: `repo` puede ser una subcarpeta
@@ -396,8 +428,14 @@ function primerCodigo(repo, base) {
   // con una subcarpeta como repo, el registro, las historias y el .gitignore del arranque están adentro de ella
   const sub = (git(repo, ['rev-parse', '--show-prefix']) || '').replace(/\r?\n$/, '');
   const formas = (p) => (sub && p.startsWith(sub) ? [p, p.slice(sub.length)] : [p]);
-  return cambiados.filter(Boolean)
-    .find((p) => !formas(p).some((x) => NO_ES_CODIGO.some((re) => re.test(x))) && !onlyFromStart(repo, mb, p, formas(p).includes('.gitignore'))) || null;
+  return { cambiados: [...new Set(cambiados.filter(Boolean))],
+    cuenta: (p) => !formas(p).some((x) => NO_ES_CODIGO.some((re) => re.test(x))) && !onlyFromStart(repo, mb, p, formas(p).includes('.gitignore')) };
+}
+
+/** El primer archivo de código del cambio, null si no hay, o `{ ciego }` como `cambiadosDe`. */
+function primerCodigo(repo, base) {
+  const c = cambiadosDe(repo, base);
+  return c.ciego ? c : c.cambiados.find(c.cuenta) || null;
 }
 
 // --- escribir --------------------------------------------------------------------------------------------------------
@@ -1397,11 +1435,11 @@ function nucleoTocado(repo, base, o) {
   return h ? { archivo: h.file, says: h.says } : null;
 }
 
-/** `{ historia, tanda }` de la corrida que `sesion` tiene en marcha en esta rama: el modo que se elige es el de ella. */
+/** `{ historia, tanda, storyPath }` de la corrida que `sesion` tiene en marcha en esta rama: el modo que se elige es el de ella. */
 function corridaEnMarcha({ repo, base, casa, sesion }) {
   const m = rutas().nativeRecord(leerJson(path.join(stateDir(casa), 'active', `${sesion}.json`)));
   return m && m.storyId && m.repoPath && real(m.repoPath) === repo && historiaDeLaRama(repo, m, base)
-    ? { historia: String(m.storyId), tanda: tandaDe(m.batch) } : {};
+    ? { historia: String(m.storyId), tanda: tandaDe(m.batch), storyPath: m.storyPath } : {};
 }
 
 /** Lo que `choose` dice de los caminos cortos de la rama: a cuáles les cambió el modo, a cuáles no y por qué, y lo que falta. */
@@ -1452,7 +1490,12 @@ function choose(o = {}) {
   const deCaminos = r.ok ? delCaminoCorto({ r, repo, casa, sesion: sesionDe(o) }) : [];
   if (deCaminos.length) r.aviso = [r.aviso, ...deCaminos].filter(Boolean).join('\n');
   if (r.ok || !r.sinClick) return r;
-  const c = askFor(opciones);
+  // lo que la rama ya cambió: el cuadro sugiere por eso, y sin poder medirlo sugiere el que más controla
+  const t = cambiadosDe(repo, base);
+  const raiz = git(repo, ['rev-parse', '--show-toplevel']);
+  const change = t.ciego || !raiz || (n && n.ciego) ? { risk: { nivel: 'alto', regla: 'no-pude-saber' } }
+    : { files: t.cambiados.filter(t.cuenta).map((p) => path.join(raiz.replace(/\r?\n$/, ''), p)), data: n && n.archivo };
+  const c = askFor({ ...opciones, sugerir: true, change });
   if (!c || !c.questions) return { ok: false, motivo: (c && c.motivo) || SIN_ELEGIR };
   return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
 }
@@ -1696,14 +1739,14 @@ function atEntry(o = {}) {
   const antes = r.sinModo ? `${r.motivo}. ` : '';
   if (antes) r = record({ ...o, sigueVigente: true });
   if (r.ok || !r.sinClick) return r;
-  const c = askFor(o);
+  const c = askFor({ ...o, sugerir: true });
   if (c && c.sinModos) return { ok: false, motivo: c.motivo };
   if (c && c.sinPersona) return record({ ...o, presencia: { causa: c.sinPersona } });
   // Codex no tiene el cuadro: la persona elige en su terminal, con el mismo sello
   if (c && require('./hook-ask.js').esCodex(null)) {
     const { homeCommand } = require(path.join(LIB, 'home-command.js'));
     const comando = `${homeCommand('.tycon/harness/scripts/setup/harness.js')} sign work-mode --session ${o.sesion} --seal "${c.sello}"`;
-    return { ok: false, motivo: `${antes}${r.motivo}. En Codex el modo se elige en tu terminal (valen ${nombres(ofrecidos(modosDe(o.tree).activos, o))}): ${comando} — y después volvé a entrar`, cuadro: { sello: c.sello, comando } };
+    return { ok: false, motivo: `${antes}${r.motivo}. ${c.sugerido ? `${c.sugerido}. ` : ''}En Codex el modo se elige en tu terminal (valen ${nombres(ofrecidos(modosDe(o.tree).activos, o))}): ${comando} — y después volvé a entrar`, cuadro: { sello: c.sello, comando } };
   }
   return { ok: false, motivo: `${antes}${r.motivo}. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: c };
 }

@@ -376,6 +376,8 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.ok(p, r.stdout);
   // la salida corta trae el cuadro que dice mostrar, y lo dice una sola vez
   assert.equal(p.cuadro.questions[0].options.length, 4, r.stdout);
+  // con el sugerido por la historia que arranca
+  assert.match(p.cuadro.questions[0].options[0].description, /^Sugerido: es una historia nueva, con 1 archivo de programa\. · 11 pasos$/);
   assert.equal(r.stdout.match(/cuadro tal cual/g).length, 1, r.stdout);
   assert.equal(p.detail.match(/volvé a entrar/g).length, 1, p.detail);
   // con el click arranca, y volver a correr `start` no vuelve a preguntar
