@@ -348,11 +348,15 @@ test('Gitignore_SoloLosRenglonesDelArranque_NoSeSuma_UnoPropioSi', (t) => {
 
 test('NombresRaros_SeSumanEnteros_YElAvisoLosMuestraEnUnRenglon', (t) => {
   const c = corral(t);
-  const raros = ['src/uno\nfalso aviso.js', 'src/termina en espacio '];
+  // Windows no crea un nombre con \n y le saca el espacio del final: ahí el que corta el renglón es U+2028, que sí acepta
+  const enWindows = process.platform === 'win32';
+  const raros = enWindows ? ['src/uno\u2028falso aviso.js', "src/dos  [ñandú] d'acá.js"] : ['src/uno\nfalso aviso.js', 'src/termina en espacio '];
+  if (enWindows) t.diagnostic('NO MEDIDO en Windows: un nombre con \\n y uno que termina en espacio (el sistema no los crea)');
   guardar(c.repo, 'raros', Object.fromEntries(raros.map((f) => [f, '1;\n'])));
   const r = completar(c, ['src/a.js']);
   for (const f of raros) assert.ok(r.files.includes(f), JSON.stringify(r.files));
-  assert.equal(r.avisos.split('\n').length, 1, r.avisos);
+  assert.match(r.avisos, /src\/uno falso aviso\.js/, 'el aviso nombra al que corta el renglón');
+  assert.equal(r.avisos.split(/[\n\u2028]/).length, 1, r.avisos);
 });
 
 test('CommitsFirmados_YGitQueMuestraLaFirma_LoPropioSeSuma', { skip: process.platform === 'win32' && 'el firmador de mentira es un guion de sh' }, (t) => {
