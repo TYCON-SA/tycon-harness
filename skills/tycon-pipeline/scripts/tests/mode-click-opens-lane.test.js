@@ -291,7 +291,7 @@ test('T3c Freno_Guardar_LoTrataComoDelegado @story-9.21 @ac-26', () => {
       git(w.dir, 'add', f);
       const text = save(w);
       assert.match(text, says, `${f}, con el portón ${gate}`);
-      assert.ok(text.includes(f), `${f}, con el portón ${gate}: lo nombra`);
+      assert.ok(text.includes(path.normalize(f)), `${f}, con el portón ${gate}: lo nombra`);
       git(w.dir, 'restore', '--staged', '--worktree', f);
     }
   }
