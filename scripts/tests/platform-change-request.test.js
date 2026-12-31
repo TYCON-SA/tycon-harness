@@ -301,19 +301,29 @@ test('GhOpen_HeldRequest_IsNotTouched @T-2752', async () => {
 });
 
 test('AzOpen_HeldRequest_IsNotTouched @T-2752', async () => {
-  // también en el repo que entra sólo con el sí del dueño, donde uno reusado vuelve a borrador
-  for (const m of [mundo(), conMantenimiento(mundo(), AZ)]) {
-    const az = conAz(m, [pedidoAz(55, { title: 'No encolar: espera al martes', isDraft: true })]);
-    const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') }, AZ);
+  const args = () => ({ sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') });
+  for (const [title, motivo] of [['No encolar: espera al martes', 'su título dice «No encolar»'], [null, 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo']]) {
+    const m = mundo();
+    const az = conAz(m, [pedidoAz(55, { title, isDraft: true })]);
+    const r = await abrir(m, args(), AZ);
     assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar'], 'sólo lo lee');
-    assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido #55: su título dice «No encolar»: no lo toqué, sigue abierto'], JSON.stringify(r));
+    assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', `pedido #55: ${motivo}: no lo toqué, sigue abierto`], JSON.stringify(r));
   }
-  // sin título legible, tampoco
-  const m = mundo();
-  const az = conAz(m, [pedidoAz(55, { title: null })]);
-  const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') }, AZ);
-  assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar']);
-  assert.strictEqual(r.detail, 'pedido #55: no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo: no lo toqué, sigue abierto', JSON.stringify(r));
+});
+
+test('AzOpen_HeldRequest_OwnerRepo_LosesAutoComplete_KeepsTitle @T-2752', async () => {
+  // en un repo que entra sólo con el sí del dueño, uno retenido que alguien publicó con auto-completar entraría solo:
+  // vuelve a borrador y lo pierde, como cualquier otro, con su título y su texto como estaban
+  for (const title of ['No encolar: espera al martes', null]) {
+    const m = conMantenimiento(mundo(), AZ);
+    const az = conAz(m, [pedidoAz(55, { title, autoCompleteSetBy: { id: 'alguien' }, isDraft: false })]);
+    const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') }, AZ);
+    assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar', 'pr-actualizar', 'pr-ver']);
+    const { args } = az.llamadas()[1];
+    assert.deepStrictEqual([args[args.indexOf('--draft') + 1], args[args.indexOf('--auto-complete') + 1]], ['true', 'false'], args.join(' '));
+    assert.ok(!args.includes('--title') && !args.includes('--description'), args.join(' '));
+    assert.deepStrictEqual(r.value, { id: 55, url: 'https://dev.azure.com/acme/_apis/git/pullRequests/55', modo: 'borrador', draft: true, ownerApproval: true, reused: true }, JSON.stringify(r));
+  }
 });
 
 test('GhOpen_RepoNameWithLeadingDot_IsARepo @story-8.85 @ac-13', async () => {
