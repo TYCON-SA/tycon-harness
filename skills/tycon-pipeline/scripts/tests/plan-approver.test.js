@@ -16,6 +16,7 @@ const { spawnSync } = require('child_process');
 
 // la casa de prueba, antes de cargar el arnés: el estado (gates.log) se escribe ahí y nunca en la casa real
 const LAB = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('plan-approver');
+const { fakeHomeEnv } = require('./lib/fake-home.js');
 for (const k of Object.keys(process.env)) if (!(k in LAB.env)) delete process.env[k];
 Object.assign(process.env, LAB.env);
 for (const v of ['TYCON_PRODUCTION_AUTOINSTALL', 'TYCON_GUARD_AUTO_UPDATE', 'TYCON_WORKTREE_SWEEP', 'TYCON_STUCK_PR_NOTICE', 'TYCON_OFFICE_LINK']) process.env[v] = '0';
@@ -263,6 +264,114 @@ test('T46 ApproverOf_ConModo_LaConfiguracionDeLaOrganizacionRota_UnaPersona @sto
   const tira = PR.approverOf(base(modo, { evaluar: sinReglas, config: { get plan_review() { throw new Error('la configuración no se deja leer'); } } }));
   assert.deepEqual([tira.quien, tira.fuente], ['persona', 'no-medido']);
   assert.match(tira.motivo, /no pude saber si la organización pide una persona \(la configuración no se deja leer\)/);
+});
+
+// ── la organización pide siempre una persona: lo dicen el arnés que corre y el instalado ───────────────────────────
+
+const PERSONA = { routine_approval: 'person' };
+const REVISION = { routine_approval: 'review' };
+/** `team-repos.json` en `d` con la sección plan_review `org`; un texto va tal cual (roto) y null no escribe nada. */
+function conOrganizacion(d, org) {
+  if (org === null) return d;
+  const repoDe = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  fs.writeFileSync(path.join(d, 'team-repos.json'), typeof org === 'string' ? org
+    : JSON.stringify({ version: 1, public: repoDe('harness'), profile: repoDe('team-profile'), operations: repoDe('team-operations'), plan_review: org }));
+  return d;
+}
+/** Un arnés de juguete, con el instalador: sin él no cuenta como un arnés y la prueba no miraría nada. */
+function arnesDeJuguete(org) {
+  const d = tmp('pa-arnes-');
+  fs.mkdirSync(path.join(d, 'scripts'));
+  fs.writeFileSync(path.join(d, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  return conOrganizacion(d, org);
+}
+/** El arnés que corre: este mismo código, por enlaces, con su configuración o sin ella (una copia de trabajo). */
+function arnesQueCorre(org) {
+  const d = tmp('pa-corre-');
+  for (const c of ['scripts', 'skills']) fs.symlinkSync(path.join(RAIZ, c), path.join(d, c), 'junction');
+  return conOrganizacion(d, org);
+}
+/**
+ * Quién aprueba un plan de rutina en cada caso, sin modo y con uno que lo deja a la revisión, y uno delicado sin modo.
+ * Los mide un solo proceso, que carga el código desde el arnés que corre de cada caso y le cambia la casa y las variables.
+ */
+function quienAprueba(casos) {
+  const corren = new Map();
+  const pedidos = casos.map(({ caso, corre, instalado, nombre = 'tycon-harness', variables = {} }) => {
+    const clave = JSON.stringify(corre);
+    if (!corren.has(clave)) corren.set(clave, arnesQueCorre(corre));
+    const casa = tmp('pa-casa-');
+    fs.mkdirSync(path.join(casa, '.claude'));
+    if (instalado) fs.symlinkSync(instalado, path.join(casa, '.claude', nombre), 'junction');
+    return { caso, lib: path.join(corren.get(clave), 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'), env: { ...fakeHomeEnv(casa), ...variables } };
+  });
+  const guion = `const pedidos = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+    const nada = { hits: [], adds: [], noAplica: [], unmeasured: [], sombra: [] };
+    const out = pedidos.casos.map(({ caso, lib, env }) => {
+      for (const k of ['TYCON_GUIDES_DIR', 'TCG']) delete process.env[k];
+      Object.assign(process.env, env);
+      const PR = require(lib);
+      const sin = PR.approverOf({ marker: { storyId: '1.1' }, delicate: { value: false } });
+      const con = PR.approverOf({ marker: pedidos.conModo, storyFile: 'historia.md', planText: 'plan', evaluar: () => nada });
+      const delicada = PR.approverOf({ marker: { storyId: '1.1' }, storyFile: pedidos.historia, planText: 'plan', delicate: { value: true, reason: 'x' } });
+      return { caso, sin: sin.quien, con: con.quien, delicada: [delicada.quien, delicada.fuente], fuentes: [sin.fuente, con.fuente], problema: PR.problemaDelAprobador() };
+    });
+    process.stdout.write(JSON.stringify(out));`;
+  const conModo = conCasilla(marcador('new-feature'), 'by_person', false);
+  const r = spawnSync(process.execPath, ['--preserve-symlinks', '-e', guion], { encoding: 'utf8', env: LAB.env, input: JSON.stringify({ conModo, historia: __filename, casos: pedidos }), windowsHide: true, timeout: 120000 });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+/** Cada caso sin variable y con cada una de las dos que nombran un arnés que deja el plan a la revisión. */
+function conYSinVariable(casos) {
+  const otro = arnesDeJuguete(REVISION);
+  return [{}, { TYCON_GUIDES_DIR: otro }, { TCG: otro }].flatMap((variables) => casos.map((c) => ({ ...c, variables, caso: `${c.caso} · ${Object.keys(variables)[0] || 'sin variable'}` })));
+}
+
+// 🔴 mutaciones: leer sólo el arnés que corre (se pierde lo que pide el instalado), leer sólo el instalado, o dejar que
+// decida la carpeta que nombra una variable
+test('T48 ApproverOf_LaOrganizacionPideUnaPersona_LoDiceElQueCorreOElInstalado', () => {
+  const piden = quienAprueba(conYSinVariable([
+    { caso: 'una copia de trabajo sin configuración, y el instalado pide', corre: null, instalado: arnesDeJuguete(PERSONA) },
+    { caso: 'el que corre dice la revisión, y el instalado pide', corre: REVISION, instalado: arnesDeJuguete(PERSONA) },
+    { caso: 'el que corre pide, y el instalado no', corre: PERSONA, instalado: arnesDeJuguete(REVISION) },
+    { caso: 'el que corre pide, sin instalado', corre: PERSONA, instalado: null },
+    { caso: 'el instalado pide con el nombre viejo de la llave', corre: null, instalado: arnesDeJuguete({ coordinator_approves: false }) },
+    { caso: 'el instalado está en el nombre viejo del lugar', corre: null, instalado: arnesDeJuguete(PERSONA), nombre: 'tycon-claude-guides' },
+  ]));
+  assert.deepEqual(piden.filter((r) => r.sin !== 'persona' || r.con !== 'persona' || r.fuentes.some((f) => f !== 'organizacion')), []);
+  // nadie pide una persona: la revisión, como siempre
+  const revision = quienAprueba([...conYSinVariable([
+    { caso: 'sin instalado', corre: null, instalado: null },
+    { caso: 'el instalado sin configuración', corre: REVISION, instalado: arnesDeJuguete(null) },
+    { caso: 'los dos dicen la revisión', corre: REVISION, instalado: arnesDeJuguete(REVISION) },
+  // la carpeta de la variable tampoco cuenta para pedir: para apretar en una máquina está TYCON_PLAN_ROUTINE_APPROVAL
+  ]), { caso: 'sólo pide el de la variable', corre: null, instalado: arnesDeJuguete(REVISION), variables: { TYCON_GUIDES_DIR: arnesDeJuguete(PERSONA) } }]);
+  assert.deepEqual(revision.filter((r) => r.sin !== 'revision' || r.con !== 'revision' || r.problema), []);
+});
+
+// 🔴 mutación: con la clave de lo delicado, mirar sólo el arnés que corre
+test('T48b ApproverOf_LoDelicadoASuRevision_ElInstaladoPideUnaPersona', () => {
+  const deja = { ...REVISION, delicate_approval: 'review' };
+  const r = quienAprueba(conYSinVariable([
+    { caso: 'pide', corre: deja, instalado: arnesDeJuguete(PERSONA) },
+    { caso: 'no pide', corre: deja, instalado: arnesDeJuguete(REVISION) },
+  ]));
+  assert.equal(r.length, 6);
+  for (const x of r) assert.deepEqual(x.delicada, [x.caso.startsWith('pide') ? 'persona' : 'revision', 'organizacion'], x.caso);
+});
+
+// 🔴 mutación: tomar por «la revisión» una configuración que no se pudo leer
+test('T49 ApproverOf_NoSeSabeQuePideLaOrganizacion_UnaPersona', () => {
+  const r = quienAprueba(conYSinVariable([
+    { caso: 'el instalado no se lee', corre: REVISION, instalado: arnesDeJuguete('{ roto') },
+    { caso: 'el que corre no se lee', corre: '{ roto', instalado: arnesDeJuguete(REVISION) },
+    { caso: 'el instalado trae un valor malo', corre: null, instalado: arnesDeJuguete({ routine_approval: 'quizas' }) },
+    { caso: 'el instalado apunta a algo que no está', corre: null, instalado: path.join(tmp('pa-colgado-'), 'no-existe') },
+    { caso: 'el instalado tiene la configuración y no el instalador', corre: null, instalado: conOrganizacion(tmp('pa-sin-instalador-'), PERSONA) },
+  ]));
+  // con modo, una persona; sin modo el plan espera por el problema, que mira antesDeAprobar
+  assert.deepEqual(r.filter((x) => x.con !== 'persona' || !x.problema), []);
 });
 
 test('T47 AccionDelPlan_DiceSiLaRevisionCorrio @story-9.10 @ac-13', () => {
