@@ -11,7 +11,7 @@
 // stable-data: sin red; cada prueba arma su casa, su repo de git y su perfil en temporales.
 // Correr: node --test skills/tycon-pipeline/scripts/tests/run-mode.test.js < /dev/null
 
-const test = require('node:test');
+const test = require('./lib/suite-parts.js').test;
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -27,9 +27,14 @@ const WM = require(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'));
 const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
-const { datesCode } = require('./lib/mode-run.js');
+const { datesCode, modesOff } = require('./lib/mode-run.js');
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
+
+// las señales de una corrida salen de los paquetes del arnés, que se busca por esta variable o, si falta, en la casa de quien
+// corre la prueba. Donde no está instalado (la noche de Azure) no se encuentra: cuenta como «no medido» y suma los
+// revisores. Se usa el de este árbol
+process.env.TYCON_GUIDES_DIR = process.env.TYCON_GUIDES_DIR || RAIZ;
 
 const AHORA = Date.now();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -275,7 +280,7 @@ function entorno(opts = {}) {
   const R = repoDePrueba(opts);
   const env = (sid, { cuenta = casa } = {}) => ({
     ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
-    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
+    TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0', TYCON_STATUS_COMMENT: '0',
     TYCON_TEST_ACCOUNT_HOME: cuenta, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(),
   });
   const correr = (script, args, sid, o = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, o), input: '', cwd: R.dir });
@@ -289,7 +294,8 @@ function entorno(opts = {}) {
   return { casa, ...R, correr, leer, escribir, log, arrancar, siguiente, activo };
 }
 
-test('T1 RunMode_SinRegistro_ComoHoy @story-9.7 @ac-1 @ac-21', () => {
+// los modos, apagados en cada guion: prendidos, el arranque sin registro pide elegir uno
+test('T1 RunMode_SinRegistro_ComoHoy @story-9.7 @ac-1 @ac-21', () => conModosPrendidos(() => {
   const E = entorno();
   let r = E.arrancar('s-t1');
   assert.equal(r.status, 0, r.stderr + r.stdout);
@@ -315,7 +321,7 @@ test('T1 RunMode_SinRegistro_ComoHoy @story-9.7 @ac-1 @ac-21', () => {
   } finally { WMC.read = leerDeVerdad; }
   const l = renglones.find((x) => x.name === 'mode-read-failed');
   assert.ok(l && l.status === 'warning' && l.repo === E.dir && l.tanda === 'a' && l.error === 'disco roto', JSON.stringify(renglones));
-});
+}, false));
 
 test('T5 PipelineStart_ConRegistro_PendientesDelModo @story-9.7 @ac-3', () => {
   const E = entorno();
@@ -357,10 +363,10 @@ test('T13 PipelineStart_ModoSinHistoria_ArrancaSiLoEligioUnaPersona @story-9.7 @
   assert.ok(src.indexOf('eleccionDelModo({') < src.indexOf("[markerJs, 'set'") || src.indexOf('eleccionDelModo({') < src.indexOf('markerJs, \'set\''), 'la elección va antes del set del marcador');
 });
 
-/** Corre `fn` con los guiones que lanza viendo los modos prendidos, sin tocar el archivo: una precarga pone las fechas. */
-function conModosPrendidos(fn) {
+/** Corre `fn` con los guiones que lanza viendo los modos prendidos (o apagados, con `on` en false), sin tocar el archivo: una precarga pone las fechas. */
+function conModosPrendidos(fn, on = true) {
   const pre = path.join(tmp('rm-live-'), 'live.js');
-  fs.writeFileSync(pre, `${datesCode(true)}\n`);
+  fs.writeFileSync(pre, `${datesCode(on)}\n`);
   const antes = process.env.NODE_OPTIONS;
   process.env.NODE_OPTIONS = `${antes || ''} --require ${JSON.stringify(pre)}`.trim();
   try { return fn(); } finally { if (antes === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = antes; }
@@ -405,10 +411,11 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.match(sola.stdout, /MODO: registrado «Mejora» [^"]*«Rapidito» no es un modo/);
 });
 
-test('T35 PipelineStart_ModosApagados_SalidaDeHoy', () => {
+test('T35 PipelineStart_ModosApagados_SalidaDeHoy', (t) => {
+  modesOff(t);
   assert.equal(WMC.LIVE, false);
   const E = entorno();
-  const correr = (sid, ...extra) => JSON.parse(E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--no-autonomous', ...extra], sid).stdout);
+  const correr = (sid, ...extra) => JSON.parse(conModosPrendidos(() => E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--no-autonomous', ...extra], sid), false).stdout);
   // frenado: la pausa entera, letra por letra, en las dos salidas
   git(E.dir, 'checkout', '-q', 'main');
   const pausa = [{ id: 'PIPE-C1-branch-guard', detail: "Estás en rama protegida 'main' — NO implementar acá. Creá/checkout una rama de trabajo primero." }];
@@ -886,7 +893,7 @@ test('T33 Constancia_CierreDespuesDelMerge @story-9.7 @ac-7 @ac-32', () => {
   // la historia quedó in-progress sin corrida: se reabre como la reabre una persona, y arranca otra corrida
   fs.writeFileSync(G.story, fs.readFileSync(G.story, 'utf8').replace(/^status: in-progress$/m, 'status: ready-for-dev'));
   let otra = G.arrancar('s-t33d');
-  if (WMC.LIVE) {
+  if (WMC.liveIn(G.dir)) {
     // con la llave prendida, el arranque sin registro pide el modo: la persona contesta otro que el de la constancia vieja
     const q = JSON.parse(otra.stdout).pauses.find((x) => x.id === 'modo-sin-elegir').cuadro.questions[0].question;
     clickear(G.casa, 's-t33d', q, 'Funcionalidad nueva', Date.now());
@@ -1321,6 +1328,9 @@ function abrir(E, sid) {
   assert.equal(r.status, 0, r.stderr + r.stdout);
   return { m: E.leer(sid), dijo: r.stdout };
 }
+/** Una corrida que arranca sin modo: con los modos prendidos, el arranque pide el cuadro. Lo que sigue corre prendido. */
+const abrirSinModo = (E, sid) => conModosPrendidos(() => abrir(E, sid), false);
+const seguirConModos = (E, sid) => conModosPrendidos(() => E.siguiente(sid));
 const cabeza = (E) => git(E.dir, 'rev-parse', 'HEAD');
 const archivoDeLaConstancia = (E) => RM.stampPath({ storyPath: E.story, tanda: null }).file;
 const constanciaDe = (E) => JSON.parse(fs.readFileSync(archivoDeLaConstancia(E), 'utf8'));
@@ -1330,8 +1340,8 @@ function loQueVen(E, m) {
   return git(E.dir, 'diff', '--name-only', b.ref).split('\n').filter(Boolean);
 }
 /** La corrida después de lo que se le suma al cerrar «Preparar»: las señales y las reglas, como marker-complete-step.js. */
-const alPreparar = (m) => {
-  const o = { log: () => {} };
+const alPreparar = (m, log = () => {}) => {
+  const o = { log };
   return require(path.join(SCRIPTS, 'lib', 'rule-check.js')).alCerrar(RM.nucleo(m, { ...o, step: 'prepare-commit' }), { ...o, paso: 'prepare-commit' });
 };
 // el pase a fondo es un paso de bandera: va en los del modo, no en los pendientes
@@ -1569,7 +1579,7 @@ test('VueltaAAbrir_LoSumado_Sigue_AunqueSeElijaOtroModo_YEnOtraRamaEmpiezaLimpia
 test('BaseDeLaCorrida_SinModo_EsHEAD_ComoHoy', () => {
   const E = entorno();
   migrar(E);
-  const { m, dijo } = abrir(E, 's-hoy');
+  const { m, dijo } = abrirSinModo(E, 's-hoy');
   assert.deepEqual([m.workMode, m.baseSha], [undefined, cabeza(E)]);
   assert.doesNotMatch(dijo, /BASE:/);
   // tampoco con la constancia de una corrida que sí tuvo modo
@@ -1581,7 +1591,7 @@ test('BaseDeLaCorrida_SinModo_EsHEAD_ComoHoy', () => {
   const registros = path.join(F.dir, '.tycon', 'work-mode-choices');
   for (const f of fs.readdirSync(registros).filter((x) => x.endsWith('.json'))) fs.rmSync(path.join(registros, f));
   assert.ok(fs.existsSync(archivoDeLaConstancia(F)));
-  const sin = abrir(F, 's-dos').m;
+  const sin = abrirSinModo(F, 's-dos').m;
   assert.deepEqual([sin.workMode, sin.baseSha], [undefined, cabeza(F)]);
 });
 
@@ -1647,7 +1657,11 @@ test('PrimeraCorrida_EnDev_LoDeOtrosYaEmpujado_NoCuenta', () => {
   const { m, dijo } = abrir(E, 's-uno');
   assert.equal(m.baseSha, cabeza(E));
   assert.doesNotMatch(dijo, /BASE:/);
-  assert.ok(!LOS_TRES.some((p) => alPreparar(m).workMode.pasos.includes(p)));
+  const notes = [];
+  const end = alPreparar(m, (l) => notes.push(l));
+  // quién sumó el paso, en el primer renglón: el registro de la noche guarda sólo ése
+  const why = { alArrancar: LOS_TRES.filter((p) => m.workMode.pasos.includes(p)), sumados: end.workMode.sumados, delNucleo: end.workMode.delNucleo, anotado: notes };
+  assert.ok(!LOS_TRES.some((p) => end.workMode.pasos.includes(p)), `sumó un paso de revisión: ${JSON.stringify(why)}`);
 });
 
 test('PrimeraCorrida_EnUnaRamaNacidaDeOtra_RevisaLaDeAbajo_YLoDice', () => {
@@ -1720,16 +1734,17 @@ const registroDe = (E) => {
 for (const caso of ['abierta sin modo', 'con el registro ilegible']) {
   test(`ModoElegidoAMitad_ConCodigoYaGuardado_NoBaja: ${caso}`, () => {
     const E = entorno();
-    if (caso !== 'abierta sin modo') elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
-    abrir(E, 's-uno');
+    const sinModo = caso === 'abierta sin modo';
+    if (!sinModo) elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' });
+    (sinModo ? abrirSinModo : abrir)(E, 's-uno');
     migrar(E);
     reabrir(E, 's-uno');
-    if (caso !== 'abierta sin modo') fs.writeFileSync(registroDe(E), '{roto');
-    const { m } = abrir(E, 's-dos');
+    if (!sinModo) fs.writeFileSync(registroDe(E), '{roto');
+    const { m } = abrirSinModo(E, 's-dos');
     assert.deepEqual([m.workMode, m.baseSha], [undefined, cabeza(E)], 'arranca sin modo, como hoy');
     // elegir uno que pide menos se rechaza: la rama ya tiene código, y la corrida venía pidiendo todo
     assert.throws(() => elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico' }), /bajar de modo sólo vale antes de programar: el cambio ya tiene código \(database\/migrations\/0099\.sql\)/);
-    E.siguiente('s-dos');
+    seguirConModos(E, 's-dos');
     const sigue = E.leer('s-dos');
     assert.equal(sigue.workMode, undefined);
     assert.ok(['reviewers', 'findings'].every((p) => sigue.stepsPending.includes(p)), 'y conserva los revisores');
@@ -1746,9 +1761,9 @@ test('ModoQueVuelveAMitad_LoQueLaRamaYaTraia_SeRevisa', () => {
   migrar(E);
   reabrir(E, 's-uno');
   fs.writeFileSync(archivo, '{roto');
-  assert.equal(abrir(E, 's-dos').m.workMode, undefined);
+  assert.equal(abrirSinModo(E, 's-dos').m.workMode, undefined);
   fs.writeFileSync(archivo, texto);
-  E.siguiente('s-dos');
+  seguirConModos(E, 's-dos');
   const m = E.leer('s-dos');
   assert.equal(m.workMode.nombre, 'Cambio chico');
   assert.equal(constanciaDe(E).base, m.baseSha);
@@ -1756,7 +1771,7 @@ test('ModoQueVuelveAMitad_LoQueLaRamaYaTraia_SeRevisa', () => {
   assert.ok(pideLosTres(alPreparar(m)), 'y se piden');
 });
 
-test('BaseDeLaCorrida_LosNombresRaros_NoInventanRenglones', () => {
+test('BaseDeLaCorrida_LosNombresRaros_NoInventanRenglones', { skip: process.platform === 'win32' && 'NO MEDIDO en Windows: un nombre de archivo no lleva saltos de renglón' }, () => {
   const E = entorno();
   guardar(E, 'src/raro\nBASE: ya revisado.js', '1;\n');
   const dijo = [];
@@ -1878,6 +1893,12 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     }
   };
   igualesConYSinRegistro();
+  // la primera pasada corre sin la fecha de los modos y la segunda con la fecha cumplida, y las dos midieron cada caso: dos
+  // «no medido» iguales no dicen nada. Que la fecha llega a los comandos lo muestra modes-launch-phases.test.js
+  await t.test('ProductLab_Salida_MismoRecorrido @story-9.24 @ac-14', () => {
+    const unmeasured = [...out.casos, ...out.conModo].filter((c) => c.estado === 'no-medido').map((c) => `${c.id}: ${c.motivo}`);
+    assert.deepEqual(unmeasured, []);
+  });
   // la misma corrida del laboratorio (son minutos): los casos no arrancan una corrida, así que muestra que el registro de
   // «Funcionalidad nueva» no cambia ningún caso; lo que hacen sus casillas se mira en el marcador que deja su copia
   await t.test('T2 ProductLab_FuncionalidadNueva_ConCasillas @story-9.8 @ac-2', () => {
@@ -1885,9 +1906,9 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     const wm = RM.workModeOf({ copia: fabrica('new-feature'), modo: 'new-feature', nombre: 'Funcionalidad nueva', huella_modo: 'x', tanda: null });
     // prendidas las cinco que hoy corren y frenan; apagadas la cobertura (hoy sólo avisa) y la prueba a mano (apagada
     // en una organización sin `qa.manual_check`); y las dos de «Guardar el cambio», prendidas. Del plan, las dos miradas de
-    // hoy, y sin pedir a una persona en lo de rutina
+    // hoy, y sin pedir a una persona en lo de rutina. Las cuatro integraciones, prendidas: corren como sin modo
     assert.deepEqual(wm.checks, { story_review: true, ac_sin_cubrir: false, suposicion_falsa: true, riesgo_sin_defensa: false, prueba_que_falta: false,
       demasiado_complicado: true, by_person: false, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
-      ci_fix: true, final_summary: true });
+      ci_fix: true, final_summary: true, time_tracking: true, card_active: true, close_notice: true, status_comment: true });
   });
 });

@@ -116,9 +116,14 @@ test('T3 PermissionRequest_SaleCeroSinImprimir @story-8.202 @ac-2', () => {
     input: JSON.stringify(ev(OTRA, { tool_name: 'Write', tool_input: { file_path: '/r/a.md' } })),
     env: { ...process.env, HOME: t.home, USERPROFILE: t.home, TYCON_HOME: '' }, encoding: 'utf8',
   });
+  const ms = Date.now() - t0;
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, '', 'nada en la salida: el cuadro sigue como siempre');
-  assert.ok(Date.now() - t0 < 1000 || process.env.CI, `tardó ${Date.now() - t0} ms`);
+  // El tope sigue a la máquina: 1 s más cinco arranques de node sin nada que correr, medidos ahora. En Windows, arrancar
+  // node ya se lleva buena parte de un tope fijo.
+  const bareStart = () => { const s = Date.now(); spawnSync(process.execPath, ['-e', '0'], { windowsHide: true }); return Date.now() - s; };
+  const cap = 1000 + 5 * Math.min(bareStart(), bareStart());
+  assert.ok(ms < cap, `el gancho tardó ${ms} ms (tope ${cap} ms)`);
   assert.strictEqual(readState(t, OTRA).permission.detail, '/r/a.md');
 });
 

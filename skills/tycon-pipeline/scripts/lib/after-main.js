@@ -59,18 +59,24 @@ const CONSTANCIA_DEL_PORTON = ':(glob)**/.advisors/dod-runtime/*-tests-result.js
 const arbolDeLaCarpeta = (repo) => arbolEnIndiceAparte(repo, 'HEAD', true);
 
 /**
+ * El árbol de un cambio: el de la carpeta sin los dos archivos que lo cuentan (qué toca, de risk-by-content.js `read`, y
+ * qué se ve antes y ahora), que no pueden decir el árbol que los contiene.
+ */
+const arbolDelCambio = (repo) => arbolEnIndiceAparte(repo, 'HEAD', true, ['change-reading', 'live-example'].map((n) => `:(glob)**/.advisors/dod-runtime/*-${n}.json`));
+
+/**
  * El árbol de un commit o un árbol del repo sin la constancia del portón: la huella que el árbol armado anota de cada
  * clon tiene que ser la misma que la de su carpeta. Tira si no se pudo.
  */
 const sinLaConstancia = (repo, arbol) => arbolEnIndiceAparte(repo, arbol, false);
 
-function arbolEnIndiceAparte(repo, desde, conElDisco) {
+function arbolEnIndiceAparte(repo, desde, conElDisco, afuera = [CONSTANCIA_DEL_PORTON]) {
   const gitDir = git(repo, ['rev-parse', '--absolute-git-dir']);
   if (!gitDir.ok) throw new Error(gitDir.err || 'no es un repo de git');
   const indice = path.join(gitDir.out, `after-main-index-${process.pid}-${Date.now()}`);
   const env = { GIT_INDEX_FILE: indice };
   try {
-    for (const args of [['read-tree', desde], ...(conElDisco ? [['add', '-A']] : []), ['rm', '--cached', '-q', '--ignore-unmatch', '--', CONSTANCIA_DEL_PORTON], ['write-tree']]) {
+    for (const args of [['read-tree', desde], ...(conElDisco ? [['add', '-A']] : []), ['rm', '--cached', '-q', '--ignore-unmatch', '--', ...afuera], ['write-tree']]) {
       const r = git(repo, args, env);
       if (!r.ok) throw new Error(`git ${args[0]}: ${r.err}`);
       if (args[0] === 'write-tree') return r.out;
@@ -346,4 +352,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { foto, medido, paraLoGuardado, decidir, fotoDelArbol, medidoDelArbol, decidirDelArbol, cambiosDelArbol, huellaDeFoto, sinLaConstancia, NO_APLICA };
+module.exports = { foto, medido, paraLoGuardado, decidir, fotoDelArbol, medidoDelArbol, decidirDelArbol, cambiosDelArbol, huellaDeFoto, sinLaConstancia, arbolDelCambio, NO_APLICA };

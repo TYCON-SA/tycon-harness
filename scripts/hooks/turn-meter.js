@@ -39,6 +39,8 @@ const MAX_HEADERS = Number(process.env.TYCON_RESPONSE_MAX_HEADERS || 1);
 const MAX_SENTENCE_WORDS = Number(process.env.TYCON_RESPONSE_MAX_SENTENCE_WORDS || 35);
 const MAX_MS = Number(process.env.TYCON_BLOCKING_MAX_MS || 120000);
 const LONG_MS = 60000;
+// lo que vale, como mucho, la elección de un modo: la de una tarea que espera sesión
+const MODE_LIST_MS = 12 * 3600000;
 // su demora es la de la persona, y no se pueden mandar de fondo
 const WAITS_ON_PERSON = new Set(['AskUserQuestion', 'ExitPlanMode', 'mcp__spokenly__ask_user_dictation']);
 
@@ -46,6 +48,8 @@ const WAITS_ON_PERSON = new Set(['AskUserQuestion', 'ExitPlanMode', 'mcp__spoken
 const maxReadChars = () => Number(process.env.TYCON_READ_MAX_CHARS || 8000);
 
 const attempt = (fn) => { try { return fn(); } catch { return null; } };
+const PIPELINE = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts');
+const harnessState = () => require(path.join(PIPELINE, 'lib', 'state-dir.js')).stateDir(os.homedir());
 const warn = (text) => process.stderr.write(`${text}\n`);
 
 // Sin lector, o con la configuración rota, la medida sigue encendida: una clave que no se puede leer no la apaga.
@@ -131,7 +135,7 @@ function sentencesOf(line) {
  * caracteres y no por líneas porque un párrafo sin cortes es una línea y muchos renglones en pantalla.
  */
 function proseOf(text) {
-  const m = { prose: 0, proseChars: 0, wrapped: 0, headers: 0, fenced: 0, table: 0, chars: text.length, longest: { words: 0, text: '' } };
+  const m = { prose: 0, proseChars: 0, wrapped: 0, headers: 0, fenced: 0, table: 0, longest: { words: 0, text: '' } };
   let inFence = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -162,19 +166,45 @@ function finalMessage(event, transcript) {
   return { text: null, source: 'none' };
 }
 
-function measureStyle({ event, at, transcript, prepare }) {
-  const { maxChars, language } = styleLimits();
-  const { text, source } = finalMessage(event, transcript);
-  const dir = prepare({ textSource: source }, 'long');
-  if (!text) return null;
+/**
+ * El mensaje sin los renglones de las listas de modos de trabajo que el arnés guardó para esta sesión en las últimas 12
+ * horas: el agente las escribe porque el arnés se lo pide («Ver los demás», scripts/lib/work-mode-choice.js). Sale sólo el
+ * renglón igual a uno guardado; una lista que no se puede leer no saca nada.
+ */
+function withoutModeLists(text, sessionId) {
+  const dir = path.join(harnessState(), 'work-mode-choices', 'lists');
+  const listed = new Set();
+  const read = (file) => {
+    if (Date.now() - fs.statSync(file).mtimeMs > MODE_LIST_MS) return;
+    const { pregunta, texto } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (require('../lib/owner-approvals.js').selloDeModo(pregunta).sesion !== sessionId) return;
+    for (const line of texto.split('\n')) if (line.trim()) listed.add(line.trim());
+  };
+  for (const name of fs.readdirSync(dir)) attempt(() => read(path.join(dir, name)));
+  return text.split('\n').filter((line) => !listed.has(line.trim())).join('\n');
+}
 
-  const m = proseOf(text);
+/** En qué se pasó la prosa medida, una frase por tope. */
+function excessOf(m, maxChars) {
   const sentence = m.longest.text.length > 200 ? `${m.longest.text.slice(0, 200)}…` : m.longest.text;
   const reasons = [];
   if (m.proseChars > maxChars) reasons.push(`${m.proseChars} caracteres de prosa ≈ ${m.wrapped} renglones en pantalla (tope ${maxChars} ≈ ${Math.ceil(maxChars / 100)})`);
   if (m.prose > MAX_LINES) reasons.push(`${m.prose} líneas de prosa (tope ${MAX_LINES})`);
   if (m.headers > MAX_HEADERS) reasons.push(`${m.headers} títulos de sección (tope ${MAX_HEADERS})`);
   if (m.longest.words > MAX_SENTENCE_WORDS) reasons.push(`una oración de ${m.longest.words} palabras (tope ${MAX_SENTENCE_WORDS}; objetivo ~20): «${sentence}»`);
+  return reasons;
+}
+
+function measureStyle({ event, at, transcript, prepare }) {
+  const { maxChars, language } = styleLimits();
+  const { text, source } = finalMessage(event, transcript);
+  const dir = prepare({ textSource: source }, 'long');
+  if (!text) return null;
+
+  let m = proseOf(text);
+  // la carpeta de las listas se lee sólo si el mensaje se pasó: esto corre en cada cierre
+  if (excessOf(m, maxChars).length) m = proseOf(attempt(() => withoutModeLists(text, sessionOf(event))) ?? text);
+  const reasons = excessOf(m, maxChars);
   const over = reasons.length > 0;
   const idioma = attempt(() => require('../lib/message-language.js').idiomaCambiado(text, language, event.transcript_path || event.transcriptPath));
   // el texto largo queda archivado: el aviso da la ruta en vez de pedir que se escriba de nuevo
@@ -190,7 +220,7 @@ function measureStyle({ event, at, transcript, prepare }) {
       ...size, longestSentence: m.longest.words, reasons, maxLines: MAX_LINES, maxHeaders: MAX_HEADERS,
       maxProseChars: maxChars, maxSentenceWords: MAX_SENTENCE_WORDS, savedTo, idioma,
     },
-    log: { source, ...size, fenced: m.fenced, table: m.table, chars: m.chars, longestSentence: m.longest.words, over, reasons, savedTo, idioma },
+    log: { source, ...size, fenced: m.fenced, table: m.table, chars: text.length, longestSentence: m.longest.words, over, reasons, savedTo, idioma },
   };
 }
 
@@ -414,9 +444,7 @@ function charge(meter, sessionId) {
 }
 
 function remindHour(sessionId) {
-  const pipeline = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts');
-  const { stateDir } = require(path.join(pipeline, 'lib', 'state-dir.js'));
-  remind(require('../lib/hour-notice.js').hourNotice({ stateDir: stateDir(os.homedir()), sessionId, markerJs: path.join(pipeline, 'marker.js') }));
+  remind(require('../lib/hour-notice.js').hourNotice({ stateDir: harnessState(), sessionId, markerJs: path.join(PIPELINE, 'marker.js') }));
 }
 
 function report(args) {

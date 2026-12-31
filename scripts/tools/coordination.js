@@ -5194,14 +5194,14 @@ function wmc() {
 const MODOS_APAGADOS = 'los modos de trabajo todavía están apagados';
 
 /**
- * `propose-modes`: los cuadros de la coordinadora con el modo que propone para cada tarea (`tasks`: `{ task, mode, why }`),
- * de a cuatro preguntas. El click del dev queda en el registro de aprobaciones de esta sesión, y `open --mode-choice
- * <tarea>` lo pasa a la sesión nueva.
+ * `propose-modes`: los cuadros de la coordinadora con el modo que propone para cada tarea (`tasks`: `{ task, repo, mode,
+ * why }`), de a cuatro preguntas. El click del dev queda en el registro de aprobaciones de esta sesión, y `open
+ * --mode-choice <tarea>` lo pasa a la sesión nueva. Si una tarea va en un repo con los modos apagados, no propone ninguna.
  */
 function proposeModes(opts = {}) {
   const WMC = wmc();
   if (!WMC) return { ok: false, motivo: 'no encontré scripts/lib/work-mode-choice.js' };
-  return WMC.proposeModes({ live: WMC.LIVE, casa: opts.home, sesion: sessionOf(opts), tasks: opts.tasks, tree: opts.tree });
+  return (WMC.LIVE && WMC.proposalRefusal(opts.tasks)) || WMC.proposeModes({ live: WMC.LIVE, casa: opts.home, sesion: sessionOf(opts), tasks: opts.tasks, tree: opts.tree });
 }
 
 /**
@@ -5221,14 +5221,14 @@ function openNow(opts) {
   let { name } = opts;
   const auto = name === undefined || name === null || name === '' || name === 'auto';
   const no = (message) => ({ ok: false, message: oneLine(message) });
-  // `--mode-choice <tarea>`: el modo que eligió el dev en el cuadro de la coordinadora. Apagado, no abre nada
-  // `--proposal <modo> --why "<porqué>"`: con la persona ausente, la propuesta de la coordinadora queda como nota del
-  // predeterminado. Una de las dos, nunca las dos
+  // `--mode-choice <tarea>`: el modo que eligió el dev en el cuadro de la coordinadora. `--proposal <modo> --why "<porqué>"`:
+  // con la persona ausente, su propuesta queda como nota del predeterminado. Una de las dos, y sólo donde los modos están
+  // prendidos. `opts.wmc`: el módulo de los modos que pasa una prueba (prendido); si no, el de verdad
   if (opts.modeChoice != null && opts.proposal != null) return no('--mode-choice y --proposal no van juntas: no la abrí.');
-  // `opts.wmc`: el módulo de los modos que pasa una prueba (prendido); si no, el de verdad
-  const WMC = opts.modeChoice != null || opts.proposal != null ? (opts.wmc || wmc()) : null;
-  if (opts.modeChoice != null && (!WMC || !WMC.LIVE)) return no(`--mode-choice: ${MODOS_APAGADOS}: no la abrí.`);
-  if (opts.proposal != null && (!WMC || !WMC.LIVE)) return no(`--proposal: ${MODOS_APAGADOS}: no la abrí.`);
+  const flag = opts.modeChoice != null ? '--mode-choice' : opts.proposal != null ? '--proposal' : null;
+  const WMC = flag ? (opts.wmc || wmc()) : null;
+  const sinModo = flag && (WMC && WMC.LIVE ? WMC.openRefusal({ flag, repo: opts.repo || cwd, tarea: opts.modeChoice, casa: home }) : `${flag}: ${MODOS_APAGADOS}: no la abrí.`);
+  if (sinModo) return no(sinModo);
   if (isCodex(env) && !opts.launcher) return no('Codex no tiene cómo abrir una sesión de fondo: esa sesión la abre el dueño.');
   if (!auto && !NAME_RE.test(String(name))) return no('El nombre de la sesión va con letras, números, guion o guion bajo, sin espacios: no la abrí.');
   const s = capCheck({ ...opts, home, env, now });
@@ -6999,11 +6999,11 @@ function main(argv) {
     return r.ok ? 0 : 1;
   }
   if (cmd === 'propose-modes') {
-    // una tarea por renglón: --task "<encargo>" --mode <id> --why "<porqué>", repetidos
+    // una tarea por renglón: --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>", repetidos
     const tasks = [];
     for (let i = 0; i < more.length; i += 1) {
       const [k, v] = [more[i], more[i + 1]];
-      if (k === '--task') { tasks.push({ task: v }); i += 1; } else if ((k === '--mode' || k === '--why') && tasks.length) { tasks[tasks.length - 1][k.slice(2)] = v; i += 1; }
+      if (k === '--task') { tasks.push({ task: v }); i += 1; } else if ((k === '--repo' || k === '--mode' || k === '--why') && tasks.length) { tasks[tasks.length - 1][k.slice(2)] = v; i += 1; }
     }
     const r = proposeModes({ ...base, home: require('os').homedir(), tasks });
     if (!r.ok) { process.stderr.write(`coordination.js: ${r.motivo}\n`); return 1; }
@@ -7057,7 +7057,7 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close (--name <n> | --id <id de fondo>) | stop --name <n> | relaunch --id <id> [--mode <modo>] [--model <modelo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" [--until HH:MM] | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close (--name <n> | --id <id de fondo>) | stop --name <n> | relaunch --id <id> [--mode <modo>] [--model <modelo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" [--until HH:MM] | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 

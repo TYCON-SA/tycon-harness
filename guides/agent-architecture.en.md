@@ -60,7 +60,7 @@ What authority its output has:
 | Severity | Semantics | Behavior |
 |---|---|---|
 | `CRITICAL` | Hard violation of security / correctness / invariants | **Blocks the merge**. Overriding requires a justifying comment in the PR + approval from another dev |
-| `WARNING` | An important rule that can have legitimate exceptions | Advisory. Reported in the consolidated report, a human decides |
+| `WARNING` | An important rule that can have legitimate exceptions | Does not block: it is noted in the story and the run goes on, without touching code. It is fixed right away only if it is about security, who can see which data, or production |
 | `INFO` | Useful information, telemetry, suggestions | Does not interrupt. Consumed on request or in retros |
 
 **The block is at the merge, not at the local commit.** Devs can commit freely. The CRITICAL applies when the PR tries

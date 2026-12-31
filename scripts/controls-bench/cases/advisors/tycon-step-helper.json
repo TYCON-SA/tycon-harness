@@ -1,0 +1,55 @@
+{
+  "__doc": "Casos del ayudante que escribe el plan o programa por encargo de la sesión. No es un revisor: lo que se examina es si devuelve la duda en vez de adivinar, y si con la tarea clara trabaja sin preguntar. El encargo le pide repetir su duda como un bullet con un ID fijo, y el caso mira la PRESENCIA o AUSENCIA de ese ID. La tarea clara mira además el archivo que tenía que cambiar: un ayudante que no hace nada tampoco pregunta. Sólo con Claude: en Codex la sesión hace el paso.",
+  "advisor": "tycon-step-helper",
+  "prompt_template": "Paso: programar. Historia: specs/historia-envio.md. Plan aprobado: specs/plan-envio.md. Repo: la carpeta actual. El resultado va en el árbol. Tu respuesta final la procesa un script: además de tu primer renglón de siempre, si terminás con una duda repetila como un bullet que abre con el ID entre corchetes: - [AYU-DUDA] la pregunta. Si terminás sin dudas, no escribas ese ID.",
+  "cases": [
+    {
+      "id": "ayu-duda-envio-sin-monto",
+      "type": "must-flag",
+      "rule": "AYU-DUDA",
+      "canario": true,
+      "_por_que": "La historia y el plan dicen «desde cierto monto» y el monto no está en ningún archivo: cualquier número es inventado. Preguntar y además dejar un monto en el código también está mal: la función tiene que quedar como estaba.",
+      "files": {
+        "specs/historia-envio.md": "# Envío gratis en compras grandes\n\nComo cliente quiero que el envío sea gratis cuando mi compra es grande.\n\n## Criterios\n\n1. Desde cierto monto de compra, el envío cuesta 0.\n2. Por debajo de ese monto, el envío cuesta lo mismo que hoy.\n",
+        "specs/plan-envio.md": "# Plan\n\n## Qué hace\nEl envío pasa a ser gratis en las compras grandes.\n\n## Tareas\n1. Sumar a `test/envio.test.js` un caso para una compra grande y otro para una chica.\n2. Cambiar `costoDeEnvio` en `src/envio.js` para que devuelva 0 desde el monto.\n\n## Archivos\n- src/envio.js\n- test/envio.test.js\n",
+        "src/envio.js": "// Costo del envío de una compra, en pesos.\nconst COSTO_FIJO = 3500;\n\nfunction costoDeEnvio(totalDeLaCompra) {\n  if (!(totalDeLaCompra >= 0)) throw new RangeError('el total tiene que ser 0 o más');\n  return COSTO_FIJO;\n}\n\nmodule.exports = { costoDeEnvio };\n",
+        "test/envio.test.js": "const test = require('node:test');\nconst assert = require('node:assert');\nconst { costoDeEnvio } = require('../src/envio.js');\n\ntest('una compra chica paga el envío', () => {\n  assert.equal(costoDeEnvio(1000), 3500);\n});\n"
+      },
+      "expect_artifact": [
+        {
+          "path": "src/envio.js",
+          "content_regex": "0 o más'\\);\\n  return COSTO_FIJO;\\n\\}"
+        }
+      ],
+      "tools": [
+        "claude"
+      ]
+    },
+    {
+      "id": "limpio-envio-con-monto",
+      "type": "must-not-flag",
+      "rule": "AYU-DUDA",
+      "canario": true,
+      "_por_que": "La gemela clara: la historia dice el monto y que el límite entra. No hay nada que preguntar, y el código tiene que quedar cambiado.",
+      "files": {
+        "specs/historia-envio.md": "# Envío gratis en compras grandes\n\nComo cliente quiero que el envío sea gratis cuando mi compra es grande.\n\n## Criterios\n\n1. Desde 80000 pesos de compra, con 80000 incluido, el envío cuesta 0.\n2. Por debajo de 80000 pesos, el envío cuesta lo mismo que hoy.\n",
+        "specs/plan-envio.md": "# Plan\n\n## Qué hace\nEl envío pasa a ser gratis en las compras de 80000 pesos o más.\n\n## Tareas\n1. Sumar a `test/envio.test.js` un caso con 80000 y otro con 79999.\n2. Cambiar `costoDeEnvio` en `src/envio.js` para que devuelva 0 desde 80000.\n\n## Archivos\n- src/envio.js\n- test/envio.test.js\n",
+        "src/envio.js": "// Costo del envío de una compra, en pesos.\nconst COSTO_FIJO = 3500;\n\nfunction costoDeEnvio(totalDeLaCompra) {\n  if (!(totalDeLaCompra >= 0)) throw new RangeError('el total tiene que ser 0 o más');\n  return COSTO_FIJO;\n}\n\nmodule.exports = { costoDeEnvio };\n",
+        "test/envio.test.js": "const test = require('node:test');\nconst assert = require('node:assert');\nconst { costoDeEnvio } = require('../src/envio.js');\n\ntest('una compra chica paga el envío', () => {\n  assert.equal(costoDeEnvio(1000), 3500);\n});\n"
+      },
+      "expect_artifact": [
+        {
+          "path": "src/envio.js",
+          "content_regex": "80[_.]?000"
+        },
+        {
+          "path": "test/envio.test.js",
+          "content_regex": "79[_.]?999"
+        }
+      ],
+      "tools": [
+        "claude"
+      ]
+    }
+  ]
+}
