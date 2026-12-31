@@ -297,10 +297,7 @@ const vacioSiNull = (x) => (x === null ? '' : x);
 /** La cuenta de una persona: su nombre de usuario o, si no tiene, su número. */
 const cuentaDe = (persona) => String(persona.username || persona.id).toLowerCase();
 
-/**
- * Lo que una tarea trae además de su estado. El texto en markdown viene sólo si se lo pide; si aun así no vino, vale el
- * texto sin formato. Una tarea no tiene proyecto: su id es de todo ClickUp.
- */
+/** Lo que una tarea trae además de su estado; si no vino el texto en markdown, vale el que no tiene formato. No tiene proyecto. */
 function tarjetaDe(t) {
   return {
     titulo: vacioSiNull(t.name), descripcion: vacioSiNull(t.markdown_description === undefined ? t.description : t.markdown_description), enlace: t.url,

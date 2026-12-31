@@ -152,11 +152,7 @@ function orgDe(valorDado) {
   return { problem: no('rechazado', 'la organización no es de Azure DevOps (un nombre, https://dev.azure.com/<org> o https://<org>.visualstudio.com)') };
 }
 
-/**
- * La organización en el enlace de una tarjeta: siempre `https://dev.azure.com/<nombre>`, esté escrita como nombre, como
- * dev.azure.com o como visualstudio.com, y con las mayúsculas de la máquina si es la misma. Así la lectura y la lista de lo
- * asignado (assigned.js) dan el mismo enlace, letra por letra. Un valor que `orgDe` no reconoce queda como vino.
- */
+/** La organización en el enlace de una tarjeta, escrita siempre igual: la lectura y la lista de lo asignado dan el mismo. */
 function linkOrg(ctx, org) {
   const nombre = (x) => {
     const o = orgDe(x === undefined || x === null ? '' : x);

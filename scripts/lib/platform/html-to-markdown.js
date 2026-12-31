@@ -1,15 +1,10 @@
 'use strict';
 // html-to-markdown.js — el texto de una tarjeta que una plataforma guarda en HTML, en markdown.
 //
-// El texto lo escribió alguien de afuera, y puede venir de cualquier forma. Por eso se recorre UNA vez, letra por letra:
-//   · primero se decide qué es etiqueta y qué es texto, y recién al escribir cada trozo de texto se traducen los `&lt;`.
-//     Al revés, un `<b>` que la persona escribió como texto se borraría por parecer una etiqueta;
-//   · lo de adentro de un `script` o un `style`, y los comentarios, no se escriben;
-//   · el costo crece con el largo del texto. Varias expresiones encadenadas crecen con el cuadrado, y un texto hecho a
-//     propósito trabaría a quien lo lee.
-// No queda ninguna etiqueta: la que no tiene una forma en markdown se saca, y su texto queda. Un texto sin ninguna
-// etiqueta conocida ya es markdown (o texto) y vuelve sin una letra cambiada.
-//
+// El texto lo escribió alguien de afuera. Se recorre UNA vez, letra por letra: el costo crece con el largo, y no con su
+// cuadrado. Primero se decide qué es etiqueta, y recién al escribir cada trozo se traducen los `&lt;`: al revés, un `<b>`
+// escrito como texto se borraría. Lo de un `script`, un `style` o un comentario no se escribe. Una etiqueta sin forma en
+// markdown se saca, y su texto queda. Un texto sin ninguna conocida ya es markdown (o texto) y vuelve igual.
 // Casos: scripts/tests/platform-cards.test.js (T3).
 
 // las que cortan el renglón; el número, cuántos saltos piden

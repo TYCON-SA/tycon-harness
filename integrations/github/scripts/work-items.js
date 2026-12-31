@@ -19,10 +19,7 @@ const { gh, no, esRepoGithub } = require('./gh-api.js');
 const idValido = (id) => /^\d+$/.test(String(id == null ? '' : id).trim());
 const noSoportado = (field, detail) => ({ field, reason: 'no_soportado', detail });
 
-/**
- * El repo de los issues y la configuración: `{c, repo}` o `{problem}`. Si quien llama nombró el conector, el repo es el
- * de la fila (`proyecto`) y la configuración de la carpeta no se mira.
- */
+/** El repo de los issues y la configuración: `{c, repo}` o `{problem}`. Con el conector nombrado, el de la fila (`proyecto`). */
 function destino(args, ctx) {
   if (ctx.named) {
     const repo = String(args.proyecto || '').trim();
@@ -276,10 +273,7 @@ function find(args, ctx) {
 /** Un campo que la plataforma manda en null está vacío; uno que no mandó queda sin poner, y la capa lo nombra. */
 const vacioSiNull = (x) => (x === null ? '' : x);
 
-/**
- * Lo que un issue trae además de su estado. El proyecto sale de su dirección, y no del repo que se pidió: ahí viene con
- * sus mayúsculas, como en la fila de lo asignado.
- */
+/** Lo que un issue trae además de su estado. El proyecto sale de su dirección: ahí viene con sus mayúsculas. */
 function tarjetaDe(issue) {
   const proyecto = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\//.exec(String(issue.html_url || ''));
   return {

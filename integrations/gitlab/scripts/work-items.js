@@ -22,10 +22,7 @@ function identidadDe(ruta) {
   return { namespace: segmentos.slice(0, -1).join('/'), repo: segmentos[segmentos.length - 1] };
 }
 
-/**
- * El lugar de una fila de lo asignado, si quien llama nombró el conector: su `proyecto` y su `host`. Sin `host`, el
- * servidor que la organización declara para ese proyecto o, si no lo declara, el único que usa (`servidorUnico`).
- */
+/** El lugar de una fila, con el conector nombrado: su `proyecto` y su `host` o, sin él, el servidor que declara la organización. */
 function destinoNombrado(args, ctx) {
   const id = identidadDe(args.proyecto);
   const p = projectPath(id);
@@ -222,10 +219,7 @@ function find(args, ctx) {
 /** Un campo que la plataforma manda en null está vacío; uno que no mandó queda sin poner, y la capa lo nombra. */
 const vacioSiNull = (x) => (x === null ? '' : x);
 
-/**
- * Lo que un issue trae además de su estado. El proyecto sale de su referencia entera (`grupo/proyecto#3`), y no del que se
- * pidió: ahí viene con sus mayúsculas, como en la fila de lo asignado.
- */
+/** Lo que un issue trae además de su estado. El proyecto sale de su referencia entera: ahí viene con sus mayúsculas. */
 function tarjetaDe(issue) {
   return {
     titulo: vacioSiNull(issue.title), descripcion: vacioSiNull(issue.description), enlace: issue.web_url,
