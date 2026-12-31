@@ -411,8 +411,13 @@ test('T5 LoQueNoAbreElModo_SigueComoHoy @story-9.21 @ac-4', (t) => {
     const w = world();
     const codex = { event: { turn_id: 'turno-1' } };
     asks(w, 'en Codex, con el modo sin elegir', codex);
-    choose(w);
-    asks(w, 'en Codex, con el modo elegido', codex);
+    // elegido en la terminal de la persona, que es como se elige en Codex
+    const o = { live: true, casa: w.home, sesion: SID, cambio: 'wt/arreglo', tanda: null, historia: null, repo: w.dir, fix: FIX.reason };
+    const signed = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js')).workMode({ casa: w.home, session: SID, seal: WMC.askFor(o).sello, live: true, signer: 'el-dev',
+      tty: { windows: false, hay: () => true, preguntar: () => '1' }, origen: () => ({ ok: true }) });
+    assert.equal(signed.code, 0, signed.lines.join('\n'));
+    assert.equal(WMC.record(o).registro.como, 'terminal');
+    asks(w, 'en Codex, con el modo elegido en la terminal', codex);
   }
   // una pestaña sin permisos ya lo abre sin cuadro («hecho y avisado»): no espera un click
   assert.equal(brake(world(), FIX, { permission: 'bypassPermissions' }), 'allow');
