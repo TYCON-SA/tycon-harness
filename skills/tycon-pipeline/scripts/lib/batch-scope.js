@@ -250,13 +250,7 @@ const planEsperaPersona = (marker) => !!(marker && marker.planVueltoAPersona && 
 /** La rama de trabajo de la que salen las ramas de historia en los repos de producto. */
 const RAMA_DE_TRABAJO = 'dev';
 
-/**
- * El cierre de una corrida con el plan aprobado por delegación: el diff entero (todo lo que la rama cambió contra el
- * merge-base más cercano con la rama principal o con `dev`, recién traídas, pruebas incluidas, más lo que está sin
- * guardar) se vuelve a medir con la marca de
- * delicada. `{ medir: false }` sin plan delegado; `{ problema }` si no se pudo medir (sin red, git que no contesta);
- * `{ delicado, archivos }` con lo medido. `delicada(files)`: la marca de la historia sobre esa lista (computeDelicate).
- */
+/** El remoto de un repo y el nombre de su rama principal: `{ remoto, rama }`. Tira si no se sabe cuál es el remoto. */
 function principalDe(repo, git) {
   const remotos = git(repo, ['remote']).split('\n').map((s) => s.trim()).filter(Boolean);
   const remoto = remotos.includes('origin') ? 'origin' : (remotos.length === 1 ? remotos[0] : null);
@@ -271,27 +265,38 @@ function principalDe(repo, git) {
   return { remoto, rama: rama || 'main' };
 }
 
-function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe }) {
-  if (!marker || !marker.planApproval || marker.planApproval.mode !== 'revision') return { medir: false };
-  if (!repo) return { problema: 'la corrida no dice su repo' };
+/**
+ * Los archivos que cambió un repo: todo lo de su rama contra el merge-base más cercano con la rama principal o con `dev`,
+ * pruebas incluidas, más lo que está sin guardar. `{ archivos }`, o `{ problema }` si no se pudo medir (sin red, git que
+ * no contesta). Las dos ramas se traen antes; con `traer: false` no usa la red, y valen las que ya están en esta copia.
+ */
+function cambiosDelRepo(repo, { git = gitDe, traer = true } = {}) {
   let base;
   try {
     // la rama principal del remoto: la que dice su HEAD, o main, o master; el remoto, origin o el único que hay
     const { remoto, rama } = principalDe(repo, git);
-    git(repo, ['fetch', '--quiet', '--no-tags', remoto, rama]);
-    const candidatas = [{ sha: git(repo, ['merge-base', 'HEAD', 'FETCH_HEAD']) }];
+    const deLaCopia = (r) => `refs/remotes/${remoto}/${r}`;
+    const punta = (r) => {
+      if (!traer) return deLaCopia(r);
+      git(repo, ['fetch', '--quiet', '--no-tags', '--', remoto, r]);
+      return 'FETCH_HEAD';
+    };
+    // la rama exacta: `for-each-ref` también contesta las que cuelgan de ella (`dev/x`)
+    const hayDeTrabajo = () => (traer ? git(repo, ['ls-remote', '--heads', '--', remoto, `refs/heads/${RAMA_DE_TRABAJO}`])
+      : git(repo, ['for-each-ref', '--format=%(refname)', deLaCopia(RAMA_DE_TRABAJO)]).split('\n').includes(deLaCopia(RAMA_DE_TRABAJO)));
+    const candidatas = [{ sha: git(repo, ['merge-base', 'HEAD', punta(rama)]) }];
     // una rama que sale de `dev` se mide contra dev si está más cerca: lo que dev tiene de otras historias y todavía no
     // llegó a la principal no es de esta rama. Sin `dev` en el remoto, sólo la principal
-    if (rama !== RAMA_DE_TRABAJO && git(repo, ['ls-remote', '--heads', remoto, `refs/heads/${RAMA_DE_TRABAJO}`])) {
-      git(repo, ['fetch', '--quiet', '--no-tags', remoto, RAMA_DE_TRABAJO]);
-      try { candidatas.push({ sha: git(repo, ['merge-base', 'HEAD', 'FETCH_HEAD']) }); } catch (e) {
+    if (rama !== RAMA_DE_TRABAJO && hayDeTrabajo()) {
+      const deTrabajo = punta(RAMA_DE_TRABAJO);
+      try { candidatas.push({ sha: git(repo, ['merge-base', 'HEAD', deTrabajo]) }); } catch (e) {
         // exit 1: dev no tiene historia en común con la rama, y no sirve de base
         if (e.status !== 1) throw e;
       }
     }
     for (const c of candidatas) c.adelante = Number(git(repo, ['rev-list', '--count', `${c.sha}..HEAD`]));
     base = candidatas.sort((a, b) => a.adelante - b.adelante)[0].sha;
-  } catch (e) { return { problema: `no pude traer la rama principal para medir el diff entero (${String(e.message || e).split('\n')[0]})` }; }
+  } catch (e) { return { problema: `no pude ${traer ? 'traer' : 'leer'} la rama principal para medir el diff entero (${String(e.message || e).split('\n')[0]})` }; }
   let archivos;
   try {
     // separadas por NUL: sin eso git pone entre comillas y escapa una ruta con tildes o eñes, y las reglas no la reconocen
@@ -302,9 +307,116 @@ function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe }) {
   } catch (e) { return { problema: `no pude listar el diff entero (${String(e.message || e).split('\n')[0]})` }; }
   // sólo se descuenta el papeleo del arnés: la evidencia de `.advisors/` y los trozos de memoria
   const { esPapeleo } = require('./adhoc-list.js');
-  archivos = archivos.filter((f) => !esPapeleo(f)).sort();
-  const d = delicada(archivos);
-  return { delicado: d && d.value ? d : null, archivos };
+  return { archivos: archivos.filter((f) => !esPapeleo(f)).sort() };
+}
+
+/**
+ * El cierre de una corrida con el plan aprobado por delegación, en su repo: lo cambiado (`cambiosDelRepo`) se vuelve a
+ * medir con la marca de delicada. `{ medir: false }` sin plan delegado, salvo con `siempre`; `{ problema }` si no se pudo
+ * medir; `{ delicado, archivos }` con lo medido. `delicada(files)`: la marca de la historia sobre esa lista
+ * (computeDelicate).
+ */
+function cierreDelPlanDelegado({ marker, repo, delicada, git = gitDe, siempre = false }) {
+  if (!siempre && (!marker || !marker.planApproval || marker.planApproval.mode !== 'revision')) return { medir: false };
+  if (!repo) return { problema: 'la corrida no dice su repo' };
+  const c = cambiosDelRepo(repo, { git });
+  if (c.problema) return c;
+  const d = delicada(c.archivos);
+  return { delicado: d && d.value ? d : null, archivos: c.archivos };
+}
+
+/**
+ * Los otros repos en los que la corrida cambió algo, además del suyo: `[{ repo, nombre, rama, ajena, declarado }]`. Son los
+ * de la foto del pedido (save-ok.js `reposDeLaCorrida`): el de la historia, los hermanos declarados con cambios y los que
+ * editó la sesión, estén declarados o no. Un hermano que está en el disco y no es un repo de git no se puede medir: va con
+ * `problema`. Otra copia del repo de la corrida entra sólo si la sesión editó en ella: ahí trabajan otras. `ajena`: la rama
+ * no es la de la corrida ni nombra la historia. Tira si no se puede saber cuáles son.
+ */
+function otrosRepos({ marker, story }) {
+  const so = require('./save-ok.js');
+  const cr = require('./companion-repos.js');
+  const R = require('./path-resolver.js');
+  const propio = so.raizDe(marker.repoPath);
+  const hermanos = cr.companionRoots(marker.repoPath, story);
+  const declarados = [propio, story ? so.raizDe(story) : null, ...hermanos].filter(Boolean);
+  const editados = archivosEditados(marker);
+  const rama = cr.ramaDe(propio);
+  const numero = cr.numeroDeLaStory(story);
+  const sueltos = hermanos.filter((h) => !so.raizDe(h)).map((repo) => ({ repo, nombre: path.basename(repo), rama: null, ajena: false, declarado: true, problema: 'no es un repo de git' }));
+  const repos = so.reposDeLaCorrida({ marker: { ...marker, storyPath: story }, hermanos })
+    .filter((r) => !R.samePath(r, propio) && (!R.sameRepo(r, propio) || editados.some((f) => R.isInside(f, r))));
+  return [...sueltos, ...repos.map((repo) => {
+    const suya = cr.ramaDe(repo);
+    return { repo, nombre: path.basename(repo), rama: suya, ajena: !!suya && suya !== rama && !cr.ramaNombraLaStory(suya, numero),
+      declarado: declarados.some((d) => R.samePath(d, repo) || R.sameRepo(d, repo)) };
+  })];
+}
+
+/** Las rutas reales de lo que la sesión editó en la corrida (`fileEvents`). */
+function archivosEditados(marker) {
+  const { realPath } = require('./path-resolver.js');
+  return [...new Set((Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean))].map((f) => realPath(f));
+}
+
+/** `otros` (`otrosRepos`) con lo que cambió cada uno: `archivos` (sin la propia historia) o `problema`. `traer`, como en `cambiosDelRepo`. */
+function cambiosDeLosOtros({ marker, story, traer = true, otros = otrosRepos({ marker, story }) }) {
+  const { realPath } = require('./path-resolver.js');
+  const historia = story ? realPath(story) : null;
+  return otros.map((o) => {
+    if (o.problema) return o;
+    const c = cambiosDelRepo(o.repo, { traer });
+    return c.problema ? { ...o, ...c } : { ...o, archivos: c.archivos.filter((f) => realPath(path.join(o.repo, f)) !== historia) };
+  });
+}
+
+/**
+ * El cierre en todos los repos de la corrida: el suyo (`cierreDelPlanDelegado`) y los otros (`cambiosDeLosOtros`), cada
+ * uno medido con su configuración. Una lista con lo de cada uno; los otros traen `nombre`, `rama` y `ajena`. Si el suyo no
+ * se pudo medir, va solo. `siempre`: también con un plan que aprobó una persona. `delicada(files, repo)`: la marca de la
+ * historia en ese repo. `lista()`: los otros repos (`otrosRepos`).
+ */
+function cierreDeLosRepos({ marker, repo, story, delicada, lista, siempre }) {
+  const propio = { repo, ...cierreDelPlanDelegado({ marker, repo, delicada: (files) => delicada(files, repo), siempre }) };
+  if (propio.medir === false || propio.problema) return [propio];
+  let otros;
+  try { otros = cambiosDeLosOtros({ marker, story, otros: lista() }); } catch (e) {
+    return [propio, { problema: `no pude saber qué otros repositorios cambió la historia (${String(e.message || e).split('\n')[0]})` }];
+  }
+  return [propio, ...otros.map((o) => {
+    if (o.problema) return { ...o, problema: `no pude medir el repositorio ${o.nombre} (${o.problema})` };
+    const d = delicada(o.archivos, o.repo);
+    return { ...o, delicado: d && d.value ? d : null };
+  })];
+}
+
+/** El motivo de lo delicado de cada repo, en un renglón; el de otro repo empieza con su nombre: «(formularios) …». */
+const motivoDe = (delicados) => delicados.map((r) => `${r.nombre ? `(${r.nombre}) ` : ''}${r.delicado.reason}`).join('; ');
+
+/** De qué otros repos y de qué ramas sale lo que frenó (`[{ nombre, rama, ajena }]`), en renglones para la persona. */
+function deDondeViene(lugares, storyId) {
+  return (lugares || []).flatMap((l) => [`  Está en otro repositorio de la historia: ${l.nombre}, rama ${l.rama || '(ninguna)'}.`,
+    ...(l.ajena ? [`  Esa rama no nombra la historia ${storyId}: si el cambio es de otra tarea, decíselo a la persona antes de que apruebe.`] : [])]);
+}
+
+/**
+ * Un aviso por cada repo que la sesión editó y que el de la ejecución no declara como compañero: sus pruebas y las señales
+ * del modo de trabajo miran sólo los declarados. No frena. `lista()`: los otros repos (`otrosRepos`), que se piden sólo si
+ * la sesión editó en otro repo de git.
+ */
+function avisarSinDeclarar({ marker, lista }) {
+  const { isInside, realPath, nearestGitFolder } = require('./path-resolver.js');
+  if (!marker || !marker.repoPath) return;
+  const propio = realPath(marker.repoPath);
+  if (!archivosEditados(marker).some((f) => !isInside(f, propio) && nearestGitFolder(f))) return;
+  let otros;
+  try { otros = lista(); } catch (e) {
+    process.stderr.write(`⚠️  cierre: no pude mirar si la historia cambió un repositorio sin declarar (${String(e.message || e).split('\n')[0]}).\n`);
+    return;
+  }
+  for (const o of otros.filter((x) => !x.declarado)) {
+    process.stderr.write(`⚠️  cierre: la historia cambió el repositorio ${o.nombre}, que el de la ejecución no declara como compañero: sus pruebas y las `
+      + 'señales del modo no lo miran. Se declara en .tycon/advisors.yaml, en evidence.companion_repos.\n');
+  }
 }
 
 /** Lo delicado en palabras para una persona, por la regla de fábrica que lo dice: se muestra tal cual. */
@@ -352,13 +464,18 @@ function queToca(delicado, { story = null, repo = null, files = [] } = {}) {
  * cambio entero y deja en gates.log de `estado` qué toca, para quien lo mira antes de publicarlo. El último renglón
  * `delicate-to-look-at` de la historia es el que vale; sin poder medir, lo dice en `toca`.
  */
-function anotarQueToca({ marker, medir, donde, estado, sid }) {
+function anotarQueToca({ marker, medir, story, estado, sid }) {
   let toca = [];
   let reason = null;
   try {
-    const r = medir();
-    if (r.problema) throw new Error(r.problema);
-    if (r.delicado) { reason = r.delicado.reason; toca = queToca(r.delicado, { ...donde, files: r.archivos }); }
+    const medidos = medir();
+    const mal = medidos.find((r) => r.problema);
+    if (mal) throw new Error(mal.problema);
+    const delicados = medidos.filter((r) => r.delicado);
+    if (delicados.length) {
+      reason = motivoDe(delicados);
+      toca = [...new Set(delicados.flatMap((r) => queToca(r.delicado, { story, repo: r.repo, files: r.archivos })))];
+    }
   } catch (e) {
     toca = [SIN_COMPROBAR];
     reason = `no pude saber: ${String((e && e.message) || e).split('\n')[0]}`;
@@ -376,7 +493,8 @@ function anotarQueToca({ marker, medir, donde, estado, sid }) {
  * El freno del cierre, con el marcador de la sesión (`markerPath`): `{ texto }` si no guarda, o null. Si el diff entero
  * sale delicado con el plan aprobado por la coordinadora, «Aprobar el plan» vuelve a pendiente con una persona (se
  * escribe en el marcador y en gates.log de `estado`); el código queda en la rama. Sin red, no guarda. Si la organización
- * deja lo delicado a la revisión del plan, no frena: anota qué toca (`anotarQueToca`).
+ * deja lo delicado a la revisión del plan, no frena: anota qué toca (`anotarQueToca`). El diff entero es el de todos los
+ * repos que cambió la corrida (`cierreDeLosRepos`); uno editado y sin declarar además se avisa (`avisarSinDeclarar`).
  */
 function frenoDelCierre({ markerPath, estado, sid }) {
   let marker;
@@ -386,39 +504,54 @@ function frenoDelCierre({ markerPath, estado, sid }) {
     if (e && e.code === 'ENOENT') return null;
     return { texto: `🔒 cierre: no pude leer el marcador de la corrida (${String(e.message || e).split('\n')[0]}). Sin leerlo no sé si el plan lo aprobó la coordinadora: no se guarda.` };
   }
+  const repo = (marker && marker.repoPath) || null;
+  const story = marker && marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo || process.cwd(), marker.storyPath)) : null;
+  // los otros repos, una sola vez: los usan el aviso y la medida
+  let otros = null;
+  const lista = () => { otros = otros || otrosRepos({ marker, story }); return otros; };
+  avisarSinDeclarar({ marker, lista });
   const alFinal = !!(marker && marker.planApproval) && require('./plan-review.js').delicadaPorSuRevision(marker);
   // el cierre ya lo devolvió a una persona: repetir el commit no lo saltea
   if (planEsperaPersona(marker) && !alFinal) {
-    return { texto: '🔒 cierre: el diff entero salió delicado y «Aprobar el plan» volvió a una persona. Hasta que lo apruebe ella, no se guarda (la aprobación de la coordinadora no alcanza).' };
+    return { texto: ['🔒 cierre: el diff entero salió delicado y «Aprobar el plan» volvió a una persona. Hasta que lo apruebe ella, no se guarda (la aprobación de la coordinadora no alcanza).',
+      ...deDondeViene(marker.planVueltoAPersona.otrosRepos, marker.storyId)].join('\n') };
   }
   // con lo delicado al final, se anota qué toca haya aprobado quien haya aprobado el plan
   if (!marker || !marker.planApproval || (marker.planApproval.mode !== 'revision' && !alFinal)) return null;
-  const path = require('path');
-  const repo = marker.repoPath || null;
-  const story = marker.storyPath ? (path.isAbsolute(marker.storyPath) ? marker.storyPath : path.join(repo || process.cwd(), marker.storyPath)) : null;
   // con modo de trabajo, el motivo dice qué regla lo pide (rule-check.js); el veredicto es el de computeDelicate
   const RC = require('./rule-check.js');
-  const medir = () => cierreDelPlanDelegado({ marker, repo, delicada: (files) => (files.length ? RC.delicada(marker, { story, repo, files }) : { value: false }) });
+  const medir = () => cierreDeLosRepos({ marker, repo, story, lista, siempre: alFinal,
+    delicada: (files, r) => (files.length ? RC.delicada(marker, { story, repo: r, files }) : { value: false }) });
   if (alFinal) {
-    anotarQueToca({ marker, medir, donde: { story, repo }, estado, sid });
+    anotarQueToca({ marker, medir, story, estado, sid });
     return null;
   }
   // la coordinadora ya lo aprobó como delicado, con `plan-approval:delicada` delegada en el perfil: no hay qué reabrir
   if (marker.planApproval.delicada === true) return null;
-  const r = medir();
+  const medidos = medir();
   const io = require('./story-gate-io.js');
-  if (r.problema) {
-    try { io.appendLog(estado, 'gates.log', sid, { name: 'close-whole-diff', status: 'blocked', story: marker.storyId, reason: r.problema }); } catch (_) { /* el freno sale igual */ }
-    return { texto: `🔒 cierre: ${r.problema}. El plan lo aprobó la coordinadora: sin medir el diff entero no se guarda.` };
+  // primero lo que no se pudo medir: con el plan reabierto por lo demás, una persona lo aprobaría sin saber de eso
+  const mal = medidos.find((x) => x.problema);
+  if (mal) {
+    try { io.appendLog(estado, 'gates.log', sid, { name: 'close-whole-diff', status: 'blocked', story: marker.storyId, reason: mal.problema }); } catch (_) { /* el freno sale igual */ }
+    return { texto: `🔒 cierre: ${mal.problema}. El plan lo aprobó la coordinadora: sin medir el diff entero no se guarda.` };
   }
-  if (!r.delicado) return null;
+  const delicados = medidos.filter((x) => x.delicado);
+  if (!delicados.length) return null;
+  const reason = motivoDe(delicados);
+  const deOtros = delicados.filter((x) => x.nombre).map(({ nombre, rama, ajena }) => ({ nombre, rama, ajena }));
   volverAlPlan(marker, { porDelicado: true });
+  if (deOtros.length && marker.planVueltoAPersona) marker.planVueltoAPersona.otrosRepos = deOtros;
   // las rutas de la corrida, absolutas contra su repo, como las escribe marker.js (lib/run-dir.js)
   fs.writeFileSync(markerPath, JSON.stringify(require('./run-dir.js').marcadorConRutas(marker, { avisar: true }), null, 2));
-  try { io.appendLog(estado, 'gates.log', sid, { name: 'plan-reopened', status: 'ok', story: marker.storyId, motivo: 'el diff entero sale delicado', regla: r.delicado.rule, reason: r.delicado.reason }); } catch (_) { /* el freno sale igual */ }
+  try {
+    io.appendLog(estado, 'gates.log', sid, { name: 'plan-reopened', status: 'ok', story: marker.storyId, motivo: 'el diff entero sale delicado', regla: delicados[0].delicado.rule, reason,
+      ...(deOtros.length ? { otrosRepos: deOtros } : {}) });
+  } catch (_) { /* el freno sale igual */ }
   return {
     texto: [
-      `🔒 cierre: el diff entero sale delicado — ${r.delicado.reason}.`,
+      `🔒 cierre: el diff entero sale delicado — ${reason}.`,
+      ...deDondeViene(deOtros, marker.storyId),
       '  El plan lo aprobó la coordinadora para una parte; con este diff lo aprueba una persona. «Aprobar el plan» volvió a',
       '  pendiente, y el código queda en la rama.',
       '  Salidas (de una persona): aprobar el plan para el diff entero, o cerrar la historia como deuda con marker.js close-as-debt.',
@@ -519,8 +652,9 @@ function senales({ story, repo, batch, raices }) {
 }
 
 function gitDe(repo, args) {
-  // con tope propio: la lista del árbol entero (`ls-files`) pasa 1 MiB en un repo grande, y sin él Node la corta (ENOBUFS)
-  return require('./path-resolver.js').gitOrThrow(repo, args, { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }).trim();
+  // con tope propio: la lista del árbol entero (`ls-files`) pasa 1 MiB en un repo grande, y sin él Node la corta (ENOBUFS).
+  // Sin el monitor de archivos del repo (`core.fsmonitor`), que es un programa
+  return require('./path-resolver.js').gitOrThrow(repo, ['-c', 'core.fsmonitor=false', ...args], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }).trim();
 }
 
-module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, QUE_TOCA, queToca, cierreDelPlanDelegado, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };
+module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, QUE_TOCA, queToca, cierreDelPlanDelegado, cambiosDeLosOtros, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };

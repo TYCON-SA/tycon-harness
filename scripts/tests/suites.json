@@ -5545,6 +5545,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2684: lo delicado frena igual en cualquiera de los repos que toca una historia, al guardar (batch-scope.js) y al cerrar «Preparar» con un modo de trabajo (rule-check.js): diez casos en los dos repos, el segundo que no se puede medir, el que nadie declaró (cuenta y se avisa) y el que quedó en la rama de otra tarea; y la nota de lo delicado para el final, que no sale vacía si el plan lo aprobó una persona. Repos con remoto local en temporales. Medio minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/second-repo-delicate.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.10, tanda b: quién aprueba el plan (approverOf de plan-review.js). Sin modo, lo de hoy; con modo, sin «Revisar el plan», una regla, la casilla «lo aprueba una persona», la máquina o la revisión; producción, base de datos y permisos siempre a una persona; las miradas del modo y el tope de rechazos con el repo primero. Repos y estado en temporales. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approver.test.js",
