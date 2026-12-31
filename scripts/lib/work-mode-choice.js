@@ -345,8 +345,9 @@ function sube(vigente, nuevo) {
   return WM.MODE_STEPS.every((s) => v[s.id].on !== true || n[s.id].on === true)
     // no cuentan para subir ni bajar de modo: el resumen final, que no controla nada (dos renglones del cierre); «lo
     // aprueba una persona», porque pasar de Mejora a Funcionalidad nueva es subir, como hoy, y producción, base de datos y
-    // quién ve qué van igual a una persona (plan-review.js approverOf); y una casilla `onlyData`, que todavía no decide nada
-    && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
+    // quién ve qué van igual a una persona (plan-review.js approverOf); una integración; y una casilla `onlyData`, que
+    // todavía no decide nada
+    && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.integration && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
 /** ¿`nuevo` pide más que `vigente`? Con los mismos pasos y casillas, no. */
@@ -983,8 +984,8 @@ function casillasQueNoTiene(copia, { porRegla = null, conHistoria, loAproboUna =
   const pasos = new Set(RM.stepsFor(copia));
   const casillas = RM.checksOf(copia, { conHistoria });
   const out = [];
-  // las miradas de «Revisar el plan» apagadas no son controles que falten: el renglón dice cuáles corrieron
-  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  // las miradas de «Revisar el plan» apagadas no son controles que falten (el renglón dice cuáles corrieron), ni las integraciones
+  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens || c.integration).map((c) => c.id));
   let sinPersona = false;
   const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso) && !mirada.has(c.id))
     .filter((c) => !(porRegla && c.id === 'by_person' && (sinPersona = true)) && !(loAproboUna && c.id === 'by_person')).map((c) => c.nombre);

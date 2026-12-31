@@ -600,6 +600,26 @@ test('T-2420 EntornoDeSuite_CasaDeLaCuentaSoloConLaMarcaDeAusente_YLasRedesSigue
   } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
 });
 
+// 🔴 mutación: que quien lanza la suite desde afuera herede la cuenta que ya venía → la suite lee y escribe la de otra
+//    corrida. Y que siga cuando la cuenta no quedó armada → la suite corre con la de la máquina.
+test('SuiteEnvWithOwnAccount_AlwaysANewAccount_ThrowsWithoutOne', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-account-')));
+  try {
+    const dir = path.join(root, 'suite');
+    fs.mkdirSync(dir);
+    const given = { ...process.env, TYCON_TEST_ACCOUNT_HOME: path.join(root, 'otra') };
+    const env = LAB.suiteEnvWithOwnAccount(given, dir);
+    assert.strictEqual(env.TYCON_TEST_ACCOUNT_HOME, path.join(dir, LAB.CUENTA_DE_LA_SUITE));
+    assert.strictEqual(LAB.entornoDeSuite(given, dir).TYCON_TEST_ACCOUNT_HOME, given.TYCON_TEST_ACCOUNT_HOME, 'entornoDeSuite sigue respetando la que trae la suite');
+    // sin poder armarla (su carpeta es un archivo) no hay entorno
+    const file = path.join(root, 'archivo');
+    fs.writeFileSync(file, 'x');
+    assert.throws(() => LAB.suiteEnvWithOwnAccount(given, file), /no dio la cuenta de prueba/);
+    // con una relativa el cambio de casa no corre, callado: la suite leería la cuenta de la máquina
+    assert.throws(() => LAB.suiteEnvWithOwnAccount(given, 'suite'), /no es una ruta entera: suite/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: que el cambio de casa de las pruebas vuelva a cambiar os.userInfo() → toda red que lo mira para saber
 //    cuál es la casa real (real-home-guard.js, sandbox-home.js, el examen periódico…) ve la de prueba y deja pasar la
 //    verdadera. El cambio de casa cambia sólo la respuesta de real-home.js a quien pregunta sin decir a quién.

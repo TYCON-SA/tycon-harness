@@ -79,10 +79,14 @@ function cuadra(res) {
   assert.strictEqual(res.removed.length + res.failed.length + res.inUse + res.unsafe + res.unknown + res.pending + res.gone, res.checked, JSON.stringify(res));
 }
 
+// el disco, siempre dicho: con menos de 10 GB libres el gancho vuelve a pasar cada hora y no atrasa su sello, y el de la
+// máquina que corre la prueba puede estar casi lleno
+const ROOMY_DISK = '500000000000/1000000000000';
+const LOW_DISK = '5000000000/1000000000000';
 function gancho(L, { env = {}, args = [] } = {}) {
   return spawnSync(process.execPath, [HOOK, ...args], {
     cwd: L.base, encoding: 'utf8',
-    env: { ...process.env, HOME: L.home, USERPROFILE: L.home, TYCON_TEMP_SWEEP_ROOTS: L.root, TYCON_TEMP_SWEEP_NOW: new Date(pasadoElPlazo()).toISOString(), TYCON_TEMP_SWEEP_HOURS: '', TYCON_TEMP_SWEEP: '', TYCON_EVAL_SANDBOX: '', ...env },
+    env: { ...process.env, HOME: L.home, USERPROFILE: L.home, TYCON_TEMP_SWEEP_ROOTS: L.root, TYCON_TEMP_SWEEP_NOW: new Date(pasadoElPlazo()).toISOString(), TYCON_TEMP_SWEEP_HOURS: '', TYCON_TEMP_SWEEP: '', TYCON_EVAL_SANDBOX: '', TYCON_DISK_NOTICE_TEST_DISK: ROOMY_DISK, ...env },
   });
 }
 
@@ -484,6 +488,21 @@ test('T23 el gancho cortado por el tope: no borra, lo dice y vuelve a pasar en u
   assert.ok(fs.existsSync(dir));
   const edad = Date.now() - fs.statSync(sello(L)).mtimeMs;
   assert.ok(edad > 22 * HOUR && edad < 24 * HOUR, `el sello queda a una hora de vencer (edad ${Math.round(edad / HOUR)} h)`);
+});
+
+// 🔴 Falla con: que con el disco casi lleno el sello también se atrase: la pasada siguiente saldría en el acto, no en una hora
+test('T23e con el disco casi lleno el corte no atrasa el sello: ya vuelve a pasar en una hora', () => {
+  const L = lugar();
+  const dir = carpeta(L.root, 'coord-aB3dEj');
+  const cut = () => gancho(L, { args: ['--budget-seconds', '0'], env: { TYCON_TEMP_SWEEP_BACKGROUND: '0', TYCON_DISK_NOTICE_TEST_DISK: LOW_DISK } });
+  assert.match(cut().stdout, /1 quedaron sin mirar por el tope de tiempo: vuelvo a pasar/);
+  const age = Date.now() - fs.statSync(sello(L)).mtimeMs;
+  assert.ok(age < HOUR, `el sello queda con la hora de la pasada (edad ${Math.round(age / HOUR)} h)`);
+  assert.strictEqual(cut().stdout, '', 'antes de una hora no vuelve a pasar');
+  const overAnHour = new Date(Date.now() - 1.1 * HOUR);
+  fs.utimesSync(sello(L), overAnHour, overAnHour);
+  assert.match(cut().stdout, /1 quedaron sin mirar/, 'pasada la hora, sí');
+  assert.ok(fs.existsSync(dir));
 });
 
 // 🔴 Falla con: lo que el tope cortó espera a la próxima sesión de dentro de una hora, que vuelve a esperar 20 s (A340:
