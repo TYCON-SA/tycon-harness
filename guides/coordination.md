@@ -111,6 +111,10 @@ abrir, mira dos cosas, en orden, y si una falla no abre y dice por qué:
 1. El nombre: sólo letras, números, guion y guion bajo, y que no lo use otra sesión viva.
 2. El tope: si ya trabajan tantas como el tope, no abre.
 
+**El modo de cada tarea lo elige el dueño.** Donde los modos de trabajo están prendidos, la coordinadora le propone uno
+por tarea, con su porqué (`coordination.js propose-modes`); él elige con un click y ella abre la sesión con
+`open … --mode-choice <tarea>`. Cómo, en [Los modos de trabajo](work-modes.md), «Cómo se elige».
+
 **El encargo en un archivo.** Cuando el encargo nombra comandos (el texto de una ficha sobre un freno, un «sed -i»), va
 en un archivo con `--task-file <archivo>`, en lugar de `-- <encargo>`. Escrito en la consola, el freno de las escrituras
 lo lee como un comando de la coordinadora y puede frenar el `open`. Con el archivo, el texto no pasa por la consola. El
@@ -771,7 +775,8 @@ una, la coordinadora:
 - **Aprueba en nombre del dueño sólo con «aprobado»** sobre ese mismo plan, con `plan_review.routine_approval` (O4) en
   `review` y `plan-approval` delegado. Sin coordinadora, ese mismo «aprobado» de la revisión que lanza la propia sesión
   aprueba el plan de rutina sin click: alcanza en los dos casos. Con `person`, el plan de rutina lo firma siempre una
-  persona. Rechazado o sin veredicto, el plan espera. Un plan delicado, y su maqueta, los firma sólo el dueño con su
+  persona, con cualquier modo de trabajo. Con `review` y un modo elegido, lo dice el modo: en «Mejora», por ejemplo, el
+  plan lo firma una persona. Rechazado o sin veredicto, el plan espera. Un plan delicado, y su maqueta, los firma sólo el dueño con su
   click o su «aprobado» (también en la pestaña de la coordinadora), aunque el perfil nombre `plan-approval:delicada`.
   Desde esa pestaña el comando lleva la cita: `marker.js complete-step approve-plan --approved '<la cita de la persona>'
   --for-session <sesión>`; sin ella no se firma ni se arma el cuadro.
