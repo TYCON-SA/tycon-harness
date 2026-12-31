@@ -32,7 +32,7 @@ const path = require('path');
 // desde este día los modos deciden en los repos del arnés
 const MODES_FROM_HARNESS = '2026-12-30';
 // desde este día los modos deciden en los productos: se pone sólo con las condiciones cumplidas
-const MODES_FROM_PRODUCTS = null;
+const MODES_FROM_PRODUCTS = '2027-01-05';
 // el día previsto para los productos: sólo lo dice el aviso, no prende nada
 const MODES_PLANNED_PRODUCTS = '2027-01-05';
 
