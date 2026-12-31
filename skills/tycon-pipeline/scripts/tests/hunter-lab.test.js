@@ -30,6 +30,7 @@ const LAB_JS = path.join(SCRIPTS, 'hunter-lab.js');
 const lab = require(LAB_JS);
 // el reloj corrido con el que la noche corre las pruebas
 const { relojAdelantado } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tools', 'grace-deadlines.js'));
+const { horaDelDisco } = require(path.join(SCRIPTS, 'lib', 'isolated-run.js'));
 const { casaDePrueba } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
 
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
@@ -992,7 +993,7 @@ test('T33 BarrerViejos_SinPoderMedirNoBorra — una carpeta de adentro que no de
 function barrerConReloj({ root, viejo, dias, sinHora = false }) {
   const tres = 3 * 24 * 3600 * 1000;
   const marca = path.join(viejo, lab.MARCA);
-  fs.writeFileSync(marca, JSON.stringify({ ...JSON.parse(fs.readFileSync(marca, 'utf8')), at: new Date(lab.horaDelDisco(root) - tres).toISOString() }));
+  fs.writeFileSync(marca, JSON.stringify({ ...JSON.parse(fs.readFileSync(marca, 'utf8')), at: new Date(horaDelDisco(root) - tres).toISOString() }));
   const reloj = relojAdelantado(Date.now() + dias * 24 * 3600 * 1000);
   const casa = casaDePrueba('hunter-lab-reloj');
   const codigo = `

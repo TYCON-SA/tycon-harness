@@ -400,35 +400,18 @@ function sesionesVivas(ctx = {}) {
 const QUIETO_MS = 10 * 60 * 1000;
 
 /**
- * La hora del disco de `raiz`: la fecha de una carpeta recién creada ahí. Las de lo que se barre salen del mismo disco;
- * el reloj del proceso no sirve, porque la noche corre pruebas con el reloj adelantado y la raíz es de todas las
- * sesiones. Tira si no la puede crear. La usa también el barrido de los arranques de la red (isolated-run.js).
- */
-function horaDelDisco(raiz) {
-  let dir;
-  try {
-    dir = fs.mkdtempSync(path.join(raiz, 'tycon-clock-'));
-    return fs.statSync(dir).mtimeMs;
-  } catch (e) {
-    throw new Error(`no pude saber la hora del disco, así que no sé si es viejo (${e.code || e.message})`);
-  } finally {
-    if (dir) { try { fs.rmdirSync(dir); } catch (_) { /* queda una carpeta vacía */ } }
-  }
-}
-
-/**
  * Los laboratorios que quedaron (ver «LOS LABORATORIOS QUE QUEDAN» arriba): los que nadie toca hace más de `VIEJO_MS`,
  * y los de una sesión que ya no vive, quietos hace `QUIETO_MS`. Nunca el de la sesión que llama, ni uno sin sesión
  * anotada o cuando no se pueden leer las sesiones vivas: ésos esperan el plazo largo. «Hace» se mide con la hora del
- * disco (`horaDelDisco`); sin ella no borra ninguno, y cada uno queda en `fallas`. `{ borrados, fallas }`; nunca
- * tira. `ctx.ahora`, `ctx.vivas` y `ctx.sesion`, sólo para las pruebas.
+ * disco (`horaDelDisco`, de lib/isolated-run.js); sin ella no borra ninguno, y cada uno queda en `fallas`.
+ * `{ borrados, fallas }`; nunca tira. `ctx.ahora`, `ctx.vivas` y `ctx.sesion`, sólo para las pruebas.
  */
 function barrerViejos(ctx = {}) {
   let ahora = Number.isFinite(ctx.ahora) ? ctx.ahora : null;
   const propia = sesionPropia(ctx);
   let vivas;
   return barrerLaboratorios((dir, marca) => {
-    if (ahora === null) ahora = horaDelDisco(path.dirname(dir));
+    if (ahora === null) ahora = require('./lib/isolated-run.js').horaDelDisco(path.dirname(dir));
     // armado hace menos del plazo, o con algo de adentro tocado en el plazo (un cazador que trabaja): queda
     if (ahora - (Date.parse(marca.at) || 0) > VIEJO_MS && !cambioDespues(dir, ahora - VIEJO_MS)) return true;
     // la sesión se juzga terminada sólo desde la casa donde vive: otra casa no ve sus procesos
@@ -873,7 +856,7 @@ function main(argv) {
   return 2;
 }
 
-module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, gitInjertado, nuevo, commitear, lanzar, probar, borrar, barrerViejos, horaDelDisco, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
+module.exports = { raizDeLaboratorios, rutaNativa, laboratorio, gitInjertado, nuevo, commitear, lanzar, probar, borrar, barrerViejos, conteoGuardado, corridasGuardadas, SALIDA, CONTEO, RUNS, MARCA };
 
 if (require.main === module) {
   const codigo = main(process.argv.slice(2));

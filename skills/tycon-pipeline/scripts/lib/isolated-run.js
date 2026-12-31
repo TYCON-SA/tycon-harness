@@ -281,6 +281,24 @@ function intentosDe(log) {
 
 const CARRIED_KEY = Symbol.for('tycon.real-home-guard');
 const ARRANQUE_VIEJO_MS = 24 * 3600000;
+
+/**
+ * La hora del disco de `raiz`: la fecha de una carpeta recién creada ahí. Las de lo que se barre salen del mismo disco;
+ * el reloj del proceso no sirve, porque la noche corre pruebas con el reloj adelantado y la raíz es de todas las
+ * sesiones. Tira si no la puede crear. La usa también el barrido de los laboratorios del pase (hunter-lab.js).
+ */
+function horaDelDisco(raiz) {
+  let dir;
+  try {
+    dir = fs.mkdtempSync(path.join(raiz, 'tycon-clock-'));
+    return fs.statSync(dir).mtimeMs;
+  } catch (e) {
+    throw new Error(`no pude saber la hora del disco, así que no sé si es viejo (${e.code || e.message})`);
+  } finally {
+    if (dir) { try { fs.rmdirSync(dir); } catch (_) { /* queda una carpeta vacía */ } }
+  }
+}
+
 /**
  * El archivo que carga la red con lo que vigila (`real-home-guard.js`, `CARRIED`). No vive en la carpeta de la ejecución,
  * que se borra al terminar el comando: un node que el comando dejó de fondo y arranca después no lo encontraría y no
@@ -304,7 +322,7 @@ function arranqueDeLaRed(lleva) {
   }
   try {
     // la carpeta es de todas las sesiones, y una prueba puede correr esto con el reloj adelantado
-    const ahora = require('../hunter-lab.js').horaDelDisco(dir);
+    const ahora = horaDelDisco(dir);
     for (const n of fs.readdirSync(dir)) {
       const p = path.join(dir, n);
       try { if (p !== archivo && ahora - fs.statSync(p).mtimeMs > ARRANQUE_VIEJO_MS) fs.rmSync(p, { force: true }); } catch (_) { /* otro lo borró */ }
@@ -523,7 +541,7 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
   });
 }
 
-module.exports = { decide, exec, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
+module.exports = { decide, exec, horaDelDisco, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
