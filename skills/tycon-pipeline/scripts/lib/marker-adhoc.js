@@ -1378,7 +1378,7 @@ function cmdAdhoc(sub, payloadJson) {
       // el modo escrito en un carril abierto no alcanza si su elección ya no está en la rama: se vuelve a preguntar
       porElModo = modoTrasLaFirma({ WMC, ciRojo, yaElegido: opens() ? modoDelCarril : null, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
         firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, opens: true, change: { files: allowedFiles, risk: clasificacion, reason } });
-      const abre = opens();
+      const abre = porElModo.negado ? null : opens();
       if (!abre && porElModo.texto) console.error(porElModo.texto);
       if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual });
       if (!abre) {

@@ -618,6 +618,7 @@ test('T5 LoQueNoAbreElModo_SigueComoHoy @story-9.21 @ac-4', (t) => {
     const w = world();
     choose(w);
     asks(w, 'para otra sesión', { args: ' --for-session s2' });
+    asks(w, 'nombrando la propia', { args: ` --for-session ${SID}` });
     asks(w, 'en la terminal', { args: ' --terminal' });
     // en Windows no la frena antes otra regla: la firma va en su ventana, que es lo que se pidió
     assert.equal(brake(w, FIX, { platform: 'win32' }), 'none', 'en Windows, sin --terminal');
