@@ -85,7 +85,8 @@ sin programa». Donde los modos no están prendidos, el cuadro no sale y una his
   - **Conviene** si para saber que quedó completo hace falta una lista de criterios, si lleva más de una sesión o si
     espera a alguien de afuera. Ejemplo: «el combo trae las opciones de la base y recuerda la última elección».
   - **Si junta varios temas**, son varios arreglos, o una historia.
-  - **Salvo los datos.** Un cambio que cambia de dónde sale un dato o quién lo puede ver va con historia, aunque sea
+  - **El riesgo es otra cosa.** Una función chica de riesgo alto también va por camino corto, y la aprueba la persona.
+  - **Salvo los datos.** Un cambio que cambia de dónde sale un dato o quién lo puede ver va por historia, aunque sea
     chico (permisos, roles, la seguridad de un proceso), salvo que el dueño lo deje pasar con un click; ante la duda,
     historia.
 - **Lo que ningún modo apaga.**

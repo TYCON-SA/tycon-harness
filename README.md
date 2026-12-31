@@ -87,7 +87,8 @@ with their names in Spanish:
     waits on someone outside. Example: "the dropdown loads its options from the database and remembers the last
     choice".
   - **If it bundles several topics**, it is several fixes, or a story.
-  - **Except for data.** A change to where a piece of data comes from, or who can see it, goes with a story, even a
+  - **Risk is another matter.** A small high-risk feature also goes by short path, and the person approves it.
+  - **Except for data.** A change to where a piece of data comes from, or who can see it, goes through a story, even a
     small one (permissions, roles, a process's own security), unless the owner lets it through with a click; when in
     doubt, a story.
 - **What no mode turns off.**
