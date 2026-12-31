@@ -318,8 +318,10 @@ const VOCABULARIO = Object.freeze({
   // organización y la máquina no lo puede prender (my-assigned.js lo lee del perfil mismo); en el archivo de la máquina,
   // sólo lo apaga en ella. `every_minutes`: cada cuántos minutos consulta, con el orden de siempre (variable › máquina ›
   // perfil); nunca menos de 1. Sin valor, prendido y cada 5. Sección propia (no `office`): una máquina anterior a
-  // ASSIGNED_SINCE rechazaría el perfil entero por una clave nueva en una sección que ya conoce.
-  assigned: Object.freeze({ live: 'opcion:on|off', every_minutes: 'entero:1-1440' }),
+  // ASSIGNED_SINCE rechazaría el perfil entero por una clave nueva en una sección que ya conoce. `also`: las herramientas
+  // que se leen además de la del equipo. Vale sólo desde el perfil: en el archivo de la máquina no cuenta ni es un error,
+  // porque lo que se lee va al sitio de la organización y las cuentas personales de alguien no van ahí.
+  assigned: Object.freeze({ live: 'opcion:on|off', every_minutes: 'entero:1-1440', also: 'assigned-tools' }),
   // El pipeline. `cut_session`: si una ejecución ofrece cortar la sesión en sus dos puntos de control («Aprobar el plan»
   // y «Hallazgos»), para retomarla en una sesión nueva sin arrastrar la conversación (marker.js cut). Sin valor, `off`:
   // la ejecución sigue en la misma sesión, como siempre. Con el orden de siempre. `status_comment`: si una ejecución
@@ -732,6 +734,7 @@ function normalizarValor(tipo, valor, home, clave) {
   if (tipo === 'nombres') return valor.map((v) => v.trim());
   if (tipo === 'maquinas') return valor.map((m) => ({ id: m.id.trim(), label: m.label.trim() }));
   if (tipo === 'niveles') return { ...valor };
+  if (tipo === 'assigned-tools') return valor.map(cleanTool);
   if (tipo === 'servidores-mcp') return Object.fromEntries(Object.keys(valor).filter((k) => !esComentario(k)).map((k) => [k.trim().toLowerCase(), String(valor[k]).trim()]));
   if (tipo === 'nombres-de-sesion') return Array.isArray(valor) ? valor.map((v) => String(v).trim()) : String(valor).trim().toLowerCase();
   // una lista de opciones sigue siendo lista y un valor solo sigue solo: quien lo lee pregunta con `delegaFirma`
@@ -1023,6 +1026,7 @@ function validarArchivo(datos0, { archivo, esPerfil, home }) {
         continue;
       }
       if (tipo === 'retirada') { retiradas.push({ archivo, clave: rutaEnArchivo, motivo: RETIRADAS[ruta] || 'ya no hace nada' }); continue; }
+      if (tipo === 'assigned-tools' && !esPerfil) { ignoradas.push({ archivo, clave: rutaEnArchivo, motivo: TOOLS_FROM_PROFILE }); continue; }
       if (tipo === 'freno' && saysOff(valor)) {
         const sw = SWITCHES[clave];
         ignoradas.push({ archivo, clave: rutaEnArchivo, motivo: `${JSON.stringify(valor)} no vale: un freno no se apaga desde la configuración y se ignora (queda como viene de fábrica); se apaga en cada máquina con ${sw ? sw.variable : 'su variable'}=0` });
@@ -1041,8 +1045,9 @@ function validarArchivo(datos0, { archivo, esPerfil, home }) {
       const err = validarTipo(tipo, valor);
       if (err) { errores.push({ archivo, clave: rutaEnArchivo,motivo: err }); continue; }
       if (esPerfil) {
-        // en una lista de máquinas, el texto libre es el nombre de cada una: pasa por la misma regla
-        const forma = tipo === 'niveles' ? null : tipo === 'maquinas' ? valor.map((m) => formaPersonal(m.label)).find(Boolean) : formaPersonal(valor);
+        // en una lista de objetos, el texto libre de cada uno pasa por la misma regla
+        const forma = tipo === 'niveles' ? null : tipo === 'maquinas' ? valor.map((m) => formaPersonal(m.label)).find(Boolean)
+          : tipo === 'assigned-tools' ? valor.flatMap((h) => [h.org, h.host]).map(formaPersonal).find(Boolean) : formaPersonal(valor);
         if (forma) { errores.push({ archivo, clave: rutaEnArchivo,motivo: `valor personal (${forma}): va en el archivo de la máquina o en su variable, nunca en un archivo versionado` }); continue; }
       }
       plano[ruta] = normalizarValor(tipo, valor, home, ruta);
@@ -1219,6 +1224,8 @@ function validarTipo(tipo, valor) {
       }
       return null;
     }
+    case 'assigned-tools':
+      return problemWithTools(valor);
     case 'servidores-mcp': {
       if (!esObjeto(valor)) return `tiene que ser un objeto { "<integración>": "<servidor MCP>" }, no ${JSON.stringify(valor)}`;
       const vistas = new Set();
@@ -1250,6 +1257,39 @@ function validarTipo(tipo, valor) {
       return `tipo desconocido en el vocabulario: ${tipo}`;
     }
   }
+}
+
+const MAX_TOOLS = 5;
+const TOOLS_FROM_PROFILE = 'vale sólo desde el perfil del equipo (team-profile.json, con un pedido al repo del perfil): en el archivo de la máquina no se usa';
+/** Una herramienta de `assigned.also` con sus textos limpios, sin las claves que no trae. */
+const cleanTool = (h) => Object.fromEntries(['platform', 'org', 'host'].filter((k) => h[k] !== undefined)
+  .map((k) => [k, k === 'org' ? String(h[k]).trim() : String(h[k]).trim().toLowerCase()]));
+
+/**
+ * null si `valor` es la lista de `assigned.also`; si no, el motivo. Cada una nombra un conector de plataforma instalado
+ * que lee lo asignado y, si su herramienta lo pide, el espacio de trabajo (`org`) o el servidor (`host`), que son nombres:
+ * una dirección podría mandar la credencial de la persona a otro lado.
+ */
+function problemWithTools(valor) {
+  const forma = `una lista de 1 a ${MAX_TOOLS} {"platform": "<conector>"}, con "org" (el espacio de trabajo) o "host" (el servidor) si su herramienta lo pide`;
+  if (!Array.isArray(valor) || !valor.length || valor.length > MAX_TOOLS) return `tiene que ser ${forma}, no ${JSON.stringify(valor)}`;
+  const vistas = new Set();
+  for (const h of valor) {
+    if (!esObjeto(h) || typeof h.platform !== 'string') return `cada herramienta trae su platform: ${forma}, no ${JSON.stringify(h)}`;
+    const otra = Object.keys(h).find((k) => !['platform', 'org', 'host'].includes(k));
+    if (otra !== undefined) return `«${otra}» no es una clave de una herramienta (platform, org, host)`;
+    if (h.org !== undefined && !(typeof h.org === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(h.org.trim()))) return `org es el nombre o el número del espacio de trabajo, sin forma de dirección, no ${JSON.stringify(h.org)}`;
+    if (h.host !== undefined && !(typeof h.host === 'string' && /^(?=.{1,253}$)[a-z0-9]+(?:[.-]+[a-z0-9]+)*$/i.test(h.host.trim()))) return `host es el nombre de un servidor, sin https:// ni barras, no ${JSON.stringify(h.host)}`;
+    const limpia = cleanTool(h);
+    let m = null;
+    try { m = integ && integ.find(limpia.platform, { kind: 'platform' }); } catch (e) { return `no se pudieron leer los conectores (${e.code || e.message}): la clave no se puede validar`; }
+    if (!m) return `«${h.platform}» no es un conector de plataforma instalado`;
+    if (!m.operations.includes('assigned.list')) return `el conector «${limpia.platform}» no lee lo asignado a una persona`;
+    const id = JSON.stringify(limpia);
+    if (vistas.has(id)) return `la lista repite una herramienta: ${id}`;
+    vistas.add(id);
+  }
+  return null;
 }
 
 /** null si `valor` es una opción de `varias`, o una lista no vacía de ellas sin repetir, con `off` sólo si va solo. */
@@ -1944,6 +1984,7 @@ function setKey(home = os.homedir(), clave, valorNuevo, { env = process.env, gua
   const tipo = VOCABULARIO[seccion][k];
   // un secreto no pasa por acá (quedaría en el argv de quien llama y en su historial): lo escribe quien lo lee por stdin
   if (PROFILE_ONLY.includes(`${seccion}.${k}`)) return { ok: false, file, reason: `${enArchivo(seccion)}.${k} vale sólo desde el perfil del equipo (team-profile.json, con un pedido al repo del perfil o desde la pestaña Configuración del sitio): en el archivo de la máquina no se usa` };
+  if (tipo === 'assigned-tools') return { ok: false, file, reason: `${enArchivo(seccion)}.${k} ${TOOLS_FROM_PROFILE}` };
   if (tipo === 'secreto') return { ok: false, file, reason: `${enArchivo(seccion)}.${k} no se escribe por acá: harness.js config set ${enArchivo(seccion)}.${k} (lee el valor por stdin y nunca lo muestra)` };
   if (tipo === 'retirada') return { ok: false, file, reason: `${enArchivo(seccion)}.${k} ${RETIRADAS[`${seccion}.${k}`] || 'ya no hace nada'}` };
   const err = validarTipo(tipo, valorNuevo);

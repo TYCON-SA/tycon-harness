@@ -22,6 +22,10 @@ if (require.main === module) try { require('../../lib/script-output.js').salidaE
  *    la última lista buena en `ultimo_medido`. El texto del «no» queda en `nota`, limpio, y no sale de la máquina. Una
  *    lista vacía con `estado: medido` quiere decir «no tenés nada asignado».
  *
+ * MÁS DE UNA HERRAMIENTA. La organización puede agregar otras en el perfil (`assigned.also`). La del equipo queda como
+ * siempre y cada otra va en `otras`, con la misma forma sin `v`. Una que falla guarda su espera (`proximo` y `espera_ms`,
+ * que no viajan) y no frena a las demás.
+ *
  * EL INTERRUPTOR. `assigned.live: off` en el perfil del equipo lo apaga para toda la organización y la máquina no lo
  * puede prender (se lee del perfil mismo); el archivo de la máquina sólo puede apagarlo, y `TYCON_ASSIGNED_LIVE=0`
  * también. Apagado, no consulta, no escribe y el archivo que quedó de antes no se usa.
@@ -31,7 +35,7 @@ if (require.main === module) try { require('../../lib/script-output.js').salidaE
  * espacio y queda no medido. Las otras plataformas no la usan.
  *
  * USO   node scripts/tools/office/my-assigned.js --refresh
- * SALIDA 0 medido o apagado · 1 no medido (el archivo lo dice) · 2 uso
+ * SALIDA 0 alguna medida, o apagado · 1 ninguna medida (el archivo lo dice) · 2 uso
  * Casos: scripts/tests/office-my-assigned.test.js
  */
 const fs = require('fs');
@@ -45,6 +49,11 @@ const MIN = 60 * 1000;
 const DEFAULT_MINUTES = 5;
 const GAP_MS = 60 * 1000;
 const MAX_WAIT_MS = 60 * MIN;
+// las herramientas de más tienen este tiempo entre todas, desde que arranca la lectura: menos que los 5 minutos en que la
+// oficina corta el proceso
+const MORE_MS = 4 * MIN;
+// la oficina no llega siempre al mismo segundo: una espera que vence en menos de esto ya se cumplió
+const WAIT_SLACK_MS = 30 * 1000;
 // lo que la oficina local usa: una lista de más de un día ya no dice nada de hoy
 const FRESH_MS = 24 * 3600 * 1000;
 const MAX_ROWS = 500;
@@ -155,12 +164,12 @@ function readMine(sdir, { env = process.env, home = os.homedir(), tree, now = Da
   return d;
 }
 
-/** Lo que viaja al sitio: sin el detalle del «no» ni la última lista buena, que son de la máquina. */
+/** Lo que viaja al sitio: sin el detalle del «no», la última lista buena ni la espera, que son de la máquina. */
 function forSite(doc) {
   if (!doc || typeof doc !== 'object') return null;
-  const { nota, ultimo_medido: ultimo, ...rest } = doc;
-  void nota; void ultimo;
-  return rest;
+  const { nota, ultimo_medido: ultimo, proximo, espera_ms: espera, otras, ...rest } = doc;
+  void nota; void ultimo; void proximo; void espera;
+  return Array.isArray(otras) ? { ...rest, otras: otras.map(forSite).filter(Boolean) } : rest;
 }
 
 /**
@@ -190,54 +199,121 @@ function write(sdir, doc) {
 }
 
 /**
- * Una consulta: pide lo asignado y escribe el archivo. Devuelve el documento escrito, o `{ apagado: true, porque }` sin
- * escribir nada. `platform` (para las pruebas): `{ choose(op), run(op, args) }`; por defecto, la capa de plataforma.
+ * Las herramientas de más que agregó la organización (`assigned.also`), como `{ platform, org?, host? }`. Salen del perfil
+ * del árbol del arnés mismo, como el apagado de `liveSwitch`: ni una variable ni el archivo de la máquina suman una, porque
+ * lo que se lee va al sitio de la organización.
  */
-async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home = os.homedir(), tree, now = Date.now(), platform = null } = {}) {
-  const sw = liveSwitch({ env, home, tree });
-  if (!sw.on) return { apagado: true, porque: sw.porque };
+function moreTools({ env = process.env, home = os.homedir(), tree } = {}) {
+  const { TYCON_PROFILE: ignorada, ...sinVariable } = env;
+  void ignorada;
+  const e = config().leerPerfil({ arnes: treeOf(env, tree), home, env: sinVariable }).entradas.find((x) => x.ruta === 'assigned.also');
+  return e ? e.valor : [];
+}
+
+/**
+ * Las lecturas de cada herramienta: `[{ plataforma, elegida?, lecturas: [{ args, extra? }] }]`. Primero la del equipo,
+ * que se pide como siempre; después las de más. Dos espacios de la misma herramienta, o uno más de la del equipo, son
+ * lecturas de una sola: el sitio muestra una lista por herramienta.
+ */
+function toolsToRead({ elegida, repoDir, more, deadlineMs }) {
+  const plataforma = elegida && elegida.ok && elegida.value ? String(elegida.value.connector) : null;
+  const tools = [{ plataforma, elegida, lecturas: [{ args: { mine: true, repoDir } }] }];
+  for (const { platform: connector, ...lugar } of more) {
+    let tool = tools.find((t) => t.plataforma === connector);
+    if (!tool) { tool = { plataforma: connector, lecturas: [] }; tools.push(tool); }
+    tool.lecturas.push({ args: { mine: true, ...lugar }, extra: { connector, deadlineMs } });
+  }
+  return tools;
+}
+
+/** Las filas de una herramienta, de todas sus lecturas y sin repetir, o el «no» de la primera que falló: sin una no es su lista. */
+async function rowsOf(tool, plat) {
+  if (tool.elegida && !tool.elegida.ok) return tool.elegida;
+  const rows = [];
+  for (const { args, extra } of tool.lecturas) {
+    let r;
+    try { r = await plat.run('assigned.list', args, extra); } catch (e) { r = { ok: false, reason: 'no_medido', detail: `la lectura falló: ${(e && e.message) || e}` }; }
+    if (!r || r.ok !== true || !Array.isArray(r.value)) return r;
+    rows.push(...r.value);
+  }
+  if (tool.lecturas.length < 2) return { ok: true, value: rows };
+  const vistas = new Set();
+  const nueva = (f) => { const id = f && (f.enlace || JSON.stringify([f.proyecto, f.id])); if (vistas.has(id)) return false; vistas.add(id); return true; };
+  return { ok: true, value: rows.filter(nueva) };
+}
+
+/**
+ * El documento de una herramienta, de lo que contestó. Si falló: su motivo, su última lista buena (de `antes`, lo que decía
+ * el archivo) y, con `everyMs`, su propia espera: `proximo`, la hora antes de la cual no se la vuelve a pedir, y
+ * `espera_ms`, que la próxima falla duplica.
+ */
+function docOf(tool, r, { antes, now, varios = false, everyMs = null }) {
   const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
   const { REASONS } = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'contract.js'));
-  const opts = { env, tree: treeOf(env, tree) };
-  const plat = platform || { choose: (op) => P.choose(op, opts), run: (op, args) => P.run(op, args, opts) };
-  const c = plat.choose('assigned.list');
-  const plataforma = c && c.ok && c.value ? String(c.value.connector) : null;
-  const trabajo = workRepo(home, now);
-  let r;
-  try {
-    r = c && c.ok ? await plat.run('assigned.list', { mine: true, repoDir: trabajo.dir || undefined }) : c;
-  } catch (e) {
-    r = { ok: false, reason: 'no_medido', detail: `la lectura falló: ${(e && e.message) || e}` };
-  }
+  const { plataforma } = tool;
   const medido_en = new Date(now).toISOString();
-  const previo = readFile(sdir);
-  let doc;
   if (r && r.ok === true && Array.isArray(r.value)) {
     const { pedidos, recortado } = normalize(r.value);
     // con carpetas de dos espacios de trabajo se leyó uno solo: la lista va como recortada, así no reemplaza la de la
     // noche ni dice «no está asignada a vos»
-    doc = { v: 1, estado: 'medido', motivo: null, plataforma, medido_en, recortado: recortado || trabajo.varios, pedidos };
-  } else {
-    const motivo = r && r.ok === false && REASONS.includes(r.reason) ? r.reason : 'no_medido';
-    const nota = P.limpiar(r && r.ok === false ? r.detail : 'la plataforma no contestó una lista') || null;
-    const ultimo = previo && previo.estado === 'medido' && Array.isArray(previo.pedidos) ? { medido_en: previo.medido_en, plataforma: previo.plataforma, pedidos: previo.pedidos }
-      : (previo && previo.ultimo_medido && typeof previo.ultimo_medido === 'object' ? previo.ultimo_medido : null);
-    doc = { v: 1, estado: 'no_medido', motivo, plataforma, medido_en, recortado: false, nota, ...(ultimo ? { ultimo_medido: ultimo } : {}) };
+    return { estado: 'medido', motivo: null, plataforma, medido_en, recortado: recortado || varios, pedidos };
   }
-  write(sdir, doc);
-  return doc;
+  const motivo = r && r.ok === false && REASONS.includes(r.reason) ? r.reason : 'no_medido';
+  const nota = P.limpiar(r && r.ok === false ? r.detail : 'la plataforma no contestó una lista') || null;
+  const ultimo = antes && antes.estado === 'medido' && Array.isArray(antes.pedidos) ? { medido_en: antes.medido_en, plataforma: antes.plataforma, pedidos: antes.pedidos }
+    : (antes && antes.ultimo_medido && typeof antes.ultimo_medido === 'object' ? antes.ultimo_medido : null);
+  const espera = everyMs === null ? null : nextWait({ everyMs, prevWaitMs: antes && antes.espera_ms, ok: false });
+  return { estado: 'no_medido', motivo, plataforma, medido_en, recortado: false, nota, ...(ultimo ? { ultimo_medido: ultimo } : {}),
+    ...(espera === null ? {} : { proximo: new Date(now + espera).toISOString(), espera_ms: espera }) };
+}
+
+/**
+ * Una consulta: pide lo asignado y escribe el archivo. Devuelve el documento escrito, o `{ apagado: true, porque }` sin
+ * escribir nada. `platform` (para las pruebas): `{ choose(op), run(op, args, extra) }`; por defecto, la capa de plataforma.
+ *
+ * Con herramientas de más, una detrás de otra: el archivo se escribe después de cada una, para no perder lo leído si la
+ * que sigue se cuelga; la que falló no se vuelve a pedir hasta su `proximo`, y las demás siguen con su intervalo. Sin
+ * ninguna de más, la espera tras una falla la lleva sólo la oficina.
+ */
+async function refresh({ sdir = stateDir(os.homedir()), env = process.env, home = os.homedir(), tree, now = Date.now(), platform = null } = {}) {
+  const sw = liveSwitch({ env, home, tree });
+  if (!sw.on) return { apagado: true, porque: sw.porque };
+  const deadlineMs = Date.now() + MORE_MS;
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const opts = { env, tree: treeOf(env, tree) };
+  const plat = platform || { choose: (op) => P.choose(op, opts), run: (op, args, extra) => P.run(op, args, { ...opts, ...extra }) };
+  const trabajo = workRepo(home, now);
+  const more = moreTools({ env, home, tree });
+  const tools = toolsToRead({ elegida: plat.choose('assigned.list'), repoDir: trabajo.dir || undefined, more, deadlineMs });
+  const everyMs = more.length ? everyMinutes({ env, home, tree }) * MIN : null;
+  const { otras: anteriores, ...principal } = readFile(sdir) || {};
+  const deAntes = (tool, i) => (i === 0 ? principal : (Array.isArray(anteriores) ? anteriores : []).find((o) => o && o.plataforma === tool.plataforma) || null);
+  const docs = tools.map(deAntes);
+  const junto = () => ({ v: 1, ...docs[0], ...(docs.slice(1).some(Boolean) ? { otras: docs.slice(1).filter(Boolean) } : {}) });
+  for (const [i, tool] of tools.entries()) {
+    const antes = docs[i];
+    const espera = everyMs !== null && antes && antes.plataforma === tool.plataforma ? Date.parse(antes.proximo) : NaN;
+    if (now + WAIT_SLACK_MS < espera) continue;
+    docs[i] = docOf(tool, await rowsOf(tool, plat), { antes, now, varios: i === 0 && trabajo.varios, everyMs });
+    write(sdir, junto());
+  }
+  return junto();
 }
 
 async function main(argv) {
   if (argv[0] !== '--refresh' || argv.length !== 1) { process.stderr.write('uso: my-assigned.js --refresh\n'); return 2; }
   const doc = await refresh();
   if (doc.apagado) { process.stdout.write(`lo asignado en vivo está apagado: ${doc.porque}\n`); return 0; }
-  if (doc.estado === 'medido') { process.stdout.write(`lo asignado: ${doc.pedidos.length} ${doc.pedidos.length === 1 ? 'pedido' : 'pedidos'} de ${doc.plataforma}\n`); return 0; }
-  // sólo el código: el detalle es de la máquina y queda en el archivo, limpio
-  process.stderr.write(`lo asignado: no medido (${doc.motivo})\n`);
-  return 1;
+  const docs = [doc, ...(doc.otras || [])];
+  for (const d of docs) {
+    // de una falla, sólo el código: el detalle es de la máquina y queda en el archivo, limpio
+    if (d.estado === 'medido') process.stdout.write(`lo asignado: ${d.pedidos.length} ${d.pedidos.length === 1 ? 'pedido' : 'pedidos'} de ${d.plataforma}\n`);
+    else process.stderr.write(`lo asignado: no medido (${d.motivo})${docs.length > 1 ? ` de ${d.plataforma || 'la herramienta del equipo'}` : ''}\n`);
+  }
+  // con una medida alcanza: un 1 le hace atrasar a la oficina la lectura entera, también la de la que anda
+  return docs.some((d) => d.estado === 'medido') ? 0 : 1;
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { process.stderr.write(`lo asignado: no se pudo leer (${(e && e.code) || 'error'})\n`); process.exit(1); });
 
-module.exports = { fileOf, liveSwitch, everyMinutes, timings, normalize, readFile, readMine, forSite, refresh, schedule: { nextWait }, GAP_MS, DEFAULT_MINUTES };
+module.exports = { fileOf, liveSwitch, moreTools, everyMinutes, timings, normalize, readFile, readMine, forSite, refresh, schedule: { nextWait }, GAP_MS, DEFAULT_MINUTES };

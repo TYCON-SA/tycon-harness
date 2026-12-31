@@ -32,9 +32,15 @@ function credencial(ctx) {
 
 /**
  * La configuración del repo de historias: `{ c, org, lists, warnings }` o `{ problem }`. `necesita` nombra lo que la
- * operación no puede no tener (`org`).
+ * operación no puede no tener (`org`). Si quien llama nombró el conector, el espacio de trabajo es el del pedido (`org`)
+ * y la configuración de la carpeta no se mira.
  */
 function destino(args, ctx, necesita = []) {
+  if (ctx.named) {
+    const suyo = presente(args.org) ? String(args.org).trim() : '';
+    if (necesita.includes('org') && !/^\d{1,20}$/.test(suyo)) return { problem: no('sin_plataforma', 'falta el workspace de ClickUp en el pedido: org, con el número del workspace') };
+    return { c: {}, org: suyo, lists: {}, warnings: [] };
+  }
   const W = require(path.join(ctx.root, 'scripts', 'lib', 'platform', 'work-items-config.js'));
   const leido = W.read(args.repoDir || process.cwd());
   if (leido.problem) return { problem: no('no_medido', `no pude leer la configuración del pedido de trabajo: ${leido.problem}`) };

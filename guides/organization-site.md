@@ -175,6 +175,12 @@ plataforma ni la consulta.
 - **Con lo de la noche**: de cada plataforma gana lo más nuevo. Debajo de la lista, una línea por origen («al día hace
   N min, desde tu máquina» o «de la noche del dd/mm»); si tu máquina no pudo leer, lo dice, y se ve lo de la noche.
   Si la cuenta de la plataforma no es una de tus identidades, la línea lo dice: así se nota un token equivocado.
+- **Con más de una herramienta**: si parte del trabajo está en otra, la organización la agrega en el perfil del equipo con
+  `assigned.also`, una lista de hasta 5: `[{ "platform": "<conector>", "org": "<espacio de trabajo>" }]`. `org` y `host` (el
+  servidor) van sólo si la herramienta los pide: lo dice la guía de cada una, en `guides/integrations/`. Se agrega con un pedido al repo del
+  perfil, no desde la pantalla, y sólo cuando el perfil pide una versión del arnés que la sabe leer. En el archivo de una
+  máquina no cuenta. El Inicio junta las listas y debajo dice, por herramienta, a qué hora se leyó y si le falta una parte.
+  Si una no contesta, la otra se sigue leyendo: de la que falló se ve la última lista buena, con el motivo.
 - **Cómo se apaga**: `assigned.live: off` en el perfil del equipo (Configuración → Lo asignado en vivo), para toda la
   organización; una máquina sola, con `TYCON_ASSIGNED_LIVE=0`. Cada cuántos minutos: `assigned.every_minutes` (de 1 a
   1440). Apagado, el Inicio muestra lo de la noche, como antes.

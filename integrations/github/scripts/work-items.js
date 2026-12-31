@@ -19,8 +19,15 @@ const { gh, no, esRepoGithub } = require('./gh-api.js');
 const idValido = (id) => /^\d+$/.test(String(id == null ? '' : id).trim());
 const noSoportado = (field, detail) => ({ field, reason: 'no_soportado', detail });
 
-/** El repo de los issues y la configuración: `{c, repo}` o `{problem}`. */
+/**
+ * El repo de los issues y la configuración: `{c, repo}` o `{problem}`. Si quien llama nombró el conector, el repo es el
+ * de la fila (`proyecto`) y la configuración de la carpeta no se mira.
+ */
 function destino(args, ctx) {
+  if (ctx.named) {
+    const repo = String(args.proyecto || '').trim();
+    return esRepoGithub(repo) ? { c: {}, repo, warnings: [] } : { problem: no('rechazado', 'falta el repo de la tarjeta en el pedido: proyecto, con la forma dueño/nombre') };
+  }
   const W = require(path.join(ctx.root, 'scripts', 'lib', 'platform', 'work-items-config.js'));
   const leido = W.read(args.repoDir || process.cwd());
   if (leido.problem) return { problem: no('no_medido', `no pude leer la configuración del pedido de trabajo: ${leido.problem}`) };

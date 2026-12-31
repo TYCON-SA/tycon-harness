@@ -10,7 +10,7 @@
  *
  * T1 Read_TraeLaTarjetaEntera · T2 Read_IgualQueLaFila · T3 Read_ElHtmlLlegaEnMarkdown · T4 Read_ConectorViejoNoRompe ·
  * T5 Cli_ElTextoSoloSiSePide · T6 Intake_LaEntradaLlegaConTitulo · T9 Read_VaciaLargaYFallas · T10 Texto_EsDato ·
- * T21 LoDeAntes_SigueIgual
+ * T14 Connector_SoloParaLeer · T21 LoDeAntes_SigueIgual
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -352,6 +352,60 @@ test('T10 Texto_EsDato @story-12.1 @ac-10 — una orden, unas comillas y una dir
     // en la casa de la persona queda sólo en el archivo de entrada: ningún registro lo lleva
     const conMarca = fs.readdirSync(m.home, { recursive: true }).map((f) => path.join(m.home, String(f))).filter((f) => fs.statSync(f).isFile() && /MARCA-/.test(fs.readFileSync(f, 'utf8')));
     assert.ok(conMarca.length === 1 && conMarca[0].includes(`${path.sep}card-intake${path.sep}`), `${plataforma}: ${conMarca.join(', ')}`);
+  }
+});
+
+// ── leer de la herramienta que se nombra ─────────────────────────────────────────────────────
+
+/** Cuántos pedidos recibió la herramienta de mentira. */
+const pedidosA = (m) => (m.api ? m.api.llamadas.length : (fs.existsSync(m.log) ? fs.readFileSync(m.log, 'utf8').trim().split('\n').filter(Boolean).length : 0));
+
+// 🔴 Falla con: leer la tarjeta en la herramienta del perfil o en el lugar de la carpeta actual, mandar la sesión de Azure
+// DevOps a la organización que dice una carpeta o un pedido, o escribir en la segunda herramienta.
+test('T14 Connector_SoloParaLeer @story-12.1 @ac-14 — la fila de cada herramienta se lee en la suya, sin mirar la carpeta; lo que no es leer se rechaza', async (t) => {
+  // una carpeta que manda a otro lado en las cuatro
+  const ajena = historias(`org: "https://dev.azure.com/otra"\nrepo: ajeno/repo\nproject: "Ajeno"\nlists:\n  story: "900100000999"\n`);
+  for (const plataforma of LAS_CUATRO) {
+    const m = await mundo(t, plataforma, [{ id: 41, titulo: 'La mía', texto: 'y', asignados: [cuenta(plataforma)] }]);
+    // el equipo eligió otra: sin nombrarla, la lectura iría a ésa
+    const elegida = plataforma === 'github' ? 'clickup' : 'github';
+    fs.writeFileSync(path.join(m.tree, 'team-profile.json'), JSON.stringify({ integrations: { platform: { workItems: elegida } } }));
+    const opts = { env: m.env, connector: plataforma };
+    assert.deepStrictEqual(P().choose('work-item.read', opts), { ok: true, value: { connector: plataforma, origin: 'pedido' } });
+    const lista = await P().run('assigned.list', { mine: true, repoDir: ajena, ...(plataforma === 'clickup' ? { org: ESPACIO } : {}) }, opts);
+    assert.strictEqual(lista.ok, true, `${plataforma}: ${JSON.stringify(lista)}`);
+    const [fila] = lista.value;
+    const r = await P().run('work-item.read', { id: fila.id, proyecto: fila.proyecto, repoDir: ajena }, opts);
+    assert.strictEqual(r.ok, true, `${plataforma}: ${JSON.stringify(r)}`);
+    assert.deepStrictEqual([r.value.titulo, r.value.enlace, r.value.faltan], ['La mía', enlaceDe(m, 41), []], plataforma);
+    // por la línea de comandos, igual
+    const cli = await correr(PLATFORM, ['work-item', 'read', '--connector', plataforma, '--args', JSON.stringify({ id: fila.id, proyecto: fila.proyecto, repoDir: ajena })], m.env);
+    assert.strictEqual(JSON.parse(cli.out).value.enlace, enlaceDe(m, 41), `${plataforma}: ${cli.out}${cli.err}`);
+    // la lista del equipo es una: con otra herramienta nombrada no se crea, no se cambia, no se cierra ni se comenta
+    const antes = pedidosA(m);
+    for (const op of ['work-item.close', 'work-item.find', 'work-item.status-comment', 'work-item.create', 'work-item.update', 'pending.create', 'change-request.list']) {
+      const no = await P().run(op, { id: fila.id, tag: TAG, repoDir: m.repo }, opts);
+      assert.deepStrictEqual([no.ok, no.reason], [false, 'rechazado'], `${plataforma} ${op}: ${JSON.stringify(no)}`);
+    }
+    // sin el lugar de la fila no se adivina con el de la carpeta
+    if (plataforma === 'github' || plataforma === 'gitlab') {
+      for (const proyecto of [undefined, 'sin-barra', '../x/y']) assert.strictEqual((await P().run('work-item.read', { id: 41, proyecto, repoDir: m.repo }, opts)).reason, 'rechazado', `${plataforma}: ${proyecto}`);
+    }
+    assert.strictEqual(pedidosA(m), antes, `${plataforma}: ninguna llamada`);
+    for (const connector of ['no-esta', '', 7, 'clockify']) assert.strictEqual((await P().run('work-item.read', { id: 41 }, { env: m.env, connector })).reason, 'sin_plataforma', String(connector));
+    if (plataforma === 'azure-devops') {
+      assert.strictEqual((await P().run('work-item.read', { id: 41, org: 'https://dev.azure.com/otra' }, opts)).reason, 'rechazado', 'la organización no sale del pedido');
+      assert.strictEqual((await P().run('assigned.list', { mine: true, org: 'https://dev.azure.com/otra' }, opts)).reason, 'rechazado', 'tampoco en la lista');
+      const { TYCON_ADO_ORG: _, ...sinOrg } = m.env;
+      assert.strictEqual((await P().run('work-item.read', { id: 41, repoDir: ajena }, { ...opts, env: sinOrg })).reason, 'sin_credencial', 'ni de la carpeta');
+      assert.strictEqual(pedidosA(m), antes, 'y no se llamó a az');
+    }
+    if (plataforma === 'gitlab') {
+      // el servidor, el de la fila si lo trae
+      const otro = await P().run('work-item.read', { id: 41, proyecto: fila.proyecto, host: 'gitlab.example.com' }, opts);
+      assert.strictEqual(otro.value.enlace, 'https://gitlab.example.com/Grupo/Portal/-/issues/41', JSON.stringify(otro));
+      assert.strictEqual((await P().run('work-item.read', { id: 41, proyecto: fila.proyecto, host: 'https://x/y' }, opts)).reason, 'rechazado');
+    }
   }
 });
 

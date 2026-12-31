@@ -104,8 +104,25 @@ function azJson(ctx, args) {
 /** Una pieza del arnés, por su ruta dentro de `scripts/`: el conector puede vivir en otra carpeta. */
 const fromHarness = (ctx, ...rel) => require(path.join(ctx.root, 'scripts', ...rel));
 
+/**
+ * La organización de esta máquina (`ado.org`), como está escrita: `{ org }` o `{ problem }`. Si quien llama nombró el
+ * conector, una organización en el pedido se rechaza: mandaría la sesión de az a la que diga otro.
+ */
+function orgDeLaMaquina(args, ctx) {
+  if (ctx.named && args && args.org !== undefined && args.org !== null) return { problem: no('rechazado', 'la organización de Azure DevOps sale de la configuración de esta máquina (ado.org), no del pedido') };
+  const rota = ctx.configProblem('ado');
+  if (rota) return { problem: no('no_medido', `no pude leer la configuración de esta máquina: ${rota}`) };
+  const org = ctx.configValue('ado.org');
+  return org ? { org } : { problem: no('sin_credencial', 'falta la organización de Azure DevOps de esta máquina: harness.js config set ado.org <organización>') };
+}
+
 /** La organización y la configuración del repo: `{c, org}` o `{problem}`. */
 function destino(args, ctx) {
+  if (ctx.named) {
+    const m = orgDeLaMaquina(args, ctx);
+    const suya = m.problem ? m : orgDe(m.org);
+    return suya.problem ? suya : { c: {}, org: suya.org, warnings: [] };
+  }
   const W = fromHarness(ctx, 'lib', 'platform', 'work-items-config.js');
   const leido = W.read(args.repoDir || process.cwd());
   if (leido.problem) return { problem: no('no_medido', `no pude leer la configuración del pedido de trabajo: ${leido.problem}`) };
@@ -509,4 +526,4 @@ function statusComment(args, ctx) {
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 Object.defineProperty(module.exports, 'azConsoleCall', { value: azConsoleCall, enumerable: false });
 // lo que reusan los pendientes (pending.js) y lo asignado (assigned.js): fuera de las operaciones, para que el conector no las tome por una
-Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, linkOrg, timeLeft, fromHarness, tipoConForma, proyectoConForma }, enumerable: false });
+Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness, tipoConForma, proyectoConForma }, enumerable: false });

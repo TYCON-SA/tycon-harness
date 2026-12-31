@@ -596,19 +596,36 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
   return out.join('');
 }
 
+/** El nombre de una herramienta como lo dice el manifiesto de su conector; sin conector, el que mandó la máquina. */
+function nombreDeHerramienta(plataforma) {
+  let m = null;
+  try { m = require('../lib/integrations.js').find(plataforma, { kind: 'platform' }); } catch { /* sin conectores, el nombre que llegó */ }
+  return m ? m.label : plataforma;
+}
+
 /**
- * Las líneas de debajo de «Lo que tenés asignado» cuando hay listas en vivo: de dónde sale cada parte («al día hace N
- * min, desde tu máquina» o «de la noche del dd/mm»), la lectura de la máquina que falló, con su hora y su motivo, y la
- * cuenta de la plataforma que no es de la persona.
+ * Las líneas de debajo de «Lo que tenés asignado» cuando hay listas en vivo (`vivas`): de dónde sale cada parte («al día
+ * hace N min, desde tu máquina» o «de la noche del dd/mm»), la lectura de la máquina que falló, con su hora y su motivo, y
+ * la cuenta de la plataforma que no es de la persona. Con más de una herramienta, cada línea dice de cuál es, y si le falta
+ * una parte.
  */
-function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO) {
+function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO, vivas = []) {
   const T = (k, v) => t(idioma, k, v);
   const out = [];
+  const varias = new Set(vivas.map((v) => v.plataforma).filter(Boolean)).size > 1;
+  const deUna = (o, min) => {
+    const falta = vivas.some((v) => v.plataforma === o.plataforma && v.medido_en === o.medido_en && v.recortado === true);
+    return `${T('inicio.asignadoDeHerramienta', { herramienta: nombreDeHerramienta(o.plataforma), min })}${falta ? ` ${T('inicio.asignadoCortado')}` : ''}`;
+  };
   for (const o of j.origenes || []) {
-    if (o.tipo === 'maquina') out.push(T('inicio.asignadoDeTuMaquina', { min: Math.max(0, Math.round((ahora - Date.parse(o.medido_en)) / 60000)) }));
+    const min = Math.max(0, Math.round((ahora - Date.parse(o.medido_en)) / 60000));
+    if (o.tipo === 'maquina') out.push(varias ? deUna(o, min) : T('inicio.asignadoDeTuMaquina', { min }));
     else if (o.tipo === 'noche') out.push(T('inicio.asignadoDeLaNoche', { fecha: W.fechaDeLaFuente(o.fecha, o.momento, idioma) }));
   }
-  for (const f of j.fallas || []) out.push(T('inicio.asignadoFallo', { hora: hora(f.medido_en, idioma), motivo: f.motivo }));
+  for (const f of j.fallas || []) {
+    const deCual = varias && f.plataforma ? { herramienta: nombreDeHerramienta(f.plataforma) } : null;
+    out.push(T(deCual ? 'inicio.asignadoFalloDeHerramienta' : 'inicio.asignadoFallo', { ...deCual, hora: hora(f.medido_en, idioma), motivo: f.motivo }));
+  }
   for (const c of j.cuentas || []) out.push(T('inicio.asignadoOtraCuenta', { cuenta: c }));
   return out;
 }
@@ -641,7 +658,7 @@ function paginaInicio(ctx) {
   if (vivas.length) {
     const j = require('./access.js').juntarAsignados({ noche: m.pedidos, vivas, identidades: ctx.identidades });
     const cuerpo = j.estado === 'medido' ? lista(j.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo || T('vista.noMedido'));
-    asignado = `${cuerpo}${sinMedirAsignado}${lineasDeAsignado(j, ctx.ahora, idioma).map((l) => `<p class="q-note">${esc(l)}</p>`).join('')}`;
+    asignado = `${cuerpo}${sinMedirAsignado}${lineasDeAsignado(j, ctx.ahora, idioma, vivas).map((l) => `<p class="q-note">${esc(l)}</p>`).join('')}`;
   }
   return layout(ctx, T('pestana.inicio'), [
     seccion(T('inicio.tusCorridas'), `<div class="grid">${corr}</div>`),
@@ -826,7 +843,7 @@ function inicioJsonCrudo(ctx) {
   if (vivas.length) {
     // con listas en vivo de sus máquinas, lo mismo que dibuja la página: lo juntado y las líneas de origen
     const j = require('./access.js').juntarAsignados({ noche: (ctx.modelo || {}).pedidos, vivas, identidades: ctx.identidades });
-    d.pedidos = { estado: j.estado, ...(j.estado === 'medido' ? {} : { motivo: d.pedidos.motivo }), lista: j.estado === 'medido' ? j.lista : [], sin_medir: d.pedidos.sin_medir, lineas: lineasDeAsignado(j, ctx.ahora, idioma) };
+    d.pedidos = { estado: j.estado, ...(j.estado === 'medido' ? {} : { motivo: d.pedidos.motivo }), lista: j.estado === 'medido' ? j.lista : [], sin_medir: d.pedidos.sin_medir, lineas: lineasDeAsignado(j, ctx.ahora, idioma, vivas) };
   }
   return { rol: 'person', ...d };
 }

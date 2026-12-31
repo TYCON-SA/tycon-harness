@@ -43,6 +43,10 @@ const AREA_OF = Object.freeze({
 /** El área del perfil que elige la plataforma de una operación que no es de un repo (null si es de un repo). */
 function areaOf(operation) { return REPO_OPERATIONS.includes(operation) || SOURCE_OPERATIONS.includes(operation) ? null : (AREA_OF[operation] || 'default'); }
 
+// Las que aceptan que quien llama nombre el conector (`connector` en las opciones de la capa): leer lo asignado y una
+// tarjeta, que pueden ser de otra herramienta que la del equipo. Las que escriben, no: la lista del equipo es una.
+const NAMED_OPERATIONS = Object.freeze(['work-item.read', 'assigned.list']);
+
 const presenteArg = (x) => x !== undefined && x !== null;
 
 /**
@@ -243,4 +247,4 @@ function enUnRenglon(texto, tope = 120) {
   return String(texto === null || texto === undefined ? '' : texto).replace(/[\p{Cc}\s‪-‮⁦-⁩]+/gu, ' ').trim().slice(0, tope).trim();
 }
 
-module.exports = { completarTarjeta, enUnRenglon, OPERATIONS, REASONS,REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };
+module.exports = { completarTarjeta, enUnRenglon, NAMED_OPERATIONS, OPERATIONS, REASONS,REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };

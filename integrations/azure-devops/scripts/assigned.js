@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { azConsoleCall, internos: { orgDe, linkOrg, timeLeft, fromHarness } } = require('./work-items.js');
+const { azConsoleCall, internos: { orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness } } = require('./work-items.js');
 
 const LOTE = 200;
 const ABIERTAS = new Set(['Proposed', 'InProgress']);
@@ -64,13 +64,11 @@ function azDe(ctx, org, platform = process.platform) {
 
 function leerMios(args, ctx) {
   if (!args || args.mine !== true) return no('no_soportado', 'Azure DevOps atiende lo asignado sólo para la persona de esta máquina (mine); lo de todos lo lee la noche');
-  const rota = ctx.configProblem('ado');
-  if (rota) return no('no_medido', `no pude leer la configuración de esta máquina: ${rota}`);
-  const escrita = ctx.configValue('ado.org');
-  if (!escrita) return no('sin_credencial', 'falta la organización de Azure DevOps de esta máquina: harness.js config set ado.org <organización>');
+  const m = orgDeLaMaquina(args, ctx);
+  if (m.problem) return m.problem;
   // az pide la dirección de la organización: un nombre suelto se la da. Un valor que no se reconoce va como está escrito
-  const o = orgDe(escrita);
-  const org = o.problem ? escrita : o.org;
+  const o = orgDe(m.org);
+  const org = o.problem ? m.org : o.org;
   const enlazada = linkOrg(ctx, org);
   const { fila } = fromHarness(ctx, 'nightly', 'assigned', 'assigned-items.js');
   const { cacheDeCategorias } = require('./dependency-notices.js');

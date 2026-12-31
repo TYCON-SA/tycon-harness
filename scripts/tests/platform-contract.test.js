@@ -961,6 +961,18 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
   assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');
 });
 
+// 🔴 Falla con: una operación nueva que acepta el conector nombrado sin que nadie lo haya decidido, o un perfil roto que
+// impide leer de la herramienta que se nombra.
+test('12.1-T14b Platform_NamedConnector_OnlyReads @story-12.1 @ac-14 — nombrar el conector vale para leer lo asignado y una tarjeta; con las demás, rechazado', () => {
+  const m = mundo({ platform: 'no-existe' });
+  for (const op of C().OPERATIONS) {
+    const r = P().choose(op, { env: m.env, connector: 'github', repo: GH, source: { platform: 'github' } });
+    if (['work-item.read', 'assigned.list'].includes(op)) assert.deepStrictEqual(r, { ok: true, value: { connector: 'github', origin: 'pedido' } }, op);
+    else assert.deepStrictEqual([r.ok, r.reason], [false, 'rechazado'], op);
+  }
+  assert.strictEqual(P().choose('work-item.read', { env: m.env }).reason, 'sin_plataforma', 'sin nombrarlo decide el perfil, y está roto');
+});
+
 test('Platform_DesdeUnaCopiaDeTrabajo_LeeElPerfilYTeamReposDelArbolInstalado (T-943) — una copia del arnés (un puesto, un worktree) no trae los archivos del equipo: valen los del arbol instalado', (t) => {
   // 🔴 rojo si: corrida desde una copia sin team-profile.json ni team-repos.json, la capa de plataforma lee la copia y
   //    queda «sin plataforma» aunque el arnés instalado de la misma casa los tenga
