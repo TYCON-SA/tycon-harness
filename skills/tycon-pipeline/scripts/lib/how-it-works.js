@@ -454,8 +454,10 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
   // el predeterminado primero, como en el cuadro de la ejecución, aunque sea el de fábrica de respaldo y no esté activo
   const esDefault = (m) => m.id === leidos.default.id && (m.source || 'factory') === (leidos.default.source || 'factory');
   const orden = [leidos.default, ...leidos.active.filter((m) => !esDefault(m))];
-  const ids = orden.map((m) => m.id);
-  const list = orden.map((m, i) => {
+  // los archivados se arman igual: la página de los modos los puede volver a ofrecer
+  const archivados = (leidos.all || []).filter((m) => m.archived);
+  const ids = [...orden, ...archivados].map((m) => m.id);
+  const armar = (m) => {
     const pasos = new Set(RM.stepsFor(m));
     const on = (id) => Boolean(m.steps[id] && m.steps[id].on === true);
     const momentos = EA.momentsOf(m);
@@ -471,14 +473,19 @@ function readWorkModes({ profileDir, packs, activos, stepIds }) {
     const key = ids.indexOf(m.id) === ids.lastIndexOf(m.id) ? m.id : `${m.id}~${m.source || 'factory'}`;
     // todo lo que suman sus reglas, también lo que el modo ya trae: quien lo cambia ve qué suman si apaga ese paso
     const rules = reglas.applied.filter((r) => WR.appliesToMode(r, m.id)).map((r) => ({ name: r.name, adds: [...r.adds] }));
-    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: i === 0, steps, rises, drawing: { ...drawingOf(m, { on, momentos, accion }), rules } };
-  });
+    // el de fábrica al que puede volver, con las mismas reglas
+    const f = m.source === 'organization' ? WM.FACTORY_MODES.find((x) => x.id === m.id) : null;
+    const original = f ? { name: f.name, drawing: { ...drawingOf(f, { on: (id) => f.steps[id].on, momentos: {}, accion }), rules } } : null;
+    return { id: m.id, key, name: m.name, source: m.source || 'factory', default: m === leidos.default, archived: m.archived === true, steps, rises, drawing: { ...drawingOf(m, { on, momentos, accion }), rules }, original };
+  };
+  const list = orden.map(armar);
   // sin las rutas de esta máquina, como los demás problemas de la página
   const limpio = (t) => withoutAbsolutePaths(t, [profileDir, CODE]);
   // los modos rotos a mano, con su motivo, como los dice el lector de los modos
   const broken = leidos.problems.map((p) => /^modo «([^»]+)» no se usa(?: \(queda el de fábrica\))?: ([\s\S]+)$/.exec(p)).filter(Boolean).map((x) => ({ key: x[1], reason: limpio(x[2]) }));
-  const archived = (leidos.all || []).filter((m) => m.archived).map((m) => ({ id: m.id, name: m.name, source: m.source || 'factory' }));
-  return { list, broken, archived, problems: [...leidos.problems, ...reglas.problems.filter((p) => p !== rulesError)].map(limpio), rulesError: rulesError && limpio(rulesError) };
+  // las que valen en cualquier modo, también en uno que todavía no existe: una que nombra sus modos no
+  const rulesForAll = reglas.applied.filter((r) => r.modes === 'all').map((r) => ({ name: r.name, adds: [...r.adds] }));
+  return { list, broken, archived: archivados.map(armar), rulesForAll, problems: [...leidos.problems, ...reglas.problems.filter((p) => p !== rulesError)].map(limpio), rulesError: rulesError && limpio(rulesError) };
 }
 
 /**

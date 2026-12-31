@@ -27,6 +27,10 @@
  *
  * El reloj adelantado: Node, con un `--require` en NODE_OPTIONS (lo heredan los procesos de Node que lance la suite), y
  * el `date` del shell, con uno de mentira primero en el PATH. Git y los demás programas siguen con la fecha real.
+ *
+ * Cada suite corre con una casa vacía, su carpeta temporal y una cuenta de prueba suya, como en los corredores. El reloj
+ * adelantado trae además la cuenta de prueba a todo proceso que lo carga: con otra fecha, ninguno lee ni escribe el estado
+ * de quien mide, donde lo que tiene vencimiento se borraría por viejo.
  */
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
@@ -34,6 +38,9 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { writeAtomic } = require('../setup/harness/state.js');
+const { stateDir } = require('../setup/harness/tycon-home.js');
+const LAB = require('../lib/lab-home.js');
+const AWAY = require('../lib/owner-away.js');
 
 const DIA_MS = 86400000;
 const CONSTANTE = /^\s*const ([A-Z][A-Z0-9_]*)\s*=\s*'(\d{4}-\d{2}-\d{2})(?:T[0-9:.]+Z)?';/;
@@ -42,6 +49,8 @@ const NO_ES_PLAZO = /VERSION|^API$|FIJO/;
 // pruebas por ella. Va con su nombre entero: la que prende los productos (MODES_FROM_PRODUCTS) sí se mide
 const SOLO_ANUNCIADA = 'MODES_PLANNED_PRODUCTS';
 const TOPE_SUITE_MS = 10 * 60 * 1000;
+// el cambio de casa de las pruebas: la cuenta que lee el código es la de prueba
+const CAMBIO_DE_CASA = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js');
 const LEJOS = `9999-12-31`; // con acentos graves: entre comillas, CONSTANTE la tomaría por un corte corrido sin reponer
 
 const esPrueba = (f) => /(^|\/)tests?\//.test(f) || /\.test\.(js|sh)$/.test(f) || /(^|\/)fixtures\//.test(f);
@@ -108,6 +117,27 @@ Adelantado.prototype = Real.prototype;
 Object.setPrototypeOf(Adelantado, Real);
 Adelantado.now = () => Real.now() + corrimiento;
 global.Date = Adelantado;
+// La cuenta de prueba va con el reloj. El cambio de casa sólo toma una que esté en la carpeta temporal del proceso, y una
+// prueba puede cambiarla o sacar la variable: se carga con la de la cuenta, y sin cuenta, con una vacía de este proceso. Va
+// por su ruta real, también si es un enlace; de una que todavía no existe, la de su carpeta.
+{
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const CAMBIO_DE_CASA = ${JSON.stringify(CAMBIO_DE_CASA)};
+  const pedida = process.env.TYCON_TEST_ACCOUNT_HOME;
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const suya = pedida || fs.mkdtempSync(path.join(__dirname, 'cuenta-'));
+  const cuenta = real(suya) || path.join(real(path.dirname(suya)) || path.dirname(suya), path.basename(suya));
+  const temporal = os.tmpdir;
+  delete require.cache[CAMBIO_DE_CASA];
+  os.tmpdir = () => path.dirname(cuenta);
+  process.env.TYCON_TEST_ACCOUNT_HOME = cuenta;
+  try { require(CAMBIO_DE_CASA); } finally {
+    os.tmpdir = temporal;
+    if (pedida) process.env.TYCON_TEST_ACCOUNT_HOME = pedida; else delete process.env.TYCON_TEST_ACCOUNT_HOME;
+  }
+}
 `);
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
@@ -120,18 +150,38 @@ for a in "$@"; do case "$a" in -d|-r|--date|--date=*|--reference*) exec "${real}
 N=$(( $("${real}" +%s) + ${seg} ))
 if "${real}" -d @0 >/dev/null 2>&1; then exec "${real}" -d "@$N" "$@"; else exec "${real}" -r "$N" "$@"; fi
 `, { mode: 0o755 });
-  return { dir, require: path.join(dir, 'clock.js'), bin };
+  return { dir, require: path.join(dir, 'clock.js'), bin, corrimiento };
+}
+
+/**
+ * El entorno de una suite con su cuenta de prueba (`suiteEnvWithOwnAccount`), donde la persona no está. La marca de
+ * ausente se fecha con el reloj de la suite: vence a las 24 horas, y con la hora de verdad ya estaría vencida.
+ */
+function conSuCuenta(env, dir, corrimiento) {
+  const out = LAB.suiteEnvWithOwnAccount(env, dir);
+  const marca = path.join(stateDir(out.TYCON_TEST_ACCOUNT_HOME), AWAY.ARCHIVO);
+  const m = JSON.parse(fs.readFileSync(marca, 'utf8'));
+  fs.writeFileSync(marca, JSON.stringify({ ...m, setAt: new Date(Date.now() + corrimiento).toISOString() }));
+  return out;
+}
+
+/** Borra una carpeta de trabajo. Si no se puede (una suite dejó algo sin permiso), lo dice y sigue: no corta la medición. */
+function borrar(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`grace-deadlines: no pude borrar ${dir} (${e.code || e.message}): queda ahí`); }
 }
 
 function correrSuite(root, suite, reloj) {
   return new Promise((resolve) => {
-    const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-home-'));
-    const env = {
-      ...process.env, HOME: casa, USERPROFILE: casa,
+    const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-home-'));
+    const casa = path.join(raiz, 'home');
+    const tmp = path.join(raiz, 'tmp');
+    for (const d of [casa, tmp]) fs.mkdirSync(d);
+    const env = conSuCuenta({
+      ...LAB.sinMarcasDeLaSesion(LAB.sinLaMaquina(process.env, casa)),
       // entre comillas y con la barra invertida escapada: sin eso Node corta la ruta en un espacio y la suite no arranca
       NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(reloj.require)}`.trim(),
       PATH: `${reloj.bin}${path.delimiter}${process.env.PATH || ''}`,
-    };
+    }, tmp, reloj.corrimiento);
     delete env.TYCON_HOME;
     // lanzada desde una prueba, la suite heredaría el contexto de node:test y le contaría al de afuera, sin salir con
     // su propio código: el rojo se perdería
@@ -146,7 +196,7 @@ function correrSuite(root, suite, reloj) {
     const tope = setTimeout(() => { try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { try { hijo.kill('SIGKILL'); } catch (__) { /* ya no está */ } } }, TOPE_SUITE_MS);
     hijo.on('close', (code, signal) => {
       clearTimeout(tope);
-      fs.rmSync(casa, { recursive: true, force: true });
+      borrar(raiz);
       resolve({ ruta: suite.ruta, ok: code === 0, code, signal, salida });
     });
   });
@@ -286,7 +336,7 @@ async function revisar({ root, hoy, dias = 7, jobs = 4, yaRojas = [] }) {
       sinMedir,
     };
   } finally {
-    for (const r of relojes.values()) fs.rmSync(r.dir, { recursive: true, force: true });
+    for (const r of relojes.values()) borrar(r.dir);
   }
 }
 
