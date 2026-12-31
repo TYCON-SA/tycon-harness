@@ -975,6 +975,7 @@ function salteadasDeLaPlataforma() {
   const conSaltos = medidas.filter((m) => m.salteadas > 0).sort((a, b) => (a.s < b.s ? -1 : 1));
   console.log(`suites-portables: salteadas en ${PLATAFORMA}: ${total} prueba(s) en ${conSaltos.length} suite(s), de ${medidas.length} con resumen de node:test`);
   if (conSaltos.length) console.log(`suites-portables: salteadas por suite en ${PLATAFORMA}: ${JSON.stringify(Object.fromEntries(conSaltos.map((m) => [m.s, m.salteadas])))}`);
+  console.log(`suites-portables: pruebas por suite (total/ejecutadas): ${JSON.stringify(Object.fromEntries(medidas.map((m) => [m.s, `${m.tests}/${m.ejecutadas}`])))}`);
   if (sinEjecutar.length) console.log(`suites-portables: sin ejecutar ninguna en ${PLATAFORMA}: ${JSON.stringify(sinEjecutar.slice().sort())}`);
   if (BASE_PROBLEMA) return [];
   if (ESCRIBIR_BASE) {
