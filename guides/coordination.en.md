@@ -245,6 +245,12 @@ of its conversation. The person unblocks it with `claude attach <name>`, choosin
 session is needed. What Claude Code's background record says it needs from the person also counts as a dialog, unless it
 is the wait the session recorded itself.
 
+**The console account and the app account.** Background sessions run with the console account. From the desktop app,
+`open` and `relaunch` say in their message when it is not the same one, and open anyway: with the person's yes, the
+coordinator runs `claude auth login --claudeai` and the person only authorizes in the browser. Sessions already running
+with the previous account may stop receiving messages (see the paragraph above). If it could not compare them, it says «no
+medido» (not measured) once.
+
 `open` passes the task to the launcher as is, without reviewing it: nothing it says signs anything (see «The owner's
 signatures»).
 

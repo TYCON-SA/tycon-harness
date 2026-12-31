@@ -119,7 +119,7 @@ const { adversarialInFlight } = require(path.join(SKILL_LIB, 'codex-reviewers.js
 const rutaDeConsola = (p) => require(path.join(SKILL_LIB, 'portable-tools.js')).consolePath(p);
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid, SAFE_SID, listedName } = require('./work-in-progress.js');
-const { coordinatorReading, coordinatorGone, coordinatorAtStart } = require(path.join(__dirname, '..', 'lib', 'coordination-reading.js'));
+const { coordinatorReading, coordinatorGone, coordinatorAtStart, withAccountNotice } = require(path.join(__dirname, '..', 'lib', 'coordination-reading.js'));
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 const workSlots = require('./work-slots.js');
 const signatureList = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
@@ -2874,8 +2874,8 @@ function skippedNote(launcher) {
 /** Para un mensaje de falla del lanzamiento: con cuál Claude Code se intentó, si no fue el primero; '' si lo fue. */
 const launchedWith = (launcher) => { const n = skippedNote(launcher); return n ? ` Lancé${n}.` : ''; };
 
-// El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
-const resolveLauncher = (opts, what) => opts.launcher || claudeLauncher(opts.windows || {}, what);
+// El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina. `opts.used` lo anota para withAccountNotice.
+const resolveLauncher = (opts, what) => { const l = opts.launcher || claudeLauncher(opts.windows || {}, what); if (opts.used) opts.used.launcher = l; return l; };
 const launchArgv = (launcher, args) => [...(launcher.prefix || []), ...args];
 
 // Lo que identifica a la sesión que llama, y que una sesión que ella abre o relanza no debe heredar: las marcas de Claude
@@ -5209,14 +5209,13 @@ function proposeModes(opts = {}) {
  */
 function open(opts = {}) {
   const home = opts.home || require('os').homedir();
-  return withOpenLock(home, opts.lockWaitMs == null ? OPEN_LOCK_WAIT_MS : opts.lockWaitMs, () => openNow({ ...opts, home }));
+  return withAccountNotice(opts, (o) => withOpenLock(home, o.lockWaitMs == null ? OPEN_LOCK_WAIT_MS : o.lockWaitMs, () => openNow({ ...o, home })), launchEnv);
 }
 
 function openNow(opts) {
-  const { home } = opts;
+  const { home, task, cwd } = opts;
   const env = opts.env || process.env;
   const now = opts.now == null ? Date.now() : Number(opts.now);
-  const { task, cwd } = opts;
   let { name } = opts;
   const auto = name === undefined || name === null || name === '' || name === 'auto';
   const no = (message) => ({ ok: false, message: oneLine(message) });
@@ -6292,7 +6291,8 @@ function relaunchPlace(opts, id, nada) {
   return { soltar: () => { if (r.noted) sacarDeLasAbiertas(home, [name], now); } };
 }
 
-function relaunch(opts = {}) {
+const relaunch = (opts = {}) => withAccountNotice(opts, relaunchNow, launchEnv);
+function relaunchNow(opts) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
   const id = opts.id;
