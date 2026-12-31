@@ -15,7 +15,7 @@ frenan, no sólo avisan.
    muestra y la escribe con tu «sí».
 3. **Decí «implementemos la story» y elegí el modo de trabajo** en el cuadro. El modo dice qué pasos lleva: con
    «Funcionalidad nueva», todos (el plan, las pruebas, el código, los revisores y la prueba en vivo). Al final te
-   deja el mensaje del commit.
+   deja el mensaje del commit. Si el cuadro no sale, los modos no están prendidos ahí y van todos los pasos.
 
 **Lo que nunca hace sin vos:** nunca commitea ni sube cambios sin tu permiso, y nunca elige el modo por vos. El plan de
 algo delicado lo aprobás siempre vos; el de rutina, quien diga el modo, o siempre una persona si tu

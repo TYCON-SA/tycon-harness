@@ -66,8 +66,9 @@ and stories—; then, one piece of work at a time.
 
 **You pick a work mode.** A mode is the recipe of steps for a piece of work. At the start, the harness shows you a box
 with the modes and you pick one with a click. The one it suggests goes first, with its reason, in Spanish: «Sugerido: un
-solo archivo de prueba, sin programa» (suggested: a single test file, no program code). Four come ready to use, with
-their names in Spanish:
+solo archivo de prueba, sin programa» (suggested: a single test file, no program code). Where work modes are not on,
+the box does not show up and a story takes every step ([since when](guides/work-modes.en.md)). Four come ready to use,
+with their names in Spanish:
 
 | Mode | What it is for | What it brings |
 |---|---|---|
@@ -119,8 +120,8 @@ flowchart TB
   hay -- "No" --> r1["<b>Open the fix</b>, with its list of files<br/>🤖 the coordinating session: normal risk, up to its cap<br/>👤 You: high risk, up to the short path cap"]
   h1 --> h3["<b>Build and approve the plan</b><br/>in new feature and improvement<br/>🤖 the automatic review: routine work, if the mode allows it<br/>👤 You: the delicate, what the mode leaves to you and every plan without a story"]
   r1 --> h3
-  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen, before building<br/>without a story, in every mode · with a story, if the mode brings the plan"]
-  h3m --> h4["<b>Implement, with the tests first</b><br/>in every mode"]
+  h3 --> h3m["<b>Approve the mockup</b><br/>if it has a screen, before building<br/>without a story, in every mode · with a story, if the mode has «Aprobar el plan» (approve the plan)"]
+  h3m --> h4["<b>Implement</b><br/>in every mode<br/>the tests first: required with a story, in new feature and improvement"]
   h4 --> h5["<b>Run the tests</b><br/>in every mode"]
   h5 --> h6["<b>Reviewers</b><br/>in new feature and improvement<br/>and in any mode, if it touches something delicate"]
   h6 --> h7["<b>Deep review</b><br/>in new feature; if it is small and routine, it asks you<br/>and in any mode, if it touches something delicate"]

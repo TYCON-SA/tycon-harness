@@ -195,7 +195,8 @@ cuatro:
 El cuadro ofrece los mismos modos con historia o sin ella; lo que necesita una historia no corre si no la hay, y queda
 dicho. Una sesión coordinadora propone un modo con su porqué, y elegís vos. Cada organización puede cambiar los modos o
 sumar los suyos. **Ningún modo apaga los frenos**, y si el cambio toca algo delicado se suman los revisores y la revisión
-a fondo aunque el modo no los traiga. El detalle: [Los modos de trabajo](work-modes.md).
+a fondo aunque el modo no los traiga. Donde los modos no están prendidos, el cuadro no sale y una historia lleva todos los
+pasos. El detalle, y desde cuándo: [Los modos de trabajo](work-modes.md).
 
 **2. ¿Historia o camino rápido? Lo dice el tamaño.** La pregunta es si es algo chico, un arreglo o una función nueva: lo pedís en una frase y,
 al terminar, ves que quedó con sólo mirar el resultado y sus pruebas, sin una lista de criterios.
@@ -248,7 +249,7 @@ cobran, entre ellos el freno de mano y lo que decide qué saltea la cola o la CI
 sigue vale sólo para el desarrollo del arnés: tocar otro freno o control (los otros frenos de comandos, el freno de
 guardar), la coordinación o los avisos no los pide: sigue pidiendo la revisión de Fable, la CI entera y la
 constancia del dueño cuando cambia un control. La historia no cambia: ahí cualquier control es riesgo alto. Las pruebas van antes del código: en una historia, el arnés frena el primer
-archivo de código si antes no se tocó una prueba; en un camino rápido, avisa al guardar si fue al revés.
+archivo de código si antes no se tocó una prueba, con «Funcionalidad nueva» y «Mejora»; en un camino rápido, avisa al guardar si fue al revés.
 
 **6. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los
 textos reales de la pantalla y dónde va cada cosa. En una historia la aprueba quien aprueba el plan; en un camino rápido se

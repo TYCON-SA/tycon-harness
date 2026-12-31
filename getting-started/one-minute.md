@@ -15,7 +15,8 @@ that stop you, not just warn you.
    shows it to you and writes it when you say yes.
 3. **Say "implementemos la story"** (the agent recognizes it in Spanish) **and pick the work mode** in the box. The mode
    says which steps it takes: with "Funcionalidad nueva" (new feature), all of them (the plan, the tests, the code, the
-   reviewers and the live check). At the end it leaves you the commit message.
+   reviewers and the live check). At the end it leaves you the commit message. If the box does not show up, work modes
+   are not on there and every step runs.
 
 **What it never does without you:** it never commits or pushes without your permission, and it never picks the mode for
 you. You always approve the plan of something delicate; a routine one, whoever the mode says, or always a person if your

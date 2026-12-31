@@ -195,7 +195,8 @@ ready to use, with their names in Spanish:
 The box offers the same modes with a story or without one; what needs a story does not run if there is none, and that is
 stated. A coordinator session proposes a mode with its reason, and you pick. Each organization can change the modes or
 add its own. **No mode turns the brakes off**, and if the change touches something delicate the reviewers and the deep
-review are added even if the mode does not bring them. The detail: [Work modes](work-modes.en.md).
+review are added even if the mode does not bring them. Where work modes are not on, the box does not show up and a story
+takes every step. The detail, and since when: [Work modes](work-modes.en.md).
 
 **2. Story or fast path? Size tells you.** The question is whether it is something small, a fix or a new function: you ask for it in one sentence and,
 when it is finished, you see that it came out right just by looking at the result and its tests, without a list of criteria.
@@ -248,7 +249,7 @@ and the hooks that ask for them, among them the safety guard and what decides wh
 gate and the installer. What follows applies only to the development of the harness: touching another brake or control
 (the other command brakes, the save brake), the coordination or the notices does not ask for them: it still asks for Fable's review, the whole CI and the owner's record when a control changes. The story does not change: there any
 control is high risk. Tests go before the code: in a story, the harness stops the first
-code file if no test was touched before; on a fast path, it warns on saving if it went the other way round.
+code file if no test was touched before, with «Funcionalidad nueva» and «Mejora»; on a fast path, it warns on saving if it went the other way round.
 
 **6. If the change has a screen.** On both paths a mockup is approved before building: a file with the
 screen's real texts and where each thing goes. In a story whoever approves the plan approves it; on a fast path it is

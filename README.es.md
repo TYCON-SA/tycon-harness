@@ -66,7 +66,8 @@ las palabras que usa.
 
 **Elegís un modo de trabajo.** Un modo es la receta de pasos de un trabajo. Al arrancar, el arnés te muestra un cuadro
 con los modos y elegís uno con un click. Primero va el que sugiere, con su porqué: «Sugerido: un solo archivo de prueba,
-sin programa». Vienen cuatro:
+sin programa». Donde los modos no están prendidos, el cuadro no sale y una historia lleva todos los pasos
+([desde cuándo](guides/work-modes.md)). Vienen cuatro:
 
 | Modo | Para qué conviene | Qué trae |
 |---|---|---|
@@ -117,8 +118,8 @@ flowchart TB
   hay -- "No" --> r1["<b>Abrir el arreglo</b>, con su lista de archivos<br/>🤖 la sesión coordinadora: riesgo normal, hasta su tope<br/>👤 Vos: riesgo alto, hasta el tope del camino corto"]
   h1 --> h3["<b>Armar y aprobar el plan</b><br/>en Funcionalidad nueva y Mejora<br/>🤖 la revisión automática: lo de rutina, si el modo lo permite<br/>👤 Vos: lo delicado, lo que el modo te deja a vos y todo plan sin historia"]
   r1 --> h3
-  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla, antes de construir<br/>sin historia, en todos los modos · con historia, si el modo trae el plan"]
-  h3m --> h4["<b>Implementar, con las pruebas primero</b><br/>en todos los modos"]
+  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla, antes de construir<br/>sin historia, en todos los modos · con historia, si el modo trae «Aprobar el plan»"]
+  h3m --> h4["<b>Implementar</b><br/>en todos los modos<br/>las pruebas primero: lo exige con historia, en Funcionalidad nueva y Mejora"]
   h4 --> h5["<b>Correr las pruebas</b><br/>en todos los modos"]
   h5 --> h6["<b>Revisores</b><br/>en Funcionalidad nueva y Mejora<br/>y en cualquier modo, si toca algo delicado"]
   h6 --> h7["<b>Revisión a fondo</b><br/>en Funcionalidad nueva; si es chico y de rutina, te pregunta<br/>y en cualquier modo, si toca algo delicado"]
