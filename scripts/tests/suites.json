@@ -2988,6 +2988,11 @@
       "requiere": []
     },
     {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/branch-files.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
@@ -5944,6 +5949,12 @@
       "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo. Y el alta de un producto (integrations/azure-devops/scripts/ensure-branch-approval.js): la pone donde falta en todos los repos del proyecto, no toca la que sirve ni la floja, y sin main o sin respuesta de Azure no es verde.",
       "raiz": "arnes",
       "ruta": "tests/branch-approval.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Publicar y votar con una sola firma un pedido del repo que entra sólo con el sí del dueño (integrations/azure-devops/scripts/publish-private-pr.js), contra el az de mentira: vota sólo si la regla de la rama lo pide, sin el prefijo no toca nada, no borra una rama compartida; y el cuadro de la firma (signature-sources.js): el repo, el número, el título y el riesgo escrito, sin cuadro si falta el riesgo o no se lee el pedido, y otro cuadro con otro commit.",
+      "raiz": "arnes",
+      "ruta": "tests/private-pr-publish.test.js",
       "requiere": []
     },
     {

@@ -1451,6 +1451,90 @@ function deSaltearLaCola(comando, cwd) {
     queHace, fuente: queHace.join('\n') };
 }
 
+// el guion que publica y vota un pedido del repo que entra sólo con el sí del dueño: el del conector de este arnés, no
+// una copia de otra carpeta, que correría otro código con el click dado a este cuadro. Se compara el archivo y no el texto
+// de la ruta: en Windows la misma se escribe `C:\…`, `C:/…` o `/c/…`
+const INTEGRACIONES = path.join(__dirname, '..', '..', 'integrations');
+const GUION_PRIVADO = 'publish-private-pr.js';
+function esGuionPrivado(w) {
+  const R = rutas();
+  const real = R.nativePath(w);
+  const conector = path.basename(path.dirname(path.dirname(real)));
+  return path.isAbsolute(real) && !R.remoteAsLocal(w) && fs.existsSync(real) && R.sameFile(real, path.join(INTEGRACIONES, conector, 'scripts', GUION_PRIVADO));
+}
+const formaDelGuionPrivado = () => `el comando del guion va solo y en su forma exacta, con el prefijo: node "${rutas().slashPath(INTEGRACIONES)}/<conector>/scripts/${GUION_PRIVADO}" --repo <clave> --id <n>`;
+// una palabra de la consola, entera entre comillas o entera sin ellas, y sin nada que la consola cambie: ni una variable,
+// ni un comodín, ni una barra invertida que escape (entre comillas dobles, `C:\Users` llega igual)
+const PALABRA_LITERAL = /(?:"((?:[^"\\$`]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s"'`$|&;<>()\\*?[\]{}~#!]+))(?=[ \t]|$)/g;
+
+/**
+ * La clave del repo y el número del comando del guion, leídos como los lee la consola (con o sin comillas en cada
+ * palabra): `{ clave, numero }`, null si el comando no nombra el guion, o `{ error }` si lo nombra en otra forma (con algo
+ * después, en una tubería, con una variable): el cuadro genérico dejaría firmar sin ver el riesgo.
+ */
+function comandoDelGuionPrivado(comando) {
+  const texto = String(comando == null ? '' : comando).trim();
+  if (!texto.includes(GUION_PRIVADO)) return null;
+  const palabras = [...texto.matchAll(PALABRA_LITERAL)].map((m) => m[1] ?? m[2] ?? m[3]);
+  const i = palabras.findIndex((w) => w.endsWith(GUION_PRIVADO));
+  const [o1, clave, o2, numero, ...resto] = palabras.slice(i + 1);
+  // lo que no es una palabra literal (una tubería, un salto de renglón, una variable) queda afuera de la lista: se ve acá
+  const bien = !/[^ \t]/.test(texto.replace(PALABRA_LITERAL, ''))
+    && i >= 1 && esGuionPrivado(palabras[i]) && palabras[i - 1] === 'node' && palabras.slice(0, i - 1).every((w) => w === 'TYCON_PRIVATE_PR_PUBLISH=1')
+    && o1 === '--repo' && /^\w+$/.test(clave || '') && o2 === '--id' && /^[1-9]\d*$/.test(numero || '') && !resto.length;
+  return bien ? { clave, numero } : { error: formaDelGuionPrivado() };
+}
+
+/** Una operación de la capa de plataforma, esperando su respuesta (el cuadro se arma sin promesas). */
+function deLaPlataforma(op, repo, args, env) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'platform', 'platform.js'), op, '--repo', JSON.stringify(repo), '--args', JSON.stringify(args)],
+    { env, encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  try { return JSON.parse(r.stdout); } catch (_) { return { ok: false, detail: String(r.stderr || r.error || 'la plataforma no contestó').split('\n')[0] }; }
+}
+
+/**
+ * Un pedido del repo que entra sólo con el sí del dueño, como se firma: `{ repo, titulo, riesgo, commit, vota, origen }`
+ * o `{ error }`. El repo es su clave en team-repos.json; el riesgo, el renglón «Riesgo:» de la descripción tal cual (null
+ * si no lo trae); `vota`, si la regla de su rama pide al menos un voto (sin poder leerla, sí: un voto de más no hace
+ * daño donde no se pide). Lo lee también el guion que lo publica.
+ */
+function pedidoPrivado(clave, numero, env = process.env) {
+  let repo = null;
+  try {
+    const tree = require('./platform/platform.js').teamTree({ env });
+    repo = JSON.parse(fs.readFileSync(path.join(tree, 'team-repos.json'), 'utf8').replace(/^﻿/, ''))[clave] || null;
+  } catch (e) { return { error: `no pude leer team-repos.json (${e.code || 'no se entiende'}), donde está el repo «${clave}»` }; }
+  if (!repo || !repo.platform || !repo.repo) return { error: `team-repos.json no declara el repo «${clave}»` };
+  const p = deLaPlataforma('change-request.read', repo, { number: Number(numero) }, env);
+  const v = p && p.ok ? p.value : null;
+  if (!v || !v.headCommit) return { error: `no pude leer el pedido ${numero} en la plataforma (${(p && p.detail) || 'sin su último commit'})` };
+  const regla = deLaPlataforma('branch-rules.read', repo, {}, env);
+  const a = regla && regla.ok ? regla.value.approval : null;
+  // lo que escribió quien armó el pedido, en un renglón y sin caracteres que no se ven: un salto de línea se leería como
+  // otro renglón del cuadro, y uno de control o de sentido de lectura lo mostraría distinto de lo que dice
+  const aLaVista = (s) => String(s || '').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
+  return { repo, titulo: aLaVista(v.title), riesgo: aLaVista((/^[ \t]*Riesgo:(.*)$/m.exec(v.description || '') || [])[1]) || null, commit: v.headCommit,
+    vota: !(regla && regla.ok) || Boolean(a && a.enabled && a.blocking && a.minimum > 0), origen: v.sourceBranch };
+}
+
+/**
+ * Publicar y votar un pedido del repo que entra sólo con el sí del dueño, con su guion: el repo, el número, el título y
+ * el riesgo. El último commit entra en la fuente: con otro commit es otro cuadro, y el click dado al anterior no vale.
+ * Sin el renglón «Riesgo:», o sin poder leer el pedido, no hay cuadro. Los dos comandos de antes (publicar y votar a
+ * mano) siguen con el cuadro de siempre.
+ */
+function delPedidoPrivado(comando) {
+  const c = comandoDelGuionPrivado(comando);
+  if (!c) return null;
+  const p = c.error ? c : pedidoPrivado(c.clave, c.numero);
+  if (p.error) return { error: `${p.error}: sin eso no hay cuadro` };
+  if (!p.riesgo) return { error: `el pedido ${c.numero} no trae un renglón «Riesgo:» con texto en su descripción: escribilo en el pedido y pedí la firma de nuevo` };
+  const queHace = [`${p.repo.repo} ${c.numero}: «${p.titulo}»`, `Riesgo: ${p.riesgo}`];
+  return { que: p.vota ? 'publicar y votar este pedido' : 'publicar este pedido', queHace, todoQueHace: true,
+    // sólo la regla que pide un voto lo vuelve a pedir con un commit nuevo: sin ella, el cuadro no lo promete
+    siSaleMal: `entra a main y se revierte con otro pedido${p.vota ? '. Vale para lo que tiene ahora: si alguien le suma un cambio, hay que aprobar de nuevo' : ''}`, fuente: [...queHace, `commit ${p.commit}`].join('\n') };
+}
+
 // Un cuadro, un recorrido de las historias: buscar el plan y la línea de su revisión preguntan la clave de la historia
 // por separado, y cada pregunta recorría el repo entero (T-1771)
 function partesDe(o = {}) {
@@ -1468,6 +1552,7 @@ function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, dest
   if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
   if (firma === 'escape:origin-change') return delCambioDeOrigin(comando);
   if (firma === 'escape:global-git-config') return delCambioDeLaConfigGlobal(comando);
+  if (firma === 'escape:TYCON_PRIVATE_PR_PUBLISH') return delPedidoPrivado(comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino, cwd });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
@@ -1483,4 +1568,4 @@ function partesDeLaFirma({ firma, palabras, comando, cwd, marcador, estado, dest
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta, ramasCompartidas, entradasFueraDeLaPunta };
+module.exports = { RETIRAR_OTRA, partesDe, pedidoPrivado, sobreQueActua, resumenDelGuardado, destinoDelPush, direccionDelCambioDeOrigin, cambioDeLaConfigGlobal, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango, plazoDeLaLista, esListaSinTerminar, LISTA_SIN_TERMINAR, sinRelojEncima, explicacionDe, riesgoQueCuenta, ramasCompartidas, entradasFueraDeLaPunta };
