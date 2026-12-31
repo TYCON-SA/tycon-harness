@@ -192,6 +192,8 @@ test('T18 MergeSkill_GithubRemote_CreatesPrNoSquash_WaitsCheck_AzureUnchanged �
   assert.match(failed.reason, /no pude/);
 });
 
+// la carpeta de los textos del pedido: una por usuario, con su número; en Windows la temporal ya es de cada usuario
+const BODY_DIR = process.getuid ? `tycon-merge-pr-${process.getuid()}` : 'tycon-merge-pr';
 test('T18 — plan: el archivo del cuerpo vive en la carpeta temporal de la máquina, uno por repo y por rama, con barras que leen bash y Node', () => {
   const dir = withRemote('https://github.com/acme/widgets.git', PR_MODE);
   const a = M.plan({ repo: dir, source: 'feat/x', target: 'main' }, deps());
@@ -200,9 +202,26 @@ test('T18 — plan: el archivo del cuerpo vive en la carpeta temporal de la máq
   assert.strictEqual(a.bodyFile, again.bodyFile);
   assert.notStrictEqual(a.bodyFile, b.bodyFile);
   assert.ok(!a.bodyFile.includes('\\'), 'sin barras invertidas');
-  assert.strictEqual(path.resolve(a.bodyFile), path.resolve(os.tmpdir(), path.basename(a.bodyFile)));
-  assert.strictEqual(path.dirname(path.resolve(a.mergeBodyFile)), path.resolve(os.tmpdir()));
+  const mine = path.resolve(os.tmpdir(), BODY_DIR);
+  assert.deepStrictEqual([a.bodyFile, a.mergeBodyFile].map((f) => path.dirname(path.resolve(f))), [mine, mine], 'en la carpeta de este usuario');
+  if (process.getuid) assert.strictEqual(fs.statSync(mine).mode & 0o777, 0o700);
   assert.notStrictEqual(a.mergeBodyFile, a.bodyFile);
+});
+
+// 🔴 mutación: armar la ruta sin mirar qué hay en ese lugar.
+test('T18 — plan: si la carpeta del usuario no sirve, los archivos del cuerpo van en una nueva y propia', (t) => {
+  const dir = withRemote('https://github.com/acme/widgets.git', PR_MODE);
+  const [temporal, other] = ['tmp', 'otra'].map((n) => { const d = path.join(SCRATCH, `${n}${serial += 1}`); fs.mkdirSync(d); return d; });
+  fs.symlinkSync(other, path.join(temporal, BODY_DIR), 'junction');
+  const before = Object.fromEntries(['TMPDIR', 'TMP', 'TEMP'].map((k) => [k, process.env[k]]));
+  t.after(() => { for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  for (const k of Object.keys(before)) process.env[k] = temporal;
+  const p = M.plan({ repo: dir, source: 'feat/x', target: 'main' }, deps());
+  const used = path.dirname(path.resolve(p.bodyFile));
+  assert.strictEqual(path.dirname(used), path.resolve(temporal));
+  assert.match(path.basename(used), new RegExp(`^${BODY_DIR}-[A-Za-z0-9]{6}$`));
+  assert.strictEqual(path.dirname(path.resolve(p.mergeBodyFile)), used, 'los dos en la misma');
+  assert.deepStrictEqual(fs.readdirSync(other), []);
 });
 
 test('T18 — plan: lee el bloque merge de la configuración sin confundirlo con otro, con y sin comillas', () => {

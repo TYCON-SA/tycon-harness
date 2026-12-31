@@ -300,14 +300,14 @@ function horaDelDisco(raiz) {
 }
 
 /**
- * La carpeta de los arranques: una por usuario en el temporal, con su número en el nombre y permisos sólo suyos. Si la
- * que está no es una carpeta, propia y sin escritura de otros, la corrida usa una nueva, de nombre único, que queda en el
- * temporal: borrarla al terminar dejaría sin arranque a un node que el comando dejó de fondo. En Windows no hay número de
- * usuario ni permisos de Unix, y el temporal ya es de cada usuario: se mira sólo que sea una carpeta y no un enlace.
+ * La carpeta de quien corre en el temporal: una por usuario, `<name>-<su número>`, con permisos sólo suyos. Si la que está
+ * no es una carpeta, propia y sin escritura de otros, va una nueva, de nombre único, que queda ahí: borrarla es de quien
+ * la usa. En Windows no hay número de usuario ni permisos de Unix, y el temporal ya es de cada usuario: se mira sólo que
+ * sea una carpeta y no un enlace. La usan también merge-pr.js y office.js.
  */
-function carpetaDeArranques() {
+function ownTmpDir(name) {
   const uid = process.getuid ? process.getuid() : null;
-  const dir = path.join(os.tmpdir(), uid === null ? 'tycon-red' : `tycon-red-${uid}`);
+  const dir = path.join(os.tmpdir(), uid === null ? name : `${name}-${uid}`);
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const st = fs.lstatSync(dir);
@@ -319,7 +319,8 @@ function carpetaDeArranques() {
 /**
  * El archivo que carga la red con lo que vigila (`real-home-guard.js`, `CARRIED`). No vive en la carpeta de la ejecución,
  * que se borra al terminar el comando: un node que el comando dejó de fondo y arranca después no lo encontraría y no
- * correría. Va en `carpetaDeArranques`, con nombre por su contenido; los de más de un día se borran al escribir uno nuevo.
+ * correría. Va en la carpeta de este usuario (`ownTmpDir`), que por lo mismo no se borra, con nombre por su contenido; los
+ * de más de un día se borran al escribir uno nuevo.
  */
 function arranqueDeLaRed(lleva) {
   const texto = [
@@ -329,7 +330,7 @@ function arranqueDeLaRed(lleva) {
     `require(${JSON.stringify(GUARD)});`,
     '',
   ].join('\n');
-  const dir = carpetaDeArranques();
+  const dir = ownTmpDir('tycon-red');
   const archivo = path.join(dir, `${require('crypto').createHash('sha256').update(texto).digest('hex').slice(0, 32)}.js`);
   if (!fs.existsSync(archivo)) {
     const parcial = `${archivo}.${process.pid}.tmp`;
@@ -557,7 +558,7 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
   });
 }
 
-module.exports = { decide, exec, horaDelDisco, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
+module.exports = { decide, exec, horaDelDisco, ownTmpDir, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
