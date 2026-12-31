@@ -32,7 +32,12 @@ const YML = path.join(ROOT, '.github', 'workflows', 'windows-nightly.yml');
 const WF = require(path.join(ROOT, 'scripts', 'ci', 'check-public-workflow.js'));
 const W = require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js'));
 const R = require(path.join(ROOT, 'scripts', 'ci', 'windows-rehearsal.js'));
-const text = () => fs.readFileSync(YML, 'utf8');
+// ENSAYO (T-2730), no va en el pedido: las pruebas miran el flujo sin lo que suma el commit de prueba
+const text = () => fs.readFileSync(YML, 'utf8').replace(/ {6}# ENSAYO \(T-2730\).*\n {6}ensayo:\n(?: {8}.*\n)+/, '').replace('${{ inputs.ensayo }}\n', '\n')
+  .replace(/ {6}# ENSAYO \(T-2730\), no van[\s\S]*?(?= {6}- name: Las suites nombradas\n)/, '')
+  .replace("${{ inputs.ensayo == 'corte' && 8 || 50 }}", '50').replace("${{ inputs.ensayo == 'subida' && ':' || '' }}", '');
+// en rojo a propósito, sólo en Windows: la corrida que nombra esta suite no puede salir verde
+test('ENSAYO rojo a propósito', { skip: process.platform !== 'win32' }, () => assert.fail('roja a propósito (T-2730)'));
 const broken = (from, to) => {
   const t = text();
   assert.ok(t.includes(from), `el workflow trae «${from}» (la prueba lo altera)`);
@@ -168,9 +173,14 @@ function watchProblems(t, id, runs, photos, when) {
   const steps = stepsOf(t, id);
   const at = steps.findIndex((s) => s.startsWith(`      - name: ${runs}\n`));
   const out = [];
-  if (!steps[at].startsWith(`      - name: ${runs}\n        id: parte\n        background: true\n`)) out.push('la parte no corre de fondo');
-  // la parte corre su escenario y sale con su código: con el `exit 0` de una foto saldría verde sin correr nada
-  if (!/\n {10}node scripts\/ci\/windows-pr\.js --scenario "\$env:SCENARIO" --work "\$env:WORK" --mode block(?: --suites "\$env:SUITES")?\n {10}exit \$LASTEXITCODE\n$/.test(steps[at])) out.push('la parte no corre su escenario');
+  // la parte, entera: corre su escenario de fondo y sale con su código. Con un `if:` o con otra salida saldría verde sin correr nada
+  const named = id === 'named';
+  const lint = 'npm ci --ignore-scripts --no-audit --no-fund --prefix build/lint';
+  if (steps[at] !== [`      - name: ${runs}`, '        id: parte', '        background: true', '        env:', '          SCENARIO: ${{ matrix.scenario }}',
+    ...(named ? ['          SUITES: ${{ inputs.suites }}'] : []), '          WORK: ${{ runner.temp }}\\windows-pr', '        run: |',
+    named ? `          ${lint}` : `          if ("$env:SCENARIO" -like 'suites-*') { ${lint} }`,
+    `          node scripts/ci/windows-pr.js --scenario "$env:SCENARIO" --work "$env:WORK" --mode block${named ? ' --suites "$env:SUITES"' : ''}`,
+    '          exit $LASTEXITCODE', ''].join('\n')) out.push('la parte no corre de fondo su escenario');
   if (steps.filter((s) => /^ {8}(?:wait|wait-all|cancel|parallel):|^ {6}- (?:wait|cancel|parallel)/m.test(s)).join('') !== VERDICT_STEP) out.push('el veredicto no es el de la parte');
   // entre la parte y su veredicto van las fotos y nada más, enteras: un `path` más ancho subiría lo que nadie revisó
   const between = steps.slice(at + 1, steps.indexOf(VERDICT_STEP)).map((s) => s.replace(/@[0-9a-f]{40} # v[\d.]+$/m, '@<sha>'));
@@ -202,7 +212,11 @@ test('T8 WindowsNightly_PartInBackground_ItsRedStaysRed', () => {
     const part = own.find((s) => s.startsWith(`      - name: ${runs}\n`));
     const swapped = part.replace(/ {10}node scripts\/ci\/windows-pr\.js .*\n {10}exit .*\n$/, () => `          ${PHOTO_RUN}\n          exit 0\n`);
     assert.ok(swapped !== part && swapped.includes(PHOTO_RUN));
-    assert.notDeepStrictEqual(problems(change(part, swapped)), [], `${id}: una foto en lugar de la parte`);
+    // una foto en su lugar, una condición que la saltea o una salida antes de su guion: verde sin correr nada
+    for (const bad of [swapped, part.replace('        background: true\n', '        background: true\n        if: false\n'), part.replace('        run: |\n', '        run: |\n          exit 0\n')]) {
+      assert.ok(bad !== part);
+      assert.notDeepStrictEqual(problems(change(part, bad)), [], `${id}: ${bad}`);
+    }
     const photo = own.find((s) => s.startsWith('      - name: Subir la foto 1\n'));
     assert.notDeepStrictEqual(problems(change(photo, photo.replace('/windows-pr-photo/snapshot.json', ''))), [], `${id}: sube más que la foto`);
   }
