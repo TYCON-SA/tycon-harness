@@ -403,7 +403,7 @@ test('T24 Config_Assigned_SeccionNueva @story-8.343 @ac-20 @ac-21: la sección a
 
 /** La lista de otra herramienta, como va en `otras`: la misma forma, sin `v`. */
 const otra = (pedidos, extra = {}) => { const { v, ...lista } = vivo(pedidos, { plataforma: 'clickup', ...extra }); void v; return lista; };
-const tarjeta = (id, titulo, extra = {}) => fila(id, titulo, { proyecto: null, tipo: 'tarea', asignado: 'ana', enlace: `https://app.clickup.com/t/${id}`, ...extra });
+const tarjeta = (id, titulo, extra = {}) => fila(id, titulo, { proyecto: null, tipo: 'tarea', asignado: 'ana', dias_en_estado: null, enlace: `https://app.clickup.com/t/${id}`, ...extra });
 
 // 🔴 Falla con: una herramienta que tapa a la otra, dos líneas iguales sin decir de cuál es cada una, la lista de alguien
 // en la página de otra persona, o un recorte que mira sólo la principal.
@@ -415,6 +415,8 @@ test('12.1-T15 Inicio_JuntaLasDos @story-12.1 @ac-15: las dos listas en el Inici
     await hasta(() => guardadas(h, A).length === 2, 3000, 'las dos listas');
     const html = await inicioDe(h, A);
     assert.ok(html.includes('DE-LA-PRINCIPAL') && html.includes('DE-LA-OTRA'), 'las dos juntas');
+    assert.match(html, /DE-LA-PRINCIPAL[^<]* · 1 día</, 'los días en el estado, si la herramienta los da');
+    assert.ok(!/null/.test(html), 'y nada donde no los da');
     assert.ok(html.includes(t('es', 'inicio.asignadoDeHerramienta', { herramienta: 'Azure DevOps', min: 0 })), 'una línea de la principal, con el nombre de la herramienta');
     assert.ok(html.includes(`${t('es', 'inicio.asignadoDeHerramienta', { herramienta: 'ClickUp', min: 0 })} ${t('es', 'inicio.asignadoCortado')}`), 'y una de la otra, que dice que llegó cortada');
     assert.strictEqual(html.split(t('es', 'inicio.asignadoCortado')).length, 2, 'sólo ésa');
