@@ -1062,9 +1062,9 @@ marca de delicada del plan se mide por la parte más lo que el cambio toca, con 
 afloja: una parte que no es delicada la aprueba la revisión automática, en vez del dueño (medido el 31/10: 82 de 115
 partes recientes dejan de ser delicadas). Ese
 plan queda atado a la lista de la parte, la que quedó al aprobar: editar código fuera de ella frena, y al cerrar se
-mide el diff entero, en cada repositorio que cambió la historia; si en alguno sale delicado, «Aprobar el plan» vuelve al
-dueño y el código queda en la rama. El mensaje dice de qué repositorio y de qué rama viene. Lo que trajo una unión con
-`main` o con `dev`, aunque esté sin guardar, no cuenta como del cambio. Si la revisión
+mide el diff entero, en cada repositorio que cambió la historia; si en alguno sale delicado,
+«Aprobar el plan» vuelve al dueño y el código queda en la rama. El mensaje dice de qué repositorio y de qué rama viene.
+Lo que trajo una unión con `main` o con `dev`, aunque esté sin guardar, no cuenta como del cambio. Si la revisión
 aprobó el plan antes de anotar la tanda, anotarla con el plan igual no lo reabre cuando la parte declara `files:`: el
 plan queda atado a esa lista, la que la historia declaraba al anotarla (después no se amplía); sin `files:` declarado,
 o con el plan cambiado, «Aprobar el plan» vuelve a pendiente. La revisión
