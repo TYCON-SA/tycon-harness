@@ -72,9 +72,9 @@ does not send it back to a person. Nor does it if the harness could not tell whe
   cloud that is the program that sends each request.
 - **Turn it on only if someone looks at the change before it is published.** The harness does not check that either:
   without that person, a delicate change reaches the end with nobody having seen it. For them, on saving it measures the
-  whole change and records what it touches, in words: the last `delicate-to-look-at` line of `gates.log`, field `toca`
-  (empty, nothing delicate). If that line is missing, what it touches is not known: whoever shows it says so, and does
-  not take it for an ordinary change.
+  whole change, in every repository of the story, and records what it touches, in words: the last `delicate-to-look-at`
+  line of `gates.log`, field `toca` (empty, nothing delicate). If that line is missing, what it touches is not known:
+  whoever shows it says so, and does not take it for an ordinary change.
 - **Built-in, it is off** (`person`): the owner approves, as the table above says.
 - **Two things still stop it, and the message says which:** a story or a plan that cannot be read, because there is
   nothing to approve; and something misspelled in `plan_review`, because then the setting is not on.
@@ -150,6 +150,10 @@ only from the runner), not a coordinated forgery of the record and of the logs.
 The session itself launches it; the coordinator only gives the turn. A small but dense change, or one of NORMAL risk
 for a reason other than size, counts as large. What always won still wins: the signed skip record, the repo's or the
 organization's `always`, the flags that force it and the shared surface. A documentation-only run has no deep review.
+
+The first round of reviewers does not wait for it. The second one does wait for its result, when it is already known to
+run: what it finds is fixed together with the first round's findings. A run that already did its second round goes on as it
+was, and a round that launches no reviewers does not wait.
 
 ## Matrix 3: what runs the review (both)
 

@@ -64,7 +64,8 @@ harness sessions and product sessions, on any machine, with no list of machines.
   So do a fix asked for another session, in Codex, or in a session with an open run. The guard leaves a record that it saw
   the command, and without it the script does not open the fix.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
-  nothing about security or data is open. From the second on, the owner signs it.
+  nothing about security or data is open. From the second on, the owner signs it. An authorized extra round that launched
+  no reviewer is asked for again without another signature; with a single one launched, it already counts.
 
 ## A file signature for another session
 

@@ -114,6 +114,10 @@ opening it checks two things, in order, and if one fails it does not open and sa
 1. The name: only letters, digits, hyphen and underscore, and not used by another live session.
 2. The cap: if as many sessions as the cap are already working, it does not open.
 
+**The owner picks the mode of each task.** Where work modes are on, the coordinator proposes one per task, with its reason
+(`coordination.js propose-modes`); the owner picks with a click and the coordinator opens the session with
+`open … --mode-choice <task>`. How, in [Work modes](work-modes.en.md).
+
 **The names of new sessions.** Without `--name` (or with `--name auto`), `open` takes the first free name from
 `coordination.session_names`. Once the list runs out, it goes on with a number: `Tero-2`, `Hornero-2`, and then
 `Tero-3`. Without that setting it does not open and asks for the name, as always; that is why «auto» no longer works
@@ -780,15 +784,16 @@ the coordinator:
 - **Approves on the owner's behalf only with «approved»** on that same plan, with `plan_review.routine_approval` (O4)
   on `review` and `plan-approval` delegated. Without a coordinator, that same «approved» of the review the session
   launches itself approves the routine plan without a click: it is enough in both cases. With `person`, a routine plan
-  is always signed by a person. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
+  is always signed by a person, with any work mode. With `review` and a mode chosen, the mode says so: in «Mejora»
+  (improvement), for example, a person signs the plan. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
   only by the owner with a click or an «approved» (also in the coordinator's tab), even if the profile names
   `plan-approval:delicada`. From that tab the command carries the quote: `marker.js complete-step approve-plan
   --approved '<the person's quote>' --for-session <session>`; without it nothing is signed and no box is shown.
   **The plan she approves is a part's plan**: if the run recorded its batch (`set-batch`) and the part is valid
   (with its `files:` or, without `files:`, with the files the story ties to it plus those it ties to no batch),
   «delicate» is measured on the part, and the plan stays tied to its list: editing code outside it stops, and at the
-  close the whole diff is measured; if it comes out delicate, the plan goes back to the owner. The deep review
-  still goes by the whole story.
+  close the whole diff is measured, in every repository the story changed; if it comes out delicate, the plan goes back
+  to the owner. The deep review still goes by the whole story.
 - **Gives the code pass its turn.** She launches nothing for the code: with the owner away, she answers on the owner's
   behalf the question whose cell says `review` (`review-answer --for-session`, with «owner away» as the reason), and the
   session itself launches the pass with its turn, as always. If the cell says `skip`, she records it with `--by-profile`:

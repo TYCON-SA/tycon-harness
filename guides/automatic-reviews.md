@@ -70,9 +70,10 @@ el arnés no pudo saber si es delicada.
   contra una base compartida pida un click. El arnés no lo comprueba: lo cuida quien escribe esta configuración, que en
   la nube es el programa que manda cada pedido.
 - **Prendela sólo si alguien mira el cambio antes de publicarlo.** El arnés tampoco lo comprueba: sin esa persona, un
-  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero y anota qué toca,
-  en palabras: el último renglón `delicate-to-look-at` de `gates.log`, campo `toca` (vacío, nada delicado). Si ese renglón
-  falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma por un cambio común.
+  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero, en todos
+  los repositorios de la historia, y anota qué toca, en palabras: el último renglón `delicate-to-look-at` de `gates.log`,
+  campo `toca` (vacío, nada delicado). Si ese renglón falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma
+  por un cambio común.
 - **De fábrica está apagada** (`person`): lo aprueba el dueño, como dice la tabla de arriba.
 - **Dos cosas siguen frenando, y el mensaje dice cuál:** una historia o un plan que no se pueden leer, porque no hay qué
   aprobar; y algo mal escrito en `plan_review`, porque ahí la clave no está prendida.
@@ -148,6 +149,10 @@ La lanza la propia sesión; la coordinadora sólo da el turno. Un cambio chico p
 otro criterio que el tamaño, cuenta como grande. Lo de siempre sigue ganando: la constancia firmada de saltear, el
 `always` del repo o de la organización, las banderas que lo fuerzan y la superficie compartida. Una ejecución de sólo
 documentación no tiene revisión a fondo.
+
+La primera vuelta de revisores sale sin esperarla. La segunda sí espera su resultado, si ya se sabe que corre: lo que
+encuentre se arregla junto con lo de la primera vuelta. Una ejecución que ya hizo la segunda sigue como estaba, y una
+vuelta que no lanza revisores no espera.
 
 **El modo suspendido** (`approvals.suspended_until` del perfil del equipo, `guides/owner-signatures.md`, «El modo
 suspendido»): hasta su fecha, en los repos que nombra, la revisión a fondo no corre en ningún cambio, tampoco en lo delicado

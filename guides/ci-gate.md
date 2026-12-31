@@ -627,6 +627,11 @@ texto nombra también el de antes; lo que se pide lo decide sólo el vigente. La
 por eso. Cuando la ejecución cambió más de un repo, el mismo paso copia el registro a cada uno con `work-mode-choice.js
 copy-to`: el portón de cada pedido mira sólo su repo.
 
+En un pedido con registro, todo renglón que empieza con «Modo de trabajo» tiene que ser uno de los suyos. En uno sin
+registro pasan el que da el propio `pr-line` («Modo de trabajo: sin registro») y el que habla de los modos en prosa
+(«Modo de trabajo prendido en…»). Frena el que afirma un modo o puede estar afirmándolo: con dos puntos, « · », «=» o una
+flecha, con el nombre o el id de un modo de fábrica, o con algo que no es una minúscula después de «Modo de trabajo».
+
 ### Lo que el modo perdona, y lo que no
 
 Sólo en freno, y sólo si todos los modos vigentes del pedido tienen el paso apagado:

@@ -832,13 +832,47 @@ function puntaConConstancia(repo, M, { adhoc = null, dir = estadoDelArnes(), has
 }
 
 /**
+ * El árbol de juntar P con M, contra el que se mide lo propio de la rama. Si juntan limpio, el que arma git. Si chocan, el
+ * mismo con cada archivo que chocó, y cada uno que cambió de los dos lados, como está en M: esos se miden contra main, y se
+ * revisa cómo quedaron; los demás ya pasaron por su constancia y no se cuentan otra vez. Un error de git, o un choque que
+ * no se puede ubicar, sube: se mide la rama entera.
+ */
+function arbolJuntado(repo, M, P) {
+  const opciones = { timeout: 20000, env: entornoDeGit(), maxBuffer: SALIDA_MAX };
+  const r = R.runGit(repo, ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', M, P], opciones);
+  const [arbol, ...chocaron] = r.raw.split('\0').filter(Boolean);
+  // 0 es que juntan limpio y 1 que chocaron, con el árbol primero en la salida; cualquier otra cosa es que git no pudo
+  if (!(r.ok || r.status === 1) || !ES_SHA.test(arbol)) throw new Error(`git merge-tree: ${r.err || 'sin respuesta'}`);
+  if (r.ok) return arbol;
+  const comun = git(repo, ['merge-base', M, P]);
+  const cambiadas = (punta) => R.gitOrThrow(repo, ['diff', '-z', '--name-only', '--no-renames', comun, punta, '--'], opciones).split('\0').filter(Boolean);
+  const deMain = new Set(cambiadas(M));
+  const rutas = [...new Set([...chocaron, ...cambiadas(P).filter((f) => deMain.has(f))])];
+  const enElArbol = (sha) => gitPorTandas(repo, ['--literal-pathspecs', 'ls-tree', '-r', '-z', sha], rutas, '\0').split('\0').filter(Boolean);
+  const enMain = enElArbol(M);
+  // una carpeta de un lado contra un archivo del otro: git nombra el choque con una ruta que inventa, y no se sabe qué reponer
+  const conocidas = new Set([...enMain, ...enElArbol(P), ...enElArbol(comun)].map((l) => l.slice(l.indexOf('\t') + 1)));
+  if (chocaron.some((f) => !conocidas.has(f))) throw new Error('al juntar main choca una carpeta contra un archivo, o un archivo movido');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adhoc-base-'));
+  try {
+    const env = { ...opciones.env, GIT_INDEX_FILE: path.join(dir, 'index') };
+    const conIndice = (args, input) => R.gitOrThrow(repo, args, { ...opciones, env, input });
+    conIndice(['read-tree', arbol]);
+    // un modo 0 saca la ruta: primero salen todas y después entran las que main tiene
+    const sacar = rutas.map((f) => `0 ${'0'.repeat(M.length)}\t${f}`);
+    conIndice(['update-index', '-z', '--index-info'], [...sacar, ...enMain].map((l) => `${l}\0`).join(''));
+    return conIndice(['write-tree']).trim();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/**
  * La punta con constancia de antes de traer main, juntada con main (fila 262; decisión del dueño del 25/11 23:10, que
  * cambia el AC 15 de la 8.276). Con main traído después de la punta P, P ya no desciende del M de hoy y se medía el pedido
  * entero contra main. Acá se busca P en lo que la rama tenía antes de cada merge de main (por la primera línea de padres,
- * los últimos ENCADENADAS_MAX), y la base es el árbol de juntar P con M (`git merge-tree --write-tree`), en un commit
- * suelto con M y P de padres: lo de main y lo de P quedan fuera, y cuenta sólo lo que cambió la sesión. Si no junta limpio,
- * no hay punta (se mide desde M, como antes): lo que resolvió el choque es trabajo de la rama. `{ sha }` (null: no hay) y
- * `aviso` si una constancia no se pudo leer.
+ * los últimos ENCADENADAS_MAX), y la base es el árbol de juntar P con M (`arbolJuntado`), en un commit suelto con M y P de
+ * padres: lo de main y lo de P quedan fuera, y cuenta sólo lo que cambió la sesión. Si juntarlos choca, cuentan también los
+ * archivos que chocaron y los que cambiaron de los dos lados. `{ sha }` (null: no hay) y `aviso` si una constancia no se
+ * pudo leer.
  */
 function puntaJuntadaConMain(repo, M, { adhoc = null, dir = estadoDelArnes() } = {}) {
   try {
@@ -856,12 +890,7 @@ function puntaJuntadaConMain(repo, M, { adhoc = null, dir = estadoDelArnes() } =
       const p = puntaConConstancia(repo, M0, { adhoc, dir, hasta: antes });
       if (p.aviso) return { sha: null, aviso: p.aviso };
       if (!p.sha) continue;
-      let arbol;
-      try { arbol = git(repo, ['merge-tree', '--write-tree', M, p.sha], 20000).split('\n')[0]; } catch (e) {
-        if (e.status === 1) return { sha: null };   // no junta limpio: como antes
-        throw e;
-      }
-      if (!ES_SHA.test(arbol)) return { sha: null };
+      const arbol = arbolJuntado(repo, M, p.sha);
       const sha = git(repo, ['-c', 'user.name=camino corto', '-c', 'user.email=camino-corto@ejemplo.invalid', 'commit-tree', arbol, '-p', M, '-p', p.sha, '-m', 'la punta con constancia juntada con main'], 20000);
       return { sha };
     }

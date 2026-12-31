@@ -180,11 +180,13 @@ function computeNext() {
   const fm = parseFrontmatterPipeline(story);
 
   // Las partes opcionales del Arranque: el aviso de trabajo, si la organización eligió una herramienta de horas
-  // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae.
+  // (`harnessTimeTool` es null si no se sabe: ahí se pide, como antes); el pedido en ADO, si la story lo trae. Un modo de
+  // trabajo puede apagar cada una (`checkOn` da null sin modo: se piden).
   const timeTool = harnessTimeTool();
+  const modeAsks = (check) => require('./run-mode.js').checkOn(marker, check) !== false;
   const startParts = STEPS_TABLE.startPartsPending(marker, {
-    'time-tracking': timeTool === null || timeTool.chosen === true,
-    ado: !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
+    'time-tracking': (timeTool === null || timeTool.chosen === true) && modeAsks('time_tracking'),
+    ado: modeAsks('card_active') && !!(story && require(path.join(packsLib.raizAgentSkills(), 'scripts', 'lib', 'platform', 'work-item-field.js')).idOf(fm)),
   });
   const warnings = STEPS_TABLE.startWarningLines(marker);
 
@@ -468,11 +470,14 @@ function cmdNext(cmd, args) {
   // una corrida abierta sin modo, en un repo que ya los tiene: primero se elige
   const sinModo = require('./run-mode.js').pideModo(readSessionMarker(), { sesion: resolveSessionId() });
   // el modo de trabajo de la corrida (lib/run-mode.js): el registro de la rama manda y el núcleo puede sumar revisores
-  try {
-    require('child_process').execFileSync(process.execPath, [path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), 'sync-mode'],
-      { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (e) {
-    process.stderr.write(`next: no pude sincronizar el modo de trabajo de la corrida (${String((e && e.stderr) || (e && e.message) || '').trim().split('\n')[0]})\n`);
+  const sync = require('child_process').spawnSync(process.execPath, [path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), 'sync-mode'],
+    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // lo que avisa al salir bien también es para la persona: qué traía ya la rama, si el modo aparece con la corrida abierta
+  if (!sync.error && sync.status === 0) process.stderr.write(sync.stderr || '');
+  else {
+    // entero: el primer renglón puede ser un aviso, y no la causa
+    const porque = (sync.error && sync.error.message) || (sync.signal ? `lo cortó ${sync.signal}` : `salió ${sync.status}`);
+    process.stderr.write(`next: no pude sincronizar el modo de trabajo de la corrida (${porque})\n${sync.stderr || ''}`);
   }
   const result = computeNext();
   if (sinModo && !result.error) {

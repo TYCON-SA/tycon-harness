@@ -1394,3 +1394,93 @@ test('T96 SinRespaldo_HistoriasDistintasEnSpecsYEnSuSubcarpeta_Pregunta: la padr
   assert.deepStrictEqual(r.json.paths.implementation_artifacts_candidates.map((c) => path.relative(d, c).split(path.sep).join('/')).sort(),
     ['specs', 'specs/implementation-artifacts']);
 });
+
+// ── `.specs/`: donde el alta de productos pone las historias, una carpeta por tema, con el mapa y el estado al lado ──
+/** Un repo de historias como el que deja el alta, con `ids` en `.specs/base/`. Se borra al terminar, con la casa de `ver`. */
+function deAlta(t, ids, { mapa = false, base = tmp('alta') } = {}) {
+  const home = tmp('home');
+  t.after(() => { for (const x of [base, home]) fs.rmSync(x, { recursive: true, force: true }); });
+  poner(base, '.specs/README.md', '# Historias\n\nUna carpeta por tema.\n');
+  for (const id of ids) historiaDeJuguete(path.join(base, '.specs', 'base'), `story-${id}-de-juguete.md`, id);
+  if (mapa) { poner(base, '.specs/epics.md', MAPA); poner(base, '.specs/sprint-status.yaml', ESTADO); }
+  return { d: base, ver: (...extra) => correr(['mode', '--repo', base, ...extra], { home }), escribir: (f) => correr(['write', '--repo', base, '--answers', f], { home }) };
+}
+
+test('T97 PuntoSpecs_HistoriasPorTema_Existing: dice dónde están y cuál sigue, y no escribe una 1.1 en stories/', (t) => {
+  const { d, ver, escribir: write } = deAlta(t, ['1.1', '1.2', '1.3'], { mapa: true });
+  const r = ver();
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.json.mode, 'existing', r.stdout);
+  assert.deepStrictEqual(r.json.places.map((p) => [p.dir, p.count, p.next]), [[path.join(d, '.specs'), 3, '1.4']]);
+  assert.strictEqual(r.json.ask, false);
+  assert.match(r.json.message, /\.specs \(3 historias, por épica \(1\.1, 1\.2, 1\.3…\)\)/);
+  const f = escribirRespuestas(respuestas());
+  t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true }));
+  assert.strictEqual(write(f).status, 2);
+  assert.ok(!fs.existsSync(path.join(d, 'stories')), 'no crea una carpeta aparte');
+});
+
+test('T98 PuntoSpecs_MapaYEstado_SinRegistro: una historia del mapa sin archivo sale en modo epics, y las que tienen archivo no', (t) => {
+  const { d, ver } = deAlta(t, ['1.1'], { mapa: true });
+  const r = ver();
+  assert.strictEqual(r.json && r.json.mode, 'epics', `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual([r.json.epic_map, r.json.sprint_status], [path.join(d, '.specs', 'epics.md'), path.join(d, '.specs', 'sprint-status.yaml')]);
+  assert.deepStrictEqual(r.json.backlog, ['1-2-ingreso']);
+  // las historias están en la carpeta de un tema y el estado arriba: la carpeta de la nueva se pregunta
+  assert.deepStrictEqual([r.json.stories_dir, r.json.stories_dir_candidates], [null, [path.join(d, '.specs'), path.join(d, '.specs', 'base')]]);
+  // historias reservadas sin su mapa: se detiene, como en specs/
+  fs.rmSync(path.join(d, '.specs', 'epics.md'));
+  assert.strictEqual(ver().status, 2);
+});
+
+test('T99 PuntoSpecs_HistoriasEnOtraCarpeta: manda .specs/ y el número sigue a la más alta de todas', (t) => {
+  for (const otra of ['stories', 'specs']) {
+    const { d, ver } = deAlta(t, ['1.1', '1.2']);
+    historiaDeJuguete(path.join(d, otra), 'suelta.md', '1.7');
+    const r = ver();
+    assert.strictEqual(r.json.mode, 'existing', r.stdout);
+    assert.deepStrictEqual(r.json.places.map((p) => [p.dir, p.next]), [[path.join(d, '.specs'), '1.8']], otra);
+    // si la otra carpeta no se puede recorrer entera, el lugar se dice igual, sin número
+    fs.mkdirSync(path.join(d, otra, 'a', 'b', 'c', 'd', 'e'), { recursive: true });
+    assert.deepStrictEqual(ver().json.places.map((p) => [p.dir, p.next]), [[path.join(d, '.specs'), undefined]], otra);
+  }
+  // un .specs/ sin historias no tapa las que están en otra carpeta
+  const { d, ver } = deAlta(t, []);
+  historiaDeJuguete(path.join(d, 'stories'), 'a.md', 'A-1');
+  assert.deepStrictEqual(ver().json.places.map((p) => p.dir), [path.join(d, 'stories')]);
+});
+
+test('T100 PuntoSpecs_SinHistorias_PrimeraVez: en un producto recién dado de alta, la primera va a .specs/ y la segunda la sigue', (t) => {
+  const { d, ver, escribir: write } = deAlta(t, []);
+  const r = ver();
+  assert.deepStrictEqual([r.json.mode, r.json.folder, r.json.number], ['first-time', '.specs', '1.1'], r.stdout);
+  const f = escribirRespuestas(respuestas());
+  t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true }));
+  const w = write(f);
+  assert.strictEqual(w.status, 0, w.stderr);
+  assert.strictEqual(path.dirname(w.json.path), path.join(d, '.specs'));
+  assert.deepStrictEqual([ver().json.mode, ver().json.number], ['first-time', '1.2']);
+  // la marca vale en la cabecera: una historia que sólo la nombra en su texto es del producto
+  poner(d, '.specs/base/otra.md', '---\nstory: "1.2"\nstatus: done\n---\n\norigin: first-time\n');
+  assert.strictEqual(ver().json.mode, 'existing');
+});
+
+test('T101 PuntoSpecs_DesdeElRepoDeCodigo: el repo de historias del producto se encuentra, declarado o al lado', (t) => {
+  for (const yaml of [YAML_HISTORIAS('../Proyecto'), null]) {
+    const prod = producto();
+    t.after(() => fs.rmSync(prod, { recursive: true, force: true }));
+    const { ver } = deAlta(t, [], { base: repoDe(prod, 'Backend', { yaml }) });
+    fs.rmSync(path.join(prod, 'Backend', '.specs'), { recursive: true });
+    deAlta(t, ['2.1', '2.2'], { base: repoDe(prod, 'Proyecto') });
+    const r = ver();
+    assert.strictEqual(r.json.mode, 'existing', r.stdout);
+    assert.deepStrictEqual(r.json.places.map((p) => [p.dir, p.count]), [[path.join(prod, 'Proyecto', '.specs'), 2]]);
+  }
+});
+
+test('T102 PuntoSpecs_CarpetaDeLa6Vacia_NoLeGana: las historias de .specs/ también cuentan después de la limpieza de BMAD', (t) => {
+  const { d, ver } = deAlta(t, ['2.1']);
+  fs.mkdirSync(path.join(d, '_bmad'));
+  fs.mkdirSync(path.join(d, '_bmad-output', 'implementation-artifacts'), { recursive: true });
+  assert.strictEqual(ver().json.mode, 'existing');
+});

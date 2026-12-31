@@ -172,9 +172,9 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, con historia o sin ella, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. Sin persona presente va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. El cuadro sugiere uno (`mode-suggestion.js`). Sin persona va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
-**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
+**Por qué existe:** Para dejar escrito, sin que el agente lo cambie, con qué modo se hizo cada cambio.
 
 **Quién la usa:** las entradas; `choose`, `record-process` y `copy-to`, según la fase de `work-mode-gate.js`.
 
@@ -182,13 +182,13 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 ## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
 
-**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud` en el perfil del equipo.
+**Qué es:** Las fechas en que se prenden los modos, una para los repos del arnés y otra para los productos, y su aviso. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud`. `modes-launch.js open-runs` lista los trabajos abiertos sin modo: se mira antes de poner una fecha.
 
-**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista, aunque pase, no prende nada.
+**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista no prende nada.
 
-**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), la pantalla de cómo trabaja el arnés y el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), «Cómo trabaja» y `extension-notices.js`, que da el aviso una vez por día.
 
-**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js` y `modes-launch-open-runs.test.js`
+**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js`, `modes-launch-open-runs.test.js` y `modes-launch-phases.test.js`
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 

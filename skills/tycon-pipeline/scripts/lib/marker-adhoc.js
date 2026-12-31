@@ -1324,7 +1324,7 @@ function cmdAdhoc(sub, payloadJson) {
       firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)) })) {
       // el modo elegido en el cuadro después de abrir: se registra con el click, que es su firma; el carril no pide otra
       const conModo = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo: actual.ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-        firma: null, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true });
+        firma: null, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, change: { files: allowedFiles, risk: clasificacion, reason } });
       if (conModo.texto) console.error(conModo.texto);
       if (conModo.negado) negarPorElModo(conModo.negado, { destino, abierto: true });
       const conElModo = llevaElModo(conModo.modoDelCarril) ? { ...actual, workMode: conModo.modoDelCarril.workMode } : actual;
@@ -1477,7 +1477,8 @@ function cmdAdhoc(sub, payloadJson) {
     // el modo de trabajo (scripts/lib/work-mode-choice.js, desde la fecha del grupo del repo, en modes-launch.js), con la
     // vía de la firma y antes de escribir el carril. La carpeta del cambio es la de la sesión destino (o la de --repo)
     const trasLaFirma = porElModo || modoTrasLaFirma({ WMC: cargarWMC(), ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-      firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing });
+      firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing,
+      change: { files: allowedFiles, risk: clasificacion, reason } });
     if (trasLaFirma.negado) {
       if (trasLaFirma.texto) console.error(trasLaFirma.texto);
       negarPorElModo(trasLaFirma.negado, { destino, via, abierto: !!existing });
@@ -1650,14 +1651,14 @@ function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = fal
  * Ofrece los mismos modos que una historia. `firma` es la vía de la firma de abrir (`{ via, automatica }`) y `why` el
  * motivo del arreglo, que va en la pregunta del cuadro y queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
  * modo sin historia. `soloConClick`: no registra sin el click de una persona (un carril que ya estaba abierto: ampliarlo no
- * elige un modo por nadie).
+ * elige un modo por nadie). `change` (los archivos, su riesgo y el motivo) es de lo que sale el modo que el cuadro sugiere.
  */
-function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false }) {
+function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false, change = null }) {
   if (!WMC) return null;
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   try {
     return WMC.atEntry({ repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
-      ...(why ? { fix: why } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
+      ...(change ? { change } : {}), ...(why ? { fix: why } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
   } catch (e) { return { ok: false, motivo: `no ofrezco el cuadro: ${e.message}; abro como hoy, sin modo` }; }
 }
 
@@ -1666,7 +1667,7 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null,
  * El arreglo de un rojo de CI no lo mira. Devuelve `{ modoDelCarril, texto?, negado? }`: con `negado` (`{ reason, motivo }`) el
  * carril no se escribe: la delegación no pudo poner uno, o una persona eligió y no quedó guardado o no se puede leer.
  */
-function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false }) {
+function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false, change = null }) {
   if (ciRojo) return { modoDelCarril: null };
   // la sesión que corre el comando; en la terminal de la persona, sin sesión propia, la del pedido
   const quienLlama = propia && propia !== '_nosession' ? propia : sid;
@@ -1678,7 +1679,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
     if (noBaja && noBaja.historia !== 'full') return { modoDelCarril: null, negado: delegado, texto: `modo de trabajo: ${noBaja.motivo}` };
     return { modoDelCarril: noBaja && yaElegido.historia !== 'none' ? { ...yaElegido, comoHoy: true } : yaElegido };
   }
-  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick });
+  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick, change });
   if (!modo) return { modoDelCarril: null };
   // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
   if (!modo.ok) {

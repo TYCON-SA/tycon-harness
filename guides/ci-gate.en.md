@@ -630,6 +630,12 @@ changed modes, the text also names the previous one; only the one in force decid
 line was not compared), and does not block over it. When the run changed more than one repo, the same step copies the
 record to each one with `work-mode-choice.js copy-to`: each pull request's gate looks only at its own repo.
 
+In a pull request with a record, every line that starts with «Modo de trabajo» (work mode) has to be one of its own. In
+one without a record, two kinds pass: the line that `pr-line` itself gives («Modo de trabajo: sin registro», no record)
+and one that talks about the modes in prose («Modo de trabajo prendido en…», turned on in…). A line that states a mode,
+or may be stating one, blocks: with a colon, « · », «=» or an arrow, with the name or the id of a factory mode, or with
+anything other than a lowercase letter after «Modo de trabajo».
+
 ### What the mode forgives, and what it does not
 
 Only in freno, and only if every mode in force in the pull request has the step turned off:

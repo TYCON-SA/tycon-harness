@@ -2988,6 +2988,18 @@
       "requiere": []
     },
     {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/branch-files.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el freno de escrituras lee entera la cadena de archivos que cargan coordination.js, marker.js y heavy-turn.js: mide su profundidad en el árbol real y nombra al que pasa del tope y a quién lo carga; en repos de juguete, una historia o una constancia escritas por un archivo hondo siguen frenadas. Unos segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-walk-depth.test.js",
+      "requiere": [],
+      "census": true
+    },
+    {
       "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
@@ -3156,6 +3168,12 @@
       "__nota": "story 8.167 (T1-T11, T19-T23, T29, T30, T32, T33): el humo comparado con main, en dos clones locales sin remoto, con casas vacías y la red cortada por capas. Repos de juguete con su origin desnudo, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/compare-previous.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Cómo se ve una página antes de un cambio y cómo se ve ahora (lib/live-example.js): la forma del archivo que lee otro programa, los números de las dos versiones, sólo lo que se ve, las personas inventadas, la duda por alguien de verdad, y el motivo de lo que no se pudo armar. Proyectos de juguete con su origin desnudo, sin red. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/live-example.test.js",
       "requiere": []
     },
     {
@@ -4490,6 +4508,12 @@
       "requiere": []
     },
     {
+      "__nota": "El reloj más lento con que una prueba corre un programa (scripts/tests/lib/slow-clock.js): el que tiene un tope corto llega a leer a uno que tarda, y a uno que no contesta lo sigue cortando.",
+      "raiz": "arnes",
+      "ruta": "tests/slow-clock.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Los lectores que quedan en scripts/publishing/export.js (los usan la verificación diaria, el pedido de su token y los frenos de nombres): objetos por tandas, el nombre del repo público y sus excepciones, y que corrido a mano sale 2.",
       "raiz": "arnes",
       "ruta": "tests/export.test.js",
@@ -5496,6 +5520,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: lo que no cambia con la fecha de los modos de trabajo: abrir un trabajo y la matriz de un producto de prueba, el freno de producción y el de lo que no se deshace, los revisores de lo que cambia quién ve qué dato o borra datos, y la CI. Cada uno antes de la fecha, en los días de aviso y con la fecha cumplida. Unos 40 s.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-phases.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-pr-text.test.js",
@@ -5533,6 +5563,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2684: lo delicado frena igual en cualquiera de los repos que toca una historia, al guardar (batch-scope.js) y al cerrar «Preparar» con un modo de trabajo (rule-check.js): diez casos en los dos repos, el segundo que no se puede medir, el que nadie declaró (cuenta y se avisa) y el que quedó en la rama de otra tarea; y la nota de lo delicado para el final, que no sale vacía si el plan lo aprobó una persona. Repos con remoto local en temporales. Medio minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/second-repo-delicate.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.10, tanda b: quién aprueba el plan (approverOf de plan-review.js). Sin modo, lo de hoy; con modo, sin «Revisar el plan», una regla, la casilla «lo aprueba una persona», la máquina o la revisión; producción, base de datos y permisos siempre a una persona; las miradas del modo y el tope de rechazos con el repo primero. Repos y estado en temporales. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approver.test.js",
@@ -5566,6 +5602,12 @@
       "__nota": "Historia 9.5: el modo de trabajo que elige el dev al encargar (scripts/lib/work-mode-choice.js). El cuadro con el predeterminado primero, el click que lo registra, sin persona el predeterminado, subir siempre y bajar sólo antes de programar, la copia del modo con su huella, la línea del pedido, la propuesta de la coordinadora y la constancia de Codex. Apagado (LIVE) hasta la salida de los modos: las entradas no cambian nada. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-choice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Elegir el modo de trabajo cuando hay más de cuatro (scripts/lib/work-mode-choice.js), con 4, 5, 7, 10, 20 y 40, con uno sugerido y sin él: tres modos y «Ver los demás (N)», la lista entera numerada, el cuadro con el nombre del que se escribió y su click, que es la elección; el cuadro de la coordinadora y la terminal de Codex. Repos de juguete en temporales. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/work-mode-list.test.js",
       "requiere": []
     },
     {
@@ -5647,6 +5689,12 @@
       "requiere": []
     },
     {
+      "__nota": "El modo de trabajo que sugiere el cuadro (tycon-pipeline/scripts/lib/mode-suggestion.js): los cuatro cuadros de ejemplo letra por letra, la regla entera, los modos de una organización, lo que no se pudo medir y el recordatorio de la urgencia; el click de un cuadro sin sugerencia sigue valiendo, elegir menos pasos que el sugerido no pregunta de nuevo y sin nadie corre el predeterminado. Unos 25 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-suggestion.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",
@@ -5662,6 +5710,12 @@
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las integraciones según el modo de trabajo: las horas, la tarjeta, el aviso de cierre y el comentario del pedido corren igual sin modo y con un modo de fábrica con historia, y ninguna con sus casillas apagadas (tycon-pipeline/scripts/lib/run-facts.js, pipeline-next.js, marker-lifecycle.js, status-comment-writer.js). Ejecuciones de verdad en una casa de prueba. Cerca de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/integrations-by-mode.test.js",
       "requiere": []
     },
     {
@@ -5920,6 +5974,12 @@
       "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo. Y el alta de un producto (integrations/azure-devops/scripts/ensure-branch-approval.js): la pone donde falta en todos los repos del proyecto, no toca la que sirve ni la floja, y sin main o sin respuesta de Azure no es verde.",
       "raiz": "arnes",
       "ruta": "tests/branch-approval.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Publicar y votar con una sola firma un pedido del repo que entra sólo con el sí del dueño (integrations/azure-devops/scripts/publish-private-pr.js), contra el az de mentira: vota sólo si la regla de la rama lo pide, sin el prefijo no toca nada, no borra una rama compartida; y el cuadro de la firma (signature-sources.js): el repo, el número, el título y el riesgo escrito, sin cuadro si falta el riesgo o no se lee el pedido, y otro cuadro con otro commit.",
+      "raiz": "arnes",
+      "ruta": "tests/private-pr-publish.test.js",
       "requiere": []
     },
     {
