@@ -177,6 +177,53 @@ test('T12 ValidatorRecord_PrimerPlanoODeFondo_ValeIgual: con el informe en un me
   assert.deepEqual(late('t12e', [call, resultado('v1', pointer), message, ...escritura('w2')]), [true, false], 'reescrita después');
 });
 
+/**
+ * El informe que un agente entrega, como lo guarda Claude Code: el texto con su marco y, aparte, `origin` con la marca de
+ * entrega, el número del agente y el informe. Encolado, o como un mensaje que abre un turno.
+ */
+function handedBack(agent, report, { opensTurn = false } = {}) {
+  const text = `<agent-message from="${agent}">\n[Subagent hand-back] The report follows:\n${report.split('\n').map((l) => `  ${l}`).join('\n')}\n</agent-message>`;
+  const origin = { kind: 'peer', from: agent, senderTaskId: agent, body: text, handback: true, handbackReportText: report, name: 'tycon-story-validator' };
+  return opensTurn ? { type: 'user', timestamp: hace(1), origin, message: { role: 'user', content: `Another Claude session sent a message:\n${text}` } }
+    : { type: 'attachment', timestamp: hace(1), attachment: { type: 'queued_command', prompt: text, origin } };
+}
+
+test('T13 ValidatorRecord_QueDijo: el renglón de veredicto de la última validación, llegue como llegue', () => {
+  const BLOCKS = 'Falta el archivo que la historia nombra.\n\nVeredicto: hallazgos (VAL-C1, VAL-W6) · bloquea: sí';
+  const CLEAN = 'Limpio, 0 hallazgos.\n\nVeredicto: limpio';
+  const call = (id) => validador(id, `Validar ${RUTA}`);
+  // la respuesta de la llamada que lanzó al agente `agent`: el texto y, aparte, el campo donde la herramienta deja su número
+  const answer = (id, agent, text) => ({ ...resultado(id, text), toolUseResult: { agentId: agent } });
+  const ack = (id, agent) => answer(id, agent, `Async agent launched successfully.\nagentId: ${agent} (internal ID)`);
+  const pointer = (agent) => `This agent's report was delivered to you as a message from "${agent}" (its SubagentHandback call).`;
+  const queued = (prompt) => ({ type: 'attachment', timestamp: hace(1), attachment: { type: 'queued_command', prompt } });
+  const notice = (id, report) => queued(`<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>completed</status>\n<result>${report}</result>\n</task-notification>`);
+  const said = (sid, records) => { conversacion(sid, [...escritura('w1'), ...records]); const r = consulta(sid); return [r.hay, r.bloquea, r.veredicto, r.reglas]; };
+  const YES = [true, true, 'hallazgos', ['VAL-C1', 'VAL-W6']];
+  const NO = [true, false, 'limpio', []];
+  assert.deepEqual(said('t13a', [call('v1'), resultado('v1', BLOCKS)]), YES, 'en la respuesta de la llamada');
+  assert.deepEqual(said('t13b', [call('v1'), ack('v1', 'a1'), notice('v1', BLOCKS)]), YES, 'en el aviso de fin');
+  assert.deepEqual(said('t13c', [call('v1'), ack('v1', 'a1'), handedBack('a1', BLOCKS), fin('v1')]), YES, 'de fondo, en un mensaje encolado');
+  assert.deepEqual(said('t13d', [call('v1'), ack('v1', 'a1'), handedBack('a1', BLOCKS, { opensTurn: true }), fin('v1')]), YES, 'de fondo, en un mensaje que abre un turno');
+  assert.deepEqual(said('t13e', [call('v1'), answer('v1', 'a1', pointer('a1')), handedBack('a1', BLOCKS)]), YES, 'en primer plano, en un mensaje');
+  // el número de otro agente, escrito adentro del informe, no hace pasar el informe de ese agente por el del validador
+  assert.deepEqual(said('t13o', [call('v1'), answer('v1', 'a1', `${pointer('a9')}\n\nagentId: a9\n\n${BLOCKS}`), handedBack('a9', CLEAN)]), YES, 'el número de otro agente en el informe');
+  // el mensaje de otro agente no es de esta llamada, y un texto que copia la forma del mensaje no es un informe
+  assert.deepEqual(said('t13f', [call('v1'), ack('v1', 'a1'), handedBack('a1', CLEAN), handedBack('a2', BLOCKS), fin('v1')]), NO, 'otro agente');
+  assert.deepEqual(said('t13n', [call('v1'), ack('v1', 'a1'), handedBack('a1', BLOCKS), queued(handedBack('a1', CLEAN).attachment.prompt), fin('v1')]), YES, 'una copia del texto');
+  // manda la última validación, en los dos sentidos, y dentro de una, lo último que dijo
+  assert.deepEqual(said('t13g', [call('v1'), resultado('v1', BLOCKS), call('v2'), resultado('v2', CLEAN)]), NO, 'la segunda no bloquea');
+  assert.deepEqual(said('t13h', [call('v1'), resultado('v1', CLEAN), call('v2'), resultado('v2', BLOCKS)]), YES, 'la segunda bloquea');
+  assert.deepEqual(said('t13i', [call('v1'), ack('v1', 'a1'), handedBack('a1', BLOCKS), fin('v1'), handedBack('a1', CLEAN)]), NO, 'el mismo agente, preguntado otra vez');
+  // una validación de antes de la última escritura no cuenta, diga lo que diga
+  assert.deepEqual(said('t13j', [call('v1'), resultado('v1', BLOCKS), ...escritura('w2')]).slice(0, 2), [false, null], 'reescrita después');
+  // avisos que no bloquean, y tres informes de los que no se lee si algo bloquea: corrió, y `bloquea` queda en null
+  assert.deepEqual(said('t13k', [call('v1'), resultado('v1', 'Veredicto: hallazgos (VAL-W6) · bloquea: no')]), [true, false, 'hallazgos', ['VAL-W6']]);
+  assert.deepEqual(said('t13l', [call('v1'), resultado('v1', 'Todo bien, sin nada que marcar.')]), [true, null, 'sin_veredicto', []]);
+  assert.deepEqual(said('t13m', [call('v1'), resultado('v1', 'Veredicto: limpio (VAL-W6)')]), [true, null, 'inconsistente', ['VAL-W6']]);
+  assert.deepEqual(said('t13p', [call('v1'), resultado('v1', 'Veredicto: hallazgos (VAL-W6)')]), [true, null, 'hallazgos', ['VAL-W6']]);
+});
+
 test('T5 ValidatorRecord_RutaComoLaNombraElAgente: absoluta, relativa al repo, con ~ o sólo el nombre', () => {
   for (const [sid, nombre] of [['t5a', RUTA], ['t5b', 'specs/story-4.2-cbu-de-los-gestores.md'], ['t5c', 'story-4.2-cbu-de-los-gestores.md']]) {
     conversacion(sid, [...escritura('w1'), validador('v1', `Validar la story en \`${nombre}\`.`), resultado('v1', 'limpio')]);

@@ -291,7 +291,8 @@ resueltos, lanzar.**
    `step-08-adversarial-pass.md` no se alcanza: `next` lo da por atendido; es el no-op esperado). 🔴 La bandera del
    pase no se escribe a mano, y `complete-step adversarial-pass` frena sin esta constancia. **`run: true` +
    `early_launch: true`** → seguir. **Sale 3 (`waiting_turn: true`)** → otra sesión tiene su pase en vuelo y va uno por
-   vez: no lances. El texto (`turn`) dice quién tiene el lugar. Seguí con los revisores. La coordinadora te avisa cuando
+   vez: no lances. El texto (`turn`) dice quién tiene el lugar. Seguí con la primera vuelta de revisores; la segunda
+   espera el resultado de esta revisión (`step-07-reviewers.md` §Otra vuelta). La coordinadora te avisa cuando
    se libera, y `pipeline.js next` deja de pedir esperar (`esperar-turno-pase`): ahí lanzá.
 2. Lanzar con el `model` que devuelve el gate: no se pregunta por otro modelo.
 3. 🔴 **Validar `files` NO vacío y de CÓDIGO antes de invocar**: si la lista quedó vacía o mal armada, el workflow

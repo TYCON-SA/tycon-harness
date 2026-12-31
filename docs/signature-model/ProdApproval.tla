@@ -63,9 +63,9 @@
 (* cualquier forma de la puerta: aca cuenta como otra puerta de la misma   *)
 (* sesion).                                                                *)
 (***************************************************************************)
-EXTENDS Naturals, FiniteSets
+EXTENDS Naturals, FiniteSets, TLC
 
-CONSTANTS Sessions,   \* las sesiones de Claude Code
+CONSTANTS Sessions,  \* las sesiones de Claude Code
           Queries,    \* servidor + sentencia + tope de filas + forma
           Gates,      \* puertas que pueden correr a la vez (de una sesion o de varias)
           MaxClicks,  \* cuantos clicks puede dar la persona
@@ -266,6 +266,10 @@ Next ==
   \/ Tick \/ Reboot
 
 Spec == Init /\ [][Next]_vars
+
+\* Las sesiones, las consultas y las puertas son intercambiables: ningun paso ni ninguna propiedad mira cual es cual. Con
+\* SYMMETRY, TLC recorre uno solo de los estados que son iguales salvo esos nombres. Vale para las invariantes.
+Symmetry == Permutations(Sessions) \cup Permutations(Queries) \cup Permutations(Gates)
 
 (* Propiedades *)
 \* un click hace correr la sentencia a lo sumo una vez, tambien con dos puertas a la vez

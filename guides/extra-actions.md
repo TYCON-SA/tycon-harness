@@ -6,9 +6,9 @@ prende en un modo. En inglés: [extra-actions.en.md](extra-actions.en.md).
 
 ## Qué es una acción extra
 
-Un comando que corre en un momento fijo de la corrida: antes o después de un paso, en la raíz del repo, sin consola en el
-medio. No decide nada de la corrida: no aprueba, no salta pasos, no cambia el código. Si falla, se anota; si el modo dice
-«frena si falla», la corrida espera a que salga bien.
+Un comando que corre en un momento fijo de la ejecución: antes o después de un paso, en la raíz del repo, sin consola en
+el medio. Es para avisar o para hablar con otro sistema, no para tocar el código. Tampoco decide nada de la ejecución: no
+aprueba y no salta pasos. Si falla, se anota; si el modo dice «frena si falla», la ejecución espera a que salga bien.
 
 ## Dónde vive
 
@@ -58,14 +58,12 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 
 ## En qué pasos va
 
-En los pasos que hacen el trabajo: Arranque, Armar el plan, Aprobar el plan, Implementar y Preparar el pull request. No
-en los de control (Validar la historia, Revisar el plan, Correr las pruebas, Revisores, Revisión a fondo y Probar en
-vivo): una acción ahí podría tocar lo que el control mide. Tampoco en un paso que el modo tiene apagado: no correría
-nunca.
+En cualquiera de los once pasos, de cualquier modo. También en los de control: Validar la historia, Revisar el plan,
+Correr las pruebas, Revisores, Revisión a fondo y Probar en vivo.
 
-Un modo con una acción en un paso de control o en uno apagado no vale: el arnés no lo usa y dice en qué paso está el
-problema. Si cambiaba uno de fábrica, queda el de fábrica. Una copia vieja del modo que la traiga igual no la corre y lo
-anota (`extra-action-ignored`).
+En un paso que el modo tiene apagado, la acción queda puesta y no corre: corre el día que el modo prende ese paso. Al
+arrancar se dice cuáles son, y quedan anotadas (`extra-action-ignored`). Tampoco corren si el paso vuelve sólo en ese
+trabajo, porque el cambio toca algo delicado.
 
 Cuándo corre cada una:
 
@@ -73,6 +71,14 @@ Cuándo corre cada una:
 - **Después de un paso**: al cerrarlo, con sus propios controles ya pasados, antes de anotarlo hecho.
 - **Antes de un paso**: al cerrar el anterior, una sola vez por corrida. Si no salió bien, vuelve a correr al cerrar
   ese paso.
+
+Tres pasos no se cierran como los demás:
+
+- **Revisar el plan** es parte de «Aprobar el plan»: las de antes corren con el plan armado, y las de después, al
+  aprobarlo.
+- **Revisión a fondo**: las de antes corren justo antes de preparar lo que va a mirar, y las de después, con su resultado.
+  Si la revisión se saltea porque el cambio no la necesita, no corren.
+- **Probar en vivo**: las de antes corren cuando se cierra todo lo anterior, y las de después, cuando la prueba pasó.
 
 Si la corrida cambia de modo a mitad, corren las de la copia vigente; las que ya salieron bien no se repiten.
 
@@ -165,6 +171,35 @@ renglón. Sin el registro de esta máquina, dice «Acciones extra: no medido en 
 - No aprueba, no firma y no salta pasos.
 - No corre en un gancho de la herramienta: corre dentro de los comandos de la corrida, igual en Windows, Linux y Mac,
   en Claude Code y en Codex.
+
+## Las integraciones no son acciones extra
+
+Cuatro cosas que el arnés ya hace con las herramientas de tu organización se prenden o se apagan en cada modo, como sus
+demás opciones ([work-modes.md](work-modes.md)):
+
+| Opción del modo | Paso |
+|---|---|
+| Abrir el registro de horas | Arranque |
+| Pasar la tarjeta a activa | Arranque |
+| Avisar el cierre | Preparar el pull request |
+| Comentario con el estado en el pull request | Preparar el pull request |
+
+- El modo dice si corren. Con qué herramienta, plataforma o canal lo dice la organización, como siempre.
+- Lo que una máquina apaga sigue apagado ahí, aunque el modo lo prenda.
+- Si una falla, el trabajo sigue y se cierra igual: no llevan «frena si falla».
+- Todavía corren sólo en un trabajo con historia.
+
+Las demás no dependen del modo, porque no corren antes ni después de un paso:
+
+| Integración | Cuándo corre |
+|---|---|
+| Crear la tarjeta | Al escribir la historia, antes de arrancar |
+| Cerrar la tarjeta y las horas | Al cerrar la historia, después del merge |
+| Compilar el SQL | En cada commit |
+| El control de las pruebas de los formularios | En la CI del producto |
+| La memoria del proyecto | La usa el agente al armar el plan y al terminar |
+| El aviso de que una sesión espera a una persona | Cuando la sesión espera, en cualquier momento |
+| Los avisos de firmas, de la CI y de la coordinadora | Cuando pasa lo que avisan |
 
 ## Cómo se prueba
 

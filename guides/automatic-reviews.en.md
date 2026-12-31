@@ -58,6 +58,30 @@ large. The results:
 | «no verdict» | It reaches the owner with «could not review: <reason>». If the plan or the story changed while it ran, it is retried only once, with all the changes together. From the story, what defines the build counts: its later record, «Ajustes después de la firma» and the `status` do not change it; when in doubt, the whole story counts |
 | Chose not to review | The owner approves, and the box says «no review» |
 
+### Leaving delicate plans to the review
+
+In some teams a person looks at every change before it is published, somewhere the harness does not see. For them the
+click on the plan comes before there is anything to look at. With `plan_review.delicate_approval: review` in
+`team-repos.json`, the plan of a delicate story is approved by its review, if it said «approved», and the closing check
+does not send it back to a person. Nor does it if the harness could not tell whether the story is delicate.
+
+- **Turn it on only where Claude cannot reach a database other people use.** It covers everything delicate, tables too.
+  Where Claude works in the cloud, it is for projects with no database connected, or with a disposable one for that
+  request. A project with a database connected, or a person's own machine, has to wait until running a migration against a
+  shared database asks for a click. The harness does not check that: whoever writes this configuration does, and in the
+  cloud that is the program that sends each request.
+- **Turn it on only if someone looks at the change before it is published.** The harness does not check that either:
+  without that person, a delicate change reaches the end with nobody having seen it. For them, on saving it measures the
+  whole change and records what it touches, in words: the last `delicate-to-look-at` line of `gates.log`, field `toca`
+  (empty, nothing delicate). If that line is missing, what it touches is not known: whoever shows it says so, and does
+  not take it for an ordinary change.
+- **Built-in, it is off** (`person`): the owner approves, as the table above says.
+- **Two things still stop it, and the message says which:** a story or a plan that cannot be read, because there is
+  nothing to approve; and something misspelled in `plan_review`, because then the setting is not on.
+- **It changes nothing else.** A rejected plan still does not pass, `plan_review.routine_approval: person` overrides it,
+  the reviewers and the deep review run just the same, and the brakes on production and on deleting stay as they are.
+- **It only applies to a change with no work mode.** It is a bridge: it goes away once a checkbox in each mode decides this.
+
 ### With a work mode
 
 With a work mode, the mode says who approves the plan, and the organization overrides it to ask for more: with
@@ -126,6 +150,10 @@ only from the runner), not a coordinated forgery of the record and of the logs.
 The session itself launches it; the coordinator only gives the turn. A small but dense change, or one of NORMAL risk
 for a reason other than size, counts as large. What always won still wins: the signed skip record, the repo's or the
 organization's `always`, the flags that force it and the shared surface. A documentation-only run has no deep review.
+
+The first round of reviewers does not wait for it. The second one does wait for its result, when it is already known to
+run: what it finds is fixed together with the first round's findings. A run that already did its second round goes on as it
+was, and a round that launches no reviewers does not wait.
 
 ## Matrix 3: what runs the review (both)
 

@@ -10,16 +10,17 @@
  * no llena la respuesta del cuadro, y la carpeta del repo y la del estado no se escriben a mano (story-gate.js,
  * bash-gate-commands.js).
  *
- * Cuándo decide. Desde la fecha del grupo del repo (modes-launch.js, la única llave): `liveIn(repo)`. Quien no sabe el
- * repo (el gancho del click, la coordinadora) mira `LIVE`: si ya se prendió algún grupo. Ninguna variable ni opción de la
- * línea de comandos lo cambia: sólo la opción `live` de las funciones, que usan las pruebas y el laboratorio.
+ * Cuándo decide. Desde la fecha del grupo del repo (modes-launch.js, la única llave): `liveIn(repo)`. El gancho del click
+ * no sabe el repo y mira `LIVE`: si ya se prendió algún grupo. La coordinadora mira las dos: `LIVE`, y la fecha del repo de
+ * cada tarea (`proposalRefusal`, `openRefusal`). Ninguna variable ni opción de la línea de comandos lo cambia: sólo la
+ * opción `live` de las funciones, que usan las pruebas y el laboratorio.
  *
  * El registro (un `.json` por elección, con el nombre sacado de su contenido, como signed-record-folder.js): `version`,
  * `cambio` (la rama), `tanda` (la de `pipeline.js start --batch`, o null), `modo` y `nombre`, `como` (`click`,
  * `terminal`, `propuesta` o `sin-persona`), `eligio`, `propuso`, `nota`, `sin_persona_por`, `copia` (el modo tal como lo
  * dio readModes) y `huella_modo` (su sha256), `sesion`, `en` y `cuadro` (`{ aprobacion, firma: 'work-mode', via,
- * aprobada_en, huella }`, ausente sólo sin persona), y `zona`, la de la máquina que eligió (falta en uno viejo, que se lee
- * en UTC). `work-mode` nombra el cuadro: no es una firma del catálogo. En un repo que se publica, `eligio`, `sesion` y `nota`
+ * aprobada_en, huella }`, ausente sólo sin persona), y `zona`, el huso de la máquina que eligió (`-03:00`), nunca el nombre
+ * de la zona, que trae una ciudad (falta en uno viejo, que se lee en UTC; otro la nombra, y vale). `work-mode` nombra el cuadro: no es una firma del catálogo. En un repo que se publica, `eligio`, `sesion` y `nota`
  * salen en null (`publishableRecord`): que eligió una persona lo dice `como`.
  *
  * Reglas:
@@ -344,8 +345,9 @@ function sube(vigente, nuevo) {
   return WM.MODE_STEPS.every((s) => v[s.id].on !== true || n[s.id].on === true)
     // no cuentan para subir ni bajar de modo: el resumen final, que no controla nada (dos renglones del cierre); «lo
     // aprueba una persona», porque pasar de Mejora a Funcionalidad nueva es subir, como hoy, y producción, base de datos y
-    // quién ve qué van igual a una persona (plan-review.js approverOf); y una casilla `onlyData`, que todavía no decide nada
-    && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
+    // quién ve qué van igual a una persona (plan-review.js approverOf); una integración; y una casilla `onlyData`, que
+    // todavía no decide nada
+    && WM.MODE_CHECKS.filter((c) => !NO_CUENTAN_PARA_SUBIR.has(c.id) && !c.integration && !c.onlyData).every((c) => v[c.step].checks[c.id] !== true || n[c.step].checks[c.id] === true);
 }
 
 /** ¿`nuevo` pide más que `vigente`? Con los mismos pasos y casillas, no. */
@@ -416,15 +418,19 @@ function pendientePath(casa, cwd) { return path.join(estadoModos(casa), 'pending
 function soltar(f) { try { fs.rmSync(f, { force: true }); } catch (_) { /* la mira la próxima entrada */ } }
 function leerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
 
+/** Cómo cambió la rama en esta copia, por el reflog, de lo último a lo primero: `[{ commit, en (segundos), que }]`. */
+const reflogDe = (repo, rama) => [...(git(repo, ['log', '-g', '--date=unix', '--format=%H %gd %gs', `refs/heads/${rama}`, '--']) || '').matchAll(/^(\w+) \S*@\{(\d+)\} (.*)$/gm)]
+  .map((m) => ({ commit: m[1], en: Number(m[2]), que: m[3] }));
+/** El segundo en que se creó la rama, o null si el reflog no lo dice. */
+const creadaEn = (pasos) => { const p = pasos[pasos.length - 1]; return p && p.que.startsWith('branch: Created') ? p.en : null; };
 /**
  * ¿La elección pendiente es de otra rama? Vale en la rama en que estaba la carpeta al abrir y en una que se creó después:
  * la que se hizo la sesión para su trabajo. Sin la hora en que se creó (el reflog), es de otra.
  */
 function deOtraRama(repo, pendiente, cambio) {
   if (!pendiente || !pendiente.cambio || pendiente.cambio === cambio) return false;
-  const entradas = (git(repo, ['log', '-g', '--date=unix', '--format=%gd %gs', `refs/heads/${cambio}`, '--']) || '').trim().split('\n');
-  const creada = /@\{(\d+)\} branch: Created/.exec(entradas[entradas.length - 1]);
-  return !creada || (Number(creada[1]) + 1) * 1000 <= Date.parse(pendiente.ts);
+  const creada = creadaEn(reflogDe(repo, cambio));
+  return !creada || (creada + 1) * 1000 <= Date.parse(pendiente.ts);
 }
 
 /**
@@ -646,8 +652,7 @@ function record(o = {}) {
   }
 
   const ordenado = Object.fromEntries(CLAVES.filter((k) => k !== 'cuadro').map((k) => [k, reg[k] === undefined ? null : reg[k]]));
-  const zona = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (zona) ordenado.zona = zona;
+  ordenado.zona = husoDe(undefined, Date.parse(ordenado.en));
   if (o.historia != null) ordenado.historia = String(o.historia);
   const escribible = publishableRecord(ordenado, { published: isPublishedRepo(repo) });
   let final = escribible;
@@ -691,18 +696,34 @@ function conFicha({ casa, repo, sesion }, registro, archivo) {
 
 // --- leer ------------------------------------------------------------------------------------------------------------
 
+const ignoraLaCarpeta = (repo) => git(repo, ['check-ignore', '-q', '--', '.tycon/work-mode-choices/x.json']) != null;
 /**
  * Los archivos del registro que agregó la rama: los de la carpeta en el disco que la base no tiene. Si la carpeta está y no
- * se puede leer, va ella, que `read` rechaza por ilegible: no es «sin modo».
+ * se puede leer, va ella, que `read` rechaza por ilegible: no es «sin modo». En un repo que ignora la carpeta, un registro
+ * queda en el disco al cambiar de rama: cuentan los de `cambio` (sin él, la de ahora; con la cabeza suelta, todos) y los ilegibles.
+ * No cuenta uno de antes de que la rama naciera (es de otra con el mismo nombre) ni de antes de que su último trabajo entrara
+ * a la base: lo que sigue es otro trabajo. Límite: si entró aplastado en un commit de otro, no se nota, y sigue valiendo.
  */
-function archivosDeLaRama(repo, base) {
+function archivosDeLaRama(repo, base, cambio = null) {
   const carpeta = path.join(repo, CARPETA);
   let nombresDisco = [];
   try { nombresDisco = fs.readdirSync(carpeta).filter((f) => /^[^/\\]+\.json$/i.test(f)).sort(); } catch (e) { return e.code === 'ENOENT' ? [] : [carpeta]; }
   const b = baseDe(repo, base);
   const enBase = new Set();
   if (b) for (const l of String(git(repo, ['ls-tree', '-r', '--name-only', b, '--', `${CARPETA.split(path.sep).join('/')}/`]) || '').split('\n')) if (l.trim()) enBase.add(path.posix.basename(l.trim()));
-  return nombresDisco.filter((f) => !enBase.has(f)).map((f) => path.join(carpeta, f));
+  const suyos = nombresDisco.filter((f) => !enBase.has(f)).map((f) => path.join(carpeta, f));
+  const rama = suyos.length && ignoraLaCarpeta(repo) ? cambio || ramaDe(repo) : null;
+  if (!rama || rama === 'HEAD') return suyos;
+  const pasos = reflogDe(repo, rama);
+  // lo hecho en la rama; traer la base no es trabajo: un rebase sin nada propio termina en el mismo commit que nombra
+  const hecho = pasos.filter((x) => /^(?:commit|cherry-pick|revert|am|rebase)\b|\(finish\): /.test(x.que) && !x.que.endsWith(x.commit));
+  const afuera = b && hecho.length ? git(repo, ['rev-list', ...hecho.map((x) => x.commit), `^${b}`]) : null;
+  const ultimo = afuera == null ? null : hecho.find((x) => !afuera.includes(x.commit));
+  // cuándo entró a la base lo último que entró: el merge que lo trajo o, si entró directo (el que sigue es su hijo), su propia hora
+  const [hora, padre] = ultimo ? String(git(repo, ['log', '--first-parent', '--ancestry-path', '--format=%ct %P', `${ultimo.commit}..${b}`]) || '').trim().split('\n').pop().split(' ') : [];
+  const nacio = pasos.length ? pasos[pasos.length - 1].en : 0;   // o lo más viejo que git no borró
+  const desde = Math.max(nacio, ultimo ? (padre !== ultimo.commit && Number(hora)) || ultimo.en : 0) * 1000;
+  return suyos.filter((f) => { const reg = leerJson(f); return !reg || (reg.cambio === rama && !(Date.parse(reg.en) < desde)); });
 }
 
 /**
@@ -785,19 +806,31 @@ function read(o = {}) {
 function malOpcional(reg) {
   if ('historia' in reg && !(typeof reg.historia === 'string' && reg.historia.trim())) return 'la historia no es un número de historia';
   if (!('zona' in reg)) return null;
-  try { if (typeof reg.zona === 'string' && reg.zona) { new Intl.DateTimeFormat('en-US', { timeZone: reg.zona }).format(0); return null; } } catch (_) { /* no existe */ }
+  // un huso fuera de rango no es el nombre de una zona: los nombres empiezan con una letra
+  try { if (typeof reg.zona === 'string' && (HUSO.test(reg.zona) || (/^[A-Za-z]/.test(reg.zona) && husoDe(reg.zona, 0)))) return null; } catch (_) { /* no existe */ }
   return 'la zona horaria no es una que exista';
 }
+const HUSO = /^[+-](?:0\d|1[0-4]):[0-5]\d$/;
+/** El huso de `zona` (sin ella, el de esta máquina) en `ms`: `-03:00`, y `+00:00` para UTC. Uno ya dicho vuelve igual. Tira si la zona no existe. */
+function husoDe(zona, ms) {
+  if (HUSO.test(zona)) return zona;
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: zona, timeZoneName: 'longOffset' }).formatToParts(new Date(ms));
+  return partes.find((x) => x.type === 'timeZoneName').value.replace('GMT', '') || '+00:00';
+}
 /**
- * «AAAA-MM-DD HH:MM (hora de Buenos Aires)»: la hora de un registro en la zona que guardó, nunca en la de quien la lee: la
- * máquina que arma el pedido y la CI que lo compara pueden estar en zonas distintas. Sin zona, en UTC.
+ * «AAAA-MM-DD HH:MM (-03:00)»: la hora de un registro en el huso que guardó, nunca en el de quien la lee: la máquina que
+ * arma el pedido y la CI que lo compara pueden estar en husos distintos. El texto del pedido es público: uno viejo, que
+ * guardó el nombre de su zona, sale con el huso, sin la ciudad. Sin zona, en UTC.
  */
 function fecha({ en, zona = 'UTC' }) {
-  if (!Number.isFinite(Date.parse(en))) return 'sin hora';
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zona, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(en)).map((x) => [x.type, x.value]));
-  const lugar = zona.split('/').pop().replace(/_/g, ' ');
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} ${lugar === 'UTC' ? 'UTC' : `(hora de ${lugar})`}`;
+  const ms = Date.parse(en);
+  if (!Number.isFinite(ms)) return 'sin hora';
+  const huso = husoDe(zona, ms);
+  const [horas, minutos] = huso.slice(1).split(':').map(Number);
+  const corrida = new Date(ms + (huso[0] === '-' ? -1 : 1) * (horas * 60 + minutos) * 60000);
+  if (!Number.isFinite(corrida.getTime())) return 'sin hora';   // en el borde de lo que una fecha puede decir
+  const local = corrida.toISOString();
+  return `${local.slice(0, 10)} ${local.slice(11, 16)} ${huso === '+00:00' ? 'UTC' : `(${huso})`}`;
 }
 function quien(r) {
   if (r.como === 'propuesta') return `propuso la coordinadora, aprobó ${r.eligio || 'la persona'}`;
@@ -912,14 +945,15 @@ function prLine(o = {}) {
   const sinHistoria = delArreglo.map((l, i) => (i === 0 ? `Arreglo sin historia en esta rama — ${l}` : l));
   // «Aprobó el plan: una persona», y no que no se pudo leer o que el plan cambió después
   const loAproboUna = /^Aprobó el plan: una persona(;|$)/.test(delArreglo[0] || '');
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true) });
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true),
+    desde: Math.min(...aceptados.map((r) => Date.parse(r.en))) });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia, { sumados: (plan.sumados && plan.sumados.get(r.tanda == null ? null : String(r.tanda))) || null });
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...casillasQueNoTiene(r.copia, { conHistoria: con.get(r), loAproboUna: loAproboUna && !con.get(r), porRegla: plan.porRegla.get(r.tanda == null ? null : String(r.tanda)) || null }));
-    if (con.get(r)) lines.push(...miradasQueCorren(r.copia));
+    if (con.get(r)) lines.push(...queMiroLaRevision(r, { aceptados, revision: plan.revision }));
     else lines.push(...[noCorreDe(r.copia)].filter(Boolean), ...faltaDelArreglo({ repo: real(o.repo || process.cwd()), casa: casaDe(o), reg: r }));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
@@ -950,8 +984,8 @@ function casillasQueNoTiene(copia, { porRegla = null, conHistoria, loAproboUna =
   const pasos = new Set(RM.stepsFor(copia));
   const casillas = RM.checksOf(copia, { conHistoria });
   const out = [];
-  // las miradas de «Revisar el plan» apagadas no son controles que falten: el renglón dice cuáles corrieron
-  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  // las miradas de «Revisar el plan» apagadas no son controles que falten (el renglón dice cuáles corrieron), ni las integraciones
+  const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens || c.integration).map((c) => c.id));
   let sinPersona = false;
   const apagadas = casillas.filter((c) => c.estado === 'no' && pasos.has(c.paso) && !mirada.has(c.id))
     .filter((c) => !(porRegla && c.id === 'by_person' && (sinPersona = true)) && !(loAproboUna && c.id === 'by_person')).map((c) => c.nombre);
@@ -963,15 +997,72 @@ function casillasQueNoTiene(copia, { porRegla = null, conHistoria, loAproboUna =
   return out;
 }
 
-/** «Qué miró la revisión del plan: …», las casillas de mirada prendidas de un modo con «Revisar el plan». */
-function miradasQueCorren(copia) {
-  const RM = require(path.join(LIB, 'run-mode.js'));
+/** Los nombres de las miradas prendidas en la copia de un modo, separados por comas. */
+function miradasDe(copia) {
   const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  return require(path.join(LIB, 'run-mode.js')).checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre).join(', ') || 'nada';
+}
+
+/**
+ * «Qué miró la revisión del plan: …», de un modo con «Revisar el plan»: sus miradas sólo si la revisión corrió; si no
+ * corrió, no terminó o no se sabe, lo dice. `revision(tanda)` es la de registroDelPlan; sin ella no hay registro que leer.
+ * Las miradas son las del modo que valía cuando corrió: la rama pudo cambiar de modo después.
+ */
+function queMiroLaRevision(r, { aceptados, revision }) {
   // «Revisar el plan» no es un paso de la corrida: es una parte del modo, prendida en `steps['plan-review'].on`
-  const revisa = !!(copia && copia.steps && copia.steps['plan-review'] && copia.steps['plan-review'].on === true);
-  if (!mirada.size || !revisa) return [];
-  const corren = RM.checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre);
-  return [`Qué miró la revisión del plan: ${corren.length ? corren.join(', ') : 'nada'}`];
+  const parte = r.copia && r.copia.steps && r.copia.steps['plan-review'];
+  if (!parte || parte.on !== true) return [];
+  const deLaTanda = (x) => (x.tanda == null ? null : String(x.tanda));
+  const noMedido = `no medido en esta máquina; el modo pide ${miradasDe(r.copia)}`;
+  const dice = ({ estado, en }) => {
+    if (estado === 'no') return 'nada, la revisión no corrió';
+    if (estado === 'sin-veredicto') return 'no terminó, quedó sin veredicto';
+    const deEntonces = estado === 'si' && vigentesDe(aceptados.filter((x) => Date.parse(x.en) <= Date.parse(en))).find((x) => deLaTanda(x) === deLaTanda(r));
+    const copia = deEntonces && withFullCopy(deEntonces).copia;
+    // al modo de entonces la revisión se la sumó una regla: qué miró no lo dice el modo
+    return copia && copia.steps['plan-review'].on === true ? miradasDe(copia) : noMedido;
+  };
+  const historias = revision ? revision(deLaTanda(r)) : [];
+  if (!historias.length) return [`Qué miró la revisión del plan: ${noMedido}`];
+  return historias.map((h) => `Qué miró la revisión del plan${historias.length > 1 && h.story ? ` (historia ${una(h.story, 40)})` : ''}: ${dice(h)}`);
+}
+
+// la apertura de una corrida (`run-open`) se anota hasta unos segundos después de su inicio
+const DEMORA_DE_LA_APERTURA_MS = 60000;
+/**
+ * Si corrió la revisión del plan que aprobó `a` (su renglón `plan-approval`), con los renglones de la máquina de cada
+ * revisión, lanzada (`plan-review-launch`) y anotada (`plan-review`), y las aperturas de corridas (`run-open`):
+ * `{ story, estado: 'si' | 'no' | 'sin-veredicto' | 'no-medido', en }`. Las revisiones no llevan el repo ni la rama: se atan
+ * por la sesión, la historia y la corrida, que empezó antes de esta aprobación y después de la de otra tanda. No se sabe, y se
+ * dice así, si la corrida se volvió a abrir después de la revisión (puede ser otra o la misma retomada), si la revisión de
+ * esa historia es de otra sesión desde que se eligió el modo (`desde`: la corrida pudo cambiar de sesión), si un renglón de
+ * la historia tiene una fecha ilegible, o si falta el veredicto y hay un renglón cortado que podía serlo (`cortado`) o el de
+ * un retoque, que supone una revisión anterior.
+ */
+function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado }) {
+  const t = (x) => Date.parse(x);
+  const empezo = (v) => t((v.corrida && v.corrida.startedAt) || v.ts);
+  const sinFecha = [a, ...aprobadas, ...revisiones, ...aperturas].some((x) => String(x.story) === String(a.story) && Number.isNaN(empezo(x)));
+  const antes = Math.max(0, ...aprobadas.filter((x) => x.sessionId === a.sessionId && x.story === a.story && x.tanda !== a.tanda && t(x.ts) < t(a.ts)).map((x) => t(x.ts)));
+  const deLaHistoria = revisiones.filter((v) => String(v.story) === String(a.story) && empezo(v) <= t(a.ts) && empezo(v) >= antes);
+  const propias = deLaHistoria.filter((v) => a.sessionId && v.destino === a.sessionId);
+  const ultima = Math.max(0, ...propias.map(empezo));
+  const deLaCorrida = propias.filter((v) => empezo(v) === ultima);
+  const abierta = Math.max(0, ...aperturas.filter((x) => x.sesion === a.sessionId && String(x.story) === String(a.story) && t(x.ts) <= t(a.ts)).map((x) => t(x.ts)));
+  const da = (estado, en = null) => ({ story: a.story || null, estado, en });
+  // un retoque del plan ya revisado anota otro renglón (`cambio`), con su hora: las miradas son las de la revisión que corrió
+  const conVeredicto = deLaCorrida.filter((v) => v.name === 'plan-review' && !v.cambio && v.veredicto !== 'sin-veredicto'
+    // la que aprobó el plan es de antes de la aprobación; a la persona que no esperó, la suya le termina después
+    && !(a.aprobador === 'revision' && t(v.ts) > t(a.ts))).pop();
+  // sus miradas quedaron fijas al lanzarla: el modo que vale es el de esa hora. Sin el renglón del lanzamiento, la del veredicto
+  const corrio = (v) => da('si', (deLaCorrida.filter((x) => x.name === 'plan-review-launch' && t(x.ts) <= t(v.ts)).pop() || v).ts);
+  // la que aprobó el plan corrió, aunque su renglón no esté
+  if (a.aprobador === 'revision') return corrio(conVeredicto || a);
+  if (sinFecha || (propias.length && ultima < abierta - DEMORA_DE_LA_APERTURA_MS)) return da('no-medido');
+  if (conVeredicto) return corrio(conVeredicto);
+  if (cortado || deLaCorrida.some((v) => v.cambio)) return da('no-medido');
+  if (propias.length) return da('sin-veredicto');
+  return da(!a.sessionId || deLaHistoria.some((v) => !(t(v.ts) < desde)) ? 'no-medido' : 'no');
 }
 
 // por qué aprobó quien aprobó, en palabras de la persona que lee el pedido (la `fuente` de approverOf, plan-review.js)
@@ -994,7 +1085,8 @@ function porQueAprobo(l) {
  * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
  * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
  * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
- * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
+ * `sumados`, por tanda, los pasos que sumó una regla, y `revision(tanda)`, si corrió la revisión de cada plan aprobado
+ * (revisionDelPlan). Sin registro legible, estos dos no vienen.
  */
 /**
  * El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js lineasDelPedido), con las palabras de
@@ -1016,7 +1108,7 @@ function lineasDelPlanSinHistoria({ repo, base, casa }) {
   }
 }
 
-function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false }) {
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false, desde = 0 }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion && !hayArreglo ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
@@ -1042,10 +1134,19 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
   const sumados = new Map();
   // por tanda, si lo último de la Revisión a fondo fue saltearla con una firma
   const salteada = new Map();
+  const revisiones = [];
+  const aperturas = [];
+  // un renglón que no se puede leer no dice de cuándo es: lo dice el que le sigue. `cortado`, si hay uno desde que se eligió el modo
+  let cortado = false;
+  let ilegible = false;
   for (const t of texto.split('\n')) {
     let l;
-    try { l = JSON.parse(t); } catch (_) { continue; }
+    try { l = JSON.parse(t); } catch (_) { ilegible = ilegible || t.trim() !== ''; continue; }
     l = nativeRecord(l);
+    if (ilegible && l && !(Date.parse(l.ts) < desde)) cortado = true;
+    ilegible = false;
+    if (l && ['plan-review', 'plan-review-launch'].includes(l.name) && l.status === 'ok') revisiones.push(l);
+    if (l && l.name === 'run-open') aperturas.push(l);
     if (!l || !l.repo || real(l.repo) !== repo) continue;
     // una regla que sumó sin poder anotar la rama sale igual, marcada: callarla escondería un control
     const sinRama = l.name === 'rule-added' && l.rama == null;
@@ -1092,7 +1193,9 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
     if (!r.nota && r.pasos.includes('adversarial-pass') && [...r.tandas].every((t) => salteada.get(t))) r.nota = r.pasos.length > 1 ? `${nombreDelPaso.get('adversarial-pass')} no corrió` : 'no corrió';
     out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}${r.nota ? ` · ${r.nota}` : ''}`);
   }
-  return { lineas: out, porRegla, sumados };
+  const aprobadas = [...aprobaciones.values()];
+  const revision = (tanda) => aprobadas.filter((a) => (a.tanda == null ? null : String(a.tanda)) === tanda).map((a) => revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado: cortado || ilegible }));
+  return { lineas: out, porRegla, sumados, revision };
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
@@ -1435,7 +1538,7 @@ function recordProcess(o = {}) {
   if (!o.repo || !o.cambio || !o.destino) return { ok: false, motivo: 'faltan --repo, --change o --to' };
   let enDestino = [];
   try { enDestino = fs.readdirSync(o.destino).map((f) => path.join(o.destino, f)); } catch (_) { /* sin la carpeta no hay nada que tapar */ }
-  const elegido = [...archivosDeLaRama(real(o.repo), o.base), ...enDestino].map(leerJson)
+  const elegido = [...archivosDeLaRama(real(o.repo), o.base, o.cambio), ...enDestino].map(leerJson)
     .find((x) => x && x.cambio === o.cambio && x.como !== 'sin-persona' && !rechazo(x, null, { sinMaquina: true }));
   if (elegido) return { ok: false, motivo: `una persona ya eligió «${una(elegido.nombre, 60)}» para ${o.cambio}: el predeterminado lo taparía` };
   return record({ ...o, live: true, sesion: null, presencia: { causa: 'proceso' }, sinPendiente: true });
@@ -1455,7 +1558,7 @@ function cambiosPropios(repo, base) {
 /**
  * Copia a `repo` los registros que acepta `read` en el repo de la corrida `from` (con su cuadro, tal cual o, si `repo` se
  * publica y `from` no, sin el nombre: `publishableRecord`) y los commitea
- * en la rama de `repo`: el portón de cada pedido mira sólo su repo. No escribe registros nuevos. `{ code: 0|1, motivo,
+ * en la rama de `repo` (si `repo` ignora la carpeta, quedan en el disco): el portón de cada pedido mira sólo su repo. No escribe registros nuevos. `{ code: 0|1, motivo,
  * copiados }`: 1 si un archivo con el mismo nombre y otro contenido ya está (no se pisa).
  */
 function copyTo(o = {}) {
@@ -1507,6 +1610,7 @@ function copyTo(o = {}) {
     copiados.push(rel);
     porCommitear.push(rel);
   }
+  if (aceptados.length && ignoraLaCarpeta(hacia)) return { code: 0, motivo: `${hacia} ignora esa carpeta: el registro queda en el disco, sin commit`, copiados };
   if (porCommitear.length) {
     if (git(hacia, ['add', '--', ...porCommitear]) == null) return { code: 1, motivo: 'git add de los registros copiados falló', copiados };
     if (git(hacia, ['commit', '-q', '-m', 'chore(modo): el registro del modo de trabajo de la ejecución', '--', ...porCommitear]) == null) return { code: 1, motivo: 'el commit de los registros copiados falló', copiados };
@@ -1517,6 +1621,36 @@ function copyTo(o = {}) {
 const COMPARTIDAS = /^(main|master|dev|release\/.+)$/;
 
 // --- la coordinadora -------------------------------------------------------------------------------------------------
+
+// Los modos se prenden por grupo de repos: decide la fecha del repo de la tarea, no la del arnés. Donde están apagados, la
+// sesión nueva no mira el modo elegido, y una tarea con prioridad traba la fila hasta que alguien la descarta
+const SIN_PRENDER = 'los modos de trabajo todavía no están prendidos';
+const repoName = (repo) => una(path.basename(path.resolve(String(repo))), 60);
+
+/**
+ * Por qué no se propone un modo para estas tareas (`{ task, repo }`), con la forma de `proposeModes`, o null. Alcanza con
+ * una: así la tanda no queda a medias. Una sin repo cuenta como de un producto, los últimos en prenderse.
+ */
+function proposalRefusal(tasks) {
+  for (const { task, repo } of Array.isArray(tasks) ? tasks : []) {
+    if (repo && !fs.existsSync(String(repo))) return { ok: false, motivo: `No encuentro la carpeta de --repo «${una(repo, 160)}»: no propongo nada.` };
+    if (liveIn(repo)) continue;
+    return { ok: false, motivo: repo ? `En «${repoName(repo)}» ${SIN_PRENDER}: no propongo nada ni anoto la tarea. Abrila sin --mode-choice.`
+      : `Falta --repo en «${una(task, 120)}»: sin saber en qué repo va no sé si ahí los modos están prendidos. No propongo nada.` };
+  }
+  return null;
+}
+
+/**
+ * Por qué `coordination.js open` no abre con `flag` (`--mode-choice` o `--proposal`) una sesión en `repo`, o null. Una
+ * carpeta que falta o no existe la rechaza `open`. Si la tarea ya tiene su ficha, dice cómo sacarla de la fila: con «si»,
+ * porque la ficha no dice de qué repo es y la carpeta puede estar mal elegida.
+ */
+function openRefusal({ flag, repo, tarea, casa }) {
+  if (!repo || !fs.existsSync(repo) || liveIn(repo)) return null;
+  const ficha = tareaConFicha(casa, tarea) ? ` Si su tarea es de «${repoName(repo)}», descartala antes: coordination.js drop-mode-task ${tarea} --why "…".` : '';
+  return `${flag}: en «${repoName(repo)}» ${SIN_PRENDER}: no la abrí. Abrila sin ${flag}.${ficha}`;
+}
 
 /**
  * Los cuadros de la coordinadora para varias tareas: una pregunta por tarea (de a cuatro por cuadro), con el modo
@@ -1529,7 +1663,7 @@ function proposeModes(o = {}) {
   const sesion = sesionDe(o);
   if (!sesion || !/^[\w-]+$/.test(String(sesion))) return { ok: false, motivo: 'propose-modes lo corre una sesión: no sé cuál es ésta' };
   const tasks = Array.isArray(o.tasks) ? o.tasks : [];
-  if (!tasks.length) return { ok: false, motivo: 'falta al menos una tarea (--task "<encargo>" --mode <id> --why "<porqué>")' };
+  if (!tasks.length) return { ok: false, motivo: 'falta al menos una tarea (--task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>")' };
   if (ausente(casa, ahoraDe(o))) return { ok: false, sinPersona: 'owner-away', motivo: AUSENTE };
   const { activos } = modosDe(o.tree);
   if (activos.length < 2) return { ok: false, sinModos: true, motivo: POCOS(activos.length) };
@@ -1691,6 +1825,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
+module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, proposalRefusal, openRefusal, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

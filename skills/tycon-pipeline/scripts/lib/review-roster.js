@@ -90,8 +90,8 @@ function contarRondas(lines, story, esAdhoc) {
   return hayMarcas ? rondas : null;
 }
 
-/** Exploración libre: no son revisores (mismo set que on-advisor-run.js). */
-const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
+/** Exploración libre y el ayudante que hace un paso: no son revisores (mismo set que advisor-round.js). */
+const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review', 'tycon-step-helper']);
 
 /**
  * Fuentes de hallazgos que NUNCA son un spawn: las escribe el propio pipeline. Exigirles asiento

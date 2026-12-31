@@ -3,8 +3,8 @@
 In Spanish: [work-modes.md](work-modes.md).
 
 > **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
-> beforehand, and until then work goes on as always. If the harness did not ask you for a mode, they are not on yet where
-> you work.
+> beforehand, and until then work goes on as always; in the Claude cloud, your team can turn them on earlier. If the
+> harness did not ask you for a mode, they are not on yet where you work.
 
 ## What you choose and what it changes for you
 
@@ -45,6 +45,21 @@ Besides the steps, a mode turns small checks on or off inside each step. Two bel
   «Cambio chico» and «Urgencia», but it does not work yet. A red in the pull request's verification (the CI) is fixed
   as today, with any mode.
 
+And four turn your organization's tools on or off. They check nothing: if one fails, the work goes on and closes anyway.
+For now they run only in work with a story, with any mode that turns them on:
+
+- «Abrir el registro de horas» (start time tracking), in «Arranque». It comes on in the four modes. In «Cambio chico» and
+  «Urgencia» it is the only one of the four that comes on.
+- «Pasar la tarjeta a activa» (move the card to active), in «Arranque». It comes on in «Funcionalidad nueva» and
+  «Mejora».
+- «Avisar el cierre» (send a notice when it closes): the message that the work is done, through each machine's channel.
+  It comes on in «Funcionalidad nueva» and «Mejora».
+- «Comentario con el estado en el pull request» (status comment on the pull request): the one updated on every step. It
+  comes on in «Funcionalidad nueva» and «Mejora».
+
+A mode of your organization's own, one that does not replace a factory mode, may leave some of the four unnamed. If the
+mode has a story, it comes on; if it has none, only time tracking comes on. The one the mode turns off stays off.
+
 No mode turns this off:
 
 - If the change touches something sensitive (database, permissions, secrets, payments, production, dependencies,
@@ -74,9 +89,10 @@ something sensitive, the reviewers are added anyway.
   your terminal you run
   `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
-  `coordination.js propose-modes --task "<task>" --mode <id> --why "<reason>"`. You see the box with the proposed one
-  first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If you said
-  you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs.
+  `coordination.js propose-modes --task "<task>" --repo <folder> --mode <id> --why "<reason>"`. You see the box with the
+  proposed one first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If
+  you said you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs. In a
+  repo where modes are not on yet it proposes nothing, and the session is opened without a mode.
 - **With nobody there to choose,** such as a nightly job, the default runs. A fix without a story that the
   coordinator opens on your delegation goes in «Cambio chico», and the pull request says so.
 - **With a single active mode,** no box shows up: that one is recorded, and the pull request says it was the only one.
@@ -111,6 +127,12 @@ the box apply. The organization can:
 With work modes on, maintainers change them from the organization site, without writing the file: under "How it works",
 the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Adding one, archiving it or picking the
 default is still written by hand.
+
+**Only in the Claude cloud.** With `"modes_in_cloud": true` in `team-repos.json`, the products use work modes in the
+sessions that run in the Claude cloud, without waiting for their date. On the team's machines nothing changes. With a
+value other than `true` or `false` they stay off, and the session says so when it starts. Write it once every machine has
+harness version 2026.12.30.4 or newer: an older one does not know it and discards the whole file. If the product has the
+harness gate in its CI, that gate still goes by the date ([ci-gate.en.md](ci-gate.en.md), "The three phases").
 
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
 model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A fix without a

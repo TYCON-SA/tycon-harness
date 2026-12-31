@@ -12,7 +12,11 @@
  * Cuándo corre (lo llaman los comandos de la corrida, ningún gancho):
  *   · antes del Arranque: pipeline-start.js, antes de escribir el marcador;
  *   · al cerrar un paso (marker-complete-step.js): las de antes de ese paso que no salieron bien, las de después, y,
- *     con el paso cerrado, las de antes del paso que sigue, una sola vez por corrida;
+ *     con el paso cerrado, las de antes del paso que sigue, una sola vez por corrida. Con «Aprobar el plan» van también
+ *     las de «Revisar el plan», que vive adentro;
+ *   · «Revisión a fondo»: al congelar lo que mira y al anotar su resultado (marker-adversarial.js). Salteada, no corren;
+ *   · «Probar en vivo»: con lo anterior cerrado y al anotar que pasó (marker-checks.js); sin esa anotación, al cerrar
+ *     «Preparar el pull request» con la prueba en verde;
  *   · `marker.js extra-actions retry`: las de momentos ya pasados que no salieron bien, sin cerrar ni abrir pasos;
  *   · en un arreglo sin historia, que no cierra pasos: `marker.js adhoc actions` y `adhoc clear` (`laneMoments`).
  *
@@ -62,12 +66,22 @@ function stepName(paso) { return RM.stepName(paso); }
 const cuando = (paso, momento) => `${MOMENTO_TEXTO[momento] || momento} ${stepName(paso)}`;
 /** Un resultado en un renglón: «✓ Avisar al canal (después de Implementar): salió bien». */
 const renglonDe = (x, paso, momento) => `${x.resultado === 'ok' ? '✓' : '✗'} ${x.nombre} (${cuando(paso, momento)}): ${x.resultado === 'ok' ? 'salió bien' : x.motivo}`;
+const APAGADO = 'ese paso no se hace en este modo: queda puesta y no corre';
 const SIN_CARPETA = 'esta corrida no tiene carpeta de la ejecución: corré `pipeline.js start`, que se la pone';
 
 /** El paso que sigue en la corrida: el primero pendiente, sin contar el Arranque ni los de bandera; null si no queda ninguno. */
 function nextStep(marker) {
   const { byId } = require('./steps.js');
   return ((marker && marker.stepsPending) || []).map(String).find((id) => id !== 'start' && !(byId(id) && byId(id).flag)) || null;
+}
+
+/** Un paso, y antes la parte que un modo prende adentro de él («Revisar el plan», en «Aprobar el plan»): se cierran juntos. */
+const withPart = (paso) => [(require('./steps.js').byId(paso) || {}).modePart, { id: paso }].filter(Boolean).map((p) => p.id);
+/** Los pasos que empiezan con el cierre recién anotado: el que sigue, con su parte, y «Probar en vivo», que ningún comando empieza. */
+function startingSteps(marker) {
+  const sigue = nextStep(marker);
+  const enVivo = sigue === 'prepare-commit' && marker.dodRuntimeChecked !== true;
+  return [...(enVivo ? ['live-check'] : []), ...(sigue ? withPart(sigue) : [])];
 }
 
 // --- la acción, en su paquete ------------------------------------------------------------------------------------------
@@ -141,14 +155,15 @@ function available(repo) {
 /**
  * Las acciones de la copia de un modo, por paso y momento: `{ '<paso>.<momento>': [{ action, stop_on_fail }] }`, sólo
  * los momentos con alguna. Una copia sin `actions` en un paso (escrita antes de las acciones) vale como listas vacías. Las
- * de un paso apagado no cuentan; `apagados: true` da sólo ésas.
+ * de un paso apagado, o de una parte cuyo paso está apagado, no cuentan; `apagados: true` da sólo ésas.
  */
 function momentsOf(copia, { apagados = false } = {}) {
   const out = {};
   const pasos = copia && copia.steps && typeof copia.steps === 'object' ? copia.steps : {};
+  const apagado = (paso) => Boolean(pasos[paso]) && pasos[paso].on === false;
   for (const [paso, st] of Object.entries(pasos)) {
     const acciones = st && st.actions && typeof st.actions === 'object' ? st.actions : null;
-    if (!acciones || (st.on === false) !== apagados) continue;
+    if (!acciones || Object.keys(pasos).some((p) => apagado(p) && withPart(p).includes(paso)) !== apagados) continue;
     for (const momento of MOMENTS) {
       const lista = Array.isArray(acciones[momento]) ? acciones[momento] : [];
       const filas = lista.filter((r) => r && typeof r.action === 'string').map((r) => ({ action: r.action, stop_on_fail: r.stop_on_fail === true }));
@@ -589,20 +604,22 @@ function beforeStart({ copia, repo, clave, contexto, log = RM.gatesLog }) {
  * Lo que `pipeline.js start` hace con las acciones de antes del Arranque, con el modo vigente (`modeOf` de run-mode.js)
  * y antes de escribir el marcador. `{ carpeta, avisos, freno }`: `freno` es la pausa si una «frena si falla» falló
  * (`abierta`: la sesión ya tiene abierta la corrida de esta historia). Sin modo o sin acciones, `{ carpeta: null, avisos: [],
- * freno: null }`. Las acciones de un paso apagado de la copia no corren: queda un renglón de cada una.
+ * freno: null }`. Las acciones de un paso apagado de la copia no corren: se avisa, y queda un renglón de cada una.
  */
 function startBefore({ vigente, repo, clave, rama, tanda, historia, sesion, abierta = false, log = RM.gatesLog }) {
   if (!vigente || !vigente.copia) return { carpeta: null, avisos: [], freno: null };
+  const puestas = [];
   for (const [enUno, filas] of Object.entries(momentsOf(vigente.copia, { apagados: true }))) {
     const [paso, momento] = enUno.split('.');
     for (const f of filas) {
       log({ name: 'extra-action-ignored', status: 'warning', repo: repo ? real(repo) : null, rama: rama || null, tanda: tanda || null, paso, momento,
-        accion: f.action, motivo: 'el paso está apagado: no lleva acciones extra' });
+        accion: f.action, motivo: APAGADO });
+      puestas.push(`ℹ️  acción extra ${f.action} (${cuando(paso, momento)}): ${APAGADO}`);
     }
   }
   const antes = beforeStart({ copia: vigente.copia, repo, clave,
     contexto: { modo: { id: vigente.modo || null, nombre: vigente.nombre || null }, rama: rama || null, tanda: tanda || null, historia, sesion } });
-  return { carpeta: antes.carpeta, avisos: avisos(antes, 'start', 'before'), freno: startStopPause(antes, abierta) };
+  return { carpeta: antes.carpeta, avisos: [...puestas, ...avisos(antes, 'start', 'before')], freno: startStopPause(antes, abierta) };
 }
 
 /** La pausa de `pipeline.js start` cuando una «frena si falla» de antes del Arranque falló; null si no frenó. */
@@ -739,7 +756,7 @@ function main(argv) {
 }
 
 module.exports = {
-  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, retry,
+  VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, withPart, startingSteps, retry,
   beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
   ramaDe, programaDe, laneMoments, laneRun, laneOwed, laneSaved,
 };

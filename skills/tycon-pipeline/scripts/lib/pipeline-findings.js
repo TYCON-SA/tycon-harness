@@ -34,6 +34,7 @@ function normalizeFinding(f) {
     // resolved = cerrado. 'fixed' (arreglado) y 'refuted' (investigado y descartado por falso)
     // van [x]; waived/deferred/open quedan [ ]. Un refuted como [ ] sería deuda fantasma en la story.
     resolved: f.resolved === true || disposition === 'fixed' || disposition === 'refuted',
+    sensitive: typeof f.sensitive === 'boolean' ? f.sensitive : null,
   };
 }
 function followupKey(f) {
@@ -41,11 +42,12 @@ function followupKey(f) {
 }
 function renderFollowupItem(nf, checked) {
   const loc = nf.file ? `\`${nf.file}${nf.line ? ':' + nf.line : ''}\`` : '(sin archivo)';
-  return `- [${checked ? 'x' : ' '}] **[${nf.severity}]** ${nf.ruleId} — ${loc} — ${nf.summary} <!-- fkey:${nf.ruleId}|${nf.file || '?'} -->`;
+  const marca = nf.severity === 'WARNING' ? ` <!-- sensitive=${nf.sensitive === null ? 'unknown' : (nf.sensitive ? 'yes' : 'no')} -->` : '';
+  return `- [${checked ? 'x' : ' '}] **[${nf.severity}]** ${nf.ruleId} — ${loc} — ${nf.summary}${marca} <!-- fkey:${nf.ruleId}|${nf.file || '?'} -->`;
 }
 // El texto de un item ya escrito (lo que sigue a la ubicación), para distinguir dos hallazgos de la misma regla y archivo.
 function followupSummary(raw) {
-  const m = String(raw).match(/^- \[[ xX]\]\s\*\*\[[^\]]*\]\*\*\s.*? — .*? — (.*?)\s*<!--\s*fkey:/);
+  const m = String(raw).match(/^- \[[ xX]\]\s\*\*\[[^\]]*\]\*\*\s.*? — .*? — (.*?)\s*(?:<!--\s*sensitive=\w+\s*-->\s*)?<!--\s*fkey:/);
   return m ? m[1].trim() : '';
 }
 // La cerca de un bloque, con la regla de Markdown (T-903): abre con tres o más comillas invertidas sin otra después o con
@@ -84,22 +86,39 @@ function parseFollowupsSection(content) {
   }
   return { hIdx, end, items };
 }
+// ¿Frena al retomar la historia? Un aviso (WARNING) anotado no, si quien lo anotó dijo que no es delicado (`sensitive:
+// false`). Ante la duda, frena: sin la marca, con un texto que la imita (el renglón lleva dos comentarios justos), con una
+// regla que frena, ella o la crítica de su tema, o sin poder leer los `prefijos`. Un crítico sin tildar frena siempre.
+function frenaAlRetomar(item, prefijos) {
+  if (item.checked) return false;
+  if (prefijos.problems.length || item.raw.split('<!--').length !== 3 || !/^- \[ \]\s\*\*\[WARNING\]\*\*\s.*<!--\s*sensitive=no\s*-->\s*<!--\s*fkey:/.test(item.raw)) return true;
+  const { clase } = require('./review-rounds.js');
+  const regla = item.key.split('|')[0];
+  return [regla, regla.replace(/-W(?=\d)/i, '-C')].some((r) => clase(r, { prefijos }) !== null);
+}
 function computeFollowupsStatus(args) {
   const storyPath = args.story;
   if (!storyPath || !exists(storyPath)) return { error: `--story inválido o no existe: ${storyPath}` };
   const parsed = parseFollowupsSection(readText(storyPath));
   if (!parsed) return { has_section: false, total: 0, open: 0, resolved: 0, items: [] };
-  const open = parsed.items.filter((i) => !i.checked);
+  const prefijos = require('./review-rounds.js').prefijos();
+  const items = parsed.items.map((i) => ({ key: i.key, checked: i.checked, blocks: frenaAlRetomar(i, prefijos) }));
+  const open = items.filter((i) => !i.checked);
+  const blocking = open.filter((i) => i.blocks).length;
+  const noted = open.length - blocking;
+  const anotados = noted ? `${noted} aviso(s) anotado(s) en una vuelta anterior no frena(n): decilos en una línea y seguí, sin preguntar ni arreglarlos.` : '';
   return {
     has_section: true,
     total: parsed.items.length,
     open: open.length,
     resolved: parsed.items.length - open.length,
-    items: parsed.items.map((i) => ({ key: i.key, checked: i.checked })),
-    note: open.length
-      ? `⚠️ ${open.length} review follow-up(s) ABIERTO(s) en la story — resolverlos (o waivearlos con el user) ANTES de re-cerrar. `
-        + 'Priorizarlos sobre tasks nuevas (regla bmad-dev-story Step 3).'
-      : 'Todos los review follow-ups de la story están resueltos.',
+    blocking,
+    noted,
+    items,
+    note: blocking
+      ? `⚠️ ${blocking} review follow-up(s) ABIERTO(s) que frena(n) (los de \`blocks: true\`) — resolverlos (o waivearlos con el user) ANTES de programar algo nuevo.${anotados && ` ${anotados}`}`
+        + (prefijos.problems.length ? ` No pude leer qué temas frena la organización (${prefijos.problems.join('; ')}): por eso frenan también los avisos anotados.` : '')
+      : anotados || 'Todos los review follow-ups de la story están resueltos.',
   };
 }
 // ── Los helpers mecánicos del cierre de una story ────
@@ -365,7 +384,7 @@ function writeFollowups(args) {
   if (!merged.length && !parsed) {
     return { wrote: false, note: 'Sin findings y sin sección previa — no se escribió nada.' };
   }
-  const banner = '<!-- tycon-pipeline: generado por el paso de hallazgos. Cada item = finding advisor no resuelto (CRITICAL waived o WARNING). Al resolver el finding en el código, marcá [x]. El Arranque y «Validar la historia» detectan los abiertos al retomar (pipeline.js followups-status). -->';
+  const banner = '<!-- tycon-pipeline: generado por el paso de hallazgos. Cada item = finding advisor no resuelto (CRITICAL waived o WARNING). Al resolver el finding en el código, marcá [x]. El Arranque y «Validar la historia» detectan los abiertos al retomar (pipeline.js followups-status): un aviso con «sensitive=no» se dice y no frena; lo demás, sí. -->';
   const sectionLines = [FOLLOWUPS_HEADING, '', banner, '', ...merged, ''];
   const lines = content.split(/\r?\n/);
   // el fin de renglón de la historia: pasarla de CRLF a LF la cambiaba entera (T-858)
@@ -563,6 +582,8 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     ...(firmante.tramo ? { tramo: firmante.tramo } : {}),
     ...(prueba ? { test: prueba } : {}),
     ...(refutation ? { refutation } : {}),
+    // ¿un aviso habla de seguridad, de quién ve qué dato o de producción? Lo dice quien lo anota (frenaAlRetomar)
+    ...(severity === 'WARNING' && typeof raw.sensitive === 'boolean' ? { sensitive: raw.sensitive } : {}),
     // lo que quedó abierto al llegar al tope de vueltas: deuda visible (lib/review-rounds.js)
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'tope' ? { deuda: 'tope' } : {}),
     // lo que una vuelta de arreglo encontró fuera de sus líneas (lib/fix-scope.js): seguimiento, no otra vuelta
@@ -629,6 +650,33 @@ function projectRunToStoryRepo(runDir, storyPath) {
   return { projected: copied.length > 0, dest, copied };
 }
 
+/**
+ * El modo de la corrida no tiene el plan: el texto para la persona si el portón pide igual su aprobación (`regla`), con el
+ * porqué y la salida, o null. Qué modo la pide lo dice run-mode.js `modoQuePide`.
+ */
+function porQueElPortonPideElPlan({ marker, storyPath, regla }) {
+  const RM = require('./run-mode.js');
+  const pide = RM.modoQuePide({ marker, storyPath, regla });
+  if (!pide) return null;
+  const parte = !pide.propio && pide.tanda != null ? `la parte «${pide.tanda}» de ${pide.otraHistoria ? `la historia ${pide.otraHistoria}` : 'esta historia'}` : null;
+  const noLoPide = `«${marker.workMode.nombre}» no lo pide, pero`;
+  const pantalla = require('./ui-signal.js').storyTouchesUi(readText(storyPath), RM.stampPath({ storyPath }).repo);
+  const aprobar = `apruebe el plan con el comando de abajo.${pantalla ? ' Con su maqueta.' : ''}`;
+  const porOtro = (causa) => `falta aprobar el plan. ${noLoPide} ${causa}, y el pedido saldría en rojo. Salida: que la persona ${aprobar}`;
+  if (pide.ilegible) return porOtro(`no se puede leer la constancia de un modo (${pide.ilegible})`);
+  if (!pide.faltaLaPersona) {
+    const sumado = (pide.sumados || []).includes('plan');
+    if (parte) return porOtro(sumado ? `a ${parte} se le sumó el plan` : `${parte} va con «${pide.nombre}», que sí`);
+    return porOtro(`en la misma rama también está «${pide.nombre}», ${sumado ? 'con el plan sumado' : 'que sí'}`);
+  }
+  if (!pide.propio) return porOtro(`${parte ? `el modo de ${parte}` : 'otro modo de la rama'} lo puso el arnés y no una persona`);
+  // `choose` elige para la corrida en marcha
+  const guiones = path.join(require('./state-dir.js').installedSkillsDir(), 'scripts', 'lib');
+  const salida = !pide.hayQueElegir ? 'Salida: que la persona'
+    : `Dos salidas: que la persona elija el modo (la sesión corre \`node "${path.join(guiones, 'work-mode-choice.js')}" choose --repo "${marker.repoPath}"\` y muestra el cuadro) o que`;
+  return `falta aprobar el plan. El modo ${noLoPide} lo puso el arnés y no una persona: así, el pedido saldría en rojo. ${salida} ${aprobar}`;
+}
+
 // ── El cierre mira las aprobaciones donde las mira el portón ────────────────
 // Antes de «Preparar el pull request»: proyecta la corrida abierta y revisa, en el repo de la STORY, cada carpeta de corrida
 // de la story con la regla del portón (lib/approvals.js → problemasDelRegistro, su primer problema, y la exención de
@@ -637,8 +685,9 @@ function projectRunToStoryRepo(runDir, storyPath) {
 // la maqueta aprobada, la corrida abierta trae además su línea, también con un solo repo. Las carpetas son las que mira
 // el portón (`carpetasDeCorrida`: la raíz y las subcarpetas de primer nivel).
 // Con `marker`, el de la corrida abierta: si su modo de trabajo no tiene el paso del plan ni se le sumó, a ella no se le
-// pide el registro ni la aprobación del plan (`noLoTieneElModo`). Sin él, o sin modo, se piden siempre. A una corrida
-// vieja se le piden siempre, aunque el portón también se las perdone.
+// pide el registro ni la aprobación del plan (`noLoTieneElModo`), salvo que el portón los pida igual
+// (`porQueElPortonPideElPlan`). Sin él, o sin modo, se piden siempre. A una corrida vieja, también, aunque el portón
+// se las perdone.
 // Devuelve { medido, motivo?, storyRepo, mismo, proyecciones, faltas: [{ corrida, dir, regla, detalle, abierta }],
 // perdonadas: [regla] }.
 function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, maquetaAprobada, marker = null, ref = 'origin/main' }) {
@@ -677,17 +726,22 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
   })();
   // Qué pasos apagados perdonan cada falta lo dice la tabla del portón (work-mode-gate.js `PERDONES`); si la corrida los
   // tiene, `has`, que cuenta los sumados. Si la carpeta del marcador no está, `resolveRunDir` da otra de la historia: ésa
-  // no es la abierta y no se le perdona nada. Lo perdonado sale en `perdonadas`.
+  // no es la abierta y no se le perdona nada. Lo perdonado sale en `perdonadas`; lo que el portón pide igual, con su porqué
+  // en `detalle`.
   const perdonadas = new Set();
-  const noLoTieneElModo = (regla) => {
+  const noLoTieneElModo = (falta) => {
+    const { regla } = falta;
     if (!marker || !marker.workMode || !approvals.POR_FALTA.has(regla)) return false;
     const suya = require('./run-dir.js').carpetaDelMarcador(marker, storyId, codeRepo, { create: false }).dir;
     if (!suya || !same(suya, runDir)) return false;
     const { PERDONES } = require(path.join(estadoPipeline.SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-mode-gate.js'));
     const fila = PERDONES.find((x) => x.reglas.includes(regla));
-    const perdona = !!fila && fila.apagados.every((paso) => !require('./run-mode.js').has(marker, paso));
-    if (perdona) perdonadas.add(regla);
-    return perdona;
+    if (!fila || !fila.apagados.every((paso) => !require('./run-mode.js').has(marker, paso))) return false;
+    const porque = porQueElPortonPideElPlan({ marker, storyPath, regla });
+    // trae nombres de archivos de la rama: sin caracteres de control
+    if (porque) { falta.detalle = porque.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' '); return false; }
+    perdonadas.add(regla);
+    return true;
   };
   const juzgar = (dir, abiertaAca) => {
     let roster = null;
@@ -702,7 +756,7 @@ function aprobacionesEnElRepoDeLaStory({ runDir, storyPath, storyId, codeRepo, m
     // `advisors_exempt` perdona que falte el registro o el plan, como en el portón; un registro malo frena igual.
     const anterior = approvals.anteriorAlControl(dir, path.basename(dir), ref);
     const p = approvals.problemasDelRegistro({ registro, roster, anterior })
-      .filter((x) => !(exenta && approvals.POR_FALTA.has(x.regla)) && !(abiertaAca && noLoTieneElModo(x.regla))).slice(0, 1);
+      .filter((x) => !(exenta && approvals.POR_FALTA.has(x.regla)) && !(abiertaAca && noLoTieneElModo(x))).slice(0, 1);
     if (maquetaAprobada && abiertaAca && !p.length) {
       const m = approvals.faltaLaMaqueta(registro);
       if (m) p.push(m);
@@ -916,6 +970,11 @@ function writeFindings(args) {
     // el revisor que cambió su veredicto sin cambios de código (on-advisor-done.js): también al escribir los hallazgos
     for (const a of rcLib.avisosDeVeredicto(cruce.lines || [])) normWarnings.push(a);
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
+  }
+  const sinMarca = records.filter((f) => f.severity === 'WARNING' && !['fixed', 'refuted'].includes(f.disposition) && f.sensitive === undefined);
+  if (sinMarca.length) {
+    normWarnings.push(`${sinMarca.length} aviso(s) sin arreglar no dice(n) si habla(n) de seguridad, de quién ve qué dato o de producción (\`"sensitive": true\` o \`false\`): `
+      + `sin eso, frena(n) al retomar la historia — ${sinMarca.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
   }
   const outPath = path.join(runDir, 'findings.json');
   const texto = JSON.stringify(records, null, 2) + '\n';
@@ -1175,7 +1234,7 @@ function cmdReadabilityBrief(cmd, args) {
 
 // ── Review Follow-ups persistidos en la story ────────
 // write-followups: el paso de hallazgos escribe los findings no resueltos como sección checkbox.
-// followups-status: el Arranque y «Validar la historia» detectan los abiertos al retomar.
+// followups-status: el Arranque y «Validar la historia» detectan los abiertos al retomar. Exit 3 sólo si alguno frena.
 function cmdWriteFollowups(cmd, args) {
   const result = writeFollowups(args);
   return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : 0);
@@ -1239,7 +1298,7 @@ function cmdQaReadability(cmd, args) {
 
 function cmdFollowupsStatus(cmd, args) {
   const result = computeFollowupsStatus(args);
-  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : (result.open > 0 ? 3 : 0));
+  return salidaGrande(JSON.stringify(result, null, 2) + '\n', result.error ? 1 : (result.blocking > 0 ? 3 : 0));
 }
 
 module.exports = { cmdWriteFollowups, cmdWriteFindings, cmdVerifyFinding, cmdRecordRefutation, cmdFindingsStatus, cmdFollowupsStatus, cmdDeferralsOpen, cmdDodCheckerNeeded, cmdQaReadability, cmdReadabilityBrief, projectRunToStoryRepo, aprobacionesEnElRepoDeLaStory, writeFollowups, computeFollowupsStatus, parseFollowupsSection, followupKey, writeFindings, computeFindingsStatus, normalizeFindingRecord, computeDodCheckerNeeded, computeDeferralsOpen };

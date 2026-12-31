@@ -7,8 +7,9 @@ Spanish: [extra-actions.md](extra-actions.md).
 ## What an extra action is
 
 A command that runs at a fixed moment of the run: before or after a step, at the root of the repo, with no shell in
-between. It decides nothing about the run: it does not approve, skip steps or change the code. If it fails, the failure
-is logged; if the mode says «stop on fail», the run waits until it succeeds.
+between. It is for sending a notice or talking to another system, not for touching the code. It decides nothing about
+the run either: it does not approve or skip steps. If it fails, the failure is logged; if the mode says «stop on fail»,
+the run waits until it succeeds.
 
 ## Where it lives
 
@@ -57,13 +58,12 @@ node skills/tycon-pipeline/scripts/lib/extra-actions.js list --repo <repo> [--js
 
 ## Which steps take one
 
-The steps that do the work: Start, Plan, Approve the plan, Implement and Prepare the pull request. Not the control steps
-(Validate the story, Review the plan, Run the tests, Reviewers, Deep review and Live check): an action there could touch
-what the control measures. Not a step the mode has turned off either: it would never run.
+Any of the eleven steps, in any mode. That includes the control steps: Validate the story, Review the plan, Run the
+tests, Reviewers, Deep review and Live check.
 
-A mode with an action on a control step or on a step that is off is not valid: the harness does not use it and says
-which step has the problem. If it changed a factory mode, the factory one stays. An old copy of the mode that still has
-one does not run it and logs it (`extra-action-ignored`).
+On a step the mode has turned off, the action stays in place and does not run: it runs once the mode turns that step on.
+The start of the run says which ones they are, and they are logged (`extra-action-ignored`). They do not run either when
+the step comes back only for that work, because the change touches something sensitive.
 
 When each one runs:
 
@@ -71,6 +71,15 @@ When each one runs:
 - **After a step**: when it is closed, once its own checks pass, before it is marked done.
 - **Before a step**: when the previous one is closed, once per run. If it did not succeed, it runs again when that step
   is closed.
+
+Three steps do not close like the others:
+
+- **Review the plan** is part of «Approve the plan»: the actions before it run once the plan is written, and the ones
+  after it, when the plan is approved.
+- **Deep review**: the actions before it run right before preparing what it will look at, and the ones after it, with its
+  result. If the review is skipped because the change does not need it, they do not run.
+- **Live check**: the actions before it run when everything earlier is closed, and the ones after it, when the check
+  passed.
 
 If the run changes mode halfway, the actions of the current copy run; the ones that already succeeded are not repeated.
 
@@ -163,6 +172,35 @@ this machine's log, it says «Acciones extra: no medido en esta máquina».
 - It does not approve, sign or skip steps.
 - It does not run in a tool hook: it runs inside the run's commands, the same on Windows, Linux and Mac, in Claude Code
   and in Codex.
+
+## Integrations are not extra actions
+
+Four things the harness already does with your organization's tools are turned on or off in each mode, like its other
+options ([work-modes.en.md](work-modes.en.md)):
+
+| Option of the mode | Step |
+|---|---|
+| «Abrir el registro de horas» (start time tracking) | Start |
+| «Pasar la tarjeta a activa» (move the card to active) | Start |
+| «Avisar el cierre» (send a notice when it closes) | Prepare the pull request |
+| «Comentario con el estado en el pull request» (status comment on the pull request) | Prepare the pull request |
+
+- The mode says whether they run. Which tool, platform or channel they use is set by the organization, as always.
+- What a machine turns off stays off on that machine, even if the mode turns it on.
+- If one fails, the work goes on and closes anyway: they have no «stop on fail».
+- For now they run only in work with a story.
+
+The others do not depend on the mode, because they do not run before or after a step:
+
+| Integration | When it runs |
+|---|---|
+| Creating the card | When the story is written, before starting |
+| Closing the card and the time entry | When the story is closed, after the merge |
+| Compiling the SQL | On every commit |
+| The check on the forms' tests | In the product's CI |
+| The project memory | The agent uses it when planning and when finishing |
+| The notice that a session is waiting for a person | When the session waits, at any moment |
+| The notices about signatures, CI and the coordinator | When what they report happens |
 
 ## How to try it
 

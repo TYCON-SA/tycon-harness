@@ -215,6 +215,10 @@ stories sanas con hallazgos que eran del propio control.
   historia desde la base de la corrida: lo anotado sin su marca, o que cae en lo que cambió la historia, queda `open` y
   lo avisa (también si la base o el diff no se leen). Un crítico preexistente frena el cierre hasta que lo decide una
   persona (`marker.js waive-critical`, o arreglarlo).
+- **`sensitive` en todo WARNING que no se arregla**: `false` si no habla de seguridad, de quién ve qué dato ni de
+  producción; `true` si habla de alguna. Lo decide lo que dice el aviso, no su código de regla ni el nombre del archivo.
+  Ante la duda, `true`. Al retomar la historia, uno con `false` se dice y no frena; con `true`, sin el campo, o de una
+  regla de seguridad o de datos (SEC, TENANT, AUTH, MIGRATION…), frena.
 - Escribe `<run-dir>/findings.json` (mismo dir que `step-06-consolidated-report.md`). Devuelve counts
   (critical/warning + por disposition). Un run con 0 findings igual escribe `[]` (el artefacto SIEMPRE existe).
 - **Enforcement**: «Preparar el pull request» corre `pipeline.js findings-status` como pre-condición (exit 3 si falta) — no
@@ -223,7 +227,9 @@ stories sanas con hallazgos que eran del propio control.
 ```json
 [
   { "rule_id": "SEC-W1", "severity": "WARNING", "advisor": "tycon-plugin-security-basics",
-    "file": "Features/Armado/ArmadoService.cs", "disposition": "waived", "reason": "auto_waive en .tycon/advisors.yaml" }
+    "file": "Features/Armado/ArmadoService.cs", "disposition": "waived", "reason": "auto_waive en .tycon/advisors.yaml", "sensitive": true },
+  { "rule_id": "DOTNET-W3", "severity": "WARNING", "advisor": "tycon-plugin-dotnet-conventions",
+    "file": "Features/Armado/ArmadoService.cs", "disposition": "deferred", "reason": "falta el token de cancelación", "sensitive": false }
 ]
 ```
 
@@ -280,6 +286,12 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js write-foll
 
 **B.ii**: sólo pausa si hay CRITICAL. Si el reporte tiene SOLO WARNINGs (cero CRITICAL), el pipeline **AUTO-FLUYE** a «Probar en vivo» listándolos. Si todo OK, idem.
 
+**Un WARNING se anota en la historia y se sigue, sin tocar código**, aunque el arreglo sea de un renglón: cambiar el
+código pide otra vuelta de revisores. Se anota con `"disposition": "deferred"` y `"sensitive": false` en
+`write-findings`, y después `write-followups`. **La excepción**: uno de seguridad, de quién ve qué dato o de producción se arregla ahora, con su
+prueba, y vuelve a «Revisores» (regla D.i.3). Lo decide lo que dice el aviso, no su código de regla ni el nombre del
+archivo.
+
 ### Inputs de la decisión
 
 - `consolidated_report` (el informe de arriba)
@@ -304,6 +316,7 @@ elif has_warning:
     → si `warnings_pause: true` en .tycon/advisors.yaml (knob opt-out):
         → MOSTRAR reporte + PAUSAR (comportamiento pre-2026-06-09)
     → si no:
+        → arreglar ahora sólo los de la excepción de arriba; los demás, anotarlos sin tocar código
         → AUTO-FLUIR al paso siguiente, listando TODOS los warnings (incl. auto-waived, marcados)
           en el reporte consolidado Y en el cuerpo del commit message (sección
           "Warnings auto-waived" — ver step-11-prepare-commit.md). Visibilidad sin fricción.

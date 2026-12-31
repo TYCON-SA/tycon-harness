@@ -8,7 +8,8 @@
  * manifiesto lo está. Lo que sobra es lo que cambió por otro camino —un `node -e`, un gestor de paquetes, un comando que
  * el freno no reconoce— y nadie nombró.
  * Lo que ya estaba cambiado o sin rastrear antes de arrancar (su fecha es anterior al arranque) no es de la ejecución:
- * sale como aviso. Las líneas que el propio arranque agrega al `.gitignore` (las de `.advisors` y la de `.dashboard/`) tampoco cuentan.
+ * sale como aviso. Con modo de trabajo, lo que la rama ya traía guardado sale aparte: también se revisa. Las líneas que el
+ * propio arranque agrega al `.gitignore` (las de `.advisors` y la de `.dashboard/`) tampoco cuentan.
  * Lo borrado por la terminal que el freno deja pasar (node_modules) no aparece en git: sale de `console-writes`, como aviso.
  * Lo que entró por la rama troncal del repo después del arranque y quedó igual que en ella tampoco cuenta: la troncal es
  * la que el repo declara (`lib/trunk-branch.js`), o main.
@@ -161,13 +162,54 @@ function lockDeclarado(rel, declarados) {
     ? path.posix.basename(d).endsWith(f.slice(1)) : path.posix.basename(d) === f)));
 }
 
-function git(repo, args) {
-  const r = spawnGit(String(repo), ['-c', 'core.quotePath=false', ...args], { timeout: 30000, maxBuffer: 1024 * 1024 });
+function git(repo, args, maxBuffer = 1024 * 1024) {
+  const r = spawnGit(String(repo), ['-c', 'core.quotePath=false', ...args], { timeout: 30000, maxBuffer });
   if (r.error) return { error: `git no se pudo ejecutar (${r.error.code || r.error.message})` };
   if (r.status !== 0) return { error: `git ${args[0]} salió ${r.status}: ${(r.stderr || '').trim().split('\n')[0]}` };
   return { out: r.stdout };
 }
 const lineas = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+
+/**
+ * → `(f) => ¿f está igual que en startHead, el commit donde estaba la rama al arrancar?` También un borrado que sigue
+ * borrado. La fecha no alcanza: en una copia recién hecha es la de la copia, y la de un commit no dice cuándo llegó a la
+ * rama. Tampoco lo que guardó o preparó la corrida, aunque en el disco se haya vuelto atrás: el commit lo lleva. Sin
+ * `startHead`, si no es un hash (git lo leería como una opción) o si git no contesta, ninguno. Son cinco consultas para
+ * todos los archivos.
+ */
+function comoAlArrancar(repo, startHead, baseSha, avisos) {
+  if (!startHead) return () => false;
+  if (!/^[0-9a-f]{40,64}$/i.test(String(startHead))) {
+    avisos.push('no pude comparar con el commit donde arrancó la corrida (el que anotó no es un hash): lo que la rama ya traía puede salir como sin declarar');
+    return () => false;
+  }
+  const diff = ['diff', '-z', '--name-only', '--no-renames', '--relative', startHead];
+  const arbol = ['ls-tree', '-r', '-z', '--name-only'];
+  const pedidas = [[...arbol, startHead], [...arbol, baseSha], diff, [...diff, 'HEAD'], [...diff, '--cached']].map((args) => git(repo, args, 64 * 1024 * 1024));
+  const falla = pedidas.find((r) => r.error);
+  if (falla) {
+    avisos.push(`no pude comparar con el commit donde arrancó la corrida (${falla.error}): lo que la rama ya traía puede salir como sin declarar`);
+    return () => false;
+  }
+  const [estaban, enLaBase, ...cambios] = pedidas.map((r) => new Set(r.out.split('\0')));
+  // un nombre que git escribe entre comillas no está en ninguna lista ni en el disco: no es un borrado, y cuenta
+  return (f) => (estaban.has(f) || enLaBase.has(f)) && estaban.has(f) === enDisco(path.join(repo, f)) && !cambios.some((x) => x.has(f));
+}
+const enDisco = (abs) => { try { fs.lstatSync(abs); return true; } catch (_) { return false; } };
+
+/** Lo que la rama trae desde la base y les llega a los revisores, relativo a `repo`; vacío y dicho si no se pudo saber. */
+function traidosPorLaRama({ repo, baseSha, storyPath, avisos }) {
+  try {
+    const top = git(repo, ['rev-parse', '--show-toplevel']);
+    if (top.error) throw new Error(top.error);
+    const root = real(top.out.trim());
+    const { files } = require('./branch-files.js').branchFiles({ root, base: baseSha, story: storyPath });
+    return new Set(files.map((f) => relativeInside(real(repo), path.join(root, f))).filter(Boolean));
+  } catch (e) {
+    avisos.push(`no pude separar lo que la rama ya traía (${e.message})`);
+    return new Set();
+  }
+}
 
 /** ¿El `.gitignore` sólo ganó líneas del propio arranque (las de `.advisors`, comentarios o vacías)? */
 function gitignoreDelArranque(repo, baseSha) {
@@ -191,9 +233,11 @@ function gitignoreDelArranque(repo, baseSha) {
  * @param {object[]} a.consola       líneas de console-writes de la sesión ({path, kind})
  * @param {boolean} a.consolaApagada TYCON_NO_RUN_CHANGE=1: el registro de la consola no se escribe
  * @param {string[]} a.consolaProblemas lo que no se pudo leer del registro de la consola
+ * @param {boolean} a.conModo        la corrida tiene modo de trabajo: su base puede ser anterior al arranque
+ * @param {string|null} a.startHead  con modo, el commit donde estaba la rama al arrancar (run-mode.js `sync`)
  * @returns {{medido:boolean, motivo:string|null, sobra:string[], previos:string[], borrados:string[], avisos:string[]}}
  */
-function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registrados = [], consola = [], consolaApagada = false, consolaProblemas = [] }) {
+function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registrados = [], consola = [], consolaApagada = false, consolaProblemas = [], conModo = false, startHead = null }) {
   const avisos = consolaProblemas.map((p) => `los borrados por la terminal pueden estar incompletos: ${p}`);
   const repoReal = repo ? real(repo) : null;
   // su ruta desde el repo, con `/`, si está adentro (la raíz misma no cuenta); null si no
@@ -223,9 +267,11 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const historiaRel = storyPath ? relDe(path.resolve(storyPath)) : null;
   const desde = Date.parse(startedAt || '');
   // un archivo que ya estaba así antes de arrancar: su última escritura es anterior al arranque
+  const igual = comoAlArrancar(repo, conModo ? startHead : null, baseSha, avisos);
   const previo = (f) => {
     if (!Number.isFinite(desde)) return false;
-    try { return fs.statSync(path.join(repoReal, f)).mtimeMs < desde; } catch (_) { return false; }
+    try { if (fs.statSync(path.join(repoReal, f)).mtimeMs < desde) return true; } catch (_) { /* borrado: no tiene fecha */ }
+    return igual(f);
   };
   // la memoria que exporta el cierre antes del commit: la misma regla que la huella de guardar, con el modo del archivo
   const memoria = cambiados.filter((f) => f.startsWith('.engram/') && esPapeleoDeLaHuella(f, modoDe(path.join(repoReal, f))));
@@ -256,7 +302,13 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const sinDeclarar = cambiados.filter((f) => !f.split('/').includes('.advisors') && f !== historiaRel && !memoria.includes(f) && !generados.has(f) && !firmas.includes(f) && !constancias.includes(f) && !modos.includes(f)
     && !declarados.has(f) && !lockDeclarado(f, declarados) && !(path.posix.basename(f) === '.gitignore' && gitignoreDelArranque(repo, baseSha)));
   const previos = sinDeclarar.filter(previo).sort();
-  if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);
+  // con modo, lo que la rama ya traía guardado les llega a los revisores (branch-files.js): decir que no cuenta lo negaría
+  const deLaRama = conModo && previos.length ? traidosPorLaRama({ repo, baseSha, storyPath, avisos }) : new Set();
+  const [revisados, yaBorrados] = [true, false].map((esta) => previos.filter((f) => deLaRama.has(f) && enDisco(path.join(repoReal, f)) === esta));
+  const sinContar = previos.filter((f) => !deLaRama.has(f));
+  if (revisados.length) avisos.push(`ya venía(n) en la rama antes de esta corrida: también se revisa(n), se suma(n) solo(s) al lanzar los revisores: ${revisados.join(', ')}`);
+  if (yaBorrados.length) avisos.push(`ya venía(n) borrado(s) en la rama antes de esta corrida (no les llega(n) solo(s) a los revisores): ${yaBorrados.join(', ')}`);
+  if (sinContar.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${sinContar.join(', ')}`);
   const tocadosPorConsola = new Set(consola.filter((l) => l && l.path).map((l) => relDe(l.path)).filter(Boolean));
   // la troncal que declara el repo en el commit de arranque (main si no declara ninguna): declararla durante la corrida
   // no le afloja el control a esta corrida. Una declarada que no se puede usar no cae a main, se dice

@@ -29,12 +29,14 @@
  * comando que saca todas las variables de git y además pone su propia configuración global corre git sin notas ni rechazo.
  *
  * Uso: node scripts/tests/lib/product-lab.js [--harness <carpeta>] [--json] [--with-mode]
- * Con `--with-mode`, una segunda pasada con el registro del modo «Funcionalidad nueva» de fábrica en cada repo:
- * la salida JSON suma `conModo`, y cada caso tiene que dar el mismo resultado y el mismo motivo que sin él.
+ * Con `--with-mode`, una segunda pasada con la fecha de los modos cumplida y el registro del modo «Funcionalidad nueva» de
+ * fábrica en cada repo: la salida JSON suma `conModo`, y cada caso tiene que dar el mismo resultado y el mismo motivo que
+ * sin él. La primera pasada corre con los modos apagados, sea cual sea la fecha del arnés que se mide.
  * Sale 0 si midió todos los casos, aunque alguno falle, y 2 si alguno no se midió. Sirve para comparar dos versiones del
  * arnés: no escribe fuera de su carpeta temporal.
  *
- * stable-data: no lee el reloj. Los commits llevan GIT_AUTHOR_DATE y GIT_COMMITTER_DATE fijas, con maintenance.auto=false.
+ * stable-data: sólo lee el reloj para la fase `aviso`, que va dos días adelante de hoy. Los commits llevan GIT_AUTHOR_DATE
+ * y GIT_COMMITTER_DATE fijas, con maintenance.auto=false.
  */
 const { spawnSync } = require('child_process');
 const crypto = require('crypto');
@@ -193,6 +195,13 @@ function llamadasDeGit(notas) {
   }).map((args) => `git ${args.join(' ')}`);
 }
 
+// La casa de la cuenta (la de la base de usuarios del sistema, no `HOME`) es la del caso: ahí el arnés busca la marca de
+// ausente y el click del modo, y anota el modo elegido. Con la de la máquina, un caso da otra cosa si la persona está
+// ausente, y deja sus registros en el estado de verdad. En la del caso no hay marca: la persona está presente.
+const CASA_DE_LA_CUENTA = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js');
+/** Lo que carga antes cada Node del laboratorio: la guarda de las llamadas afuera y la casa de la cuenta. */
+const cargasDe = (c) => [c.herramientas.guarda, CASA_DE_LA_CUENTA].map((f) => `--require ${JSON.stringify(f)}`).join(' ');
+
 /** El entorno de un comando: desde cero, con lo que pasa de la lista cerrada y lo del laboratorio. */
 function entornoDe(c, extra = {}) {
   const env = {};
@@ -206,7 +215,8 @@ function entornoDe(c, extra = {}) {
     TEMP: c.tmp,
     TMP: c.tmp,
     LAB_CALLS: c.llamadas,
-    NODE_OPTIONS: `--require ${JSON.stringify(c.herramientas.guarda)}`,
+    TYCON_TEST_ACCOUNT_HOME: c.cuenta,
+    NODE_OPTIONS: cargasDe(c),
     GIT_CONFIG_GLOBAL: c.gitconfig,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_ALLOW_PROTOCOL: 'file',
@@ -391,8 +401,10 @@ function armarBase(c) {
 /** Lo que cada corrida y cada caso necesitan, en una carpeta propia. `gitAnota`: git anota sus llamadas también fuera de Windows. */
 function contexto(dir, herramientas, topeMs, harness, gitAnota = false) {
   const c = { dir, herramientas, topeMs, harness, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'), llamadas: path.join(dir, 'llamadas'), gitconfig: path.join(dir, 'gitconfig'), pedido: 100, repos: {} };
+  // en la carpeta temporal del caso: el cambio de casa sólo la acepta ahí
+  c.cuenta = path.join(c.tmp, 'cuenta');
   fs.mkdirSync(c.home, { recursive: true });
-  fs.mkdirSync(c.tmp, { recursive: true });
+  fs.mkdirSync(c.cuenta, { recursive: true });
   fs.writeFileSync(c.llamadas, '');
   // la configuración global de git, vacía y en la carpeta del caso: os.devNull no anda en el git de Windows, y una en el
   // temporal del proceso ensuciaría la carpeta temporal que el caso exige vacía
@@ -453,9 +465,32 @@ function sanear(texto, carpetas) {
 const carpetasDe = (raiz, harness) => [[raiz, '<lab>'], [path.dirname(raiz), '<tmp>'], [harness, '<arnés>'], [RAIZ, '<arnés>']];
 const sinCarpeta = (c, texto) => sanear(texto, [[c.dir, '<lab>'], [c.dirBase, '<lab>'], ...carpetasDe(path.dirname(c.dir), c.harness)]);
 
+/** Las fechas de los modos de trabajo de una fase: `antes`, ninguna; `aviso`, los productos en dos días; `salida`, ya pasadas. */
+function fechasDeLaFase(fase) {
+  const pasada = '2000-01-01';
+  const productos = { antes: null, aviso: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10), salida: pasada }[fase];
+  return { MODES_FROM_HARNESS: productos && pasada, MODES_FROM_PRODUCTS: productos, MODES_PLANNED_PRODUCTS: productos };
+}
+
+/**
+ * Deja el archivo que carga antes cada comando del caso, con las fechas de `fase`: así un caso da lo mismo sea cual sea la
+ * fecha del arnés que se mide. Una versión del arnés sin esas fechas corre como es, salvo que se pida una fase que las trae.
+ */
+function fijarFase(c, fase) {
+  const lib = path.join(c.harness, 'scripts', 'lib', 'modes-launch.js');
+  if (!fs.existsSync(lib)) {
+    if (fase === 'antes') return;
+    throw new NoMedido('esa versión del arnés no tiene las fechas de los modos');
+  }
+  c.fechas = path.join(c.dir, 'fechas-de-los-modos.js');
+  fs.writeFileSync(c.fechas, `Object.assign(require(${JSON.stringify(lib)}), ${JSON.stringify(fechasDeLaFase(fase))});\n`);
+}
+
 function lanzar(c, nombre, args, { cwd, input, extra } = {}) {
   const guion = rutasDeComandos(c.harness)[nombre];
   if (!fs.existsSync(guion)) throw new NoMedido(`falta ${path.basename(guion)} en la versión del arnés`);
+  const env = entornoDe(c, extra);
+  if (c.fechas) env.NODE_OPTIONS += ` --require ${JSON.stringify(c.fechas)}`;
   const r = spawnSync(process.execPath, [guion, ...args], {
     cwd: cwd || c.repos['Lab-Historias'],
     input,
@@ -463,7 +498,7 @@ function lanzar(c, nombre, args, { cwd, input, extra } = {}) {
     timeout: c.topeMs,
     killSignal: 'SIGKILL',
     maxBuffer: 1 << 26,
-    env: entornoDe(c, extra),
+    env,
   });
   if (r.error && r.error.code === 'ETIMEDOUT') throw new NoMedido(`${path.basename(guion)} no terminó en ${c.topeMs} ms`);
   if (r.error) throw new NoMedido(`${path.basename(guion)} no se pudo lanzar: ${r.error.message}`);
@@ -985,10 +1020,9 @@ function declararGrupo(c, { sinVuelta = null } = {}) {
 /** `adhoc set` desde `cwd` (de fábrica, el repo de historias), aprobado con el click del dueño (la ventana de las pruebas). */
 function pedirArreglo(c, allowedFiles, { cwd, extra = {} } = {}) {
   const ventana = require(path.join(__dirname, 'window-passed.js')).conVentana({}, { via: 'click' });
-  const previas = extra.NODE_OPTIONS || `--require ${JSON.stringify(c.herramientas.guarda)}`;
   const r = lanzar(c, 'arreglo', ['adhoc', 'set', JSON.stringify({ reason: 'el pedido no guarda la sucursal', datos: 'sin-cambio', allowedFiles })], {
     cwd,
-    extra: { ...extra, ...ventana, NODE_OPTIONS: `${previas} ${ventana.NODE_OPTIONS}`, CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO },
+    extra: { ...extra, ...ventana, NODE_OPTIONS: `${cargasDe(c)} ${ventana.NODE_OPTIONS}`, CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO },
   });
   return { codigo: r.status, salida: sinCarpeta(c, `${r.stdout}${r.stderr}`) };
 }
@@ -1049,7 +1083,6 @@ CASOS.push(...CASOS_DEL_ARREGLO);
 
 // ---------------------------------------------------------------- el arreglo chico que cambia datos
 
-const DE_LAS_PRUEBAS = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib');
 const RAMA_DEL_CHICO = 'wt/sucursal';
 const COMPLETA_DATOS = 'UPDATE Pedidos SET Sucursal = 1 WHERE Sucursal IS NULL;\n';
 
@@ -1108,17 +1141,13 @@ const arregloConSql = (id, { archivo, modo = null, pide }) => ({
     const repo = c.repos['Lab-Backend'];
     correrGit(c, repo, ['remote', 'set-head', 'origin', 'main']);
     correrGit(c, repo, ['checkout', '-q', '-b', RAMA_DEL_CHICO]);
-    // la casa de la cuenta, aparte de la del caso: ahí busca el arnés el click del modo
-    c.cuenta = path.join(c.tmp, 'cuenta');
-    fs.mkdirSync(c.cuenta);
     if (modo) elegirModo(c, repo, modo);
     return { repo };
   },
   corre: (c, { repo }) => {
     // la casa del caso no tiene el arnés instalado: se le dice cuál se mide y con qué paquetes
-    const deLaSesion = { CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO, TYCON_TEST_ACCOUNT_HOME: c.cuenta,
-      TYCON_GUIDES_DIR: c.harness, TYCON_PACKS_DIR: paqueteDeSql(c), TYCON_PACKS_DEFAULT: 'all',
-      NODE_OPTIONS: [c.herramientas.guarda, path.join(DE_LAS_PRUEBAS, 'account-home-stub.js')].map((f) => `--require ${JSON.stringify(f)}`).join(' ') };
+    const deLaSesion = { CLAUDE_CODE_SESSION_ID: SESION_DEL_ARREGLO,
+      TYCON_GUIDES_DIR: c.harness, TYCON_PACKS_DIR: paqueteDeSql(c), TYCON_PACKS_DEFAULT: 'all' };
     const pedido = pedirArreglo(c, [archivo], { cwd: repo, extra: deLaSesion });
     escribir(repo, archivo, COMPLETA_DATOS);
     correrGit(c, repo, ['add', '--', archivo]);
@@ -1168,9 +1197,10 @@ function conModoDeFabrica(c) {
   }
 }
 
-function correrCaso(caso, c, { conModo = false } = {}) {
+function correrCaso(caso, c, { conModo = false, fase = 'antes' } = {}) {
   const res = { id: caso.id, ac: caso.ac, estado: 'no-medido', motivo: '', llamadas: [], detalle: {} };
   try {
+    fijarFase(c, fase);
     const x = caso.prepara(c);
     if (conModo) conModoDeFabrica(c);
     const salida = caso.corre(c, x);
@@ -1201,10 +1231,11 @@ function correrCaso(caso, c, { conModo = false } = {}) {
 /**
  * Corre los casos contra una versión del arnés. `solo`: los ids, también los de `CASOS_CON_SU_MODO`; `casos`: otra lista;
  * `topeMs`: el tope de cada comando; `conModo`: cada caso con el registro de «Funcionalidad nueva» de fábrica en sus repos
- * (la segunda pasada). `gitAnota`: git anota sus llamadas y el caso las lee; siempre en Windows, y en los otros sistemas
- * sólo si una prueba lo pide.
+ * (la segunda pasada); `fase`: antes de la fecha de los modos, en los días de aviso o ya cumplida (`fijarFase`).
+ * `gitAnota`: git anota sus llamadas y el caso las lee; siempre en Windows, y en los otros sistemas sólo si una prueba lo
+ * pide.
  */
-function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false, gitAnota = false } = {}) {
+function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_MS, conModo = false, fase = 'antes', gitAnota = false } = {}) {
   const lista = solo ? [...casos, ...CASOS_CON_SU_MODO].filter((k) => solo.includes(k.id)) : casos;
   return conCarpeta(tmp, 'lab-producto-', (raiz) => {
     let base;
@@ -1217,7 +1248,7 @@ function correrCasos({ harness = RAIZ, solo, casos = CASOS, tmp, topeMs = TOPE_M
     const resultados = lista.map((caso, i) => {
       const dir = path.join(raiz, `caso-${i}`);
       try {
-        return correrCaso(caso, copiaDeLaBase(base, dir, topeMs, harness, gitAnota), { conModo });
+        return correrCaso(caso, copiaDeLaBase(base, dir, topeMs, harness, gitAnota), { conModo, fase });
       } catch (e) {
         return { id: caso.id, ac: caso.ac, estado: 'no-medido', motivo: sanear(e.message, [[path.dirname(base.dir), '<lab>'], ...carpetasDe(raiz, harness)]), llamadas: [], detalle: {} };
       } finally {
@@ -1274,7 +1305,7 @@ function juzgarHuecos(resultados, huecos) {
   return salida;
 }
 
-module.exports = { CASOS, TOPE_MS, gitQueAnota, llamadasDeGit, rutasDeComandos, correrCasos, conBase, leerHuecos, juzgarHuecos };
+module.exports = { CASOS, TOPE_MS, fechasDeLaFase, gitQueAnota, llamadasDeGit, rutasDeComandos, correrCasos, conBase, leerHuecos, juzgarHuecos };
 
 // ---------------------------------------------------------------- línea de comandos
 
@@ -1287,8 +1318,8 @@ if (require.main === module) {
   }
   const harness = path.resolve(i >= 0 ? argv[i + 1] : RAIZ);
   const { resultados } = correrCasos({ harness });
-  // --with-mode: la segunda pasada, con el registro de «Funcionalidad nueva» de fábrica: cada caso igual
-  const conModo = argv.includes('--with-mode') ? correrCasos({ harness, conModo: true }).resultados : null;
+  // --with-mode: la segunda pasada, con la fecha cumplida y el registro de «Funcionalidad nueva» de fábrica: cada caso igual
+  const conModo = argv.includes('--with-mode') ? correrCasos({ harness, conModo: true, fase: 'salida' }).resultados : null;
   if (argv.includes('--json')) process.stdout.write(`${JSON.stringify({ casos: resultados, ...(conModo ? { conModo } : {}) }, null, 1)}\n`);
   else for (const r of resultados) process.stdout.write(`${r.estado.padEnd(9)} ${r.id}${r.motivo ? ` — ${r.motivo}` : ''}\n`);
   process.exitCode = !resultados.length || [...resultados, ...(conModo || [])].some((r) => r.estado === 'no-medido') ? 2 : 0;
