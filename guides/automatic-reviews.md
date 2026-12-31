@@ -70,9 +70,10 @@ el arnés no pudo saber si es delicada.
   contra una base compartida pida un click. El arnés no lo comprueba: lo cuida quien escribe esta configuración, que en
   la nube es el programa que manda cada pedido.
 - **Prendela sólo si alguien mira el cambio antes de publicarlo.** El arnés tampoco lo comprueba: sin esa persona, un
-  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero y anota qué toca,
-  en palabras: el último renglón `delicate-to-look-at` de `gates.log`, campo `toca` (vacío, nada delicado). Si ese renglón
-  falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma por un cambio común.
+  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero, en todos
+  los repositorios de la historia, y anota qué toca, en palabras: el último renglón `delicate-to-look-at` de `gates.log`,
+  campo `toca` (vacío, nada delicado). Si ese renglón falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma
+  por un cambio común.
 - **De fábrica está apagada** (`person`): lo aprueba el dueño, como dice la tabla de arriba.
 - **Dos cosas siguen frenando, y el mensaje dice cuál:** una historia o un plan que no se pueden leer, porque no hay qué
   aprobar; y algo mal escrito en `plan_review`, porque ahí la clave no está prendida.

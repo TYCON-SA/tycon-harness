@@ -130,8 +130,8 @@ test('OpenRuns_Pipeline_ConPersona @story-9.24 @ac-25', () => {
   const p = asked(next(E, 's-con', true));
   assert.ok(p, 'el próximo paso pide el modo');
   const q = p.cuadro.questions[0];
-  assert.equal(q.options[0].label, 'Funcionalidad nueva', 'el predeterminado, primero');
-  assert.match(q.options[0].description, /predeterminado/);
+  assert.equal(q.options[0].label, 'Funcionalidad nueva', 'el sugerido, primero: con una historia, el de más pasos');
+  assert.match(q.options[0].description, /^Sugerido: es una historia\. · 11 pasos$/);
   let m = E.leer('s-con');
   assert.deepEqual([m.workMode, m.stepsCompleted, m.stepsPending], [undefined, antes.stepsCompleted, antes.stepsPending], 'sin el click no cambia nada');
   // con el click, sigue por el modo y lo hecho queda hecho

@@ -792,8 +792,8 @@ the coordinator:
   **The plan she approves is a part's plan**: if the run recorded its batch (`set-batch`) and the part is valid
   (with its `files:` or, without `files:`, with the files the story ties to it plus those it ties to no batch),
   «delicate» is measured on the part, and the plan stays tied to its list: editing code outside it stops, and at the
-  close the whole diff is measured; if it comes out delicate, the plan goes back to the owner. The deep review
-  still goes by the whole story.
+  close the whole diff is measured, in every repository the story changed; if it comes out delicate, the plan goes back
+  to the owner. The deep review still goes by the whole story.
 - **Gives the code pass its turn.** She launches nothing for the code: with the owner away, she answers on the owner's
   behalf the question whose cell says `review` (`review-answer --for-session`, with «owner away» as the reason), and the
   session itself launches the pass with its turn, as always. If the cell says `skip`, she records it with `--by-profile`:
