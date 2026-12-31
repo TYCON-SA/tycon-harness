@@ -116,7 +116,7 @@ async function abrirPedido(args, ctx) {
   if (l.problem) return l.problem;
   const previo = deLaRama(l.value);
   // GitLab guarda el borrador al principio del título («Draft: …»): se mira lo que sigue
-  const retenido = previo && require(path.join(ctx.root, 'scripts', 'lib', 'ready-to-queue.js')).retenidoPorTitulo({ title: String(previo.title || '').replace(/^\s*(draft:|\[draft\]|\(draft\))/i, '') });
+  const retenido = previo && ctx.retenidoPorTitulo({ title: String(previo.title || '').replace(/^\s*(draft:|\[draft\]|\(draft\))/i, '') });
   if (retenido) return no('rechazado', `pedido !${previo.iid}: ${retenido.texto}: no lo toqué, sigue abierto`);
   const escrito = previo
     ? glab(ctx, t.host, 'PUT', `${t.p}/merge_requests/${previo.iid}`, { title: titulo, description: texto, remove_source_branch: args.deleteSourceBranch })

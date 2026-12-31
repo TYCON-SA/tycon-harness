@@ -287,7 +287,7 @@ function abrirPedido(args, ctx) {
     if (lista.problem) return lista.problem;
     if (!Array.isArray(lista.value)) return no('no_medido', 'az no devolvió la lista de pedidos abiertos');
     const previo = lista.value[0];
-    const retenido = previo && require(path.join(ctx.root, 'scripts', 'lib', 'ready-to-queue.js')).retenidoPorTitulo(previo);
+    const retenido = previo && ctx.retenidoPorTitulo(previo);
     if (retenido) return no('rechazado', `pedido #${previo.pullRequestId}: ${retenido.texto}: no lo toqué, sigue abierto`);
     let id;
     let url = '';

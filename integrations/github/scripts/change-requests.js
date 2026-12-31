@@ -157,7 +157,7 @@ async function abrirPedido(args, ctx) {
   const l = abiertos();
   if (l.problem) return l.problem;
   const previo = deLaRama(l.value);
-  const retenido = previo && require(path.join(ctx.root, 'scripts', 'lib', 'ready-to-queue.js')).retenidoPorTitulo(previo);
+  const retenido = previo && ctx.retenidoPorTitulo(previo);
   if (retenido) return no('rechazado', `pedido #${previo.number}: ${retenido.texto}: no lo toqué, sigue abierto`);
   const escrito = previo
     ? gh(ctx, 'PATCH', `repos/${repo}/pulls/${previo.number}`, { title: titulo, body: texto })
