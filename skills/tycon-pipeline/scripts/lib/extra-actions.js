@@ -533,20 +533,29 @@ const LANE_DONE = {
 /**
  * Los momentos que le tocan ahora a un arreglo sin historia, en el orden de los pasos: `[[paso, momento]]`. Hasta antes de
  * «Implementar», siempre; los que siguen, con algo cambiado; los de después de un control, con ese control hecho (de una
- * revisión a fondo salteada, ninguno); el de después de «Preparar el pull request», sólo al `cerrar`. Sin modo, sin
- * acciones o en el arreglo de un rojo de la CI, ninguno, y no mide nada.
+ * revisión a fondo salteada, ninguno); el de después de «Preparar el pull request», sólo al `cerrar`. Con un modo que pide
+ * plan, los de después de armarlo y el de antes de «Implementar» esperan a que una persona lo apruebe (`numero`, el del
+ * carril, dice cuál es). Sin modo, sin acciones o en el arreglo de un rojo de la CI, ninguno, y no mide nada.
  */
-function laneMoments(carril, { cerrar = false, medida = null } = {}) {
+function laneMoments(carril, { cerrar = false, medida = null, numero = null } = {}) {
   const claves = Object.keys((carril && !carril.ciRojo && carril.workMode && carril.workMode.acciones) || {}).map((k) => k.split('.'));
   if (!claves.length) return [];
   const { STEPS } = require('./steps.js');
-  const lugar = (paso) => STEPS.findIndex((s) => s.id === paso || (s.modePart && s.modePart.id === paso));
+  // «Revisar el plan» va adentro de «Aprobar el plan»: en su lugar, y antes que él
+  const lugar = (paso) => { const i = STEPS.findIndex((s) => s.id === paso || (s.modePart && s.modePart.id === paso)); return i >= 0 && STEPS[i].id === paso ? i + 0.5 : i; };
+  claves.sort((a, b) => lugar(a[0]) - lugar(b[0]) || MOMENTS.indexOf(a[1]) - MOMENTS.indexOf(b[1]));
   const base = require('./adhoc-base.js');
   const m = medida || base.medirLoPropio(carril);
-  const cambio = m.fallas.length > 0 || Object.values(base.rutasDe(m, carril, { como: 'todo' })).some((rutas) => rutas.length);
+  const rutas = Object.values(base.rutasDe(m, carril, { como: 'todo' })).flat();
+  const cambio = m.fallas.length > 0 || rutas.length > 0;
+  // con código cambiado el plan ya se aprobó: el freno de edición no deja tocarlo antes
+  const SP = require('./storyless-plan.js');
+  const conPlan = !SP.pidePlan(carril.workMode) || rutas.some((f) => require('./story-checks.js').isCodeFile(f))
+    || Boolean(numero && SP.estadoDelPlan({ stateDir: require('./state-dir.js').stateDir(), numero, adhoc: carril }).vale);
   return claves.filter(([paso, momento]) => {
     if (cerrar || (paso === 'prepare-commit' && momento === 'after')) return cerrar && paso === 'prepare-commit' && momento === 'after';
-    if (lugar(paso) < lugar('implement') || (paso === 'implement' && momento === 'before')) return true;
+    if (lugar(paso) < lugar('plan') || (lugar(paso) < lugar('implement') && momento === 'before')) return true;
+    if (lugar(paso) < lugar('implement') || (paso === 'implement' && momento === 'before')) return conPlan;
     if (paso === 'adversarial-pass' && carril.pase && carril.pase.salteado) return false;
     return cambio && (momento === 'before' || !LANE_DONE[paso] || Boolean(LANE_DONE[paso](carril)));
   });
@@ -560,9 +569,9 @@ function laneMarker(carril) {
 }
 
 /** Corre las que le tocan ahora y no salieron bien; una «frena si falla» que falla corta. `{ lineas, frenada }`. */
-function laneRun(carril, { cerrar = false, log = RM.gatesLog } = {}) {
+function laneRun(carril, { cerrar = false, numero = null, log = RM.gatesLog } = {}) {
   const lineas = [];
-  for (const [paso, momento] of laneMoments(carril, { cerrar })) {
+  for (const [paso, momento] of laneMoments(carril, { cerrar, numero })) {
     const { resultados, frenada } = forMarker({ marker: laneMarker(carril), paso, momento, filtro: 'no-ok', log });
     lineas.push(...resultados.map((x) => renglonDe(x, paso, momento)));
     if (frenada) return { lineas, frenada };
@@ -578,10 +587,49 @@ function laneOwed(carril, medida) {
   }).filter(Boolean);
 }
 
-/** ¿Se guardó algo en el arreglo? Un commit propio en la rama de alguno de sus repos desde que se abrió. */
+/**
+ * Anota en `gates.log` cómo quedó algo que el modo pide en un arreglo: el pedido dice lo que faltó correr
+ * (work-mode-choice.js `lineasDeAcciones`). Las horas van por acá: `laneHours(carril, null)` es que se abrieron.
+ */
+function laneNote(carril, { motivo, ...campos }) {
+  const { repoPath } = laneMarker(carril);
+  RM.gatesLog({ name: motivo ? 'extra-action-not-run' : 'extra-action-ok', status: motivo ? 'warning' : 'ok', repo: repoPath, rama: ramaDe(repoPath), tanda: null,
+    stop_on_fail: false, ...campos, ...(motivo ? { motivo } : {}) });
+}
+const laneHours = (carril, motivo) => laneNote(carril, { paso: 'start', momento: 'after', accion: 'time_tracking', nombre: 'Abrir el registro de horas', motivo });
+
+/**
+ * Al abrir un arreglo: el pedido nombra lo que nadie corrió, hasta que corra. Las acciones del modo, menos las que quizá no
+ * le toquen (la revisión a fondo y el cierre), y las horas, si el modo las prende y la organización eligió con qué (`tool`).
+ */
+function laneOpened(carril, { tool = false } = {}) {
+  const wm = !carril.ciRojo && carril.workMode;
+  if (!wm) return;
+  for (const [clave, filas] of Object.entries(wm.acciones || {})) {
+    const [paso, momento] = clave.split('.');
+    if (paso === 'adversarial-pass' || clave === 'prepare-commit.after') continue;
+    for (const f of filas) laneNote(carril, { paso, momento, accion: f.action, nombre: f.action, motivo: 'falta correr marker.js adhoc actions', stop_on_fail: f.stop_on_fail === true });
+  }
+  if (tool && RM.checkOn(carril, 'time_tracking')) laneHours(carril, 'no se abrió el registro de horas');
+}
+
+/**
+ * ¿Se guardó algo en el arreglo? Un commit propio en la rama de alguno de sus repos desde que se abrió. `null` si git no
+ * contestó en alguno y en los demás no hay nada: no se sabe. Un repo cuya carpeta ya no está no cuenta. Traer main de un
+ * salto no es guardar: nadie guardó desde esta copia y la rama quedó parada en la línea de main.
+ */
 function laneSaved(carril) {
-  return Object.entries(carril.bases || {}).some(([repo, b]) => Boolean(gitOut(repo, ['log', '-1', '--no-merges', '--format=%H',
-    `--since=${carril.llevaDesde || carril.declaredAt}`, 'HEAD', ...(b && b.sha ? ['--not', b.sha] : [])], { env: sinGit(), timeout: 'none' })));
+  const guardado = Object.entries(carril.bases || {}).filter(([repo]) => fs.existsSync(repo)).map(([repo, b]) => {
+    const log = (...args) => gitOut(repo, ['log', '--format=%H', `--since=${carril.llevaDesde || carril.declaredAt}`, ...args], { env: sinGit(), timeout: 'none' });
+    const apertura = b && /^[0-9a-f]{7,64}$/.test(b.sha) ? b.sha : null; // sólo un commit: otra cosa git la tomaría por una opción
+    const fuera = apertura ? ['--not', apertura] : [];
+    const ultimo = log('-1', '--no-merges', 'HEAD', ...fuera);
+    const deAca = log('--walk-reflogs', '--grep-reflog=^commit', 'HEAD');
+    if (!ultimo || deAca === null || deAca.split('\n').some((c) => c && c !== apertura)) return ultimo;
+    const deMain = log('--first-parent', `origin/${(b && b.rama) || 'main'}`, ...fuera) || '';
+    return deMain.split('\n').includes(cabezaDe(repo)) ? '' : ultimo;
+  });
+  return guardado.some(Boolean) || (guardado.includes(null) ? null : false);
 }
 
 // --- antes del Arranque ------------------------------------------------------------------------------------------------
@@ -758,7 +806,7 @@ function main(argv) {
 module.exports = {
   VERSION, TOPE_S, MOMENTS, RESULTS, actionProblem, available, momentsOf, runMoment, forMarker, pendingStop, notOk, nextStep, withPart, startingSteps, retry,
   beforeStart, startBefore, moveStart, startStopPause, closeStart, closeStartPause, carpetaDelArranque, textoDelFreno, avisos, stepName, cuando, lugarDe,
-  ramaDe, programaDe, laneMoments, laneRun, laneOwed, laneSaved,
+  ramaDe, programaDe, laneMoments, laneRun, laneOwed, laneOpened, laneHours, laneSaved,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

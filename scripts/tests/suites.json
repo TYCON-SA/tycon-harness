@@ -5707,7 +5707,7 @@
       "requiere": []
     },
     {
-      "__nota": "Las acciones extra de un modo de trabajo en un arreglo sin historia (tycon-pipeline/scripts/lib/extra-actions.js): las que miran el comienzo corren una vez, las que miran el cambio en cada repo y valen mientras no cambie lo que se guarda, el modo ni la acción. Repos de git de juguete. Segundos.",
+      "__nota": "Las acciones extra de un modo de trabajo en un arreglo sin historia (tycon-pipeline/scripts/lib/extra-actions.js): cada una corre una vez por arreglo, cuando le toca, y la que frena no deja guardar; con un modo que pide plan, esperan a que se apruebe; y el pedido dice si no se abrieron las horas. Repos de git de juguete. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/extra-actions-adhoc.test.js",
       "requiere": []

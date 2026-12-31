@@ -65,21 +65,57 @@ function medirDatosAlAbrir({ allowedFiles, previo }) {
 }
 
 /** ¿El modo que lleva el carril prende esa casilla? El arreglo de un rojo de la CI no mira el modo. */
-const prendeElModo = (carril, casilla) => Boolean(carril && !carril.ciRojo && carril.workMode && carril.workMode.checks && carril.workMode.checks[casilla] === true);
+const prendeElModo = (carril, casilla) => Boolean(carril && !carril.ciRojo && require('./run-mode.js').checkOn(carril, casilla));
+
+/** El evento de trabajo del arnés, el mismo que usa una historia. Tira si no está o no carga. */
+function eventoDeTrabajo() {
+  const h = require('./pipeline-shared.js').harnessWorkSignal();
+  if (h && h.ws) return h.ws;
+  throw new Error(h ? `el evento de trabajo del arnés no carga: ${h.loadError}` : 'el arnés de esta máquina no trae el evento de trabajo');
+}
 
 /**
- * El registro de horas de un arreglo sin historia, si su modo lo prende y la organización eligió con qué: `start` al correr
- * `adhoc actions`, `stop` al cerrarlo. Lo que tiene que hacer el agente se imprime. Nunca frena.
+ * El registro de horas de un arreglo sin historia, si su modo lo prende: el evento de trabajo del arnés (`start`, `stop`, o
+ * `entry`, que pregunta si hay una entrada abierta). Lo que tiene que hacer el agente se imprime. Nunca frena. Vuelve lo
+ * que contestó la herramienta, o null si el modo no las prende o la organización no eligió ninguna.
  */
 function horasDelArreglo(evento, carril) {
-  if (!prendeElModo(carril, 'time_tracking')) return;
-  const r = require('child_process').spawnSync(process.execPath, [path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-signal.js'), evento,
-    '--story', `arreglo-${String(require('./adhoc-base.js').idDelCarril(carril)).slice(0, 8)}`, '--title', String(carril.reason), '--repo', String(carril.cwd), '--session', estado.SID],
-  { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  if (!prendeElModo(carril, 'time_tracking')) return null;
+  let r;
   try {
-    const { action } = JSON.parse(r.stdout);
-    if (action) console.error(`Horas: ${action}`);
-  } catch (e) { console.error(`⚠️  horas: no pude registrarlas (${r.error ? r.error.message : e.message})`); }
+    r = eventoDeTrabajo().emit(evento, { storyId: `arreglo-${String(require('./adhoc-base.js').idDelCarril(carril)).slice(0, 8)}`,
+      title: String(carril.reason), repo: String(carril.cwd), sessionId: estado.SID });
+  } catch (e) { r = { ran: true, result: {}, warnings: [`horas: falló (${e.message}); sigo sin registrar`] }; }
+  if (evento !== 'entry') {
+    for (const w of r.warnings) console.error(`⚠️  ${w}`);
+    if (r.result.action) console.error(`Horas: ${r.result.action}${evento === 'start' ? '. Después repetí adhoc actions: comprueba que quedó anotada' : ''}`);
+  }
+  return r.ran || r.warnings.length ? r : null;
+}
+
+/**
+ * Al correr `adhoc actions`: abre las horas, si no se abrieron, y anota para el pedido si quedaron abiertas. Una que falló
+ * se vuelve a pedir la próxima vez. La que abre el agente con su herramienta cuenta cuando está anotada. Vuelve desde cuándo
+ * corren, o null.
+ */
+function abrirLasHoras(carril) {
+  const { laneHours } = require('./extra-actions.js');
+  if (!carril.horas) {
+    const r = horasDelArreglo('start', carril);
+    if (!r) return null;
+    // toda falla del evento de trabajo termina diciendo que no se registró; sus otros avisos, no
+    const fallo = r.warnings.some((w) => /sin registrar|no registro nada|se trata como ninguna/.test(w));
+    laneHours(carril, fallo ? 'no se abrió el registro de horas: la herramienta falló' : r.result.action ? 'no consta que se abriera el registro de horas' : null);
+    if (fallo) return null;
+  }
+  const abierta = horasDelArreglo('entry', carril);
+  if (abierta && abierta.result.entryId) laneHours(carril, null);
+  return carril.horas || nowIso();
+}
+
+/** ¿La organización eligió con qué registrar las horas? Una elección que no se puede usar cuenta: el pedido dice que faltan. */
+function hayHerramientaDeHoras() {
+  try { const c = eventoDeTrabajo().chosen(); return Boolean(c.manifest || c.warning); } catch (_) { return true; }
 }
 
 /** Las acciones extra del modo del carril, una por renglón: `[{ paso, momento, action, stop_on_fail }]`. */
@@ -88,17 +124,27 @@ function accionesDelCarril(carril) {
     .flatMap(([clave, filas]) => { const [paso, momento] = clave.split('.'); return filas.map((f) => ({ paso, momento, ...f })); });
 }
 
+/** Lo que el modo corre en el arreglo y con qué comando, en una frase; null si no trae nada de eso. */
+function loQueCorreElModo(carril) {
+  const acciones = accionesDelCarril(carril).length;
+  const corre = [...(acciones ? [`${acciones} ${acciones === 1 ? 'acción extra' : 'acciones extra'}`] : []), ...(prendeElModo(carril, 'time_tracking') ? ['el registro de horas'] : [])];
+  return corre.length ? `por el modo «${carril.workMode.nombre || carril.workMode.id}»: ${corre.join(' y ')}. Corré ${require('./open-runs.js').markerEstable(os.homedir())} adhoc actions al empezar y antes de guardar.` : null;
+}
+
+/** Cuando el modo entra al arreglo: el pedido nombra lo que pide y nadie corrió, hasta que corra. */
+const anotarLoQueCorre = (carril) => require('./extra-actions.js').laneOpened(carril, { tool: prendeElModo(carril, 'time_tracking') && hayHerramientaDeHoras() });
+
 /**
- * `adhoc actions`: corre las acciones extra que le tocan ahora al arreglo (extra-actions.js `laneMoments`) y, la primera
- * vez, abre sus horas. Sale 5 si una «frena si falla» no salió bien: hasta que salga, no guarda.
+ * `adhoc actions`: abre las horas del arreglo y corre las acciones extra que le tocan ahora (extra-actions.js
+ * `laneMoments`). Sale 5 si una «frena si falla» no salió bien: hasta que salga, no guarda.
  */
 function cmdAdhocActions(io) {
   const el = carrilDelComando(io, 'actions');
   if (!el || !el.carril) { console.error('marker.js adhoc actions: esta sesión no tiene un camino corto abierto.'); process.exit(1); }
   const { numero, carril } = el;
-  if (!carril.horas) horasDelArreglo('start', carril);
-  io.writeAdhoc(STATE_DIR, numero, { ...carril, ...(prendeElModo(carril, 'time_tracking') ? { horas: carril.horas || nowIso() } : {}), lastTouch: nowIso() });
-  const { lineas, frenada } = require('./extra-actions.js').laneRun(carril, { log: (l) => appendLog('gates.log', l) });
+  const horas = abrirLasHoras(carril);
+  io.writeAdhoc(STATE_DIR, numero, { ...carril, ...(horas ? { horas } : {}), lastTouch: nowIso() });
+  const { lineas, frenada } = require('./extra-actions.js').laneRun(carril, { numero, log: (l) => appendLog('gates.log', l) });
   process.stdout.write(`${lineas.join('\n') || (accionesDelCarril(carril).length ? 'no hay acciones extra que correr ahora' : 'el modo de este camino corto no trae acciones extra')}\n`);
   process.exit(frenada ? 5 : 0);
 }
@@ -119,8 +165,7 @@ function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
   const MO = require('./mode-owed.js');
   const delModo = MO.debe(obj);
   const pide = delModo ? delModo.pasos.map(require('./run-mode.js').stepName) : [];
-  const acciones = accionesDelCarril(obj).length;
-  const corre = [...(acciones ? [`${acciones} ${acciones === 1 ? 'acción extra' : 'acciones extra'}`] : []), ...(prendeElModo(obj, 'time_tracking') ? ['el registro de horas'] : [])];
+  const corre = loQueCorreElModo(obj);
   const nombrados = `${deCodigo.slice(0, 4).join(', ')}${deCodigo.length > 4 ? ` y ${deCodigo.length - 4} más` : ''}`;
   const renglones = ['Lo que este camino corto va a pedir antes de guardar:',
     `· firmas: ${abrir}.${deCodigo.length ? ` Además, estos archivos los mira el control de datos (${nombrados}), y puede pedir un segundo click tuyo (adhoc allow-data-change) si no los puede medir o si cambian de dónde sale un dato o quién lo ve.` : ''}`,
@@ -129,7 +174,7 @@ function textoDeLoQuePide({ obj, riesgo, relLista, cwd }) {
       : `· revisores y pase: ${pide.length ? 'por riesgo ' : ''}no los pide, la lista no tiene nada de riesgo alto. Si al guardar la rama lleva algo de riesgo alto, el freno lo dice.`,
     ...(pide.length ? [`· por el modo «${delModo.modo}»: ${pide.join(', ')}.`] : []),
     ...(require('./storyless-plan.js').pidePlan(obj.workMode) ? [`· antes de tocar código, por el modo «${delModo.modo}»: un plan aprobado por una persona. El freno de edición dice dónde se escribe y cómo se aprueba.`] : []),
-    ...(corre.length ? [`· por el modo «${delModo.modo}»: ${corre.join(' y ')}. Corré ${require('./open-runs.js').markerEstable(os.homedir())} adhoc actions al empezar${acciones ? ' y antes de guardar' : ''}.`] : []),
+    ...(corre ? [`· ${corre}`] : []),
     ...(MO.aviso(obj) ? [`· ${MO.aviso(obj)}`] : [])];
   return renglones.join('\n');
 }
@@ -851,10 +896,12 @@ function cmdAdhoc(sub, payloadJson) {
       }
       ({ numero: CARRIL, carril: existing } = el);
     }
-    // lo de después de «Preparar el pull request», sólo si el arreglo guardó algo: uno abandonado no corre ni avisa nada
+    // lo de después de «Preparar el pull request», sólo si el arreglo guardó algo: uno abandonado no corre ni avisa nada.
+    // Sin saberlo (null) corre igual, porque una acción puede frenar, y no avisa que quedó guardado
     const EA = require('./extra-actions.js');
     const guardo = Boolean(existing && existing.workMode && !existing.ciRojo) && EA.laneSaved(existing);
-    if (guardo) {
+    if (guardo === null) console.error('⚠️  marker.js adhoc clear: no pude saber si este arreglo guardó algo (git no contestó): corro igual las acciones del cierre, y no mando el aviso.');
+    if (guardo !== false) {
       const { lineas, frenada } = EA.laneRun(existing, { cerrar: true, log: (l) => appendLog('gates.log', l) });
       for (const l of lineas) console.error(l);
       if (frenada) {
@@ -1386,6 +1433,10 @@ function cmdAdhoc(sub, payloadJson) {
       if (conModo.negado) negarPorElModo(conModo.negado, { destino, abierto: true });
       const conElModo = llevaElModo(conModo.modoDelCarril) ? { ...actual, workMode: conModo.modoDelCarril.workMode } : actual;
       if (conElModo !== actual) io.writeAdhoc(STATE_DIR, CARRIL, conElModo);
+      if (conElModo !== actual && !actual.workMode) {
+        anotarLoQueCorre(conElModo);
+        if (loQueCorreElModo(conElModo)) console.error(`marker.js adhoc set: ${loQueCorreElModo(conElModo)}`);
+      }
       console.error(`marker.js adhoc set: el camino corto de la sesión ${destino} ya está abierto con esta lista y este motivo (firmado por ${actual.via}): no hace falta otra firma${conElModo !== actual ? '; le sumé el modo elegido' : ' y no cambié nada'}. Seguí con el trabajo; no lo pidas de nuevo.`);
       process.stdout.write(JSON.stringify(conElModo, null, 2) + '\n');
       process.exit(0);
@@ -1604,13 +1655,8 @@ function cmdAdhoc(sub, payloadJson) {
       appendLog('gates.log', { name: 'adhoc-inherited', status: 'ok', repo: carpetaDeLaLista, rama: require('./run-mode.js').branchOf(carpetaDeLaLista), modo: modoAbierto.workMode.id, destino });
       console.error(`marker.js adhoc set: ${SIN_MODO_HEREDADO}`);
     }
-    // el pedido nombra las acciones extra que nadie corrió, hasta que corran; las que quizá no les toque, no
-    if (!existing) {
-      for (const f of accionesDelCarril(obj).filter((x) => x.paso !== 'adversarial-pass' && `${x.paso}.${x.momento}` !== 'prepare-commit.after')) {
-        appendLog('gates.log', { name: 'extra-action-not-run', status: 'warning', repo: carpetaDeLaLista, rama: require('./run-mode.js').branchOf(carpetaDeLaLista), tanda: null,
-          paso: f.paso, momento: f.momento, accion: f.action, nombre: f.action, motivo: 'falta correr marker.js adhoc actions', stop_on_fail: f.stop_on_fail === true });
-      }
-    }
+    // el modo también entra al ampliar la lista después de su click, y otra copia arranca de cero
+    if (!(delMismoRepo && delMismoRepo.workMode)) anotarLoQueCorre(obj);
     // el arreglo de un rojo de CI queda también entre las firmas, con su pedido, su control y sus archivos
     if (ciRojo) appendLog('gates.log', { name: 'ci-red-lane', status: 'open', pedido: ciRojo.pedido, control: ciRojo.control, repo: ciRojo.nombre, via, files: relLista });
     if (!gateOn) appendLog('bypass.log', { kind: 'STORY_GATE_OFF_ADHOC', reason, cwd: process.cwd() });

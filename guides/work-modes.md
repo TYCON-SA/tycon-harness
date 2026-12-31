@@ -44,7 +44,8 @@ request»:
   todavía no funciona. Un rojo en la verificación del pedido (la CI) se arregla como hoy, con cualquier modo.
 
 Y cuatro prenden o apagan las herramientas de tu organización. No controlan nada: si una falla, el trabajo sigue y se
-cierra igual. Por ahora corren sólo en un trabajo con historia, con cualquier modo que las prenda:
+cierra igual. En un trabajo con historia corren las cuatro, con cualquier modo que las prenda. En un arreglo sin historia,
+sólo las horas y el aviso de cierre; si las horas no se abrieron, el pull request lo dice:
 
 - «Abrir el registro de horas», en «Arranque». Prendida en los cuatro modos. En «Cambio chico» y «Urgencia» es la única
   de las cuatro que viene prendida.

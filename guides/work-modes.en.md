@@ -46,7 +46,8 @@ Besides the steps, a mode turns small checks on or off inside each step. Two bel
   as today, with any mode.
 
 And four turn your organization's tools on or off. They check nothing: if one fails, the work goes on and closes anyway.
-For now they run only in work with a story, with any mode that turns them on:
+In work with a story the four run, with any mode that turns them on. In a change without a story, only time tracking and
+the closing notice; if time tracking was not started, the pull request says so:
 
 - «Abrir el registro de horas» (start time tracking), in «Arranque». It comes on in the four modes. In «Cambio chico» and
   «Urgencia» it is the only one of the four that comes on.
