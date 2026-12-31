@@ -45,7 +45,8 @@ const io = require(path.join(SCRIPTS, 'lib', 'story-gate-io.js'));
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 const bash = require(path.join(SCRIPTS, 'on-bash-write-gate.js'));
 const { conVentana } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'window-passed.js'));
-const { cuentaDePrueba } = require('./lib/mode-run.js');
+// el cambio de casa de las pruebas; adentro de las comillas de NODE_OPTIONS la ruta va con `/`
+const ACCOUNT_HOME_STUB = path.join(__dirname, 'lib', 'account-home-stub.js').replace(/\\/g, '/');
 // los frenos nombran la ruta entera, en Windows con `\`: se busca en cualquiera de sus formas. En un comando va como la
 // lee bash
 const { hasPath } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'path-forms.js'));
@@ -115,7 +116,7 @@ function conCuentaVacia(env) {
     emptyAccount = tmp('cuenta-');
     process.on('exit', () => fs.rmSync(emptyAccount, { recursive: true, force: true }));
   }
-  return { ...env, ...cuentaDePrueba(emptyAccount, '') };
+  return { ...env, TYCON_TEST_ACCOUNT_HOME: emptyAccount, NODE_OPTIONS: `--require "${ACCOUNT_HOME_STUB}"` };
 }
 function marker(h, sid, args, { cwd, ventana, delegadaPor, via, deFabrica = false } = {}) {
   // la raíz de los repos, una carpeta vacía salvo que el caso ponga la suya: los repos de la máquina no cuentan acá
@@ -1192,7 +1193,7 @@ function enTerminal(home, comando, respuesta = 'firmo') {
   ].join('\n');
   const env = { ...process.env, HOME: home, USERPROFILE: home, RESPUESTA_TTY: respuesta, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}` };
   for (const k of ['CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
-  const r = spawnSync('python3', ['-c', py, 'bash', '-c', comando], { encoding: 'utf8', env, timeout: 60000, cwd: home });
+  const r = spawnSync('python3', ['-c', py, 'bash', '-c', comando], { encoding: 'utf8', env: conCuentaVacia(env), timeout: 60000, cwd: home });
   return r.error ? null : r;
 }
 

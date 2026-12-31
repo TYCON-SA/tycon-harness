@@ -105,7 +105,6 @@ function suitesDe(root, archivo, suites, codigo) {
 function relojAdelantado(destinoMs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-clock-'));
   const corrimiento = destinoMs - Date.now();
-  fs.mkdirSync(path.join(dir, 'cuenta'));
   fs.writeFileSync(path.join(dir, 'clock.js'), `'use strict';
 const Real = Date;
 const corrimiento = ${corrimiento};
@@ -120,20 +119,24 @@ Object.setPrototypeOf(Adelantado, Real);
 Adelantado.now = () => Real.now() + corrimiento;
 global.Date = Adelantado;
 // La cuenta de prueba va con el reloj. El cambio de casa sólo toma una que esté en la carpeta temporal del proceso, y una
-// prueba puede cambiarla o sacar la variable: se carga con la de la cuenta, y sin cuenta, con una vacía de este reloj.
+// prueba puede cambiarla o sacar la variable: se carga con la de la cuenta, y sin cuenta, con una vacía de este proceso. Va
+// por su ruta real, también si es un enlace; de una que todavía no existe, la de su carpeta.
 {
+  const fs = require('fs');
   const os = require('os');
   const path = require('path');
   const CAMBIO_DE_CASA = ${JSON.stringify(CAMBIO_DE_CASA)};
   const pedida = process.env.TYCON_TEST_ACCOUNT_HOME;
-  const cuenta = pedida || path.join(__dirname, 'cuenta');
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const suya = pedida || fs.mkdtempSync(path.join(__dirname, 'cuenta-'));
+  const cuenta = real(suya) || path.join(real(path.dirname(suya)) || path.dirname(suya), path.basename(suya));
   const temporal = os.tmpdir;
   delete require.cache[CAMBIO_DE_CASA];
   os.tmpdir = () => path.dirname(cuenta);
   process.env.TYCON_TEST_ACCOUNT_HOME = cuenta;
   try { require(CAMBIO_DE_CASA); } finally {
     os.tmpdir = temporal;
-    if (!pedida) delete process.env.TYCON_TEST_ACCOUNT_HOME;
+    if (pedida) process.env.TYCON_TEST_ACCOUNT_HOME = pedida; else delete process.env.TYCON_TEST_ACCOUNT_HOME;
   }
 }
 `);
@@ -163,6 +166,11 @@ function conSuCuenta(env, dir, corrimiento) {
   return out;
 }
 
+/** Borra una carpeta de trabajo. Si no se puede (una suite dejó algo sin permiso), lo dice y sigue: no corta la medición. */
+function borrar(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`grace-deadlines: no pude borrar ${dir} (${e.code || e.message}): queda ahí`); }
+}
+
 function correrSuite(root, suite, reloj) {
   return new Promise((resolve) => {
     const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-home-'));
@@ -189,7 +197,7 @@ function correrSuite(root, suite, reloj) {
     const tope = setTimeout(() => { try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { try { hijo.kill('SIGKILL'); } catch (__) { /* ya no está */ } } }, TOPE_SUITE_MS);
     hijo.on('close', (code, signal) => {
       clearTimeout(tope);
-      fs.rmSync(raiz, { recursive: true, force: true });
+      borrar(raiz);
       resolve({ ruta: suite.ruta, ok: code === 0, code, signal, salida });
     });
   });
@@ -332,7 +340,7 @@ async function revisar({ root, hoy, dias = 7, jobs = 4, yaRojas = [] }) {
       sinMedir,
     };
   } finally {
-    for (const r of relojes.values()) fs.rmSync(r.dir, { recursive: true, force: true });
+    for (const r of relojes.values()) borrar(r.dir);
   }
 }
 

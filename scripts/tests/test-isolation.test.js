@@ -640,6 +640,90 @@ test('T-2702 CasaDePrueba_AdentroDeUnaSuite_TraeSuPropiaCuenta', () => {
   }
 });
 
+// 🔴 mutación: que fake_home_create mueva la carpeta temporal y deje la cuenta de la suite afuera de ella → el cambio de
+//    casa la ignora callado, y los guiones de node que lanza una suite de shell leen la cuenta de quien corre (T-2702).
+test('T-2702 FakeHome_AdentroDeUnaSuite_NoVuelveALaCuentaDeLaMaquina', { skip: process.platform === 'win32' && 'el guion es de bash' }, () => {
+  const s = suiteConCasaVerdadera();
+  try {
+    const r = spawnSync('bash', ['-c', 'source "$FH" && fake_home_create "$CASA" && node -e "process.stdout.write(require(process.argv[1]).casaDeLaCuenta())" "$REAL_HOME_JS"'],
+      { encoding: 'utf8', env: { ...s.e, FH: path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-home.sh'), CASA: path.join(s.dir, 'casa'), REAL_HOME_JS: path.join(RAIZ, 'scripts', 'lib', 'real-home.js') } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    // se compara por sí o por no: un rojo no muestra la cuenta de nadie
+    assert.ok(LAB.real(r.stdout) !== LAB.real(s.verdadera), 'con fake_home_create, el guion de node lee la cuenta de quien corre');
+    assert.ok(LAB.adentro(r.stdout, path.join(s.dir, 'casa')), 'la cuenta que lee está adentro de la casa nueva');
+    assert.ok(sinPersonaDe({ casa: r.stdout, sesion: 's-1' }) === 'owner-away', 'con lo que tenía la de la suite: la persona no está');
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: copiar la cuenta de la casa anterior y no la de la suite → un caso hereda lo que dejó el de antes, o nace sin
+//    la marca de ausente si esa casa ya no está; copiar otra vez sobre una casa ya armada → pisa lo que el caso dejó; o dejar
+//    la copia a medias cuando falla → la llamada siguiente la da por buena (T-2702).
+test('T-2702 FakeHome_VariasCasas_CadaUnaConLaCuentaDeLaSuite', { skip: process.platform === 'win32' && 'el guion es de bash' }, () => {
+  const s = suiteConCasaVerdadera();
+  const marca = path.relative(s.e.TYCON_TEST_ACCOUNT_HOME, path.join(stateDir(s.e.TYCON_TEST_ACCOUNT_HOME), AWAY.ARCHIVO));
+  const correr = (guion) => spawnSync('bash', ['-c', `source "$FH"\n${guion}`],
+    { encoding: 'utf8', env: { ...s.e, FH: path.join(RAIZ, 'scripts', 'tests', 'lib', 'fake-home.sh'), D: s.dir, MARCA: marca } });
+  try {
+    const r = correr(`fake_home_create "$D/a" || exit 9
+      echo x > "$TYCON_TEST_ACCOUNT_HOME/de-a"; rm "$TYCON_TEST_ACCOUNT_HOME/$MARCA"
+      fake_home_create "$D/b" || exit 9
+      [ -e "$TYCON_TEST_ACCOUNT_HOME/de-a" ] && echo "b hereda lo de a"; [ -f "$TYCON_TEST_ACCOUNT_HOME/$MARCA" ] || echo "b sin la marca"
+      fake_home_create "$D/a" || exit 9
+      [ -f "$TYCON_TEST_ACCOUNT_HOME/de-a" ] || echo "a perdió lo suyo"; [ -e "$TYCON_TEST_ACCOUNT_HOME/$MARCA" ] && echo "a recuperó la marca"
+      mv "$D/a" "$D/a-movida"; fake_home_create "$D/c" || exit 9
+      [ -f "$TYCON_TEST_ACCOUNT_HOME/$MARCA" ] || echo "c sin la marca"; echo fin`);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'fin\n');
+    // una cuenta que contiene a la casa no se copia adentro de sí misma: lo dice y no sigue
+    const adentro = correr('export TYCON_TEST_ACCOUNT_HOME="$D"; fake_home_create "$D/d"; echo "sale $?"; [ -e "$D/d/.tmp/.casa-de-la-cuenta" ] && echo quedó; true');
+    assert.strictEqual(adentro.stdout, 'sale 1\n', adentro.stderr);
+    assert.match(adentro.stderr, /contiene a la casa/, 'se niega antes de copiar, no porque la copia falle');
+    // una que no existe: no hay de dónde copiar, y la de la casa va vacía, también en un guion con `set -e`
+    const ninguna = correr('set -e; export TYCON_TEST_ACCOUNT_HOME="$D/no-existe"; fake_home_create "$D/f"; echo "sale $?"; [ -d "$TYCON_TEST_ACCOUNT_HOME" ] && ls -A "$TYCON_TEST_ACCOUNT_HOME"');
+    assert.strictEqual(ninguna.stdout, 'sale 0\n', ninguna.stderr);
+    assert.strictEqual(ninguna.status, 0, 'la carpeta está, adentro de la casa');
+    if (process.getuid && process.getuid() === 0) return;   // root lee lo que no tiene permiso: no hay copia que falle
+    const falla = correr(`echo x > "$TYCON_TEST_ACCOUNT_HOME/cerrado"; chmod 000 "$TYCON_TEST_ACCOUNT_HOME/cerrado"; antes="$HOME"
+      fake_home_create "$D/e"; echo "sale $?"; [ "$HOME" = "$antes" ] || echo "cambió HOME"
+      fake_home_create "$D/e"; echo "sale $?"; [ -e "$D/e/.tmp/.casa-de-la-cuenta" ] && echo quedó; true`);
+    assert.strictEqual(falla.stdout, 'sale 1\nsale 1\n', falla.stderr);
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: guardar el renglón de `ps` o la línea de comando enteros → el ambiente (en Mac va pegado al comando) y los
+//    argumentos de un proceso de la suite, con las claves que traigan, salen en el registro y en el resumen de la corrida.
+//    Lo mismo si no se corta en la primera variable (el ambiente trae un archivo de código), o si no se parte por espacios
+//    (en Linux, un programa que reescribe su título deja su línea en una sola pieza).
+test('ProgramaYGuion_ConClavesDeMentira_NuncaSalen', () => {
+  for (const [linea, sale] of [
+    ['/opt/bin/node /x/y/a.test.js clave-de-mentira --token=clave-de-mentira', 'node a.test.js'],
+    ['/opt/bin/node -e codigo A=/x/clave-de-mentira.js B=1', 'node'],
+    ['npm exec servidor --api-key clave-de-mentira', 'npm'],
+    ['npm exec servidor --api-key clave-de-mentira\0\0\0', 'npm'],
+    ['/bin/bash\0/x/correr.sh\0clave-de-mentira\0', 'bash correr.sh'],
+    ['A=clave-de-mentira node x.js', '?'],
+    ['', '?'],
+  ]) assert.strictEqual(LAB.programaYGuion(linea), sale, linea);
+});
+test('ProcesosDeLaSuite_SoloElProgramaYElGuion_NuncaElAmbienteNiLosArgumentos', { skip: SIN_VER_PROCESOS }, async () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ps-')));
+  const clave = 'clave-de-mentira-7f3a';
+  const guion = path.join(raiz, 'espera.js');
+  fs.writeFileSync(guion, 'setTimeout(() => {}, 30000);\n');
+  const hijo = require('child_process').spawn(process.execPath, [guion, clave, `--token=${clave}`],
+    { env: { A_CLAVE: clave, TMPDIR: raiz, PATH: process.env.PATH }, stdio: 'ignore' });
+  try {
+    let vivos = [];
+    for (let i = 0; i < 50 && !vivos.length; i++) { await new Promise((ok) => setTimeout(ok, 100)); vivos = await LAB.procesosDeLaSuite(raiz); }
+    assert.deepStrictEqual(vivos.map((p) => p.pid), [hijo.pid], 'lo ve por su ambiente');
+    assert.ok(!JSON.stringify(vivos).includes(clave), 'lo que se guarda del proceso trae la clave de mentira');
+    assert.strictEqual(vivos[0].cmd, `${path.basename(process.execPath)} espera.js`);
+    const e = LAB.esperarALaSuiteSync(raiz, { tope: 0 });
+    assert.deepStrictEqual(e.cortados.map((p) => p.pid), [hijo.pid]);
+    assert.ok(!`${JSON.stringify(e)}${LAB.detalleDeLaEspera(e, 'tests/x.test.js')}`.includes(clave), 'el renglón del registro trae la clave de mentira');
+  } finally { hijo.kill('SIGKILL'); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 // 🔴 mutación: que el cambio de casa de las pruebas vuelva a cambiar os.userInfo() → toda red que lo mira para saber
 //    cuál es la casa real (real-home-guard.js, sandbox-home.js, el examen periódico…) ve la de prueba y deja pasar la
 //    verdadera. El cambio de casa cambia sólo la respuesta de real-home.js a quien pregunta sin decir a quién.

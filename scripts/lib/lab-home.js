@@ -401,9 +401,23 @@ async function leerProcesos(plataforma) {
 }
 const PS_ARGS = ['-Eww', '-x', '-o', 'pid=,command='];
 const PS_MAX = 256 * 1024 * 1024;
+/**
+ * Lo único que se guarda de un proceso, que va al registro y al resumen de la corrida: el nombre del programa y el del guion
+ * que corre, sin sus carpetas. Nunca sus argumentos ni su ambiente, que pueden traer una clave. El guion es el primer
+ * archivo de código antes de la primera palabra con forma `KEY=valor`: en Mac, desde ahí puede ser el ambiente. Se parte
+ * siempre por espacios: un programa que reescribe su título (npm) deja su línea entera en una sola pieza, con argumentos.
+ */
+const GUION = /[^/\\\s=]+\.(?:[cm]?[jt]s|sh|py|ps1)$/;
+function programaYGuion(linea) {
+  const palabras = String(linea).split('\0').join(' ').split(/\s+/).filter(Boolean);
+  const corte = palabras.findIndex((p) => p.includes('='));
+  const [programa, ...resto] = corte < 0 ? palabras : palabras.slice(0, corte);
+  const guion = resto.map((p) => GUION.exec(p)).find(Boolean);
+  return [programa ? path.basename(programa) : '?', ...(guion ? [guion[0]] : [])].join(' ');
+}
 // `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
 const deLaSalidaDePs = (texto) => texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-  .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
+  .map((m) => ({ pid: Number(m[1]), cmd: programaYGuion(m[2]), env: m[2].split(/\s+/) }));
 /** Lo mismo, sin esperar: para el corredor que lanza sus suites con spawnSync. */
 function leerProcesosSync(plataforma) {
   if (plataforma === 'darwin') {
@@ -417,7 +431,7 @@ function leerProcesosSync(plataforma) {
       let env;
       try { env = fs.readFileSync(`/proc/${d}/environ`, 'utf8').split('\0'); } catch { continue; } // de otro usuario, o ya terminó
       let cmd = '';
-      try { cmd = fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0').join(' ').trim(); } catch { /* terminó recién */ }
+      try { cmd = programaYGuion(fs.readFileSync(`/proc/${d}/cmdline`, 'utf8')); } catch { /* terminó recién */ }
       out.push({ pid: Number(d), cmd, env });
     }
     return out;
@@ -584,7 +598,7 @@ module.exports = {
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
   MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, suiteEnvWithOwnAccount, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
-  procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
+  programaYGuion, procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };
 
 if (require.main === module) {

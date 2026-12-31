@@ -339,8 +339,9 @@ test('T13 GraceDeadlines_ClockAhead_NeverTouchesTheMachine @ficha-T-2742 — con
     "const cuenta = L('lib/real-home.js').casaDeLaCuenta();",
     "const estado = L('setup/harness/tycon-home.js').stateDir(cuenta);",
     "const ausente = L('lib/work-mode-choice.js').sinPersonaDe({ casa: cuenta, sesion: 's-1' }) === 'owner-away';",
+    "require('fs').mkdirSync(estado, { recursive: true });",
     "require('fs').appendFileSync(require('path').join(estado, 'gates.log'), 'de la prueba\\n');",
-    'process.exitCode = ausente ? 0 : 1;',
+    'process.exitCode = ausente ? 0 : 3;',
     '',
   ].join('\n'));
   fs.writeFileSync(path.join(dir, 'scripts/tests/toy-account.test.js'), [
@@ -352,6 +353,15 @@ test('T13 GraceDeadlines_ClockAhead_NeverTouchesTheMachine @ficha-T-2742 — con
     "  const otra = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'otra-'));",
     '  assert.strictEqual(correr({ TMPDIR: otra, TEMP: otra, TMP: otra }), 0);',
     '});',
+    // sin la variable, o con una cuenta que todavía no existe: una vacía, donde la persona está (sale 3), nunca la de la máquina
+    "test('sin la variable, una vacía', () => assert.strictEqual(correr({ TYCON_TEST_ACCOUNT_HOME: '' }), 3));",
+    "test('una que todavía no existe', () => assert.strictEqual(correr({ TYCON_TEST_ACCOUNT_HOME: path.join(require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'sin-')), 'nueva') }), 3));",
+    "test('una que es un enlace a otra carpeta', () => {",
+    "  const fs = require('fs'); const t = fs.mkdtempSync(path.join(require('os').tmpdir(), 'enlace-'));",
+    "  for (const d of ['sub', 'lejos', 'lejos/cuenta']) fs.mkdirSync(path.join(t, d));",
+    "  fs.symlinkSync(path.join(t, 'lejos', 'cuenta'), path.join(t, 'sub', 'cuenta'), 'junction');",
+    "  assert.strictEqual(correr({ TYCON_TEST_ACCOUNT_HOME: path.join(t, 'sub', 'cuenta') }), 3);",
+    '});',
     '',
   ].join('\n'));
   fs.writeFileSync(path.join(dir, 'scripts/tests/suites.json'), JSON.stringify({ diarias: [
@@ -360,14 +370,44 @@ test('T13 GraceDeadlines_ClockAhead_NeverTouchesTheMachine @ficha-T-2742 — con
   ], semanales: [] }));
   execFileSync('git', ['add', '-A'], { cwd: dir });
   const rep = path.join(raiz, 'rep.json');
+  // suelta, y con el cambio de casa ya cargado antes que el reloj, como cuando la lanza una suite
+  const pide = (f) => `--require "${f.replace(/\\/g, '/')}"`;
+  const cambio = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'account-home-stub.js');
+  for (const [como, opciones] of [['suelta', pide(arranque)], ['con el cambio de casa antes', `${pide(arranque)} ${pide(cambio)}`]]) {
+    fs.writeFileSync(rep, JSON.stringify({ failures: [], ran: [] }));
+    const env = { ...process.env, NODE_OPTIONS: opciones };
+    delete env.TYCON_TEST_ACCOUNT_HOME;
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'tools', 'grace-deadlines.js'), 'check', '--root', dir,
+      '--today', '2030-01-05', '--days', '7', '--into', rep, '--jobs', '2'], { encoding: 'utf8', timeout: 120000, env });
+    assert.deepStrictEqual(foto(), antes, `${como}: ni la marca, ni el registro, ni nada nuevo en la carpeta de la máquina`);
+    assert.strictEqual(r.status, 1, `${como}: ${r.stderr}`);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(rep, 'utf8')).failures, ['plazo:TOY_FROM'], `${como}: la que mira su cuenta mide, y la que rompe el plazo se sigue nombrando`);
+  }
+});
+
+// 🔴 Falla con: la suite deja en su carpeta temporal algo que no se puede borrar y la herramienta se muere ahí: sale 1, como si
+//    un plazo rompiera, no anota nada en el reporte y puede dejar los cortes corridos.
+test('T14 GraceDeadlines_UndeletableLeftover_StillMeasures — lo que no se puede borrar no corta la medición', {
+  skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'chmod no saca el permiso acá' }, (t) => {
+  const dir = repoDeJuguete(t);
+  const temporal = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-locked-'));
+  t.after(() => { spawnSync('chmod', ['-R', 'u+rwx', temporal]); fs.rmSync(temporal, { recursive: true, force: true }); });
+  fs.writeFileSync(path.join(dir, 'scripts/tests/toy-locked.test.js'), [
+    "const fs = require('fs'); const path = require('path'); require('../lib/toy-rule.js');",
+    "require('node:test')('deja una carpeta cerrada', () => { const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cerrada-')); fs.writeFileSync(path.join(d, 'x'), ''); fs.chmodSync(d, 0o500); });",
+    '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, 'scripts/tests/suites.json'), JSON.stringify({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/toy-locked.test.js', requiere: [] },
+  ], semanales: [] }));
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  const rep = path.join(dir, 'rep.json');
   fs.writeFileSync(rep, JSON.stringify({ failures: [], ran: [] }));
-  const env = { ...process.env, NODE_OPTIONS: `--require "${arranque.replace(/\\/g, '/')}"` };
-  delete env.TYCON_TEST_ACCOUNT_HOME;
-  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'tools', 'grace-deadlines.js'), 'check', '--root', dir,
-    '--today', '2030-01-05', '--days', '7', '--into', rep, '--jobs', '2'], { encoding: 'utf8', timeout: 120000, env });
-  assert.deepStrictEqual(foto(), antes, 'ni la marca, ni el registro, ni nada nuevo en la carpeta de la máquina');
-  assert.strictEqual(r.status, 1, r.stderr);
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(rep, 'utf8')).failures, ['plazo:TOY_FROM'], 'la que mira su cuenta mide, y la que rompe el plazo se sigue nombrando');
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'tools', 'grace-deadlines.js'), 'check', '--root', dir, '--today', '2030-01-05', '--days', '7', '--into', rep],
+    { encoding: 'utf8', timeout: 120000, env: { ...process.env, TMPDIR: temporal, TEMP: temporal, TMP: temporal } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /✅ TOY_FROM .* no rompen/);
+  assert.match(r.stderr, /no pude borrar/, 'y lo dice');
 });
 
 test('T8 GraceDeadlines_Clock_BehavesLikeDate — el reloj corrido se porta como Date', (t) => {
