@@ -34,15 +34,10 @@ on:
         description: 'Vacío, la noche entera. O rutas de scripts/tests/suites.json, separadas por coma: corre sólo esas'
         required: false
         type: string
-      # ENSAYO (T-2730), no va en el pedido: qué falla provoca una corrida de suites sueltas
-      ensayo:
-        description: 'corte, apagar, matar o subida'
-        required: false
-        type: string
 # La programada tiene su fila; las lanzadas a mano, una por rama, y las de suites sueltas, otra: no esperan a una entera.
 # Con una sola para todas, la plataforma cancela la que esperaba cuando otra rama lanza la suya
 concurrency:
-  group: windows-nightly-${{ github.event_name }}-${{ github.ref }}${{ inputs.suites && '-suites' || '' }}${{ inputs.ensayo }}
+  group: windows-nightly-${{ github.event_name }}-${{ github.ref }}${{ inputs.suites && '-suites' || '' }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -349,7 +344,7 @@ jobs:
     if: ${{ inputs.suites }}
     name: Windows · ${{ matrix.scenario }} (parcial, no cuenta como noche)
     runs-on: windows-latest
-    timeout-minutes: ${{ inputs.ensayo == 'corte' && 8 || 50 }}
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -390,22 +385,6 @@ jobs:
             "${SYSTEMROOT}/System32/tar.exe" -xf "${RUNNER_TEMP}/shellcheck.zip" -C "${RUNNER_TEMP}/shellcheck" shellcheck.exe
             echo "${RUNNER_TEMP}/shellcheck" >> "${GITHUB_PATH}"
           fi
-      # ENSAYO (T-2730), no van en el pedido: la máquina de la nube se apaga a los 7 minutos, o se corta el programa de la parte
-      - name: Ensayo · apagar la máquina
-        if: inputs.ensayo == 'apagar'
-        background: true
-        run: |
-          Start-Sleep -Seconds 420
-          Stop-Computer -Force
-      - name: Ensayo · cortar el programa de la parte
-        if: inputs.ensayo == 'matar'
-        background: true
-        run: |
-          Start-Sleep -Seconds 180
-          $parte = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -like '*windows-pr.js*--scenario*' })
-          Write-Output "procesos de la parte: $($parte.Count)"
-          $parte | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-          exit 0
       - name: Las suites nombradas
         id: parte
         background: true
@@ -431,7 +410,7 @@ jobs:
         timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-1${{ inputs.ensayo == 'subida' && ':' || '' }}
+          name: windows-${{ matrix.scenario }}-${{ github.run_attempt }}-foto-1
           path: ${{ runner.temp }}/windows-pr-photo/snapshot.json
           if-no-files-found: warn
           retention-days: 7

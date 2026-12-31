@@ -32,12 +32,7 @@ const YML = path.join(ROOT, '.github', 'workflows', 'windows-nightly.yml');
 const WF = require(path.join(ROOT, 'scripts', 'ci', 'check-public-workflow.js'));
 const W = require(path.join(ROOT, 'scripts', 'ci', 'windows-pr.js'));
 const R = require(path.join(ROOT, 'scripts', 'ci', 'windows-rehearsal.js'));
-// ENSAYO (T-2730), no va en el pedido: las pruebas miran el flujo sin lo que suma el commit de prueba
-const text = () => fs.readFileSync(YML, 'utf8').replace(/ {6}# ENSAYO \(T-2730\).*\n {6}ensayo:\n(?: {8}.*\n)+/, '').replace('${{ inputs.ensayo }}\n', '\n')
-  .replace(/ {6}# ENSAYO \(T-2730\), no van[\s\S]*?(?= {6}- name: Las suites nombradas\n)/, '')
-  .replace("${{ inputs.ensayo == 'corte' && 8 || 50 }}", '50').replace("${{ inputs.ensayo == 'subida' && ':' || '' }}", '');
-// en rojo a propósito, sólo en Windows: la corrida que nombra esta suite no puede salir verde
-test('ENSAYO rojo a propósito', { skip: process.platform !== 'win32' }, () => assert.fail('roja a propósito (T-2730)'));
+const text = () => fs.readFileSync(YML, 'utf8');
 const broken = (from, to) => {
   const t = text();
   assert.ok(t.includes(from), `el workflow trae «${from}» (la prueba lo altera)`);
