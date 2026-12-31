@@ -73,7 +73,7 @@ test('refuted se conserva, cuenta aparte, y NO queda como open', () => {
   dejarConstancia(runDir, { reviewer: 'a', rule: 'VAL-C1', file: 'x.cs' });
   const r = writeFindings(d, spec, [
     { rule_id: 'VAL-C1', severity: 'CRITICAL', advisor: 'a', file: 'x.cs', line: 1, disposition: 'refuted', reason: 'falso positivo: releído de disco, el bloque no está' },
-    { rule_id: 'W-1', severity: 'WARNING', advisor: 'a', file: 'y.cs', disposition: 'open', reason: 'r' },
+    { rule_id: 'W-1', severity: 'WARNING', advisor: 'a', file: 'y.cs', disposition: 'open', reason: 'r', sensitive: false },
   ]);
   assert.strictEqual(r.counts.refuted, 1);
   assert.strictEqual(r.counts.open, 1);
@@ -85,7 +85,7 @@ test('refuted se conserva, cuenta aparte, y NO queda como open', () => {
 test('disposition desconocida coacciona a open PERO avisa (fin del aplanado mudo)', () => {
   const { d, spec } = lab();
   const r = writeFindings(d, spec, [
-    { rule_id: 'Z-1', severity: 'WARNING', advisor: 'a', file: 'x.cs', disposition: 'banana', reason: 'r' },
+    { rule_id: 'Z-1', severity: 'WARNING', advisor: 'a', file: 'x.cs', disposition: 'banana', reason: 'r', sensitive: false },
   ]);
   assert.strictEqual(r.counts.open, 1);
   assert.ok(Array.isArray(r.warnings) && r.warnings.length === 1, 'debe avisar la coacción');
@@ -142,7 +142,7 @@ test('normalizeFindingRecord: «false-positive» SIN reason degrada a open, igua
 test('Disposiciones_LoDeAntesSigueIgual', () => {
   const { d, spec } = lab();
   const r = writeFindings(d, spec, ['fixed', 'waived', 'deferred', 'open'].map((disposition, i) => (
-    { rule_id: `K-${i}`, severity: 'WARNING', advisor: 'a', file: 'z.cs', disposition, reason: 'r' })));
+    { rule_id: `K-${i}`, severity: 'WARNING', advisor: 'a', file: 'z.cs', disposition, reason: 'r', sensitive: false })));
   assert.deepStrictEqual([r.counts.fixed, r.counts.waived, r.counts.deferred, r.counts.open, r.counts.refuted], [1, 1, 1, 1, 0]);
   assert.ok(!r.warnings, 'sin avisos');
   const written = JSON.parse(fs.readFileSync(r.path, 'utf8'));

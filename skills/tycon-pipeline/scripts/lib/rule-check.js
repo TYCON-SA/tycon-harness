@@ -251,6 +251,15 @@ function sumar(marker, res, { log = gatesLog, step = null } = {}) {
 }
 
 /**
+ * El commit de la rama principal o de `dev` que una unión sin guardar puso en la carpeta de `raiz` (batch-scope.js
+ * `baseDelRepo`, sin usar la red). null sin unión, o si no se puede saber: ahí cuenta todo lo que cambió.
+ */
+function traidoPorLaUnion(raiz) {
+  if (require('./path-resolver.js').spawnGit(raiz, ['rev-parse', '--verify', '-q', 'MERGE_HEAD'], { timeout: 60000 }).status !== 0) return null;
+  try { return require('./batch-scope.js').baseDelRepo(raiz, { traer: false }).traido; } catch (_) { return null; }
+}
+
+/**
  * Los archivos que cambió la corrida contra `marker.baseSha` (pruebas incluidas, también lo sin guardar), o `{ error }`:
  * `{ files, historiaCambio }`. git da las rutas desde la raíz del repo, y la corrida puede estar en una subcarpeta: se
  * leen desde la raíz y salen relativas a la carpeta de la corrida (lo de afuera, con su ruta real). Como en el cierre de
@@ -274,8 +283,10 @@ function archivosDeLaCorrida(marker, story) {
       return { error: `la base ${String(marker.baseSha).slice(0, 8)} no es anterior a HEAD` };
     }
     const lista = (args) => correr(raiz, args).split('\0').filter(Boolean);
-    const rels = [...new Set([...lista(['diff', '-z', '--name-only', '--no-renames', marker.baseSha, '--']),
-      ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])];
+    const entre = (rango) => lista(['diff', '-z', '--name-only', '--no-renames', rango, '--']);
+    const enLaCarpeta = (sha) => [...new Set([...entre(sha), ...lista(['ls-files', '-z', '--others', '--exclude-standard'])])];
+    // lo que puso en la carpeta una unión con la rama principal sin guardar no es de la corrida (batch-scope.js)
+    const rels = require('./batch-scope.js').sinLoTraido({ archivos: enLaCarpeta(marker.baseSha), base: marker.baseSha, traido: traidoPorLaUnion(raiz), enLaCarpeta, entre });
     const { esPapeleo } = require('./adhoc-list.js');
     // con la ruta real: git da la raíz resuelta y la historia puede venir por un enlace (en macOS, /var y /private/var)
     const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
@@ -296,6 +307,31 @@ function archivosDeLaCorrida(marker, story) {
   } catch (e) { return { error: `no pude listar el diff de la corrida (${e.message})` }; }
 }
 
+/**
+ * `res` más lo que las reglas piden por los otros repos de la corrida (batch-scope.js `cambiosDeLosOtros`), cada uno con su
+ * configuración y sin usar la red. El archivo dice su repo: «(formularios) src/pagos.js». Uno que no se pudo medir cuenta
+ * como el de la corrida sin medir: `sinMedir(motivo)` da su resultado.
+ */
+function conLosOtrosRepos(res, { marker, story, pasos, modeId, tree, sinMedir }) {
+  let otros;
+  try { otros = require('./batch-scope.js').cambiosDeLosOtros({ marker, story, traer: false }); } catch (e) {
+    otros = [{ nombre: null, problema: `no pude saber qué otros repositorios cambió la historia (${String((e && e.message) || e).split('\n')[0]})` }];
+  }
+  const out = { ...res, hits: [...res.hits], adds: [...res.adds], unmeasured: [...(res.unmeasured || [])] };
+  for (const o of otros) {
+    if (!o.problema && !o.archivos.length) continue;
+    const suyo = o.problema ? sinMedir(o.nombre ? `${o.nombre}: ${o.problema}` : o.problema)
+      : evaluate({ story, repo: o.repo, files: o.archivos, pasos, modeId, tree });
+    for (const h of suyo.hits) {
+      const archivo = h.archivo ? `(${o.nombre}) ${h.archivo}` : null;
+      if (!out.hits.some((x) => x.regla === h.regla && x.archivo === archivo && x.por === h.por)) out.hits.push({ ...h, archivo });
+    }
+    out.adds = [...new Set([...out.adds, ...suyo.adds])];
+    out.unmeasured.push(...(suyo.unmeasured || []).filter((u) => u !== suyo.hoy.reason && !out.unmeasured.includes(u)));
+  }
+  return out;
+}
+
 /** Al cerrar el arranque (lo declarado) o «Preparar» (el diff real): el marcador con lo que suman las reglas. */
 function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
   // sólo una corrida del pipeline pasa por acá, y siempre arranca de una historia. El camino corto, que no tiene, no
@@ -311,12 +347,19 @@ function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
   if (paso === 'prepare-commit') {
     const d = archivosDeLaCorrida(marker, story);
     // sin medir no hay verde: las reglas cuentan como disparadas, también las propias que valen en este modo
-    const todo = d.error ? [...new Set([...FULL, ...WR().ownRules(modeId, { tree }).rules.flatMap((r) => r.adds)])] : [];
-    res = d.error ? { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${d.error}`, adds: todo }],
-      adds: todo.filter((c) => c !== 'human-plan' && !pasos.includes(c)) }
-      : evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos, modeId, tree });
+    const sinMedir = (motivo) => {
+      const todo = [...new Set([...FULL, ...WR().ownRules(modeId, { tree }).rules.flatMap((r) => r.adds)])];
+      return { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${motivo}`, adds: todo }],
+        adds: todo.filter((c) => c !== 'human-plan' && !pasos.includes(c)) };
+    };
     // sin archivos, sólo si la historia tampoco cambió: lo que declara (riesgo_alto_por, sensible) se vuelve a leer
-    if (!d.error && !d.files.length && !d.historiaCambio) return marker;
+    const sinCambios = !d.error && !d.files.length && !d.historiaCambio;
+    if (d.error) res = sinMedir(d.error);
+    else if (sinCambios) res = { hits: [], adds: [], unmeasured: [], hoy: { reason: null } };
+    else res = evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos, modeId, tree });
+    // la historia puede tocar más de un repo: lo delicado cuenta igual en cualquiera
+    if (!d.error) res = conLosOtrosRepos(res, { marker, story, pasos, modeId, tree, sinMedir });
+    if (sinCambios && !res.hits.length && !res.unmeasured.length) return marker;
   } else {
     res = evaluate({ story, repo: marker.repoPath, pasos, modeId, tree });
   }
