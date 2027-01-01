@@ -182,8 +182,9 @@ and does not query the platform.
   `assigned.also`, a list of up to 5: `[{ "platform": "<connector>", "org": "<workspace>" }]`. `org` and `host` (the server) go
   only if the tool asks for them: each one's guide says so, in `guides/integrations/`. One the tool does not use, or a
   mandatory one that is missing, is an error of the profile. It is added with a change request to the profile repo, not from the screen, and only once the profile requires a harness version that can read it. In a machine's file it
-  does not count. Home joins the lists and below them says, per tool, when it was read and whether a part is missing. If one
-  does not answer, the other keeps being read: the one that failed shows its last good list, with the reason.
+  does not count. Home joins the lists: each task says, next to its number, which tool it comes from, because two can share
+  the same number. Below them it says, per tool, when it was read and whether a part is missing. With a single tool, the
+  tasks do not name it. If one does not answer, the other keeps being read: the one that failed shows its last good list, with the reason.
 - **How to turn it off**: `assigned.live: off` in the team profile (Configuration → Live assigned work), for the whole
   organization; a single machine, with `TYCON_ASSIGNED_LIVE=0`. How often: `assigned.every_minutes` (1 to 1440). Off,
   Home shows the night's read, as before.
