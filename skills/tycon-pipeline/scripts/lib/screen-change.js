@@ -252,12 +252,15 @@ function changeOf(rel, before, after, defined = () => null) {
   const partsOf = (src) => { const out = []; read(src, (v, at, soft) => out.push({ v, at, ...soft })); return out; };
   let a; let b;
   try { a = partsOf(old); b = partsOf(now); } catch (e) { return { problem: `no lo pude leer entero (${e.message})`, line: lineOf(e.at || 0) }; }
+  // buscar una clase en las hojas del proyecto lanza git: una sola vez cada una
+  const asked = new Map();
+  const once = (name) => { if (!asked.has(name)) asked.set(name, defined(name)); return asked.get(name); };
   const total = { texts: 0, styles: 0 };
   for (let k = 0; k < Math.max(a.length, b.length); k++) {
     const [p, q] = [a[k], b[k]];
     let problem = !p || !q || p.v !== q.v ? 'cambió algo que no es un texto ni un estilo' : null;
     if (!problem && p.text !== q.text) { problem = textProblem(p, q); total.texts++; }
-    if (!problem && p.classes !== q.classes) { problem = classProblem(p, q, defined); total.styles++; }
+    if (!problem && p.classes !== q.classes) { problem = classProblem(p, q, once); total.styles++; }
     if (!problem && p.style !== q.style) { problem = p.mixed || q.mixed ? 'cambió un estilo al lado de otro que lo puede tapar (font o all)' : null; total.styles++; }
     if (problem) return { problem, line: lineOf(q ? q.at : now.length) };
   }

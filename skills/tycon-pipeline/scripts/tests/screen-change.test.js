@@ -271,6 +271,14 @@ test('T13 una clase conocida que define el proyecto pide, esté o no guardada su
   }
 });
 
+// 🔴 Falla con: un color que cambia en mil lugares y busca mil veces la misma clase en las hojas del proyecto.
+test('T32 cada clase se busca una sola vez por archivo', () => {
+  const buscadas = [];
+  const muchos = (clase) => screen(`<p className="md:${clase} p-2">x</p>`.repeat(1000));
+  assert.deepStrictEqual(tsx(muchos('text-red-500'), muchos('text-blue-500'), (name) => { buscadas.push(name); return null; }), { texts: 0, styles: 1000 });
+  assert.deepStrictEqual(buscadas.sort(), ['md:text-blue-500', 'md:text-red-500', 'text-blue-500', 'text-red-500']);
+});
+
 // ── una historia: del renglón del plan a la comprobación ────────────────────────────────────────────────────────────
 
 const LINE = 'screen-change: text-and-style — el título dice «Libros»';
