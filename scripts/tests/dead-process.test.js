@@ -137,53 +137,23 @@ L.acquire(process.argv[2], { lockDir: process.argv[3], env: {} }); process.exit(
   assert.deepStrictEqual([none.status, none.stdout], [0, '']);
 });
 
-// MEDICIÓN (T-2854): sale en el commit siguiente. Da rojo a propósito en Linux, para que la CI muestre lo medido
-test('T99 MEDICIÓN en Linux', { skip: process.platform !== 'linux' }, async () => {
+// MEDICIÓN (T-2854): sale en el commit siguiente. Da rojo a propósito en Linux, para que la CI muestre lo medido: en el
+// caso T15 de verdad, cuánto después del candado arranca el programa ajeno, y cuánto después dice `ps`
+test('T99 MEDICIÓN de T15 en Linux', { skip: process.platform !== 'linux' }, async () => {
   const out = [];
-  const say = (x) => out.push(x);
-  const sh = (cmd) => String(spawnSync('bash', ['-c', cmd], { encoding: 'utf8' }).stdout || '').trim();
-  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
-  const HZ = Number(sh('getconf CLK_TCK')) || 100;
-  const uptimeMs = () => Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000;
-  const exact = (pid) => {
-    const now = Date.now();
-    const up = uptimeMs();
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return now - up + (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) * 1000) / HZ;
-  };
-  say(`${sh('ps --version')} · CLK_TCK ${HZ} · ${sh('grep btime /proc/stat')} · arranque real de la máquina ${((Date.now() - uptimeMs()) / 1000).toFixed(3)}`);
-  // 1) la hora que da cada fuente, contra la real (entre `before` y `after`), y si cambia al volver a preguntar
-  const rows = await Promise.all(Array.from({ length: 200 }, async (_, i) => {
-    await nap(i * 37);
-    const before = Date.now();
-    const c = alive();
-    const after = Date.now();
-    const ps = startOf(c.pid).at;
-    const proc = exact(c.pid);
-    await nap(4000);
-    const row = { before, after, ps, proc, ps2: startOf(c.pid).at, proc2: exact(c.pid) };
-    c.kill('SIGKILL');
-    return row;
-  }));
-  const stats = (xs) => { const s = [...xs].sort((a, b) => a - b); return `mín ${s[0].toFixed(0)}, mediana ${s[s.length >> 1].toFixed(0)}, máx ${s[s.length - 1].toFixed(0)}`; };
-  say(`ps menos la real (ms): ${stats(rows.map((r) => r.ps - r.before))}`);
-  say(`/proc menos la real (ms): ${stats(rows.map((r) => r.proc - r.before))}; lanzar tardó ${stats(rows.map((r) => r.after - r.before))}`);
-  say(`a los 4 s, la hora de ps cambió en ${rows.filter((r) => r.ps !== r.ps2).length} de ${rows.length}; la de /proc se movió ${stats(rows.map((r) => r.proc2 - r.proc))}`);
-  // 2) el candado tomado `lag` ms antes de que arranque el ajeno: cuántas veces lo toma por el dueño
-  for (const lag of [50, 500, 1000, 1200, 1400, 1700, 2000, 2500]) {
-    say(`candado ${lag} ms antes: con ps lo toma por el dueño ${rows.filter((r) => r.ps <= r.before - lag).length} de ${rows.length}; con /proc, ${rows.filter((r) => r.proc <= r.before - lag).length}`);
-  }
-  // 3) el caso T15 de verdad, varias veces a la vez
-  for (let vuelta = 1; vuelta <= 2; vuelta++) {
-    const runs = await Promise.all(Array.from({ length: 6 }, () => new Promise((resolve) => {
-      const c = started.child(spawn('bash', [path.join(__dirname, 'harness-failures.test.sh'), '--only', 'T15'], { stdio: ['ignore', 'pipe', 'pipe'] }));
-      let text = '';
-      c.stdout.on('data', (d) => { text += d; });
-      c.stderr.on('data', (d) => { text += d; });
-      c.on('close', (code) => resolve({ code, text }));
-    })));
-    say(`T15, vuelta ${vuelta}: ${runs.filter((r) => r.code !== 0).length} rojos de ${runs.length}`);
-    for (const r of runs) say(`   sale ${r.code}: ${(r.text.split('\n').filter((l) => /MAL/.test(l))[0] || 'en verde').slice(0, 600)}`);
-  }
+  const arranque = Date.now() / 1000 - Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+  out.push(`arranque de la máquina: ${arranque.toFixed(2)} (ps le saca la fracción)`);
+  let k = 0;
+  const t15 = () => new Promise((resolve) => {
+    k += 1;
+    const trace = path.join(BASE, `traza-${k}`);
+    const c = started.child(spawn('bash', [path.join(__dirname, 'harness-failures.test.sh'), '--only', 'T15'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEAD_PROCESS_TRACE: trace } }));
+    let text = '';
+    c.stdout.on('data', (d) => { text += d; });
+    c.stderr.on('data', (d) => { text += d; });
+    c.on('close', (code) => resolve(`sale ${code} · ${fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8').trim().split('\n').join(' ') : 'sin traza'} ${(text.split('\n').find((l) => /MAL/.test(l)) || '').slice(0, 300)}`));
+  });
+  for (let i = 0; i < 6; i++) out.push(`de a uno: ${await t15()}`);
+  for (let vuelta = 1; vuelta <= 3; vuelta++) for (const r of await Promise.all([t15(), t15(), t15(), t15()])) out.push(`de a cuatro: ${r}`);
   assert.fail(`\n${out.join('\n')}`);
 });

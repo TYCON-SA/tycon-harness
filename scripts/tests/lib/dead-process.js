@@ -96,12 +96,33 @@ function ownProcesses() {
 
 /**
  * Cuándo arrancó un proceso: `{ at, why }`, con `at` en milisegundos, o null si no está o el sistema no lo dice (`why`, lo
- * que contestó). En Mac y Linux, `ps` lo da sin las fracciones de segundo: nunca más tarde que la hora real. En Windows,
- * los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a 28 s en la CI
- * (scripts/lib/owner-window.js, FIXED_MODULES).
+ * que contestó). Nunca es más tarde que la hora real, salvo centésimas.
+ *   · Linux: de /proc, en centésimas de segundo. Su `ps` no sirve: le saca la fracción a la hora en que arrancó la máquina
+ *     y a la del proceso, y contesta hasta 2 s antes de la real;
+ *   · Mac: `ps` la da en segundos enteros, hasta 1 s antes de la real;
+ *   · Windows: con fracciones. Los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a
+ *     28 s en la CI (scripts/lib/owner-window.js, FIXED_MODULES).
  */
 const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
+function startOfLinux(pid) {
+  try {
+    // el nombre del programa va entre paréntesis y puede traer espacios: se cuenta desde el último. El campo 22 son las
+    // centésimas desde el arranque de la máquina (100 por segundo en todo Linux, sea cual sea su reloj interno)
+    const stat = fs.readFileSync(`/proc/${Number(pid)}/stat`, 'utf8');
+    const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+    // stable-data: el reloj sólo pasa a hora lo que lleva prendida la máquina; no se compara con ninguna fecha fija. Va antes:
+    // si el sistema frena este proceso entre las dos lecturas, la hora sale más temprana, nunca más tarde
+    const now = Date.now();
+    const up = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+    const at = now - up * 1000 + ticks * 10;
+    if (Number.isFinite(at)) return { at, why: null };
+    return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid}: /proc contestó sin forma` };
+  } catch (e) {
+    return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid}: ${e.message}` };
+  }
+}
 function startOf(pid) {
+  if (process.platform === 'linux') return startOfLinux(pid);
   const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1','${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
     + `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; if ($p) { [Console]::Out.Write(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()) }`;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PSModulePath$/i.test(k)));
@@ -151,6 +172,11 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
     looks += 1;
     if (looks % 200 !== 20) return false;
     born = startOf(pid);
+    // MEDICIÓN (T-2854): sale en el commit siguiente
+    if (process.env.DEAD_PROCESS_TRACE) {
+      const ps = Date.parse(String(spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout || '').trim());
+      fs.appendFileSync(process.env.DEAD_PROCESS_TRACE, `${JSON.stringify({ quien: nameOf(pid), real: Math.round(born.at - takenAt), ps: Math.round(ps - takenAt) })}\n`);
+    }
     return born.at !== null && born.at > takenAt;
   };
   try { esperarHastaSync(died, { que: 'la muerte del proceso cortado', tope: waitMs }); } catch (e) {
