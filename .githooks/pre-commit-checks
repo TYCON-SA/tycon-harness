@@ -74,7 +74,9 @@ if [ -n "${TYCON_CHECKS_ONLY+x}" ]; then
   if [ "$_checks_self" = "$_checks_own" ]; then
     echo "▸ pre-commit: TYCON_CHECKS_ONLY no vale en el gancho del propio repo: corren todos los controles." >&2
   else
-    _checks_only=" $(printf '%s' "$TYCON_CHECKS_ONLY" | tr ',\n\r\t' '    ') "
+    # adentro de este bash: con un programa que no contesta, la lista vacía saltearía todos los controles
+    _checks_blank=$',\n\r\t'
+    _checks_only=" ${TYCON_CHECKS_ONLY//[$_checks_blank]/ } "
     echo "▸ pre-commit: corren sólo los controles que pidió la copia del gancho de este repo:${_checks_only% }" >&2
     # un guion pedido que ningún filtro de este archivo nombra no correría en ningún tramo: no poder correrlo no es verde
     # (el patrón va partido en dos para que este renglón no se encuentre a sí mismo)
@@ -90,6 +92,22 @@ fi
 # ¿Pidió la copia alguno de estos guiones?
 _checks_wanted() { local _c; for _c in "$@"; do case "$_checks_only" in *" $_c "*) return 0 ;; esac; done; return 1; }
 
+# ¿Algún renglón de la lista cumple el patrón? Con un tercer argumento, ¿alguno lo cumple sin cumplir ése? Así decide cada
+# control si el commit trae lo suyo, y se busca adentro de este bash, sin abrir otro proceso: un grep que recibe la lista
+# vacía o que se cae contesta «no encontré», y el control se saltearía sin decirlo. Anda con el bash 3.2 de macOS.
+# `LC_ALL=C` compara byte a byte: una ruta con un byte que no es UTF-8 no coincidiría con ningún patrón que la cruce.
+any_line() { # <patrón> <lista> [<patrón que no cuenta>]
+  local _al_l _al_rc=1 IFS=$'\n' LC_ALL=C
+  set -f
+  for _al_l in $2; do
+    [[ "$_al_l" =~ $1 ]] || continue
+    if [ -n "${3:-}" ] && [[ "$_al_l" =~ $3 ]]; then continue; fi
+    _al_rc=0; break
+  done
+  set +f
+  return "$_al_rc"
+}
+
 checks_harness() (
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$REPO_ROOT" || exit 0
@@ -101,8 +119,7 @@ TCG="$REPO_ROOT"
 
 # Lo que trae el commit, leído una vez y mirando el código de salida de git: `git diff | grep -q` con pipefail sale 141
 # cuando grep se va antes de que git termine, y el control se saltea sin decirlo. Se busca sobre la variable, con
-# `< <(printf …)` y no con un here-string: el bash 3.2 de macOS escribe su temporal en /var/tmp, /tmp o la carpeta
-# actual, y dentro de la corrida aislada, desde otra carpeta, el encierro se lo niega.
+# `any_line` o con un `for` que la parte en renglones (`set -f`: una ruta con `*` no se expande).
 # Dos listas: `ACMR` es lo que hay que LEER (la ruta vieja de un movido no está en el árbol); `--no-renames` es lo que TOCA una
 # ruta vigilada, también al irse (un movido son dos líneas, la vieja y la nueva). `core.quotePath=false`: una ruta con
 # acentos o `ñ` sale tal cual y coincide con los patrones.
@@ -125,9 +142,11 @@ FM_LINT="${TCG:-$REPO_ROOT}/scripts/lib/lint-story-frontmatter.js"
 # eso una story con espacios en el nombre se parte en pedazos que no existen y el lint la aprueba sin leerla (lo mismo
 # que hace el hook del repo de stories). Caso: scripts/tests/pre-commit-stories.test.sh C-01b.
 CHANGED_MD=()
-while IFS= read -r f; do
+set -f; IFS=$'\n'
+for f in $STAGED_ACMR; do
   case "$f" in *.md) CHANGED_MD+=("$f") ;; esac
-done < <(printf '%s\n' "$STAGED_ACMR")
+done
+unset IFS; set +f
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/lib/lint-story-frontmatter.js; then :
 elif [ "${#CHANGED_MD[@]}" -gt 0 ]; then
   if [ ! -f "$FM_LINT" ]; then
@@ -152,14 +171,15 @@ fi
 GATE="${TCG:-$REPO_ROOT}/scripts/ci/tycon-ci-gate.js"
 # Corre también si el commit trae una constancia que firma una persona (el catálogo de scripts/lib/signed-record-approval.js):
 # el portón mira que cada línea nueva traiga el cuadro del dueño. Acá se busca de más y sin distinguir mayúsculas; cuál es
-# una constancia lo decide el portón. La lista se pasa a minúsculas una sola vez.
+# una constancia lo decide el portón.
 SIGNED_RECORDS=0
-_staged_lower="$(printf '%s\n' "$STAGED_ACMR" | tr '[:upper:]' '[:lower:]')"
-while IFS= read -r f; do
+shopt -s nocasematch; set -f; IFS=$'\n'
+for f in $STAGED_ACMR; do
   case "$f" in
     .github/control-changes*|.tycon/control-changes*|.tycon/exemptions.jsonl|.tycon/exemptions/*|.tycon/runtime-waivers.jsonl|.tycon/runtime-waivers/*|*.advisors/pipeline-runs/*/approvals.jsonl) SIGNED_RECORDS=1 ;;
   esac
-done < <(printf '%s\n' "$_staged_lower")
+done
+unset IFS; set +f; shopt -u nocasematch
 # el portón usa el detector del lint: sin el lint tampoco corre, y eso ya se avisó arriba
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/tycon-ci-gate.js; then :
 elif { [ "${#CHANGED_MD[@]}" -gt 0 ] || [ "$SIGNED_RECORDS" = 1 ]; } && [ -f "$FM_LINT" ]; then
@@ -334,10 +354,10 @@ fi
 
 # ── `$VAR` pegado a un carácter no ASCII en los .sh ──
 # En el bash 3.2 de macOS eso parte la variable, y en Linux con bash 5 no se reproduce. Mira lo stageado; un guion que
-# no se puede leer del índice frena.
-# Casos: scripts/tests/bash32-quoting.test.sh
+# no se puede leer del índice frena. En una máquina sin perl, con el que busca, el commit pasa diciendo «no revisado».
+# Casos: scripts/tests/bash32-quoting.test.sh · scripts/tests/githook-renames.test.sh (G)
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/check-bash32-quoting.sh; then :
-elif grep -qE '\.sh$' < <(printf '%s\n' "$STAGED_ACMR"); then
+elif any_line '\.sh$' "$STAGED_ACMR"; then
   B32="${TCG:-$REPO_ROOT}/scripts/ci/check-bash32-quoting.sh"
   if [ ! -f "$B32" ]; then
     echo "⛔ COMMIT RECHAZADO — no encontré $B32, así que NO pude mirar el quoting de bash 3.2 en los .sh stageados. No medido no es verde."
@@ -345,8 +365,14 @@ elif grep -qE '\.sh$' < <(printf '%s\n' "$STAGED_ACMR"); then
   fi
   echo "▸ pre-commit: \$VAR pegado a caracteres no ASCII en los .sh stageados (bash 3.2)…"
   bash "$B32" --staged; B32_RC=$?
-  if [ "$B32_RC" != 0 ]; then
+  if [ "$B32_RC" = 1 ]; then
     echo "⛔ COMMIT RECHAZADO — hay \$VAR pegado a un carácter no ASCII (arriba dice dónde): en el bash 3.2 de macOS eso parte la variable. Usá \${VAR}."
+    exit 1
+  elif [ "$B32_RC" = 3 ] && [ "${GITHUB_ACTIONS:-}" != true ]; then
+    # como el lint y el shellcheck sin su herramienta: pasa diciéndolo, y la CI, que tiene perl, lo mira siempre
+    echo "▸ pre-commit: comillas de bash 3.2 NO REVISADO en este commit (arriba dice por qué); la CI lo mira igual." >&2
+  elif [ "$B32_RC" != 0 ]; then
+    echo "⛔ COMMIT RECHAZADO — no pude mirar el quoting de bash 3.2 en los .sh stageados (arriba dice por qué): no medido no es verde." >&2
     exit 1
   fi
 fi
@@ -386,7 +412,7 @@ fi
 # puede mirar, frena. Casos: scripts/tests/hook-delegation.test.js · scripts/tests/pending-outside-door.test.js
 FROZEN_PENDING="${TCG:-$REPO_ROOT}/scripts/ci/check-frozen-pending.js"
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/check-frozen-pending.js; then :
-elif grep -qE '^(tasks/todo\.md|guides/guide-update-proposals\.md)$' < <(printf '%s\n' "$STAGED_ALL"); then
+elif any_line '^(tasks/todo\.md|guides/guide-update-proposals\.md)$' "$STAGED_ALL"; then
   echo "▸ pre-commit: los archivos congelados de los pendientes…"
   if [ ! -f "$FROZEN_PENDING" ]; then
     echo "⛔ COMMIT RECHAZADO — no encontré $FROZEN_PENDING, así que NO pude mirar los archivos congelados de los pendientes. No medido no es verde. Si el checkout está incompleto: git checkout scripts/ci/check-frozen-pending.js" >&2
@@ -438,7 +464,7 @@ fi
 # Casos: scripts/tests/lint-baseline.test.js
 LINT="${TCG:-$REPO_ROOT}/scripts/ci/lint-baseline.js"
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/lint-baseline.js; then :
-elif [ -z "$(printf '%s\n' "$STAGED_ACMR" | grep -E '^(scripts|skills/tycon-pipeline/scripts|build|integrations)/.*\.c?js$' | grep -vE '(^|/)(tests?|fixtures|vendor|node_modules)/|\.test\.c?js$|\.workflow\.js$')" ]; then :
+elif ! any_line '^(scripts|skills/tycon-pipeline/scripts|build|integrations)/.*\.c?js$' "$STAGED_ACMR" '(^|/)(tests?|fixtures|vendor|node_modules)/|\.test\.c?js$|\.workflow\.js$'; then :
 elif [ "${GITHUB_ACTIONS:-}" = true ]; then
   echo "▸ pre-commit: lint — en la CI lo mira el paso lint de public-ci.sh, sobre el árbol entero" >&2
 elif [ ! -f "$LINT" ]; then
@@ -468,7 +494,7 @@ fi
 # Casos: scripts/tests/shell-check.test.js
 SHC="${TCG:-$REPO_ROOT}/scripts/ci/shell-check.js"
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/shell-check.js; then :
-elif [ -z "$(printf '%s\n' "$STAGED_ACMR" | grep -E '\.sh$|^\.githooks/(pre-commit|pre-commit-checks|pre-push)$' | grep -vE '(^|/)(tests?|fixtures|vendor|node_modules)/|\.test\.sh$')" ]; then :
+elif ! any_line '\.sh$|^\.githooks/(pre-commit|pre-commit-checks|pre-push)$' "$STAGED_ACMR" '(^|/)(tests?|fixtures|vendor|node_modules)/|\.test\.sh$'; then :
 elif [ "${GITHUB_ACTIONS:-}" = true ]; then
   echo "▸ pre-commit: shellcheck — en la CI lo mira el paso shell de public-ci.sh, sobre el árbol entero" >&2
 elif [ ! -f "$SHC" ]; then
@@ -503,17 +529,23 @@ elif ! GLC_WATCHED="$(node "$GLC" --repo "$REPO_ROOT" --watched)"; then
   echo "⛔ COMMIT RECHAZADO — no pude saber qué archivos mira la copia del freno de producción (arriba dice por qué): no medido no es verde." >&2
   exit 1
 else
-  # 0: el commit toca algo que la copia mira · 1: no toca nada · otro: grep no pudo mirar, y no poder mirar frena
-  grep -qxF -f <(printf '%s\n' "$GLC_WATCHED") <(printf '%s\n' "$STAGED_ALL"); GLC_HIT=$?
-  if [ "$GLC_HIT" = 0 ]; then
+  # ¿toca el commit algo que la copia mira? Las dos listas se cruzan adentro de este bash, como en `any_line`
+  GLC_HIT=0; GLC_NL=$'\n'
+  set -f; IFS=$'\n'
+  for f in $STAGED_ALL; do
+    case "$GLC_NL$GLC_WATCHED$GLC_NL" in *"$GLC_NL$f$GLC_NL"*) GLC_HIT=1; break ;; esac
+  done
+  unset IFS; set +f
+  if [ "$GLC_HIT" = 1 ]; then
     echo "▸ pre-commit: la copia del freno de producción contra sus bibliotecas compartidas…"
     node "$GLC" --repo "$REPO_ROOT"; GLC_RC=$?
     if [ "$GLC_RC" != 0 ]; then
       echo "⛔ COMMIT RECHAZADO — la copia del freno de producción tiene algo sin decidir (arriba dice qué y los dos comandos para decidirlo)." >&2
       exit 1
     fi
-  elif [ "$GLC_HIT" != 1 ]; then
-    echo "⛔ COMMIT RECHAZADO — no pude cruzar lo que trae el commit con lo que mira la copia del freno de producción (grep salió $GLC_HIT): no medido no es verde." >&2
+  elif [ -z "$GLC_WATCHED" ]; then
+    # con las bibliotecas de la copia en el repo la lista nunca es vacía: vacía, el guion no llegó a contestar
+    echo "⛔ COMMIT RECHAZADO — la lista de lo que mira la copia del freno de producción llegó vacía: no pude cruzarla con lo que trae el commit, y no medido no es verde." >&2
     exit 1
   fi
 fi
@@ -525,7 +557,7 @@ fi
 # índice↔guía. Sin el guion frena.
 # Casos: scripts/tests/claude-md-blocks.test.sh · C-11, C-11b y C-11c de githook-livefire.test.sh
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/check-claude-md-blocks.js; then :
-elif grep -qE '^(claude-md-blocks/|README\.md$|guides/harness-pieces\.md$)' < <(printf '%s\n' "$STAGED_ALL"); then
+elif any_line '^(claude-md-blocks/|README\.md$|guides/harness-pieces\.md$)' "$STAGED_ALL"; then
   CMB="${TCG:-$REPO_ROOT}/scripts/ci/check-claude-md-blocks.js"
   if [ ! -f "$CMB" ]; then
     echo "⛔ COMMIT RECHAZADO — no encontré $CMB, así que NO pude medir los bloques del CLAUDE.md ni el techo del README. No medido no es verde. Si el checkout está incompleto: git checkout scripts/ci/check-claude-md-blocks.js" >&2
@@ -551,7 +583,9 @@ fi
 # dice; si HEAD lo trae y el índice no (movido o borrado), corre y frena como siempre.
 # Casos: scripts/tests/harness-map-public.test.sh · harness-map-census.test.sh (C-08 a C-12) ·
 # githook-livefire.test.sh (C-26/C-27)
-MAPA_TOCADO="$(grep -E '^(artifacts/mapa-arnes\.html$|scripts/tools/harness-map/|onboarding/mini-class/mapa-del-arnes\.html$)' < <(printf '%s\n' "$STAGED_ALL") || true)"
+MAPA_RUTAS='^(artifacts/mapa-arnes\.html$|scripts/tools/harness-map/|onboarding/mini-class/mapa-del-arnes\.html$)'
+MAPA_TOCADO=""
+if any_line "$MAPA_RUTAS" "$STAGED_ALL"; then MAPA_TOCADO=1; fi
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/tools/harness-map/public-version.js scripts/tools/harness-map/census.js; then
   MAPA_TOCADO=""
 elif [ -n "$MAPA_TOCADO" ] && ! git cat-file -e :artifacts/mapa-arnes.html 2>/dev/null \
@@ -586,12 +620,12 @@ if [ -n "$MAPA_TOCADO" ]; then
     fi
     MAPA_PUB="onboarding/mini-class/mapa-del-arnes.html"
     if ! git show ":$MAPA_PUB" 2>/dev/null | cmp -s - "$MAPA_TMP/publica.html"; then
-      if echo "$MAPA_TOCADO" | grep -qvE "^$MAPA_PUB\$" && solo_lectura; then
+      if any_line "$MAPA_RUTAS" "$STAGED_ALL" "^$MAPA_PUB\$" && solo_lectura; then
         # sólo lectura (el chequeo antes de una firma): regenerarla acá cambiaría el repo; se dice cómo dejarla al día
         rm -rf "$MAPA_TMP"
         echo "⛔ COMMIT RECHAZADO — la versión pública del mapa ($MAPA_PUB) quedó vieja y el commit la regeneraría. Regenerala antes: node $MAPA_GEN --input artifacts/mapa-arnes.html --config scripts/tools/harness-map/publica.json --output $MAPA_PUB" >&2
         exit 1
-      elif echo "$MAPA_TOCADO" | grep -qvE "^$MAPA_PUB\$"; then
+      elif any_line "$MAPA_RUTAS" "$STAGED_ALL" "^$MAPA_PUB\$"; then
         if ! { cp "$MAPA_TMP/publica.html" "$REPO_ROOT/$MAPA_PUB" && git add "$MAPA_PUB"; }; then
           rm -rf "$MAPA_TMP"
           echo "⛔ COMMIT RECHAZADO — la versión pública del mapa se regeneró pero no pude ponerla en este commit ($MAPA_PUB)." >&2
@@ -615,7 +649,7 @@ fi
 RELEVANTES='^(adapters/|build/|scripts/controls-bench/|scripts/hooks/|scripts/install-tycon-hooks\.sh|\.githooks/|agents/)'
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted build/check.js; then
   exit 0
-elif ! grep -qE "$RELEVANTES" < <(printf '%s\n' "$STAGED_ALL"); then
+elif ! any_line "$RELEVANTES" "$STAGED_ALL"; then
   exit 0
 fi
 
@@ -696,7 +730,9 @@ fi
 # deja pasar. Un git que falla no se lee como «no toca nada»: el control corre igual.
 TERCEROS_TOCA="$(git diff --cached --name-only -- skills agents .agents .claude)" || TERCEROS_TOCA="?"
 TERCEROS_RAW="$(git diff --cached --raw --no-renames)" || TERCEROS_RAW=":? 120000 (git diff falló)"
-TERCEROS_ENLACE="$(printf '%s\n' "$TERCEROS_RAW" | awk '$2 == "120000" { print; exit }')"
+# el segundo campo de cada renglón es el modo nuevo: 120000 es un enlace
+TERCEROS_ENLACE=""
+if any_line '^[^ ]+ 120000 ' "$TERCEROS_RAW"; then TERCEROS_ENLACE=1; fi
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/publishing/third-party-coverage.js; then :
 elif [ -n "$TERCEROS_TOCA" ] || [ -n "$TERCEROS_ENLACE" ]; then
   COVERAGE="$(harness_publishing third-party-coverage.js)"
@@ -715,8 +751,9 @@ fi
 # Mira los revisores de la raíz y los de la carpeta de agentes de un paquete: `packs/<p>/agents/` es la única carpeta de
 # agentes que la capa del equipo acepta (team.js); un paquete que declare otra en su manifiesto no pasa por acá. Sólo
 # actúa si el commit stagea uno. Limitación: check.js valida el árbol de trabajo, no el índice (con `git add -p` y
-# seguir editando puede pasar una versión no mirada).
-cambiados="$(git diff --cached --name-only -- 'agents/*.md' 'packs/*/agents/*.md')" || {
+# seguir editando puede pasar una versión no mirada). `core.quotePath=false`, como en las listas de arriba: un nombre con
+# tilde saldría entre comillas y el tramo del examen no lo reconocería.
+cambiados="$(git -c core.quotePath=false diff --cached --name-only -- 'agents/*.md' 'packs/*/agents/*.md')" || {
   echo "⚠ pre-commit AgentSkills: git diff falló — no pude determinar si el commit toca advisors" >&2
   exit 0
 }
@@ -729,7 +766,7 @@ cambiados="$(git diff --cached --name-only -- 'agents/*.md' 'packs/*/agents/*.md
 # modelo: compara el resultado guardado con la línea de base. Casos: scripts/tests/reviewer-change-check.test.js.
 EXAMEN="$(pwd)/scripts/controls-bench/reviewer-change-check.js"
 if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/controls-bench/reviewer-change-check.js; then :
-elif [ -f "$EXAMEN" ] && grep -q '^agents/' < <(printf '%s\n' "$cambiados"); then
+elif [ -f "$EXAMEN" ] && [[ $'\n'"$cambiados" == *$'\n'agents/* ]]; then
   if ! command -v node >/dev/null 2>&1; then
     echo "⛔ COMMIT RECHAZADO — el examen del revisor tocado: sin node no pude mirarlo, y no poder mirar no es verde." >&2
     exit 1

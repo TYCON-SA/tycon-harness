@@ -18,7 +18,8 @@
 #   scripts/ci/check-bash32-quoting.sh [--staged] [ruta…]
 #     --staged   mira lo que está en el índice de git (el pre-commit), no el disco
 #     sin rutas  todos los .sh del repo (o los stageados con --staged)
-# Sale 0 sin hallazgos, 1 con hallazgos (lista archivo:línea:texto), 2 si no pudo mirar.
+# Sale 0 sin hallazgos, 1 con hallazgos (lista archivo:línea:texto), 2 si no pudo mirar, 3 si la máquina no tiene perl
+# (no revisó nada: el control del commit lo dice y deja pasar, menos en la CI).
 #
 # Qué marca: `$nombre` seguido INMEDIATAMENTE de un byte fuera de ASCII. No marca `${nombre}` (es el
 # arreglo), ni `$nombre` seguido de ASCII, ni comentarios (empiezan con #).
@@ -28,7 +29,7 @@ STAGED=0; RUTAS=()
 for a in "$@"; do
   case "$a" in
     --staged) STAGED=1 ;;
-    --help|-h) sed -n '2,24p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,25p' "$0"; exit 0 ;;
     *) RUTAS+=("$a") ;;
   esac
 done
@@ -37,27 +38,30 @@ RAIZ="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check-bash32-quot
 cd "$RAIZ" || exit 2
 
 if [ "${#RUTAS[@]}" -eq 0 ]; then
-  if [ "$STAGED" = 1 ]; then
-    while IFS= read -r f; do RUTAS+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.sh')
-  else
-    while IFS= read -r f; do RUTAS+=("$f"); done < <(git ls-files -- '*.sh')
-  fi
+  # si git no da la lista, no es «sin guiones»: no se pudo mirar. Sin comillas en los nombres (quotePath): un guion con tilde se lee
+  if [ "$STAGED" = 1 ]; then LISTA="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -- '*.sh')"; else LISTA="$(git -c core.quotePath=false ls-files -- '*.sh')"; fi \
+    || { echo "check-bash32-quoting: git no dio la lista de guiones — no pude mirar" >&2; exit 2; }
+  # partida adentro de este bash, sin abrir otro proceso que pueda no entregarla
+  set -f; IFS=$'\n'
+  for f in $LISTA; do RUTAS+=("$f"); done
+  unset IFS; set +f
 fi
 [ "${#RUTAS[@]}" -eq 0 ] && { echo "check-bash32-quoting: sin guiones .sh que mirar"; exit 0; }
 
 # El patrón, en bytes: `$` + nombre + un byte >= 0x80. Se usa perl porque el grep de macOS no entiende
 # \x en clases y el de Linux sí — y este guion tiene que decir lo mismo en las dos plataformas.
+command -v perl >/dev/null 2>&1 || { echo "check-bash32-quoting: NO REVISADO — esta máquina no tiene perl" >&2; exit 3; }
 HALLAZGOS=0
 for f in "${RUTAS[@]}"; do
   if [ "$STAGED" = 1 ]; then contenido="$(git show ":$f" 2>/dev/null)" || { echo "check-bash32-quoting: no pude leer $f del índice" >&2; exit 2; }
-  else [ -f "$f" ] || { echo "check-bash32-quoting: no existe $f" >&2; exit 2; }; contenido="$(cat "$f")"; fi
+  else [ -f "$f" ] || { echo "check-bash32-quoting: no existe $f" >&2; exit 2; }; contenido="$(cat "$f")" || { echo "check-bash32-quoting: no pude leer $f — no pude mirar" >&2; exit 2; }; fi
   salida="$(printf '%s\n' "$contenido" | LC_ALL=C perl -ne '
     next if /^\s*#/;
     if (/\$[A-Za-z_][A-Za-z0-9_]*[\x80-\xFF]/) { chomp; print "$.:$_\n"; }
-  ')"
-  if [ -n "$salida" ]; then
-    while IFS= read -r l; do echo "$f:$l"; HALLAZGOS=$((HALLAZGOS+1)); done < <(printf '%s\n' "$salida")
-  fi
+  ')" || { echo "check-bash32-quoting: perl no pudo leer $f — no pude mirar" >&2; exit 2; }
+  set -f; IFS=$'\n'
+  for l in $salida; do echo "$f:$l"; HALLAZGOS=$((HALLAZGOS+1)); done
+  unset IFS; set +f
 done
 
 if [ "$HALLAZGOS" -gt 0 ]; then
