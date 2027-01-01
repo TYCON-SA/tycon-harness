@@ -27,6 +27,9 @@ const FAKE_GLAB = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-glab.js');
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); dirs.push(d); return d; };
+// `merge-pr.js plan` crea la carpeta del usuario en la temporal y la deja: acá la temporal es una propia, que se borra
+const OWN_TMP = tmp('gitlab-test-');
+for (const k of ['TMPDIR', 'TMP', 'TEMP']) process.env[k] = OWN_TMP;
 
 const github = (repo) => ({ platform: 'github', org: 'acme', repo });
 const GL = { platform: 'gitlab', host: 'gitlab.example.com', namespace: 'producto/plataforma', repo: 'servicio' };
