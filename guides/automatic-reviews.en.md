@@ -86,10 +86,11 @@ does not send it back to a person. Nor does it if the harness could not tell whe
 
 With a work mode, the mode says who approves the plan, and the organization overrides it to ask for more: with
 `plan_review.routine_approval: person`, a person always approves the plan, even if the mode leaves it to the review. Not
-the other way round: `review` does not remove the click from a mode that asks for it. The plan goes to a person, in this
-order, if: a rule asks for a person to approve it, or could not be measured; the mode has no «Revisar el plan»; the mode
-has «lo aprueba una persona» on; the organization asks for it, or what it asks for could not be read; or the machine asks
-for it (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Otherwise the review's «approved» approves it. A change that touches
+the other way round: `review` does not remove the click from a mode that asks for it. With or without a mode, it is enough
+that the running harness or the one installed on the machine asks for it, and if either cannot be read a person approves
+too. The plan goes to a person, in this order, if: a rule asks for a person to approve it, or could not be measured; the
+mode has no «Revisar el plan»; the mode has «lo aprueba una persona» on; the organization asks for it, or what it asks for
+could not be read; or the machine asks for it (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Otherwise the review's «approved» approves it. A change that touches
 production, the database or who sees what always goes to a person: no mode checkbox and no edited rule changes that. The
 lenses are the mode's «Revisar el plan» checkboxes, not `plan_review.lenses`; those run only if a rule adds the review to a
 mode that does not bring it. The rejection cap follows the same order as the reviewer rounds: the
@@ -131,8 +132,8 @@ guarantees:
   Workflow tool the result goes through the session, does not reach that path, and the plan waits for a person.
 - **The session cannot remove the click**: the `TYCON_PLAN_ROUTINE_APPROVAL` variable only tightens (`person`); set to
   `review` it does not remove the one the organization asks for. A misspelled approver key, or an organization
-  configuration that cannot be read or that the harness variable hides, does not approve on its own: the plan waits
-  for a person, with the problem in the reason.
+  configuration that cannot be read, or a harness place with no harness in it, does not approve on its own: the plan
+  waits for a person, with the problem in the reason.
 
 What it does **not** guarantee: that the plan is what the owner wanted. The review looks for bugs about the code, not
 for intentions. That is why it only counts for routine: the owner sees it in the request (the run's approvals) and can
