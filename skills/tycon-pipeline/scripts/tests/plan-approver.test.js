@@ -1054,33 +1054,30 @@ test('Nube_LoQueSigueSiendoDeUnaPersona', () => {
 });
 
 // 🔴 Falla con: el arnés instalado que pide una persona, y la nube que mira sólo el que corre o el que nombra una variable.
-test('Nube_ElArnesInstaladoPideUnaPersona_Manda', (t) => {
+test('Nube_ElArnesInstaladoPideUnaPersona_Manda', () => {
   const R = repo({ declara: ['src/a.js'] });
-  const lugar = (r) => ({ platform: 'github', org: 'acme', repo: r });
-  const equipo = (plan_review) => JSON.stringify({ version: 1, public: lugar('h'), profile: lugar('p'), operations: lugar('o'), plan_review });
-  // la del arnés que corre, sin escribir en el repo: sólo este archivo se contesta desde acá
-  const suya = path.join(RAIZ, 'team-repos.json');
-  const { readFileSync, existsSync } = fs;
-  const antes = process.env.TYCON_GUIDES_DIR;
-  t.after(() => { Object.assign(fs, { readFileSync, existsSync }); if (antes === undefined) delete process.env.TYCON_GUIDES_DIR; else process.env.TYCON_GUIDES_DIR = antes; });
-  const es = (p) => typeof p === 'string' && path.resolve(p) === suya;
-  fs.readFileSync = function leer(p, ...a) { return es(p) ? equipo(A_LA_REVISION.plan_review) : readFileSync.call(fs, p, ...a); };
-  fs.existsSync = (p) => es(p) || existsSync(p);
-  const maquina = tmp('pa-maquina-');
-  fs.mkdirSync(path.join(maquina, 'scripts'));
-  fs.writeFileSync(path.join(maquina, 'scripts', 'install-tycon-hooks.sh'), '');
-  t.mock.method(require(path.join(SCRIPTS, 'lib', 'harness-path.js')), 'soloEnlace', () => ({ dir: maquina }));
-  // una variable que nombra otro arnés no cuenta
-  const otro = arnesDeJuguete(A_LA_REVISION.plan_review);
-  process.env.TYCON_GUIDES_DIR = otro;
-  const quien = (plan_review) => {
-    fs.writeFileSync(path.join(maquina, 'team-repos.json'), equipo(plan_review));
-    return PR.approverOf({ marker: marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), storyFile: R.story, planText: PLAN, evaluar: sinReglas });
-  };
-  enLaNube(() => {
-    assert.equal(quien(A_LA_REVISION.plan_review).fuente, 'cloud');
-    assert.deepEqual([quien({ ...A_LA_REVISION.plan_review, routine_approval: 'person' }).quien, quien({ routine_approval: 'quizas' }).quien], ['persona', 'persona']);
+  const deja = A_LA_REVISION.plan_review;
+  const casos = [deja, { ...deja, routine_approval: 'person' }, { routine_approval: 'quizas' }].map((instalado) => {
+    const casa = tmp('pa-casa-');
+    fs.mkdirSync(path.join(casa, '.claude'));
+    fs.symlinkSync(arnesDeJuguete(instalado), path.join(casa, '.claude', PLACE_NAME), 'junction');
+    // una variable que nombra otro arnés no cuenta
+    return { ...fakeHomeEnv(casa), CLAUDE_CODE_REMOTE: 'true', TYCON_GUIDES_DIR: arnesDeJuguete(deja) };
   });
+  const guion = `const { lib, casos, pedido } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+    const PR = require(lib);
+    PR.PLATFORM = 'linux';
+    const evaluar = () => ({ hits: [], adds: [], noAplica: [], unmeasured: [], sombra: [] });
+    process.stdout.write(JSON.stringify(casos.map((env) => {
+      Object.assign(process.env, env);
+      const r = PR.approverOf({ ...pedido, evaluar });
+      return [r.quien, r.fuente];
+    })));`;
+  const input = JSON.stringify({ casos, lib: path.join(arnesQueCorre(deja), 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'),
+    pedido: { marker: marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), storyFile: R.story, planText: PLAN } });
+  const r = spawnSync(process.execPath, ['--preserve-symlinks', '-e', guion], { encoding: 'utf8', env: LAB.env, input, windowsHide: true, timeout: 120000 });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepEqual(JSON.parse(r.stdout), [['revision', 'cloud'], ['persona', 'organizacion'], ['persona', 'no-medido']]);
 });
 
 // 🔴 Falla con: una maqueta que en la nube queda aprobada sin una persona, o el cierre que deja de mirar esas historias.
@@ -1142,12 +1139,14 @@ test('Nube_LaCorridaDePuntaAPunta', () => {
   const corrida = ({ modo = 'improvement', declara = 'src/a.js', plataforma = 'linux', escribe = declara }) => {
     const E = modo ? MR.entorno({ modos: { propio: MR.modo(modo, 'propio', 'Modo propio') }, nombre: 'Modo propio' }) : MR.entorno();
     const sid = 's-nube';
-    // la configuración de la organización y la plataforma, sólo adentro de los guiones de este laboratorio
+    // la configuración de la organización y la plataforma, sólo adentro de los guiones de este laboratorio: los datos, en un archivo al lado
     const pre = path.join(E.casa, 'nube.js');
-    fs.writeFileSync(pre, [MR.datesCode(Boolean(modo)), "const fs = require('fs'); const path = require('path');", `const F = ${JSON.stringify(path.join(RAIZ, 'team-repos.json'))};`,
-      "const suyo = (p) => typeof p === 'string' && path.resolve(p) === F;", 'const { readFileSync, existsSync } = fs;',
-      `fs.readFileSync = function (p, ...a) { return suyo(p) ? ${JSON.stringify(EQUIPO)} : readFileSync.call(fs, p, ...a); };`,
-      'fs.existsSync = (p) => suyo(p) || existsSync(p);', `require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'plan-review.js'))}).PLATFORM = ${JSON.stringify(plataforma)};`, ''].join('\n'));
+    fs.writeFileSync(path.join(E.casa, 'nube.json'), JSON.stringify({ archivo: path.join(RAIZ, 'team-repos.json'), equipo: EQUIPO, lib: path.join(SCRIPTS, 'lib', 'plan-review.js'), plataforma }));
+    fs.writeFileSync(pre, [MR.datesCode(Boolean(modo)), "const fs = require('fs'); const path = require('path');",
+      "const D = JSON.parse(fs.readFileSync(path.join(__dirname, 'nube.json'), 'utf8'));",
+      "const suyo = (p) => typeof p === 'string' && path.resolve(p) === D.archivo;", 'const { readFileSync, existsSync } = fs;',
+      'fs.readFileSync = function (p, ...a) { return suyo(p) ? D.equipo : readFileSync.call(fs, p, ...a); };',
+      'fs.existsSync = (p) => suyo(p) || existsSync(p);', 'require(D.lib).PLATFORM = D.plataforma;', ''].join('\n'));
     const env = { NODE_OPTIONS: `${E.env(sid).NODE_OPTIONS} --require ${pre}`, CLAUDE_CODE_REMOTE: 'true' };
     const correr = (script, args) => E.correr(script, args, sid, { env });
     fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - ${declara}`));
