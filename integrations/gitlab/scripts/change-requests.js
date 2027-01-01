@@ -6,7 +6,8 @@
 // Abrir:
 //   1. el freno de publicación lee el título y el texto antes de que salgan: si frena, no sale nada;
 //   2. con uno abierto para el mismo par de ramas se le cambian el título y el texto, si no se crea; en los dos casos con
-//      el borrado de la rama que se pidió. Uno retenido por su título («No encolar») no se toca: es un «no» con su número;
+//      el borrado de la rama que se pidió. Uno retenido por su título («No encolar») no se toca: es un «no» con su número.
+//      El de una copia ajena (fork) con la misma rama no cuenta, y si no se sabe de qué proyecto sale también es un «no»;
 //   3. si choca con su destino, vuelve con `conflict: true` y no se pide la entrada;
 //   4. con un pipeline corriendo en la punta, se pide la entrada automática: GitLab lo mergea cuando el pipeline da verde;
 //   5. sin pipeline, se esperan los estados de commit de la punta (sólo el que nombra `check`, si viene) y se mergea
@@ -111,12 +112,17 @@ async function abrirPedido(args, ctx) {
   if (frenado) return frenado;
 
   const abiertos = () => glab(ctx, t.host, 'GET', `${t.p}/merge_requests?state=opened&source_branch=${encodeURIComponent(args.sourceBranch)}&target_branch=${encodeURIComponent(args.targetBranch)}&per_page=100`);
-  const deLaRama = (lista) => (Array.isArray(lista) ? lista : []).find((p) => p && p.source_branch === args.sourceBranch && p.target_branch === args.targetBranch);
+  const mismasRamas = (lista) => (Array.isArray(lista) ? lista : []).filter((p) => p && p.source_branch === args.sourceBranch && p.target_branch === args.targetBranch);
+  // una copia ajena (fork) puede tener una rama con el mismo nombre: el de este repo sale del mismo proyecto al que va
+  const seSabeDeDonde = (p) => Number.isInteger(p.source_project_id) && Number.isInteger(p.target_project_id);
+  const deLaRama = (lista) => mismasRamas(lista).find((p) => seSabeDeDonde(p) && p.source_project_id === p.target_project_id);
   const l = abiertos();
   if (l.problem) return l.problem;
   const previo = deLaRama(l.value);
-  // GitLab guarda el borrador al principio del título («Draft: …»): se mira lo que sigue
-  const retenido = previo && ctx.retenidoPorTitulo({ title: String(previo.title || '').replace(/^\s*(draft:|\[draft\]|\(draft\))/i, '') });
+  const dudoso = !previo && mismasRamas(l.value).find((p) => !seSabeDeDonde(p));
+  if (dudoso) return no('no_medido', `pedido !${dudoso.iid}: GitLab no dijo de qué proyecto sale, y puede ser de una copia ajena (fork) con la misma rama: no lo toqué, sigue abierto`);
+  // GitLab guarda el borrador al principio del título («Draft: …»), a veces más de una vez: se mira lo que sigue
+  const retenido = previo && ctx.retenidoPorTitulo({ title: String(previo.title || '').replace(/^(\s*(draft:|\[draft\]|\(draft\)))+/i, '') });
   if (retenido) return no('rechazado', `pedido !${previo.iid}: ${retenido.texto}: no lo toqué, sigue abierto`);
   const escrito = previo
     ? glab(ctx, t.host, 'PUT', `${t.p}/merge_requests/${previo.iid}`, { title: titulo, description: texto, remove_source_branch: args.deleteSourceBranch })
