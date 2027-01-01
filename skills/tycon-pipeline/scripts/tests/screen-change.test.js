@@ -116,15 +116,19 @@ test('T31 un texto largo, armado a propósito o no, se contesta enseguida', () =
   const largos = [
     ['.tsx', 'const r = <p style={{', 'a:11,', 8e4], ['.tsx', 'const r = <p style={{a:1', ' ', 4e5], ['.tsx', 'const r = <p style={{a:', '1', 4e5], ['.tsx', 'const r = <p style={{', 'a', 4e5], ['.tsx', 'const r = ', '/[', 2e5], ['.tsx', 'const r = /', '[]', 2e5],
     ['.tsx', '', '/* ', 13e4], ['.tsx', 'const r = <p>{', '/**/', 1e5, 'a</p>'], ['.tsx', 'const r = <p>', '{/* ', 1e5], ['.tsx', 'const r = "', '\\"', 2e5], ['.tsx', '', '`${', 13e4], ['.tsx', '', '(', 4e5], ['.tsx', 'const r = ', '<', 4e5],
-    ['.tsx', 'const r = <p>', ' ', 4e5, 'a</b>'], ['.tsx', 'const r = <p>', '&a', 2e5, '</p>'], ['.css', '', '/* ', 13e4], ['.css', '"', '\\"', 2e5], ['.css', '', '{', 4e5], ['.css', 'a', ' ', 4e5, 'b'], ['.css', '.a{margin:', '1', 4e5, '}'],
+    ['.tsx', 'const r = <p>', ' ', 4e5, 'a</b>'], ['.tsx', 'const r = <p>', '&a', 2e5, '</p>'], ['.tsx', 'const r = <p></', ' ', 4e5, 'x'], ['.tsx', 'const r = <p a={', ' ', 4e5, 'x'], ['.css', '', '/* ', 13e4], ['.css', '"', '\\"', 2e5], ['.css', '', '{', 4e5], ['.css', 'a', ' ', 4e5, 'b'], ['.css', '.a{margin:', '1', 4e5, '}'],
   ];
   const plan = put(tmp('largo-'), 'plan.md', `screen-change: text-and-style — a${' '.repeat(4e5)}b`);
   const program = `const { changeOf } = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'screen-change.js'))});
     for (const [ext, antes, pieza, veces, despues = ''] of ${JSON.stringify(largos)}) { const s = antes + pieza.repeat(veces) + despues; changeOf('a' + ext, 'x', s); changeOf('a' + ext, s, s); console.log(ext + ' ' + antes + pieza); }
+    const lista = (clase) => 'const r = <p className="' + Array.from({ length: 2e5 }, (_, i) => clase + i).join(' ') + '">x</p>;';
+    changeOf('a.tsx', lista('a'), lista('b')); console.log('doscientas mil clases, todas distintas');
+    const hondo = (t) => 'const r = ' + '<div>'.repeat(2000) + ('<p>' + t + '</p>').repeat(4e4) + '</div>'.repeat(2000) + ';';
+    changeOf('a.tsx', hondo('uno'), hondo('dos')); console.log('cuarenta mil textos adentro de dos mil etiquetas');
     require(${JSON.stringify(path.join(SCRIPTS, 'mockup.js'))}).textAndStyleInPlan(${JSON.stringify(plan)}, ${JSON.stringify(plan)}); console.log('plan');`;
   const r = spawnSync(process.execPath, ['-e', program], { encoding: 'utf8', timeout: 60000, windowsHide: true });
   const contestados = r.stdout.trim().split('\n');
-  assert.strictEqual(contestados.length, largos.length + 1, `después de «${contestados.pop()}» no contestó: ${r.stderr.slice(0, 300)}`);
+  assert.strictEqual(contestados.length, largos.length + 3, `después de «${contestados.pop()}» no contestó: ${r.stderr.slice(0, 300)}`);
 });
 
 // ── qué es un botón, sin mirar palabras ─────────────────────────────────────────────────────────────────────────────

@@ -76,7 +76,8 @@ function pushStyle(push, pairs, at) {
 
 /** Las piezas de un archivo de React o de TypeScript. Tira si no lo puede leer entero. */
 function readScript(src, push, jsx = true) {
-  const chain = [];
+  // la etiqueta abierta, con la que la envuelve en `parent`
+  let top = null;
   let i = 0;
   const take = (re) => { re.lastIndex = i; const m = re.exec(src); if (m) i = re.lastIndex; return m; };
   const skipSpace = () => {
@@ -148,7 +149,7 @@ function readScript(src, push, jsx = true) {
       if (name === 'type' && !(quoted && TEXT_TYPE.test(literalOf(quoted)))) el.acts = true;
       const pairs = !quoted && name === 'style' && !style && take(STYLE);
       if (quoted && /^class(?:Name)?$/.test(name) && classes === null) classes = literalOf(quoted);
-      else if (quoted && READ_ATTRS.has(name)) push(`@${name}`, at, { text: literalOf(quoted).trim(), chain: [...chain], attr: true });
+      else if (quoted && READ_ATTRS.has(name)) push(`@${name}`, at, { text: literalOf(quoted).trim(), el: top, attr: true });
       else if (quoted) push(`@${name}=${literalOf(quoted)}`, at);
       else if (pairs) {
         style = true;
@@ -163,22 +164,22 @@ function readScript(src, push, jsx = true) {
     const start = i++;
     const tag = (take(/[A-Za-z][\w$.:-]*/y) || [''])[0];
     push(`<${tag}`, start);
-    chain.push({ tag, acts: false });
-    for (let open = attributes(chain[chain.length - 1], start) === '>'; open;) {
+    top = { tag, acts: false, parent: top };
+    for (let open = attributes(top, start) === '>'; open;) {
       const at = i;
       const raw = take(/[^<>{}]+/y);
       const text = raw && raw[0].replace(/\s+/g, ' ').trim();
-      if (raw && (text || !raw[0].includes('\n'))) push('texto', at + raw[0].search(/\S|$/), { text, chain: [...chain] });
+      if (raw && (text || !raw[0].includes('\n'))) push('texto', at + raw[0].search(/\S|$/), { text, el: top });
       const here = i;
-      const close = take(/<\/\s*([\w$.:-]*)\s*>/y);
-      if (close ? close[1] !== tag : !src[i] || '>}'.includes(src[i])) throw unreadable(`la etiqueta <${tag}> no cierra bien`, start);
+      const close = take(/<\/\s*(?:([\w$.:-]+)\s*)?>/y);
+      if (close ? (close[1] || '') !== tag : !src[i] || '>}'.includes(src[i])) throw unreadable(`la etiqueta <${tag}> no cierra bien`, start);
       if (close) { push('</', here); open = false; } else if (src[i] === '<') element();
       else if (!take(/\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*\}/y)) {
         const said = take(LITERAL);
-        if (said) push('texto', here, { text: literalOf(said).trim(), chain: [...chain] }); else braces();
+        if (said) push('texto', here, { text: literalOf(said).trim(), el: top }); else braces();
       }
     }
-    chain.pop();
+    top = top.parent;
   }
 
   code(undefined);
@@ -205,12 +206,16 @@ function readCss(src, push) {
 
 const READERS = { '.tsx': readScript, '.jsx': readScript, '.js': readScript, '.ts': (src, push) => readScript(src, push, false), '.css': readCss };
 
+/** ¿Esta etiqueta y todo lo que la envuelve es conocido y no hace nada al tocarlo? Queda anotado en cada una. */
+const harmless = (e) => !e || (e.harmless ??= !e.acts && [FREE, AROUND, INLINE].some((s) => s.has(e.tag)) && harmless(e.parent));
+
 /** ¿Qué puede cambiar de un texto? `any`: las palabras · `shape`: mayúsculas, acentos, espacios y puntuación · `none`: nada. */
-function freedomOf({ chain, attr }) {
-  const near = attr ? chain[chain.length - 1] : chain.findLast((e) => !INLINE.has(e.tag));
-  const known = (e) => [FREE, AROUND, INLINE].some((s) => s.has(e.tag)) || (attr && e === near && FIELD.has(e.tag));
-  if (near && (attr || FREE.has(near.tag)) && chain.every((e) => known(e) && !e.acts)) return 'any';
-  return attr || !near || COMPONENT.test(near.tag) || [FREE, AROUND, SHAPED].some((s) => s.has(near.tag)) ? 'shape' : 'none';
+function freedomOf({ el, attr }) {
+  if (attr) return harmless(el) || (FIELD.has(el.tag) && !el.acts && harmless(el.parent)) ? 'any' : 'shape';
+  let near = el;
+  while (near && INLINE.has(near.tag)) near = near.parent;
+  if (near && FREE.has(near.tag) && harmless(el)) return 'any';
+  return !near || COMPONENT.test(near.tag) || [FREE, AROUND, SHAPED].some((s) => s.has(near.tag)) ? 'shape' : 'none';
 }
 const canBeSeen = (s) => /[\p{L}\p{N}]/u.test(s.replace(/&[#\w]+;/g, ''));
 // sin la puntuación: una flecha, una marca o un dibujo dicen algo. Las dos marcas del japonés que quedan hacen otra letra
@@ -226,8 +231,9 @@ function textProblem(a, b) {
 }
 
 function classProblem(a, b, defined) {
-  const [x, y] = [a, b].map((p) => p.classes.split(/\s+/).filter(Boolean));
-  for (const c of [...x.filter((k) => !y.includes(k)), ...y.filter((k) => !x.includes(k))]) {
+  const [x, y] = [a, b].map((p) => new Set(p.classes.split(/\s+/).filter(Boolean)));
+  for (const c of new Set([...x, ...y])) {
+    if (x.has(c) && y.has(c)) continue;
     const plain = c.replace(VARIANT, '');
     if (!LOOK_CLASS.test(plain)) return `la clase «${c}» no es sólo de color, letra, borde, sombra o espacio`;
     const where = defined(plain) || (c !== plain && defined(c));
