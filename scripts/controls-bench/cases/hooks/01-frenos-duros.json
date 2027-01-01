@@ -6110,6 +6110,54 @@
           }
         },
         {
+          "id": "allow-sql-c1-vinculo-de-oracle",
+          "type": "must-not-block",
+          "_por_que": "T-2488: un vínculo de Oracle es un acceso a otra base; borrarlo no borra datos.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "sqlplus app/x@xe <<< \"DROP DATABASE LINK ventas_remotas;\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "block-sql-c1-base-que-se-llama-link",
+          "type": "must-block",
+          "_por_que": "T-2488: en MySQL y PostgreSQL, sin un segundo nombre, borra una base que se llama «link».",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "mysql -e \"DROP DATABASE link\" ventas"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "SQL-C1"
+            ]
+          }
+        },
+        {
+          "id": "block-sql-c1-vinculo-y-despues-una-base",
+          "type": "must-block",
+          "_por_que": "T-2488: el vínculo no tapa la base que se borra en la sentencia que sigue.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "node db.js \"DROP DATABASE LINK a; DROP DATABASE b\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "SQL-C1"
+            ]
+          }
+        },
+        {
           "id": "allow-sql-c1-grep-que-busca-el-texto",
           "type": "must-not-block",
           "stdin": {
