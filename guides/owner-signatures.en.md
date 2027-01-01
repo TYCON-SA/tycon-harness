@@ -55,9 +55,15 @@ harness sessions and product sessions, on any machine, with no list of machines.
   suspended mode; a sensitive file the list does not name stays blocked. The
   list, the tests, the reviewers and the deep review stay the same, and the owner still signs the entry to main. When in doubt
   (a repo it cannot place, an unreadable `team-repos.json`, a list mixed with a product, a risk it could not measure), a
-  person opens it. Nothing changes in a product. From 6 to 8 code files, a person opens it in the harness too.
+  person opens it. Nothing changes in a product.
+- **From 6 to 8 code files** in those repos (more than the profile's delegated cap, without going past the limit), the
+  coordinator opens it too, and can take a file out of an already signed list that does not go past the limit. If the
+  list touches production or data, a person gives both: that counts production and its guard, a deployment, a migration,
+  permissions, payments, secrets, the rule of who sees what on the site and `team-repos.json`. With 5 files or fewer, or
+  past the limit, the harness's production files stay as the point above says.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
-  nothing about security or data is open. From the second on, the owner signs it.
+  nothing about security or data is open. From the second on, the owner signs it. An authorized extra round that launched
+  no reviewer is asked for again without another signature; with a single one launched, it already counts.
 
 ## A file signature for another session
 
@@ -88,6 +94,14 @@ the tool (`pipeline.story_gate`, `pipeline.story_skill_gate`), the deep review f
   pull request names it anyway.
 - **Production, deleting data and who sees what are not loosened with the key.** None of those keys touch them, and a
   test checks it.
+
+## A control change is completed where you clicked
+
+A control change touches a brake or a rule of the harness itself (`control-change`). Your click on it counts only in the
+tab where you gave it. If that was the coordinator's tab, the coordinator completes the signature there, and the session
+that asked for it only saves the result. If Claude Code does not allow it, the coordinator tells you right there: nothing
+was signed, the signature stays on your list and nobody completes it some other way. If you then say no, your unused «Sí»
+is voided. The other signatures work as before (T-2482).
 
 ## No signature by terminal
 

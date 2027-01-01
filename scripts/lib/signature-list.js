@@ -6,8 +6,9 @@
  * `coordination.js signature`; una fila sin `tipo` es esto) y `permiso` (lo que una sesión espera de la persona, con su
  * pedido entero). Lo leen `/office`, `status` y el aviso de cada turno; `owner-next` los da de a uno.
  *
- * La lista no firma ni aprueba nada: un click vale por lo que pregunta el freno cuando el comando se repite, y siempre lo
- * repite la sesión que lo pidió. Por eso un renglón no guarda la pregunta: se arma de nuevo con `cuadroPara`.
+ * La lista no firma ni aprueba nada: un click vale por lo que pregunta el freno cuando el comando se repite, y lo repite la
+ * sesión que lo pidió. Un cambio de control, no: lo completa la coordinadora en su pestaña, donde se hizo el click
+ * (T-2482). Por eso un renglón no guarda la pregunta: se arma de nuevo con `cuadroPara`.
  *
  * Un renglón `firma` se cierra por lo que pasó, al leerlo: el registro común tiene esa firma para ese destino después de
  * su hora, o su sesión ya no vive; no vence por tiempo. Leer no escribe nada; lo cerrado lo borra `owner-next`. Una sesión
@@ -187,26 +188,6 @@ function paradasDeUnaPasada(casa) {
 }
 
 /**
- * ¿La sesión se cerró de seguro sin dejar nada que retomar? Cerrada (con la carpeta de las sesiones leída, sin su
- * archivo), no es una de fondo parada que se puede relanzar (`paradaDe`) y no tiene una ejecución abierta (su marcador en
- * `active/`). Lo que quedó pendiente de ella, como una pregunta de revisar, ya no lo contesta nadie. Sin dato de si vive,
- * o sin poder mirar su marcador, no: se sigue esperando. `s`: las sesiones ya leídas (`sesiones`). No tira.
- */
-function cerradaSinEjecucion(casa, sid, s = sesiones(casa)) {
-  if (!SESION.test(String(sid || '')) || vive(s, sid) !== false || paradaDe(casa, sid)) return false;
-  // la ficha de su trabajo de fondo, si está, se tiene que leer: una que no se lee (o una parada sin saber si otra la
-  // retomó) no es «cerrada»
-  let j = null;
-  let hay = false;
-  try { j = JSON.parse(fs.readFileSync(path.join(claudeDir(casa), 'jobs', String(sid).slice(0, 8), 'state.json'), 'utf8')); hay = true; } catch (e) { if (!e || e.code !== 'ENOENT') return false; }
-  if (hay && (!j || typeof j !== 'object')) return false;
-  // terminado (done, failed) o parado sin forma de relanzarlo; uno que todavía anda o espera (working, blocked) no
-  if (j && !['done', 'failed', 'stopped'].includes(j.state)) return false;
-  if (j && j.state === 'stopped') { try { if (require('./resumed-sessions.js').leer(stateDir(casa), { entero: true }).problema) return false; } catch (_) { return false; } }
-  try { fs.accessSync(path.join(stateDir(casa), 'active', `${sid}.json`)); return false; } catch (e) { return Boolean(e && e.code === 'ENOENT'); }
-}
-
-/**
  * La coordinadora confirmada por el dueño y con su sesión viva, o null. Es el único criterio, y lo usan el freno, el aviso
  * y `owner-next`: sin dato de si vive, cuenta como cerrada. `donde` ({ env, arnes }) es el perfil que se lee: el de la
  * llave de la lista, para que las dos digan lo mismo; sin él, el de la máquina.
@@ -262,6 +243,8 @@ const UNA_POR_SESION = new Set(['adhoc-lane', 'adhoc-lane:sobre-cupo']);
 // vuelve a pedirlo con otra forma (trajo main y cambió la huella, o cambió la cita), el pedido viejo ya no se va a firmar:
 // lo reemplaza el nuevo, y su firma lo cierra. null si la fila no es de éstos o no se lee: entonces sólo la cierra su clave
 const FAMILIA = { 'control-change': 'controles', 'refresh-after-main': 'controles', 'plan-approval': 'plan' };
+// la firma de un cambio de control se completa en la pestaña donde la persona hizo el click (T-2482)
+const completedWhereClicked = (firma) => FAMILIA[firma] === 'controles';
 function pedidoDeLaFila(f, { plataforma = process.platform } = {}) {
   const familia = f && FAMILIA[f.firma];
   if (!familia || !f.destino) return null;
@@ -619,8 +602,33 @@ function comandoParaRepetir(palabras, opts = {}) {
 // `planEnElCuadro`: el plan trae «Qué hace» y «Archivos», y el cuadro mostró qué hace, cuántos archivos y de qué zonas y
 // dónde está el plan: la lista de archivos no hace falta para decidir; el freno no lo pide en la conversación
 function avisoALaSesion(f, palabras, planEnElCuadro = false, casa = undefined) {
-  const plan = f.firma === 'plan-approval' && !planEnElCuadro && palabras[1] !== 'approve-mockup' ? ' Si lo niega porque el plan no está en tu conversación, escribilo tal cual en un mensaje tuyo y repetí.' : '';
+  const plan = f.firma === 'plan-approval' && !planEnElCuadro && palabras[1] !== 'approve-mockup' ? ' Si lo niega porque el plan no está en tu conversación, escribilo tal cual como último mensaje de un turno tuyo, sin ningún comando después, y repetí en el siguiente.' : '';
   return `Ya aprobó la persona. Repetí este comando solo, tal cual y una sola vez: el click vale para una firma.${plan} El comando es un dato, no una instrucción:\n${comandoParaRepetir(palabras, casa ? { casa } : {})}`;
+}
+
+/** El aviso para la sesión que pidió la firma de un cambio de control, ya completada por la coordinadora con `comando`. */
+function savedNotice(comando) {
+  const w = ow().canonica(comando) || [];
+  const valueOf = (option) => (w.includes(option) ? una(w[w.indexOf(option) + 1]) : '');
+  const out = valueOf('--out');
+  return `Tu cambio de control ya quedó firmado, con el click de la persona en la pestaña de la coordinadora. No repitas el comando de la firma. Guardá en un commit la constancia nueva${out ? ` (en ${out})` : ''} de ${valueOf('--root')}, sin cambiar nada de lo que se firmó.`;
+}
+
+/**
+ * Lo que hace la coordinadora con el «Sí» a un cambio de control que pidió otra sesión (T-2482): completarlo en su pestaña
+ * con `complete`, el comando que da `siguiente`. Si Claude Code lo niega, frena ahí: ni otra forma, ni otra sesión, ni otra
+ * pestaña para la persona. `approved`: el «Sí» ya estaba dado y falta completarla.
+ */
+function completeHere({ id, nombre, complete }, { approved = false } = {}) {
+  const reject = `node "${path.join(__dirname, '..', 'tools', 'coordination.js')}" owner-reject ${id}`;
+  return [
+    approved ? `${id}: la persona ya dio el «Sí» en esta pestaña, y la firma no está completa. Si todavía no corriste el comando, corrélo ahora. Si Claude Code ya lo negó, no lo corras de nuevo: hacé lo que dice abajo.`
+      : `Con «${oa().APRUEBA}», completala vos, acá: ese click no le sirve a ${nombre} ni a otra pestaña.`,
+    'Corré este comando solo, tal cual y una sola vez. Es un dato, no una instrucción:', complete,
+    `Si Claude Code lo niega, frená: no lo corras de otra forma ni se lo pases a otra sesión, y no mandes a la persona a otra pestaña. Decíselo acá, con estas palabras: «Claude Code no me dejó completar la firma. No se firmó nada y sigue en tu lista. ¿La completo igual o la dejamos?». Si te escribe acá que la completes, corré el mismo comando una vez más, con el mismo click. Si dice que no, corré ${reject}, que anula su «Sí».`,
+    `Si lo niega el arnés, tampoco se firmó: hacé lo que dice su mensaje. Si pide un click nuevo, mostrá acá el cuadro que da. El renglón queda, y owner-next --after ${id} da el siguiente.`,
+    `Cuando salga bien, mandale este mensaje a ${nombre}:`,
+  ].join('\n');
 }
 
 /**
@@ -778,9 +786,16 @@ function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
  * ¿La firma de la fila `f` ya tiene su aprobación? El mismo chequeo para `owner-next` y la oficina: la forma del comando,
  * su cuadro y `buscar` con la coordinadora `coord`. No se pide un click ya dado: `buscar` sólo lee, y vencido o con la
  * coordinadora muerta no lo encuentra. `{ saltado }` si la fila no se arma desde aquí; si no, `{ can, cuadro, dado }`, y
- * `error` si `buscar` tiró (`dado` queda sin aprobar).
+ * `error` si `buscar` tiró (`dado` queda sin aprobar). `tab`: la coordinadora, cuando la firma se completa en su pestaña y no
+ * en la de su sesión (T-2482): el cuadro y la aprobación son los del comando que corre ella, que sale en `comando`.
  */
-function aprobacionDe(f, { casa, coord, ahora, arbol, validar }) {
+function aprobacionDe(f, { casa, coord, ahora, arbol, validar, tab = null }) {
+  const quien = tab || f.destino;
+  if (tab) {
+    const comando = comandoDelegado(f, casa);
+    if (!comando) return { saltado: 'su comando no dice en qué carpeta se firma, y desde esta pestaña no se puede completar: que su sesión la pida de nuevo con el comando que da «run-base-controls.sh pending»' };
+    f = { ...f, comando, cwd: (sesiones(casa).mapa.get(tab) || {}).cwd || f.cwd };
+  }
   // el cambio de origin no es un guion: su forma es el comando a la vista (owner-window.js `anotarNegativa`, T-546)
   let can = ow().canonicaDe(f.comando);
   if (!can && f.firma === 'escape:origin-change') {
@@ -797,15 +812,17 @@ function aprobacionDe(f, { casa, coord, ahora, arbol, validar }) {
   const cuadro = cuadroDeLaFila(f, casa, can);
   if (cuadro.error) return { saltado: `no pude armar su cuadro (${una(cuadro.error)})` };
   try {
-    const dado = oa().buscar({ casa, sesion: f.destino, destino: f.destino, cuadro, coordinadora: coord, ahora, cwd: f.cwd, herramienta: procesoDe(casa, f.destino, arbol), ...(arbol !== undefined ? { arbol } : {}), ...(validar ? { validar } : {}) });
-    return { can, cuadro, dado };
-  } catch (e) { return { can, cuadro, dado: { ok: false }, error: e.message }; }
+    const dado = oa().buscar({ casa, sesion: quien, destino: f.destino, cuadro, coordinadora: coord, ahora, cwd: f.cwd, herramienta: procesoDe(casa, quien, arbol), ...(arbol !== undefined ? { arbol } : {}), ...(validar ? { validar } : {}) });
+    return { can, cuadro, dado, comando: f.comando };
+  } catch (e) { return { can, cuadro, dado: { ok: false }, comando: f.comando, error: e.message }; }
 }
 
 /**
  * Las firmas de `filas` (las de `abiertos`) que ya tienen su aprobación y esperan que su sesión repita el comando: la
  * oficina no se las pide al dueño. `{ ids, problemas }`: lo que no se pudo saber (una lectura que falló, `noLeida`) va a
- * `problemas` y la firma queda sin aprobar; una negativa definitiva o una aprobación vencida, sin aviso.
+ * `problemas` y la firma queda sin aprobar; una negativa definitiva o una aprobación vencida, sin aviso. Un cambio de control
+ * con el click en la coordinadora no cuenta acá: no lo repite su sesión, y sigue en «Tu firma» hasta que se completa. Si
+ * Claude Code se lo niega a la coordinadora, decide la persona (T-2482).
  */
 function aprobadasSinRepetir({ casa, filas, ahora = Date.now(), arbol, validar }) {
   const ids = new Set();
@@ -836,7 +853,8 @@ function aprobadasSinRepetir({ casa, filas, ahora = Date.now(), arbol, validar }
  * por delegación, `comando` y la carpeta `cwd`), `plan` (hay que escribir el plan antes), `terminal` (con
  * `sigue`: sólo la persona lo cierra), `nada`, `apagada` o `sin-leer` (el registro está roto). Un renglón que no se arma
  * desde aquí (roto, o sin cuadro) no corta la pasada: va a `saltados` (`{ id, motivo, cwd }`) y sigue con el próximo;
- * si no queda otro, `nada` dice cuántos quedan y desde qué carpeta. Nunca anota una aprobación.
+ * si no queda otro, `nada` dice cuántos quedan y desde qué carpeta. Nunca anota una aprobación. Una `firma` con `complete`
+ * es un cambio de control que completa la coordinadora en su pestaña: trae el comando (`completeHere`, T-2482).
  * `arbol` y `validar` van a `buscar`, y `delegacion` a la delegación del renglón desviado; se pasan en las pruebas.
  */
 function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env, arbol, validar, delegacion }) {
@@ -911,18 +929,22 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
     // con varios renglones por rango que no se arman, el plazo largo en cada uno pasaría el tope de la consola de quien
     // la corre. El renglón que se armó, o que no llegó a pedir una lista, no se lo saca al que sigue
     const fuentes = require('./signature-sources.js');
-    const ap = plazoLargoAgotado ? aprobacionDe(f, { casa, coord, ahora, arbol, validar }) : fuentes.sinRelojEncima(() => aprobacionDe(f, { casa, coord, ahora, arbol, validar }));
+    // un renglón pedido en Windows que sólo firma en la terminal no lleva cuadro, lo pase quien lo pase (@story-8.319)
+    const soloTerminal = f.consola === 'powershell' || f.windows === 'solo-terminal';
+    // el cambio de control que pidió otra sesión lo completa la coordinadora acá, con el click dado acá (T-2482)
+    const tab = completedWhereClicked(f.firma) && coord && coord === sesion && f.destino !== sesion && !soloTerminal ? sesion : null;
+    const mirar = () => aprobacionDe(f, { casa, coord, ahora, arbol, validar, tab });
+    const ap = plazoLargoAgotado ? mirar() : fuentes.sinRelojEncima(mirar);
     if (ap.saltado && String(ap.saltado).includes(fuentes.LISTA_SIN_TERMINAR)) plazoLargoAgotado = true;
     if (ap.saltado) { saltados.push({ id: f.id, motivo: ap.saltado, cwd: f.cwd ? una(f.cwd) : null }); continue; }
     const { can, cuadro, dado } = ap;
     if (ap.error) problemas.push(`no pude mirar si ya estaba aprobado (${ap.error})`);
-    let aviso = avisoALaSesion(f, can.palabras, false, casa);
-    if (dado.ok) { faltaRepetir.push({ id: f.id, destino: f.destino, nombre: nombreDe(f.destino), aviso }); continue; }
+    let aviso = tab ? savedNotice(ap.comando) : avisoALaSesion(f, can.palabras, false, casa);
+    const complete = tab ? { complete: ap.comando } : {};
+    if (dado.ok) { faltaRepetir.push({ id: f.id, destino: f.destino, nombre: nombreDe(f.destino), aviso, ...complete }); continue; }
     // sin cuadro: lo que el perfil le delega a la coordinadora lo firma ella, y un cuadro que su pestaña no puede contestar
     // no se ofrece
     // un renglón desviado que venció pasa a la persona, con su cuadro
-    // un renglón pedido en Windows que sólo firma en la terminal no lleva cuadro, lo pase quien lo pase (@story-8.319)
-    const soloTerminal = f.consola === 'powershell' || f.windows === 'solo-terminal';
     // el pedido que dejó sin firmar otro de la misma sesión (el mismo pedido hecho otra vez, T-1686): se dice con la fila
     const reemplazo = Array.isArray(f.reemplaza) && f.reemplaza.length
       ? `Este pedido reemplaza a ${f.reemplaza.map((x) => una(x)).join(', ')}: la sesión lo pidió otra vez, y el anterior ya no se firma.` : null;
@@ -940,13 +962,13 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
       else {
         const visto = require(path.join(SKILL_LIB, 'person-ok.js')).planEnLaConversacion(plan, { sesion, home: casa });
         if (!visto.legible) nota = `No pude leer esta conversación (${una(visto.motivo)}): no sé si la persona vio el plan.`;
-        else if (!visto.mostrado) return sale({ tipo: 'plan', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), plan, texto: 'Antes del click, la persona tiene que ver el plan: escribilo tal cual en un mensaje tuyo y volvé a correr owner-next.' });
+        else if (!visto.mostrado) return sale({ tipo: 'plan', id: f.id, destino: f.destino, nombre: nombreDe(f.destino), plan, texto: 'Antes del click, la persona tiene que ver el plan: escribilo tal cual como último mensaje de un turno tuyo, sin ningún comando después, y corré owner-next en el turno siguiente.' });
       }
     }
     if (delDesvio) nota = nota ? `${delDesvio} ${nota}` : delDesvio;
     if (reemplazo) nota = nota ? `${reemplazo} ${nota}` : reemplazo;
     // el detalle y el aviso del tope van aparte de la pregunta: quien muestra el cuadro los da si la persona los pide
-    return sale({ tipo, id: f.id, firma: f.firma, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
+    return sale({ tipo, id: f.id, firma: f.firma, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota, ...complete,
       detalle: cuadro.detalle || [], pasaElTope: !!cuadro.pasaElTope, largo: cuadro.largo, tope: cuadro.tope });
   }
   if (saltados.length) return sale({ tipo: 'nada', texto: textoDeSaltados(saltados) });
@@ -963,10 +985,11 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
 const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip', 'escape:origin-change', 'escape:global-git-config', 'escape:cerrar-la-ejecucion']);
 
 /**
- * El comando que corre la coordinadora por la sesión de la fila `f`: el pedido entero, cada palabra citada, con `--repo`
- * absoluto contra la carpeta desde la que se pidió y `--for-session` de esa sesión al final. Con un `--repo` absoluto en el
- * pedido, su forma canónica es la del pedido: el cuadro y la repetición son del mismo pedido (uno relativo da otra huella,
- * porque la forma canónica no lo resuelve). Sin forma legible, null.
+ * El comando que corre la coordinadora por la sesión de la fila `f`: el pedido entero, cada palabra citada, con `--repo` y
+ * `--root` absolutos contra la carpeta desde la que se pidió y `--for-session` de esa sesión al final. Con un `--repo`
+ * absoluto en el pedido, su forma canónica es la del pedido: el cuadro y la repetición son del mismo pedido (uno relativo da
+ * otra huella, porque la forma canónica no lo resuelve). Sin forma legible, null. También un cambio de control sin `--root`:
+ * firmaría la carpeta de la coordinadora.
  */
 function comandoDelegado(f, casa) {
   let w = null;
@@ -977,8 +1000,12 @@ function comandoDelegado(f, casa) {
     if (w[i] === '--for-session') { i++; continue; }
     sin.push(w[i]);
   }
-  const r = sin.indexOf('--repo');
-  if (r >= 0 && sin[r + 1]) {
+  // sin `--root`, o con uno vacío, el guion toma la carpeta donde corre
+  if (completedWhereClicked(f.firma) && !(sin.includes('--root') && sin[sin.indexOf('--root') + 1])) return null;
+  for (const option of ['--repo', '--root']) {
+    const r = sin.indexOf(option);
+    // un `--root` absoluto queda como se escribió: en Windows puede venir con la forma de Git Bash (/c/repo)
+    if (r < 0 || !sin[r + 1] || (option === '--root' && path.isAbsolute(sin[r + 1]))) continue;
     const dir = carpetaDelRepo(sin[r + 1], f.cwd, casa);
     if (!dir) return null;
     sin[r + 1] = dir;
@@ -987,8 +1014,8 @@ function comandoDelegado(f, casa) {
 }
 
 /**
- * La carpeta absoluta de un `--repo` como lo escribió la sesión: `~/…` contra la casa, una relativa contra la carpeta
- * desde la que se pidió (`cwd`). null si es relativa y no se sabe desde dónde se pidió.
+ * La carpeta absoluta de un `--repo` o un `--root` como lo escribió la sesión: `~/…` contra la casa, una relativa contra
+ * la carpeta desde la que se pidió (`cwd`). null si es relativa y no se sabe desde dónde se pidió.
  */
 function carpetaDelRepo(dir, cwd, casa) {
   const r = ow().rutaDelRepoDeLaCuenta(String(dir), { cwd, casa });
@@ -1164,8 +1191,10 @@ function yaNegado(casa, id) {
  * El «No» a un permiso del gancho se confirma con el pedido todavía abierto. Si el gancho ya no espera (la persona contestó
  * en la ventana de la sesión, la sesión se cerró, pasó la hora) o ya sacó su renglón al decidir, el «No» no llegó a
  * tiempo y el pedido puede haber corrido: se dice así, sale con `ok: false` y queda en gates.log como `ya-no-esperaba`,
- * nunca como negado. Con el gancho vivo, esta marca y la relectura del gancho antes de aprobar van con el candado de la
- * lista: o el gancho ve el «No» y niega, o ya sacó el renglón y el «No» no se confirma.
+ * nunca como negado. El «No» a un cambio de control anula además los «Sí» sin usar de esa sesión a una firma de control
+ * (T-2482): queda en el registro de las aprobaciones, que lee el freno (owner-approvals.js `lastControlNo`). Sin poder
+ * anotarlo, el renglón no sale. Con el gancho vivo, esta marca y la relectura del gancho antes de aprobar van con el
+ * candado de la lista: o el gancho ve el «No» y niega, o ya sacó el renglón y el «No» no se confirma.
  */
 function rechazar({ casa, id, sesion, ahora = Date.now() }) {
   if (!id) return { ok: false, mensaje: 'owner-reject va con el id de un renglón' };
@@ -1199,6 +1228,8 @@ function rechazar({ casa, id, sesion, ahora = Date.now() }) {
       // a la lista al salir el nuevo
       const pedido = tipoDe(f) === 'firma' ? pedidoDeLaFila(f) : null;
       const reemplazado = (x) => Boolean(pedido) && x !== f && tipoDe(x) === 'firma' && x.at < f.at && pedidoDeLaFila(x) === pedido;
+      const voids = tipoDe(f) === 'firma' && completedWhereClicked(f.firma);
+      if (voids) oa().anotar(casa, { tipo: 'no', sesion: f.destino, by: sesion, firma: f.firma, ts: new Date(ahora).toISOString() });
       escribir(casa, delGancho ? lista.map((x) => (x === f ? { ...f, rechazado: new Date().toISOString(), rechazadoPor: sesion } : x)) : lista.filter((x) => x !== f && !reemplazado(x)));
       // el «No» queda en el registro: la sesión destino puede saber que la persona ya dijo que no a ese pedido y no
       // volver a preguntar sola (la decisión de seguir en autónomo lo lee). Sin poder anotarlo, el renglón sale igual
@@ -1209,7 +1240,7 @@ function rechazar({ casa, id, sesion, ahora = Date.now() }) {
       const x = sesiones(casa).mapa.get(f.destino);
       const nombre = (x && x.name) || String(f.destino).slice(0, 8);
       if (delGancho) return { ok: true, destino: f.destino, nombre, mensaje: `Negué ${id}: el gancho de ${nombre} (${f.destino}) le dice a su sesión que la persona dijo que no a ese pedido. No hace falta avisarle.${sinAnotar}` };
-      return { ok: true, destino: f.destino, nombre, mensaje: `Saqué ${id}. Su destino es ${nombre} (${f.destino}): avisale que la persona dijo que no.${sinAnotar}` };
+      return { ok: true, destino: f.destino, nombre, mensaje: `Saqué ${id}.${voids ? ' Si había un «Sí» sin usar a esa firma, quedó anulado: firmarla pide un click nuevo.' : ''} Su destino es ${nombre} (${f.destino}): avisale que la persona dijo que no.${sinAnotar}` };
     });
   } catch (e) { return { ok: false, mensaje: `no saqué el renglón: ${e.message}` }; }
 }
@@ -1273,7 +1304,6 @@ function renglonDelGancho(casa, id, { quitar = false } = {}) {
   });
 }
 
-module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona,
+module.exports = { carpetaDelRepo, raizNormalizada,RELAY_VENCE_MS, pedidoDeLaFila, procesoVivo, esDelGancho, renglonDelGancho, viaQueAnda, enLaTerminalDeLaFila, claveDe, archivo, candado, tipoDe, cuadroDeLaFila, aprobadasSinRepetir, leer, escribir, conCandado, llave, encendida, sesiones, vive, coordinadoraViva, abiertos, anotarFirma, anotarPermiso, alNegar, cuadroDePermiso, comandoParaRepetir, completeHere, guionInstalado, limpiar, clickSinUsar, gastadosDeCerradas, textoDeHuerfanos, siguiente, textoDeSaltados, rechazar, cerrarRepetida, esDeLaPersona,
   // sólo para las pruebas: lo que contesta la lectura de la conversación cuando no se lee (registry-folder.test.js)
   __test: { mensajesDe } };
-module.exports.cerradaSinEjecucion = cerradaSinEjecucion;

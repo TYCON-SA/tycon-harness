@@ -23,7 +23,7 @@ The connector lives in `integrations/gitlab/`. It talks to GitLab through the ma
 | the change request | a merge request |
 | merging on its own | «merge when the pipeline succeeds», or waiting for the commit statuses of the tip |
 | the CI | the commit statuses of the tip, the newest of each context; a job GitLab allows to fail and a manual job never triggered do not count against it |
-| what is assigned | the open issues and merge requests, one row per assignee |
+| what is assigned | the open issues and merge requests, one row per assignee; each machine reads its person's open issues across the whole server |
 
 What an issue does not have on every plan (the priority, a custom field, the parent epic) is not dropped silently: the
 step gets it as «no soportado» (not supported) with its name. The same goes for an estimate in points.
@@ -78,6 +78,21 @@ default_tags: "tycon"
 
 The server is the one of the GitLab repo with that path declared in `team-repos.json`. If the file is there and cannot
 be read, the operation answers «no medido» (not measured): it sends nothing to the public server just in case.
+
+## What is assigned to each person
+
+Each dev's machine reads the open issues assigned to its `glab` user, in every project of the server that user sees. Merge
+requests are left out: they are not cards, and their number gets mixed up with an issue's. The server is the only one where
+`team-repos.json` declares GitLab repos, or the public one if it declares none. With more than one it does not choose.
+
+If the team's tool is another and part of the work lives in GitLab, the organization adds it in the profile. `host` goes only
+with a self-hosted instance, and with more than one it is required:
+
+```json
+{ "assigned": { "also": [{ "platform": "gitlab", "host": "gitlab.example.com" }] } }
+```
+
+The machine only reads: the issues the harness creates and moves always go to the team's tool.
 
 ## The team's pending items
 

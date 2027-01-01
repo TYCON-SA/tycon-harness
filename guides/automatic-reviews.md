@@ -57,15 +57,50 @@ Los resultados:
 | «sin veredicto» | Le llega al dueño con «no se pudo revisar: <motivo>». Si el plan o la historia cambiaron mientras corría, se reintenta una sola vez, con todos los cambios juntos. De la historia cuenta lo que define la construcción: su registro de después, «Ajustes después de la firma» y el `status` no la cambian; ante la duda, cuenta la historia entera |
 | Se eligió no revisar | Aprueba el dueño, y el cuadro dice «sin revisión» |
 
+### Dejar lo delicado a la revisión
+
+Hay equipos donde una persona mira cada cambio antes de publicarlo, en otro lugar que el arnés no ve. Para ellos el click
+del plan llega antes de que haya algo que mirar. Con `plan_review.delicate_approval: review` en `team-repos.json`, el plan
+de una historia delicada lo aprueba su revisión, si dio «aprobado», y el cierre no lo devuelve a una persona. Tampoco si
+el arnés no pudo saber si es delicada.
+
+- **Prendela sólo donde Claude no pueda llegar a una base que otros usan.** Vale para todo lo delicado, también las
+  tablas. Donde Claude trabaja en la nube, es para los proyectos sin una base conectada, o con una descartable de ese
+  pedido. Un proyecto con una base conectada, o la máquina de una persona, tiene que esperar a que correr una migración
+  contra una base compartida pida un click. El arnés no lo comprueba: lo cuida quien escribe esta configuración, que en
+  la nube es el programa que manda cada pedido.
+- **Prendela sólo si alguien mira el cambio antes de publicarlo.** El arnés tampoco lo comprueba: sin esa persona, un
+  cambio delicado llega al final sin que nadie lo haya visto. Para ella, al guardar mide el cambio entero, en todos
+  los repositorios de la historia, y anota qué toca, en palabras: el último renglón `delicate-to-look-at` de `gates.log`,
+  campo `toca` (vacío, nada delicado). Si ese renglón falta, no se sabe qué toca: quien lo muestra lo dice, y no lo toma
+  por un cambio común.
+- **De fábrica está apagada** (`person`): lo aprueba el dueño, como dice la tabla de arriba.
+- **Dos cosas siguen frenando, y el mensaje dice cuál:** una historia o un plan que no se pueden leer, porque no hay qué
+  aprobar; y algo mal escrito en `plan_review`, porque ahí la clave no está prendida.
+- **No cambia lo demás.** Un plan rechazado sigue sin pasar, `plan_review.routine_approval: person` manda sobre ella, los
+  revisores y la revisión a fondo corren igual, y los frenos de producción y de borrado no se mueven.
+- **Con un modo de trabajo vale sólo en la nube de Claude.** Ahí la revisión aprueba también el plan de un modo que pide
+  una persona («Mejora») y el que una regla manda a una persona; si el modo no trae «Revisar el plan», se la suma. En una
+  Mac o en Windows, con un modo, la opción no hace nada. Sin modo vale en cualquier máquina.
+- **En la nube alcanza a todos:** a los pedidos que manda un programa y a quien trabaja ahí a mano. Si alguien trabaja a
+  mano, la organización que la prende tiene que asegurarse de que una persona mire el cambio antes de publicarlo.
+- **Una historia con pantalla sigue pidiendo una persona:** aprueba la maqueta y el plan juntos, también en la nube.
+- **En la nube, el freno de bases del arnés no está:** existe sólo en las Mac. Ahí lo que impide llegar a una base es la
+  red del entorno, si está en «Limitado». Con la red en «Completo» no prendas esta opción.
+- **En la nube, escribí también `plan_review.routine: always`.** De fábrica pregunta si se revisa un plan de rutina, y ahí
+  nadie contesta.
+
 ### Con un modo de trabajo
 
 Con un modo de trabajo, quién aprueba el plan lo dice el modo, y la organización manda sobre él para pedir más: con
 `plan_review.routine_approval: person`, el plan lo aprueba siempre una persona, aunque el modo lo deje a la revisión. Al
-revés no: `review` no le saca el click a un modo que lo pide. El plan va a una persona, en este orden, si: una regla pide
-que lo apruebe una persona, o no se pudo medir; el modo no tiene «Revisar el plan»; el modo tiene prendida «lo aprueba
-una persona»; lo pide la organización, o no se pudo leer qué pide; o lo pide la máquina
-(`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
-la base de datos o quién ve qué va siempre a una persona: ninguna casilla del modo ni una regla editada lo cambian. Las
+revés no: `review` no le saca el click a un modo que lo pide. Con modo o sin él, alcanza con que lo pida el arnés que corre
+o el instalado en la máquina, y si uno de los dos no se puede leer también aprueba una persona. El plan va a una persona,
+en este orden, si: una regla pide que lo apruebe una persona, o no se pudo medir; el modo no tiene «Revisar el
+plan»; el modo tiene prendida «lo aprueba una persona»; lo pide la organización, o no se pudo leer qué pide; o lo pide la
+máquina (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
+la base de datos o quién ve qué va siempre a una persona: ninguna casilla del modo ni una regla editada lo cambian. La
+única excepción es la nube de Claude con `plan_review.delicate_approval: review` («Dejar lo delicado a la revisión»). Las
 lentes son las casillas de «Revisar el plan» del modo, no `plan_review.lenses`; ésas corren sólo si una regla le suma la
 revisión a un modo que no la trae. El tope de rechazos sigue el mismo orden que las vueltas de
 revisores: el repo, el modo, la organización y el de fábrica. Un cambio sin modo elegido sigue todo como arriba.
@@ -105,8 +140,8 @@ Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión ap
   de Claude Code el resultado pasa por la sesión, no llega a esa ruta, y el plan espera a una persona.
 - **La sesión no puede sacarse el click**: la variable `TYCON_PLAN_ROUTINE_APPROVAL` sólo aprieta (`person`); en
   `review` no saca el que pide la organización. Una llave de quién aprueba mal escrita, o una configuración de la
-  organización que no se lee o que la variable del arnés esconde, no aprueba sola: el plan espera a una persona, con el
-  problema en el motivo.
+  organización que no se lee, o un lugar del arnés donde no hay un arnés, no aprueba sola: el plan espera a una persona,
+  con el problema en el motivo.
 
 Lo que **no** garantiza: que el plan sea lo que el dueño quería. La revisión busca errores sobre el código, no
 intenciones. Por eso vale sólo para rutina: el dueño lo ve en el pedido (las aprobaciones de la ejecución) y puede
@@ -125,6 +160,10 @@ La lanza la propia sesión; la coordinadora sólo da el turno. Un cambio chico p
 otro criterio que el tamaño, cuenta como grande. Lo de siempre sigue ganando: la constancia firmada de saltear, el
 `always` del repo o de la organización, las banderas que lo fuerzan y la superficie compartida. Una ejecución de sólo
 documentación no tiene revisión a fondo.
+
+La primera vuelta de revisores sale sin esperarla. La segunda sí espera su resultado, si ya se sabe que corre: lo que
+encuentre se arregla junto con lo de la primera vuelta. Una ejecución que ya hizo la segunda sigue como estaba, y una
+vuelta que no lanza revisores no espera.
 
 **El modo suspendido** (`approvals.suspended_until` del perfil del equipo, `guides/owner-signatures.md`, «El modo
 suspendido»): hasta su fecha, en los repos que nombra, la revisión a fondo no corre en ningún cambio, tampoco en lo delicado

@@ -32,6 +32,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const test = require('node:test');
 const assert = require('node:assert');
+const { disownCutLock } = require('./lib/dead-process.js');
 
 const { ROOT, PLACE, placeOf, legacyOf, link, machineEnv, machine, homeHash, hookCommands, readJson, legacyMentions } = LABLIB;
 const LN = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
@@ -70,7 +71,7 @@ function installed(name, { mode = 'managed' } = {}) {
 }
 function harness(h, tree, args, env = {}) {
   const r = spawnSync(process.execPath, [path.join(tree, 'scripts', 'setup', 'harness.js'), ...args], { encoding: 'utf8', env: machineEnv(h, env), timeout: 120000 });
-  return { rc: r.status, signal: r.signal, out: String(r.stdout || ''), err: String(r.stderr || ''), all: String(r.stdout || '') + String(r.stderr || '') };
+  return { rc: r.status, signal: r.signal, pid: r.pid, out: String(r.stdout || ''), err: String(r.stderr || ''), all: String(r.stdout || '') + String(r.stderr || '') };
 }
 const registered = (h, tree) => LN.countRegistered({ from: legacyOf(h), home: h, env: machineEnv(h), tree });
 /** Lo que relocate toca (para «no tocó nada»): la máquina menos la carpeta del mecanismo (registro, candado, copias). */
@@ -222,6 +223,8 @@ test('T25 Relocate_Preconditions_KilledThenPersonEdits_RollbackOlderStillRuns', 
   // de harness-state.test.js)
   const lockDir = path.join(pipelineDir(k.h), 'harness', 'harness.lock');
   assert.ok(fs.existsSync(lockDir), 'el corte no dejó el candado tomado: la prueba no reproduce el caso');
+  // el número del muerto lo puede heredar otro programa antes de la corrida siguiente: queda uno que no existe
+  disownCutLock(lockDir, { pid: killed.pid });
   assert.ok(fs.readFileSync(k.m.files.claudeMd, 'utf8').includes(OLD_IMPORT), 'el corte tenía que quedar antes de CLAUDE.md');
   const s = readJson(k.m.files.settings);
   s.permissions.allow.push('Bash(npm test -- lab)');

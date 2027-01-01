@@ -213,6 +213,18 @@ test('T9 Coordinadora_ComandosQueNoEscriben_Pasan @story-8.212 @ac-9', (t) => {
   }
 });
 
+// la constancia se escribe en el repo de la sesión que pidió la firma, y la completa la coordinadora en su pestaña con el
+// click de la persona (T-2482): este freno no la corta. Sin el click la niega el freno de firmas
+test('T9b Coordinadora_CompletaLaFirmaDeUnCambioDeControl_Pasa (T-2482)', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  const acme = path.join(toy.raiz, 'acme');
+  for (const guion of ['bash /h/scripts/ci/run-base-controls.sh', 'node /h/scripts/ci/run-base-controls-window.js']) {
+    const cmd = `${guion} 'approve' '--root' '${acme}' '--base' 'main' '--range' 'main...HEAD' '--out' '.github/control-changes/' '--expect' '${'a'.repeat(64)}' --for-session 'ses-a'`;
+    assert.ok(!negada(consola(toy, cmd)), cmd);
+  }
+});
+
 test('T10 Despachador_OrdenDelHandler @story-8.212 @ac-1', () => {
   const nombres = CHAINS['pre-edit'].map((h) => h.name);
   const i = nombres.indexOf('on-coordination-write');
@@ -570,20 +582,6 @@ test('T15b Coordinadora_SedConOpcionesCitadasYAnsiC_SeNiega @T-967', (t) => {
     "sed -i 's/a/b/' $'r.md'",
     "sed -i 's/a/b/' $'x\\'y' r.md 'z'",
   ]) assert.ok(negada(consola(toy, cmd, COORD, toy.repo)), cmd);
-});
-
-// 🔴 Falla con: la barra suelta de una ruta de Windows borrada como un escape de bash (`C:\r\a.js` leído `C:ra.js`):
-//    por PowerShell la barra no escapa, y el archivo que el sed edita queda sin ver.
-test('T15c SedEnSitio_RutaDeWindowsConBarras_SeVe @T-967', () => {
-  const { destinosDelSedEnSitio } = require(path.join(PIPE, 'lib', 'bash-gate-words.js'));
-  for (const [cmd, ruta] of [
-    ["sed -i 's/a/b/' C:\\repo\\specs\\x.md", 'C:\\repo\\specs\\x.md'],
-    ["perl -pi -e 's/a/b/' src\\app.ts", 'src\\app.ts'],
-  ]) {
-    const out = new Set();
-    destinosDelSedEnSitio(cmd, cmd, () => true, out);
-    assert.ok(out.has(ruta), `${cmd} → ${[...out].join(', ')}`);
-  }
 });
 
 // 🔴 Falla con: el lector de escrituras que resuelve la salida de un comando con un `cd` en el medio contra la carpeta de

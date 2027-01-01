@@ -258,7 +258,7 @@ arnés se actualizó (T-2042). La coordinadora recibe la línea para lanzarlo de
 |---|---|
 | `CurrentKnows`: con coordinadora viva, ella sabe el rojo vigente de un pedido traspasado | se cumple |
 | `RedGetsFixed`: un pedido traspasado en rojo no queda así para siempre | se cumple |
-| `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple |
+| `DroppedComesBack`: un pedido que se cayó de la cola vuelve a ella | se cumple, salvo el retenido con «No encolar» en el título, que el modelo no trae |
 
 - **Q1 (T-1402) está cerrada**: el aviso que oyó una coordinadora le llega también a la que la releva.
 - **Q2 está cerrada.** El traspaso borraba lo avisado de `sent.json`, y una vuelta en curso lo volvía a escribir. Ahora lo
@@ -603,6 +603,21 @@ modelo es el servidor, la sentencia, el tope de filas y la forma: lo que entra e
   persona (lo cuida `owner-approvals.js`); el catálogo que cambia entre el click y la consulta; tres clicks o más para la
   misma consulta (el modelo da dos).
 
+## 16. La pestaña donde se completa (`SignatureTab.tla`)
+
+La firma de un cambio de control tiene dos pestañas: la de la sesión que la pidió y la de la coordinadora, que muestra el
+cuadro (T-2482). El modelo suma lo que `SignatureToday` no mira: en qué pestaña se dio el click y en cuál se completa,
+Claude Code que niega el comando cuando el freno ya gastó el click, y un «No» de la persona después de un «Sí» sin usar.
+
+| Propiedad | antes | con la regla |
+|---|---|---|
+| `NoApplyWithoutClick`: nada entra sin click | — | se cumple |
+| `NoDoubleApply`: un click firma una sola vez, también si Claude Code negó el primer intento | — | se cumple |
+| `OnlyWhereClicked`: se completa sólo en la pestaña donde se hizo el click | falla | se cumple |
+| `NoStopsTheClick`: después de un «No», ningún click de antes firma | falla | se cumple |
+
+Las demás firmas siguen con la regla de antes: el click de la coordinadora le sirve a la sesión que pidió la firma.
+
 ## Lo que este modelo no cubre
 
 - **Que el click sea de la persona.** El modelo lo da por cierto: el gancho es el único que lo anota. Eso lo cuida
@@ -672,3 +687,13 @@ Cada `.cfg` revisa una sola propiedad, y su primera línea dice qué salida espe
 contraejemplo, 12 con una propiedad rota y 13 con una de liveness rota. `run.sh` compara cada salida con la esperada y
 sale 0 si todas coinciden. Las salidas completas, con la traza de cada contraejemplo, quedan en
 `$TMPDIR/signature-model/`.
+
+Los `.cfg` que esperan 0 y sólo difieren en la invariante recorren los mismos estados: `run.sh` los recorre una vez, con
+todas sus invariantes juntas, y da igual un renglón por cada uno. Si juntos no dan 0, lo dice y corre cada uno solo. Una
+invariante nueva sobre un recorrido que ya está no agrega tiempo; una combinación nueva de constantes, sí.
+
+Cuando un modelo tiene partes intercambiables (dos sesiones, dos consultas, dos puertas), su `.cfg` puede llevar
+`SYMMETRY Symmetry`: TLC recorre uno solo de los estados que son iguales salvo los nombres. `ProdApproval` baja así de 9,7
+a 1,5 millones de estados. Vale sólo para las invariantes, nunca para una propiedad de liveness, y sólo si ningún paso
+mira cuál es cuál. Los `.cfg` con una falla puesta a propósito de esos mismos chequeos también la llevan: así se ve que,
+con la simetría, cada uno sigue encontrando la suya.

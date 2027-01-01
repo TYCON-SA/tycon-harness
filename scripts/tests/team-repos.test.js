@@ -1230,3 +1230,24 @@ test('T9 TeamRepos_WorkModes_FormaMala_SoloCaeLaSeccion @story-9.1 @ac-6 @ac-10'
     assert.ok(modos.problems.some((p) => /work_modes: tiene que ser un objeto de modos/.test(p)), JSON.stringify(modos.problems));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('TeamRepos_ModesInCloud_SoloSiONo_YPideLaVersionQueLaConoce', () => {
+  const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
+  const con = (doc) => TEAM.parse(JSON.stringify({ ...goodTeam(), ...doc }));
+  for (const valor of [true, false]) {
+    const r = con({ modes_in_cloud: valor });
+    assert.deepStrictEqual([r.ok, r.problems, r.sectionProblems, r.data.modes_in_cloud], [true, [], undefined, valor]);
+  }
+  // otro valor cae solo, con su problema, y el resto del archivo sigue
+  for (const valor of ['si', 'true', 1, 0, null, {}, []]) {
+    const r = con({ modes_in_cloud: valor });
+    assert.strictEqual(r.ok, true, JSON.stringify(valor));
+    assert.deepStrictEqual(r.data, goodTeam(), `${JSON.stringify(valor)}: el resto igual`);
+    assert.deepStrictEqual(r.sectionProblems.modes_in_cloud, [{ path: 'modes_in_cloud', message: `tiene que ser true o false (es ${JSON.stringify(valor)})` }]);
+  }
+  // el nombre mal escrito es una clave desconocida, como cualquier otra
+  assert.deepStrictEqual(con({ modes_in_clud: true }).problems, [{ path: 'modes_in_clud', message: 'clave desconocida' }]);
+  // un lector anterior rechaza el archivo entero: el perfil pide la versión que la trae
+  assert.deepStrictEqual(ORG.versionQuePide({ ...goodTeam(), modes_in_cloud: false }), { version: ORG.MODES_IN_CLOUD_SINCE, claves: ['modes_in_cloud'] });
+  assert.ok(ORG.versionAtLeast(ORG.MODES_IN_CLOUD_SINCE, ORG.WORK_RULES_SINCE));
+});

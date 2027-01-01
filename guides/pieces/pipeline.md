@@ -142,15 +142,17 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las nueve de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
 
-**Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia, en lugar de «delicada» y el riesgo alto del camino corto por separado.
+Una regla propia de la organización mira una carpeta, la pantalla o el tamaño, y sólo suma: lo de fábrica lo decide el riesgo de hoy. La que no se puede usar se dice.
 
-**Quién la usa:** `rule-check.js`, para el nombre de cada regla; la corrida no lee todavía las de la organización.
+**Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia.
 
-**Dónde se prueba:** `scripts/tests/work-rules.test.js` (también la forma de la sección en `team-repos.json`) y `work-rules-checks.test.js` (`convert` y el lector de `concurrency_paths:`)
+**Quién la usa:** `rule-check.js` con historia y `mode-owed.js` en el camino corto, por lo que suman las propias.
+
+**Dónde se prueba:** `scripts/tests/work-rules.test.js` y `work-rules-checks.test.js`
 
 ## skills/tycon-pipeline/scripts/lib/rule-check.js — qué regla pide cada control
 
-**Qué es:** Le pone nombre al riesgo alto de hoy (`computeDelicate` con historia, `riesgoDeArchivos` sin ella): qué regla lo pide, por qué archivo y qué controles le faltan al modo. Lo que los temas verían de más va aparte (`sombra`) y nunca se suma.
+**Qué es:** Le pone nombre al riesgo alto de hoy (`computeDelicate` con historia, `riesgoDeArchivos` sin ella): qué regla lo pide, por qué archivo y qué le falta al modo. Suma lo de las reglas propias. Lo que los temas verían de más va aparte (`sombra`).
 
 **Por qué existe:** Para que una persona vea «lo pide la regla Base de datos, por x.sql» sin que cambie lo que se pide.
 
@@ -170,9 +172,9 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, con historia o sin ella, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. Sin persona presente va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. El cuadro sugiere uno (`mode-suggestion.js`). Sin persona va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
-**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
+**Por qué existe:** Para dejar escrito, sin que el agente lo cambie, con qué modo se hizo cada cambio.
 
 **Quién la usa:** las entradas; `choose`, `record-process` y `copy-to`, según la fase de `work-mode-gate.js`.
 
@@ -180,13 +182,13 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
 
-**Qué es:** Las fechas en que se prenden los modos de trabajo, una para los repos del arnés y otra para los productos, y el aviso que las anuncia. **Apagado:** un grupo con su fecha en `null`; la prevista sólo anuncia. Cambiar una es cambiar su renglón.
+**Qué es:** Las fechas en que se prenden los modos, una para los repos del arnés y otra para los productos, y su aviso. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud`. `modes-launch.js open-runs` lista los trabajos abiertos sin modo: se mira antes de poner una fecha.
 
-**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario. Por eso la fecha prevista sólo alimenta el aviso: aunque pase, no prende nada.
+**Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista no prende nada.
 
-**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), la pantalla de cómo trabaja el arnés y el gancho de arranque `extension-notices.js`, que dice el aviso una vez por día en cada máquina.
+**Quién la usa:** la elección del modo (`work-mode-choice.js`), el portón (`work-mode-gate.js`), «Cómo trabaja» y `extension-notices.js`, que da el aviso una vez por día.
 
-**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js` y `modes-launch-open-runs.test.js`
+**Dónde se prueba:** `modes-launch.test.js`, `modes-launch-switch.test.js`, `modes-launch-open-runs.test.js` y `modes-launch-phases.test.js`
 
 ## scripts/lib/work-mode-gate.js — el modo de cada pedido en el portón de CI
 
@@ -252,7 +254,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## skills/tycon-pipeline/scripts/lib/mode-owed.js — qué pide guardar por el modo del camino corto
 
-**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y qué le falta. Cada cosa vale con su constancia, y cambiar código después la vence. Sin modo no pide nada; lo de riesgo alto se pide igual con cualquiera; la suspensión del perfil no la apaga. Lo que sin historia todavía no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
+**Qué es:** Dice qué debe un camino corto por el modo que lleva (los revisores, la revisión a fondo y la prueba en vivo) y por las reglas propias que toca, y qué le falta. Cada cosa vale con su constancia; cambiar código la vence. Sin modo no pide nada; lo de riesgo alto se pide igual; la suspensión del perfil no la apaga. Lo que sin historia no corre se nombra y no frena: esa lista vive sólo acá. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**
 
 **Por qué existe:** Para que elegir un modo con revisores valga lo mismo con historia o sin ella.
 

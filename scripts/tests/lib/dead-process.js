@@ -8,9 +8,20 @@
  * den Linux, macOS o Windows, y es el que ya usaban otras pruebas que corren en Windows todas las noches. El arnés
  * acepta números de proceso hasta 2147483647. Si alguna vez no contesta «no existe», la función frena: una prueba no
  * sigue con un «muerto» que vive.
+ *
+ * Lo mismo vale para el candado del arnés que deja un proceso cortado a propósito: la operación siguiente lo encuentra
+ * «vivo» si otro programa heredó su número. Después de un corte, la prueba pasa por `disownCutLock`, que confirma que el
+ * cortado murió y deja el candado a nombre de `DEAD_PID`. Las suites de consola lo usan por la línea de comandos:
+ *   node dead-process.js owner <candado>                     «<pid> <token>» del dueño, antes de cortarlo (nada si no hay)
+ *   node dead-process.js disown <candado> <pid> <token|->    lo de arriba; escribe el número que quedó, o sale 1 y dice por qué
+ *   node dead-process.js run <archivo> <guion> [<args>…]     corre el guion con node, anota su número en el archivo y sale
+ *                                                            con su código (137 si lo cortó una señal)
  */
+const fs = require('fs');
 const http = require('http');
-const { esperarHasta } = require('./time-budget.js');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { esperarHasta, esperarHastaSync } = require('./time-budget.js');
 
 const DEAD_PID = 2147483646;
 
@@ -83,4 +94,85 @@ function ownProcesses() {
   };
 }
 
-module.exports = { DEAD_PID, deadPid, stopOffice, ownProcesses };
+/**
+ * Cuándo arrancó un proceso: `{ at, why }`, con `at` en milisegundos, o null si no está o el sistema no lo dice (`why`, lo
+ * que contestó). En Mac y Linux, `ps` lo da sin las fracciones de segundo: nunca más tarde que la hora real. En Windows,
+ * los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a 28 s en la CI
+ * (scripts/lib/owner-window.js, FIXED_MODULES).
+ */
+const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
+function startOf(pid) {
+  const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1','${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
+    + `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; if ($p) { [Console]::Out.Write(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()) }`;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PSModulePath$/i.test(k)));
+  const r = process.platform === 'win32'
+    ? spawnSync(`${POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', timeout: 30000, windowsHide: true, env })
+    : spawnSync('ps', ['-o', 'lstart=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000, env: { ...process.env, LC_ALL: 'C' } });
+  const out = String(r.stdout || '').trim();
+  const ms = process.platform === 'win32' ? Number(out || NaN) : Date.parse(out);
+  if (Number.isFinite(ms)) return { at: ms, why: null };
+  const said = [r.error && r.error.message, String(r.stderr || ''), out].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid} (salió ${r.status}): ${said || 'sin salida'}` };
+}
+
+// lock.js se carga recién acá: este archivo también se usa copiado en una carpeta donde el arnés no está
+const readOwner = (lockDir) => require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js')).readOwner(lockDir);
+
+/**
+ * El candado que dejó un proceso que la prueba cortó (`pid`, y el `token` de su toma si se leyó antes del corte) pasa a
+ * nombre de `DEAD_PID`, para que la operación siguiente lo encuentre muerto siempre. Antes confirma dos cosas, y tira si
+ * alguna no se cumple en `waitMs`:
+ *   · el candado sigue siendo del que se cortó: el mismo número y la misma toma;
+ *   · ese proceso murió: su número no existe, o lo tiene un programa que arrancó después de que se tomó el candado, que
+ *     no puede ser su dueño.
+ * La hora del candado no cambia: se escribe adentro del archivo que ya estaba. Devuelve el número que quedó.
+ */
+function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
+  const mine = () => {
+    const o = readOwner(lockDir);
+    if (!o) throw new Error(`dead-process: el corte no dejó un candado legible en ${lockDir}`);
+    if (o.pid !== pid || (token && o.token !== token)) throw new Error(`dead-process: el candado es del proceso ${o.pid}, no de la toma del que cortó la prueba (${pid}): no se toca`);
+    return o;
+  };
+  mine();
+  const takenAt = fs.statSync(lockDir).mtimeMs;
+  let looks = 0;
+  let born = null;
+  const died = () => {
+    if (!exists(pid)) return true;
+    // preguntar la hora de arranque cuesta: recién cuando no murió en un segundo, y después cada diez
+    looks += 1;
+    if (looks % 200 !== 20) return false;
+    born = startOf(pid);
+    return born.at !== null && born.at > takenAt;
+  };
+  try { esperarHastaSync(died, { que: 'la muerte del proceso cortado', tope: waitMs }); } catch (e) {
+    if (born && born.why) throw new Error(`dead-process: el ${pid} sigue vivo después del corte y no se sabe si es el dueño del candado: ${born.why}`);
+    throw new Error(`dead-process: el proceso ${pid} sigue vivo después del corte y es el dueño del candado (${e.message})`);
+  }
+  const { host, token: left } = mine();
+  const dead = deadPid();
+  fs.writeFileSync(path.join(lockDir, 'pid'), `${[dead, host, left].filter((x) => x !== null).join('\n')}\n`);
+  return dead;
+}
+
+module.exports = { DEAD_PID, deadPid, stopOffice, ownProcesses, startOf, disownCutLock };
+
+function main([command, ...args]) {
+  if (command === 'owner') {
+    const o = readOwner(args[0]);
+    if (o) console.log(`${o.pid} ${o.token || '-'}`);
+    return 0;
+  }
+  if (command === 'disown') {
+    try { console.log(disownCutLock(args[0], { pid: Number(args[1]), token: args[2] && args[2] !== '-' ? args[2] : null })); return 0; } catch (e) { console.error(e.message); return 1; }
+  }
+  if (command === 'run') {
+    const r = spawnSync(process.execPath, args.slice(1), { stdio: 'inherit' });
+    fs.writeFileSync(args[0], `${r.pid}\n`);
+    return r.status === null ? 137 : r.status;
+  }
+  console.error('uso: node dead-process.js owner|disown|run …');
+  return 2;
+}
+if (require.main === module) process.exitCode = main(process.argv.slice(2));

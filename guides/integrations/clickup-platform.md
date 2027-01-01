@@ -76,6 +76,22 @@ Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`
   quedó hecho se dice en un aviso; si fallan las horas, no hace nada más.
 - **Buscar por etiqueta y lo asignado**: leen todas las páginas del workspace (la búsqueda, también las tareas
   cerradas y las subtareas). Una página que falla es «no medido», nunca una lista a medias.
+- **Leer la tarjeta**: trae su título, su texto en markdown, su enlace y las cuentas de quienes la tienen, además del
+  estado. El texto lo escribió una persona: el arnés lo guarda como dato y no lo muestra salvo que se lo pidan.
+
+## Si el equipo usa además otra herramienta
+
+La herramienta del equipo es una: ahí se crean, se mueven y se cierran las tarjetas. Si parte del trabajo está en un
+workspace de ClickUp y la del equipo es otra, la organización lo agrega en el perfil, y la máquina de cada dev lee lo
+asignado en las dos:
+
+```json
+{ "assigned": { "also": [{ "platform": "clickup", "org": "1234567" }] } }
+```
+
+`org` es el número del workspace, el mismo de `.tycon/work-items.yaml`. Con dos workspaces van dos renglones, y las
+tarjetas de los dos quedan en una sola lista. La máquina las lee con el token de la persona, y no crea ni cambia nada ahí.
+Cómo se ve en el sitio: `guides/organization-site.md`, «Lo que tenés asignado, en vivo».
 
 ## Los pendientes del equipo
 

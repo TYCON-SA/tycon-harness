@@ -607,3 +607,440 @@ test('T4 SetBatch_DeLaRevision_PlanCambiadoOParteSinFiles_Reabre — @story-8.28
   assert.strictEqual(S.leer().planApproval, undefined);
   assert.ok(!S.gates().some((g) => g.name === 'plan-kept'));
 });
+
+// 🔴 Falla con: una regla de fábrica nueva sin su frase, o una frase que muestre la regla o el archivo.
+test('QueToca_CadaReglaEnPalabrasParaUnaPersona', () => {
+  const { QUE_TOCA, queToca } = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
+  assert.deepStrictEqual(Object.keys(QUE_TOCA).sort(), [...require('../../../../scripts/lib/work-rules.js').FACTORY_IDS].sort());
+  const frase = (id) => QUE_TOCA[id];
+  const repo = tmp('que-toca-');
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'Cola.cs'), 'lock (cola) { }\n');
+  const toca = (rule, reason, files = []) => queToca({ value: true, rule, reason }, { repo, files });
+  for (const [rule, reason, files, esperado] of [
+    ['porton-instalador-migracion', 'porton-instalador-migracion: database/0042.sql', ['database/0042.sql'], [frase('base-de-datos')]],
+    ['concurrencia', 'concurrencia: src/A.cs usa hilos, colas, candados o servicios de fondo (lock ()', ['src/A.cs'], [frase('concurrencia')]],
+    ['superficie-compartida', 'superficie-compartida: src/A.cs (src/**)', ['src/A.cs'], ['Una parte que el equipo pidió mirar siempre']],
+    ['no-pude-saber', 'no pude saber: falta ../otro', [], ['No se pudo comprobar si toca algo importante']],
+    ['una-regla-nueva', 'una-regla-nueva: src/A.cs', ['src/A.cs'], ['Una parte que conviene mirar antes de publicar']],
+    // el motivo trae sólo lo primero que encontró: la tabla se dice igual, también detrás de lo que declara la historia
+    ['rutas-sensibles', 'rutas-sensibles: src/auth/login.ts', ['src/auth/login.ts', 'database/0042.sql'], [frase('permisos'), frase('base-de-datos')]],
+    ['no-pude-saber', 'no pude saber: falta ../otro', ['database/0042.sql'], ['No se pudo comprobar si toca algo importante', frase('base-de-datos')]],
+    ['rutas-sensibles', 'rutas-sensibles: src/auth/login.ts', ['src/auth/login.ts', 'package.json', 'src/Cola.cs', 'README.md'],
+      [frase('permisos'), frase('dependencias'), frase('concurrencia')]],
+    // un solo archivo con dos motivos dice los dos
+    ['rutas-sensibles', 'rutas-sensibles: database/auth/0001_permisos.sql', ['database/auth/0001_permisos.sql'], [frase('permisos'), frase('base-de-datos')]],
+  ]) assert.deepStrictEqual(toca(rule, reason, files), esperado, `${rule}: ${files}`);
+  // lo que declara la historia tampoco queda callado detrás de un archivo
+  const story = path.join(repo, 'story-1.1-x.md');
+  fs.writeFileSync(story, '---\nstory: "1.1"\nsensible: plata\nfiles_to_modify:\n  - database/0042.sql\n---\n# x\n');
+  assert.deepStrictEqual(queToca({ value: true, rule: 'porton-instalador-migracion', reason: 'porton-instalador-migracion: database/0042.sql' }, { story, repo, files: ['database/0042.sql'] }),
+    [frase('base-de-datos'), frase('pagos')]);
+  // cientos de archivos: no puede trabar el guardado
+  const muchos = Array.from({ length: 600 }, (_, i) => `src/m${i % 20}/a${i}.ts`);
+  assert.deepStrictEqual(toca('rutas-sensibles', 'rutas-sensibles: src/auth/login.ts', ['src/auth/login.ts', ...muchos]), [frase('permisos')]);
+  for (const texto of Object.values(QUE_TOCA)) assert.doesNotMatch(texto, /[/_]|\.\w|regla/, texto);
+});
+
+// ── el plan o la maqueta cambian después de aprobados ──────────────────────────────────────────────────────────────
+
+const PLAN_CON_CITAS = `${PLAN}\n## Suposiciones sobre el código\n\n- specs/story-9.7-partes.md:2 — la historia es la 9.7\n`;
+const PLAN_CAMBIADO = PLAN_CON_CITAS.replace('Cambiar el combo.', 'Cambiar el combo y borrar la grilla.');
+const MAQUETA = '<html>la aprobada</html>';
+
+/** Una corrida con el plan aprobado (`modo`) y su copia aprobada; `maqueta` suma la maqueta aprobada. */
+function conPlanAprobado({ modo = 'user', maqueta = false, aprobacion = {}, extra = {} } = {}) {
+  const L = laboratorio();
+  const archivo = path.join(L.repo, 'maqueta.html');
+  fs.writeFileSync(archivo, MAQUETA);
+  // con maqueta, la historia cambia una pantalla
+  if (maqueta) fs.writeFileSync(L.story, historia().replace('  - docs/combo.md\n  - src/grilla.js\n', '  - docs/combo.md\n  - src/Grilla.tsx\n  - src/grilla.js\n'));
+  L.conPlan({ mode: modo, text: 'dale', planSha: sha256(PLAN_CON_CITAS), ...aprobacion },
+    { ...(maqueta ? { mockupApproval: { file: archivo, sha256: sha256(MAQUETA), mode: 'user', at: new Date().toISOString() } } : {}), ...extra });
+  for (const f of [L.planFile, path.join(L.runDir, 'step-02-plan-aprobado.md')]) fs.writeFileSync(f, PLAN_CON_CITAS);
+  const S = require(path.join(SCRIPTS, 'lib', 'steps.js'));
+  const pipeline = path.join(SCRIPTS, 'pipeline.js');
+  const env = { ...process.env, HOME: L.home, USERPROFILE: L.home, CLAUDE_CODE_SESSION_ID: 'sp', TYCON_LANE_LLM: '0', TYCON_PROFILE: '0' };
+  for (const k of ['TYCON_HOME', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  return Object.assign(L, {
+    maqueta: archivo,
+    como: (sid, script, ...args) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd: L.repo, encoding: 'utf8', env: { ...env, CLAUDE_CODE_SESSION_ID: sid } }),
+    cerrar: () => L.correr(['complete-step', 'plan']),
+    sigue: () => { const r = spawnSync(process.execPath, [pipeline, 'next'], { cwd: L.repo, encoding: 'utf8', env }); return JSON.parse(r.stdout); },
+    pendiente: () => S.isPending(L.leer(), 'approve-plan'),
+    freno: (rel = 'src/combo.js') => io.evaluate({ filePath: path.join(L.repo, rel), sessionId: 'sp', cwd: L.repo, via: 'Edit', stateDir: L.estado, installedRoots: [] }),
+  });
+}
+
+// 🔴 Falla con: la aprobación del plan de antes vale para el plan de ahora, lo haya aprobado una persona o la revisión.
+for (const modo of ['user', 'revision']) {
+  test(`PlanCambiadoDespuesDeAprobar_VuelveAPendiente (${modo})`, () => {
+    // cerrado de nuevo
+    const C = conPlanAprobado({ modo });
+    fs.writeFileSync(C.planFile, PLAN_CAMBIADO);
+    const r = C.cerrar();
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(C.pendiente(), JSON.stringify(C.leer()));
+    assert.strictEqual(C.leer().planApproval, undefined);
+    // qué cambió, con sus renglones y sin huellas
+    assert.match(r.stderr, /El plan cambió desde que se aprobó, y por eso la aprobación de antes ya no vale/);
+    assert.match(r.stderr, /- Cambiar el combo\.\n\s*\+ Cambiar el combo y borrar la grilla\./);
+    assert.match(r.stderr, /Las notas de avance van en la historia, no en el plan/);
+    assert.ok(!r.stderr.includes(sha256(PLAN_CAMBIADO).slice(0, 12)));
+    assert.strictEqual(C.gates().filter((g) => g.name === 'plan-reopened').length, 1);
+    // sin cerrar: el freno niega el código, y deja escribir lo que no es código
+    const F = conPlanAprobado({ modo });
+    fs.writeFileSync(F.planFile, PLAN_CAMBIADO);
+    const v = F.freno();
+    assert.deepStrictEqual([v.verdict.action, v.verdict.kind], ['block', 'plan'], JSON.stringify(v.verdict));
+    assert.match(v.message, /FALTA APROBAR LO DE AHORA[\s\S]*\+ Cambiar el combo y borrar la grilla\.[\s\S]*Si el cambio sobra, o el archivo se perdió, volvé a lo aprobado/);
+    assert.strictEqual(F.freno('docs/nota.md').verdict.action, 'pass');
+    // de vuelta al plan aprobado antes de `next`, la aprobación vale
+    fs.writeFileSync(F.planFile, PLAN_CON_CITAS);
+    assert.strictEqual(F.freno().verdict.action, 'pass');
+    // `next` no manda a implementar, lo deja pendiente y dice por qué, también la segunda vez
+    fs.writeFileSync(F.planFile, PLAN_CAMBIADO);
+    for (const vez of [1, 2]) {
+      const n = F.sigue();
+      assert.strictEqual(n.next_step, 'approve-plan', `vez ${vez}`);
+      assert.match(n.note, /El plan cambió desde que se aprobó[\s\S]*\+ Cambiar el combo y borrar la grilla\./, `vez ${vez}`);
+    }
+    assert.ok(F.pendiente());
+  });
+
+  // 🔴 Falla con: cerrar «Armar el plan» otra vez, o tocar sólo la fecha del archivo, pide otra firma.
+  test(`PlanSinCambios_LaAprobacionSigue (${modo})`, () => {
+    const L = conPlanAprobado({ modo, maqueta: true });
+    const antes = L.leer().planApproval;
+    fs.utimesSync(L.planFile, new Date(), new Date(Date.now() + 60000));
+    assert.strictEqual(L.cerrar().status, 0);
+    const n = L.sigue();
+    assert.strictEqual(n.next_step, 'implement');
+    assert.doesNotMatch(n.note, /no puedo decir si el plan cambió/, 'tiene con qué compararse');
+    assert.strictEqual(L.freno().verdict.action, 'pass');
+    assert.deepStrictEqual(L.leer().planApproval, antes);
+    assert.ok(!L.gates().some((g) => g.name === 'plan-reopened'));
+  });
+}
+
+// 🔴 Falla con: se programa contra una maqueta que nadie aprobó; o con sólo la maqueta cambiada se borra la aprobación del
+// plan, y una firma sin persona la puede reescribir.
+test('MaquetaCambiadaDespuesDeAprobar_VuelveAAprobarse', () => {
+  const L = conPlanAprobado({ maqueta: true });
+  const antes = L.leer();
+  fs.writeFileSync(L.maqueta, '<html>otra</html>');
+  assert.strictEqual(L.freno().verdict.kind, 'plan');
+  const r = L.cerrar();
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /La maqueta cambió desde que se aprobó[\s\S]*alcanza con aprobar la maqueta[\s\S]*no se escribe código/);
+  const n = L.sigue();
+  assert.strictEqual(n.next_step, 'approve-plan');
+  assert.match(n.note, /La maqueta cambió desde que se aprobó[\s\S]*Al completar: marker\.js approve-mockup --approved/);
+  assert.strictEqual(n.plan_review_action, undefined, 'el plan es el mismo: no hay qué revisar');
+  assert.deepStrictEqual(L.leer().planApproval, antes.planApproval, 'la aprobación del plan queda');
+  assert.strictEqual(L.freno().verdict.kind, 'plan', 'y el código sigue esperando');
+  // aprobada la de ahora, sigue
+  const m = L.leer();
+  fs.writeFileSync(L.markerPath, JSON.stringify({ ...m, mockupApproval: { ...m.mockupApproval, sha256: sha256('<html>otra</html>') } }));
+  assert.strictEqual(L.freno().verdict.action, 'pass');
+  assert.strictEqual(L.sigue().next_step, 'implement');
+  // el plan y la maqueta cambiados: la de la maqueta vieja se va con la del plan; sin cambios, queda
+  for (const cambia of [true, false]) {
+    const P = conPlanAprobado({ maqueta: true });
+    fs.writeFileSync(P.planFile, PLAN_CAMBIADO);
+    if (cambia) fs.writeFileSync(P.maqueta, '<html>otra</html>');
+    assert.strictEqual(P.cerrar().status, 0);
+    assert.ok(P.pendiente());
+    assert.strictEqual(Boolean(P.leer().mockupApproval), !cambia);
+  }
+});
+
+// 🔴 Falla con: un archivo que no se pudo leer un momento (otra rama, a medio escribir) borra lo que aprobó una persona, o
+// se toma por igual y deja programar.
+test('LoAprobadoQueNoSeLee_FrenaSinBorrarLaAprobacion', () => {
+  for (const cual of ['plan', 'plan vacío', 'maqueta']) {
+    const L = conPlanAprobado({ maqueta: true });
+    const antes = L.leer();
+    const archivo = cual === 'maqueta' ? L.maqueta : L.planFile;
+    const texto = fs.readFileSync(archivo, 'utf8');
+    if (cual === 'plan vacío') fs.writeFileSync(archivo, ' \n'); else fs.rmSync(archivo);
+    assert.match(L.freno().message, cual === 'maqueta' ? /No pude leer la maqueta aprobada/ : /No pude leer el plan aprobado/, cual);
+    const n = L.sigue();
+    assert.strictEqual(n.next_step, 'approve-plan', cual);
+    assert.match(n.note, /No pude leer/, cual);
+    // con el plan ilegible no se manda a aprobar: pisaría la aprobación que todavía puede valer
+    if (cual !== 'maqueta') assert.match(n.note, /Al completar: volvé a poner el plan como estaba/, cual);
+    L.cerrar();
+    fs.writeFileSync(archivo, texto);
+    assert.deepStrictEqual(L.leer().planApproval, antes.planApproval, cual);
+    assert.deepStrictEqual(L.leer().mockupApproval, antes.mockupApproval, cual);
+    assert.strictEqual(L.freno().verdict.action, 'pass', cual);
+    assert.strictEqual(L.sigue().next_step, 'implement', cual);
+  }
+});
+
+// 🔴 Falla con: un marcador que perdió «Aprobar el plan» de sus dos listas apaga la comparación y deja programar.
+test('PasoAusenteDeLasDosListas_IgualSeCompara', () => {
+  const L = conPlanAprobado({ extra: { stepsCompleted: ['start', 'validate-story', 'plan'], stepsPending: ['implement', 'run-tests'] } });
+  assert.strictEqual(L.freno().verdict.action, 'pass');
+  fs.writeFileSync(L.planFile, PLAN_CAMBIADO);
+  assert.strictEqual(L.freno().verdict.kind, 'plan');
+});
+
+// 🔴 Falla con: se mira la maqueta vieja de una historia renombrada: frena sin cambios, o no ve los de la nueva.
+test('MaquetaQueSeMudoConLaHistoria_SeMiraLaDeAhora', () => {
+  const L = conPlanAprobado({ maqueta: true });
+  const { qaDir, qk } = require(path.join(SCRIPTS, 'lib', 'qa-dir.js')).qaPlace(L.story);
+  const nueva = path.join(qaDir, `${qk}-mockup.html`);
+  fs.mkdirSync(qaDir, { recursive: true });
+  fs.renameSync(L.maqueta, nueva);
+  assert.strictEqual(L.freno().verdict.action, 'pass');
+  fs.writeFileSync(L.maqueta, MAQUETA);
+  fs.writeFileSync(nueva, '<html>otra</html>');
+  assert.strictEqual(L.freno().verdict.kind, 'plan');
+});
+
+// 🔴 Falla con: un marcador con los pasos por número (los de antes) no reabre, o reabre sin el paso 3 pendiente.
+test('EsquemaViejoDePasos_TambienReabre', () => {
+  for (const como of ['next', 'cerrar']) {
+    const L = conPlanAprobado({ extra: { stepScheme: undefined, stepsCompleted: [0, 1, 2, 3], stepsPending: [4, 5, 6, 7, 8] } });
+    fs.writeFileSync(L.planFile, PLAN_CAMBIADO);
+    assert.strictEqual(L.freno().verdict.kind, 'plan', como);
+    if (como === 'next') assert.strictEqual(L.sigue().next_step, 'approve-plan');
+    else { const r = L.correr(['complete-step', '2']); assert.strictEqual(r.status, 0, r.stderr); }
+    const m = L.leer();
+    assert.ok(m.stepsPending.map(String).includes('3') && !m.stepsCompleted.map(String).includes('3'), JSON.stringify(m.stepsPending));
+    assert.strictEqual(m.planApproval, undefined, como);
+  }
+});
+
+// 🔴 Falla con: no poder comparar cuenta como igual.
+test('SiLaComparacionFalla_ElFrenoNiega', (t) => {
+  const L = conPlanAprobado();
+  const original = pr.approvedPlanChange;
+  t.after(() => { pr.approvedPlanChange = original; });
+  pr.approvedPlanChange = () => { throw new Error('se rompió'); };
+  assert.strictEqual(L.freno().verdict.kind, 'plan');
+  assert.match(L.freno().message, /No pude comparar el plan con el que se aprobó \(se rompió\)/);
+});
+
+// 🔴 Falla con: aprobado el plan nuevo, `next` sigue avisando del cambio viejo; o el aviso no entra en un mensaje.
+test('AvisoDeLoQueCambio_EntraYSeVaAlAprobar', () => {
+  const L = conPlanAprobado();
+  fs.writeFileSync(L.planFile, `${PLAN_CON_CITAS}${Array.from({ length: 9 }, (_, i) => `- specs/story-9.7-partes.md:${i + 1} — ${'x'.repeat(300)}`).join('\n')}\n`);
+  const n = L.sigue();
+  const renglones = n.plan_reopened.filter((l) => /^ {2}[-+] /.test(l));
+  assert.strictEqual(renglones.length, 6);
+  assert.ok(renglones.every((l) => l.length <= 162), 'los renglones largos se cortan');
+  assert.ok(n.plan_reopened.some((l) => /\(y 3 renglones más\)/.test(l)));
+  const r = L.correr(['complete-step', 'approve-plan', '--approved', 'dale'], { via: 'click' });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(L.leer().planReopened, undefined);
+  const despues = L.sigue();
+  assert.strictEqual(despues.next_step, 'implement');
+  assert.strictEqual(despues.plan_reopened, undefined);
+  assert.doesNotMatch(despues.note, /cambió desde que se aprobó|no puedo decir si el plan cambió/);
+  // sólo el orden de los renglones: también es otro texto, y se dice así
+  const O = conPlanAprobado();
+  fs.writeFileSync(O.planFile, PLAN_CON_CITAS.split('\n').reverse().join('\n'));
+  assert.match(O.freno().message, /cambió el orden de los renglones o los espacios/);
+});
+
+// 🔴 Falla con: una ejecución abierta con una versión que no guardaba la huella se traba al actualizar; o una aprobación
+// nueva sin plan escrito pasa por una de ésas.
+test('AprobacionSinHuella_LaViejaSigueYLaNuevaFrena', () => {
+  const V = conPlanAprobado({ aprobacion: { planSha: undefined } });
+  assert.strictEqual(V.cerrar().status, 0);
+  assert.strictEqual(V.freno().verdict.action, 'pass');
+  const n = V.sigue();
+  assert.strictEqual(n.next_step, 'implement');
+  assert.match(n.note, /la aprobación sigue valiendo, pero no puedo decir si el plan cambió/);
+  assert.ok(V.leer().planApproval);
+  // la nueva, aprobada de verdad sin plan escrito
+  const N = laboratorio();
+  N.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: N.story, repoPath: N.repo, runDir: N.runDir })]);
+  for (const p of ['0', '1', '2']) N.correr(['complete-step', p], {});
+  const ap = N.correr(['complete-step', 'approve-plan', '--approved', 'dale'], { via: 'click' });
+  assert.strictEqual(ap.status, 0, `${ap.stdout}${ap.stderr}`);
+  const v = io.evaluate({ filePath: path.join(N.repo, 'src/combo.js'), sessionId: 'sp', cwd: N.repo, via: 'Edit', stateDir: N.estado, installedRoots: [] });
+  assert.strictEqual(v.verdict.kind, 'plan', JSON.stringify(v.verdict));
+  assert.match(v.message, /se aprobó sin estar escrito/);
+  N.correr(['sync-mode']);
+  assert.ok(require(path.join(SCRIPTS, 'lib', 'steps.js')).isPending(N.leer(), 'approve-plan'), 'vuelve a quedar pendiente');
+  assert.strictEqual(N.leer().planApproval, undefined);
+});
+
+// 🔴 Falla con: sin la copia aprobada se muestran renglones inventados;
+// o una historia nueva hereda el aviso, o la aprobación, de la anterior.
+test('PlanQueNoSePuedeComparar', () => {
+  const S = conPlanAprobado();
+  fs.writeFileSync(path.join(S.runDir, 'step-02-plan-aprobado.md'), 'la copia de otra aprobación\n');
+  fs.writeFileSync(S.planFile, PLAN_CAMBIADO);
+  assert.match(S.freno().message, /No tengo la copia del plan aprobado/);
+  // con «Aprobar el plan» pendiente, la aprobación que quedó de otra historia no se compara ni se anuncia
+  const H = conPlanAprobado({ extra: { stepsCompleted: ['start', 'validate-story'], stepsPending: ['plan', 'approve-plan', 'implement'],
+    planReopened: { run: 'otra corrida', notice: ['lo de la historia anterior'] } } });
+  fs.writeFileSync(H.planFile, PLAN_CAMBIADO);
+  const r = H.cerrar();
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /cambió desde que se aprobó/);
+  const n = H.sigue();
+  assert.strictEqual(n.next_step, 'approve-plan');
+  assert.doesNotMatch(n.note, /historia anterior/);
+  // un modo que no tiene «Aprobar el plan» no compara
+  const { approvedPlanChange } = pr;
+  assert.strictEqual(approvedPlanChange({ ...S.leer(), workMode: { pasos: ['plan', 'implement'] } }), null);
+  assert.ok(approvedPlanChange(S.leer()));
+});
+
+// 🔴 Falla con: la comparación calcula la huella de la maqueta distinto que quien la aprueba, y pide otra firma por nada.
+test('LaHuellaDeLaMaqueta_EsLaDeQuienLaAprueba', () => {
+  const { mockupHash } = require(path.join(SCRIPTS, 'mockup.js'));
+  for (const html of ['<p>uno</p>\n<p>dos</p>\n', '<p>uno</p>\r\n<p>dos</p>\r\n', '﻿<p>ñ</p>']) {
+    const L = conPlanAprobado({ maqueta: true });
+    fs.writeFileSync(L.maqueta, html);
+    const m = L.leer();
+    const con = (sha) => pr.approvedPlanChange({ ...m, mockupApproval: { ...m.mockupApproval, sha256: sha } });
+    assert.strictEqual(con(mockupHash(html)), null, JSON.stringify(html));
+    assert.strictEqual(con(mockupHash(`${html}x`)).mockup, 'changed');
+  }
+});
+
+// 🔴 Falla con: una historia que dejó de cambiar una pantalla queda frenada por una maqueta que ya nadie puede aprobar.
+test('HistoriaQueYaNoTienePantalla_LaMaquetaNoFrena', () => {
+  for (const como of ['cambiada', 'borrada']) {
+    const L = conPlanAprobado({ maqueta: true });
+    if (como === 'cambiada') fs.writeFileSync(L.maqueta, '<html>otra</html>'); else fs.rmSync(L.maqueta);
+    assert.strictEqual(L.freno().verdict.kind, 'plan', como);
+    fs.writeFileSync(L.story, historia());
+    assert.strictEqual(L.freno().verdict.action, 'pass', como);
+    assert.strictEqual(L.sigue().next_step, 'implement', como);
+    // sin poder leer la historia no se sabe si tiene pantalla: la maqueta cuenta
+    fs.writeFileSync(L.story, 'sin encabezado\n');
+    assert.strictEqual(pr.approvedPlanChange(L.leer()).mockup, como === 'cambiada' ? 'changed' : 'unreadable');
+  }
+});
+
+// 🔴 Falla con: sin huella con qué comparar se dice «el plan es el mismo»; o al adoptar se manda a un comando que se niega.
+test('AprobacionSinHuellaConLaMaquetaCambiada_NoDiceQueElPlanEsElMismo', () => {
+  const L = conPlanAprobado({ maqueta: true, aprobacion: { planSha: undefined } });
+  fs.writeFileSync(L.planFile, PLAN_CAMBIADO);
+  fs.writeFileSync(L.maqueta, '<html>otra</html>');
+  for (const texto of [L.freno().message, L.sigue().note]) {
+    assert.doesNotMatch(texto, /El plan es el mismo/);
+    assert.match(texto, /No puedo decir si el plan cambió[\s\S]*alcanza con aprobar la maqueta/);
+  }
+  const a = L.como('sp2', 'marker.js', 'adopt-session', 'sp');
+  assert.strictEqual(a.status, 0, a.stderr);
+  const n = JSON.parse(L.como('sp2', 'pipeline.js', 'next').stdout);
+  assert.strictEqual(n.next_step, 'approve-plan');
+  assert.match(n.note, /la ejecución cambió de sesión: se aprueba de nuevo[\s\S]*Al completar: marker\.js complete-step approve-plan/);
+  assert.doesNotMatch(n.note, /El plan es el mismo|alcanza con aprobar la maqueta/);
+});
+
+// 🔴 Falla con: sin la carpeta de la ejecución se lee el plan de otra ejecución vieja de la historia, y se borra la
+// aprobación de una persona con un motivo falso.
+test('CarpetaDeLaEjecucionQueFalta_NoSeLeeElPlanDeOtra', () => {
+  const L = conPlanAprobado();
+  const vieja = path.join(path.dirname(L.runDir), '9.7-20261101000000');
+  fs.mkdirSync(vieja, { recursive: true });
+  fs.writeFileSync(path.join(vieja, 'step-02-bmad-plan.md'), '# Plan de otra ejecución\n');
+  const aparte = `${L.repo}-aparte`;
+  fs.renameSync(L.runDir, aparte);
+  const c = pr.approvedPlanChange(L.leer());
+  assert.deepStrictEqual([c.plan, c.detail], ['unreadable', 'no está la carpeta de la ejecución']);
+  L.sigue();
+  assert.ok(L.leer().planApproval, 'la aprobación no se borra');
+  fs.rmSync(L.runDir, { recursive: true, force: true });
+  fs.renameSync(aparte, L.runDir);
+  assert.strictEqual(pr.approvedPlanChange(L.leer()), null);
+});
+
+// 🔴 Falla con: se saca la pantalla de la historia, se aprueba el plan y se vuelve a poner la pantalla: la maqueta que
+// aprobó una persona desaparece, y se programa con una cambiada.
+test('PantallaQueSaleYVuelve_LaMaquetaAprobadaSigueContando', () => {
+  const L = conPlanAprobado({ maqueta: true });
+  const conPantalla = fs.readFileSync(L.story, 'utf8');
+  const aprobada = L.leer().mockupApproval;
+  fs.writeFileSync(L.planFile, PLAN_CAMBIADO);
+  assert.strictEqual(L.cerrar().status, 0);
+  fs.writeFileSync(L.story, historia());
+  const r = L.correr(['complete-step', 'approve-plan', '--approved', 'dale'], { via: 'click' });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(L.leer().mockupApproval, aprobada);
+  fs.writeFileSync(L.story, conPantalla);
+  assert.strictEqual(L.freno().verdict.action, 'pass');
+  fs.writeFileSync(L.maqueta, '<html>otra</html>');
+  assert.strictEqual(L.freno().verdict.kind, 'plan');
+});
+
+// 🔴 Falla con: «Aprobar el plan» figura hecho sin ninguna aprobación anotada, y se programa sin que nadie haya aprobado.
+test('PasoHechoSinAprobacionAnotada_FrenaYVuelveAPendiente', () => {
+  for (const [como, aprobacion] of [['ausente', undefined], ['vacía', {}]]) {
+    const L = conPlanAprobado({ extra: { planApproval: aprobacion, ranWith: { harness: { estado: 'medido' } } } });
+    const v = L.freno();
+    assert.strictEqual(v.verdict.kind, 'plan', como);
+    assert.match(v.message, /figura hecho, pero no hay ninguna aprobación anotada[\s\S]*Cómo seguir: corré `pipeline\.js next`/, como);
+    assert.doesNotMatch(v.message, /Si el cambio sobra/, 'no hay una aprobación a la que volver');
+    const n = L.sigue();
+    assert.strictEqual(n.next_step, 'approve-plan', como);
+    assert.match(n.note, /no hay ninguna aprobación anotada/, como);
+    assert.ok(L.pendiente(), como);
+  }
+  // por el camino real: una ejecución que se retoma a mano, con el plan declarado como aprobado
+  const S = laboratorio();
+  const r = S.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: S.story, repoPath: S.repo, runDir: S.runDir, stepScheme: 2,
+    stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests'] })]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const v = io.evaluate({ filePath: path.join(S.repo, 'src/combo.js'), sessionId: 'sp', cwd: S.repo, via: 'Edit', stateDir: S.estado, installedRoots: [] });
+  assert.strictEqual(v.verdict.kind, 'plan', JSON.stringify(v.verdict));
+  // y `set` no puede vaciar ni inventar la aprobación de una ejecución abierta
+  for (const v2 of [null, {}, { mode: 'user', text: 'inventada' }]) {
+    const L = conPlanAprobado();
+    const antes = L.leer().planApproval;
+    assert.strictEqual(L.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: L.story, repoPath: L.repo, runDir: L.runDir, stepScheme: 2, planApproval: v2 })]).status, 0);
+    assert.deepStrictEqual(L.leer().planApproval, antes, JSON.stringify(v2));
+  }
+  // una ejecución que nació antes de que el arnés anotara con qué versión corrió no se traba
+  assert.strictEqual(conPlanAprobado({ extra: { planApproval: undefined } }).freno().verdict.action, 'pass');
+});
+
+// 🔴 Falla con: la aprobación de una historia vale para otra que se abre encima con `set --replace` y la misma carpeta.
+test('AprobacionDeOtraEjecucion_NoVale', () => {
+  const L = laboratorio();
+  assert.strictEqual(L.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: L.story, repoPath: L.repo, runDir: L.runDir })]).status, 0);
+  for (const n of ['0', '1', '2']) L.correr(['complete-step', n], {});
+  fs.mkdirSync(L.runDir, { recursive: true });
+  fs.writeFileSync(L.planFile, PLAN);
+  assert.strictEqual(L.correr(['complete-step', 'approve-plan', '--approved', 'dale'], { via: 'click' }).status, 0);
+  const ev = () => io.evaluate({ filePath: path.join(L.repo, 'src/combo.js'), sessionId: 'sp', cwd: L.repo, via: 'Edit', stateDir: L.estado, installedRoots: [] });
+  assert.strictEqual(L.leer().planApproval.run, L.leer().startedAt);
+  assert.strictEqual(ev().verdict.action, 'pass');
+  const otra = path.join(L.repo, 'specs', 'story-9.8-otra.md');
+  fs.writeFileSync(otra, historia().replace(/9\.7/g, '9.8'));
+  const r = L.correr(['set', JSON.stringify({ storyId: '9.8', storyPath: otra, repoPath: L.repo, runDir: L.runDir, stepScheme: 2,
+    stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement'] }), '--replace']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(L.leer().storyId, '9.8');
+  const v = ev();
+  assert.strictEqual(v.verdict.kind, 'plan', JSON.stringify(v.verdict));
+  assert.match(v.message, /La aprobación del plan que hay anotada es de otra ejecución, y no vale para ésta/);
+  assert.doesNotMatch(v.message, /figura hecho/);
+  // 🔴 Falla con: sin «Aprobar el plan» en ninguna de las dos listas, la aprobación ajena no se mira y se programa.
+  const sinElPaso = L.leer();
+  fs.writeFileSync(path.join(L.estado, 'active', 'sp.json'), JSON.stringify({ ...sinElPaso, stepsCompleted: sinElPaso.stepsCompleted.filter((s) => s !== 'approve-plan') }));
+  assert.strictEqual(ev().verdict.kind, 'plan');
+  fs.writeFileSync(path.join(L.estado, 'active', 'sp.json'), JSON.stringify(sinElPaso));
+  // 🔴 Falla con: `set-batch` o `adopt-session` dicen que el plan es el aprobado, con la aprobación de otra historia.
+  const copia = JSON.stringify(L.leer());
+  for (const args of [['set-batch', 'A-el-combo'], ['adopt-session', 'otra']]) {
+    const activo = (sid) => path.join(L.estado, 'active', `${sid}.json`);
+    if (args[0] === 'set-batch') fs.writeFileSync(activo('sp'), copia);
+    else { fs.unlinkSync(activo('sp')); fs.writeFileSync(activo('otra'), JSON.stringify({ ...JSON.parse(copia), sessionId: 'otra' })); }
+    const c = L.correr(args);
+    const dicho = `${c.stdout}${c.stderr}`;
+    assert.match(dicho, /la aprobación anotada es de otra ejecución/, `${args[0]}: ${dicho}`);
+    assert.doesNotMatch(dicho, /el plan no cambió|el plan es el que se aprobó/, args[0]);
+    assert.ok(!L.leer().planApproval, args[0]);
+  }
+});

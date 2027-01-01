@@ -406,7 +406,7 @@ Besides the base fields of the §1 example, real stories use these fields (forma
 | `blocks` | string[] | optional | Inverse of `depends_on:` — stories that cannot start until this one is done. |
 | `estimated_days` | number | optional | Kept for compatibility and nobody reads it: the estimate of the epic, of the plan and of the story lives in `.tycon/estimates.jsonl` of the stories repo, with each version (`guides/estimates.md`). |
 | `signed_ac_ref` | string | optional | Reference to the AC of the document signed with the client that this story covers (see `guides/signed-scope-guardrails.md`). |
-| `sensible:` | string | optional | The story is **delicate** even if its files do not say so: `seguridad` or `produccion`. Any non-empty value counts the same (a typo does not leave it as routine). The plan of a delicate story is always approved by the dev, never by the coordinator with the automatic review. It is read by `pipeline.js risk-class` (field `delicate`), which also marks as delicate a story that touches sensitive paths, the shared surface, production, the CI gate, the installer, a migration or the checks record. |
+| `sensible:` | string | optional | The story is **delicate** even if its files do not say so: `seguridad` or `produccion`. Any non-empty value counts the same (a typo does not leave it as routine). The plan of a delicate story is always approved by the dev, never by the coordinator with the automatic review, and the reviewers and the deep review run with any work mode. It is read by `pipeline.js risk-class` (field `delicate`), which also marks as delicate a story that touches sensitive paths, the shared surface, production, the CI gate, the installer, a migration or the checks record. |
 | `riesgo_alto_por:` | list | optional | What the machine cannot read in the files and makes the story high risk: one or more of `alcance`, `seguridad`, `dependencia-nueva`, `plata`, `clientes`, `personas` (`[plata]`, the scalar `plata` or a block list; `[]` does not count). With any value, `pipeline.js risk-class` gives `delicate` with rule `riesgo-alto-por`, which wins over the others, and a person approves the plan. A value outside the list stops the frontmatter lint. Separately, a story that declares a dependency file (`package.json`, `*.csproj`, `requirements*.txt`, `pyproject.toml`, `go.mod`, `Gemfile`, `pom.xml`, `build.gradle*`) gives rule `dependencias`. |
 
 **🔴 Narrative anti-redundancy rule (`driver:` vs body):** the context/incident that motivates the story lives **ONLY ONCE** in the body (`## Origen` section or equivalent); `driver:` is limited to 2-3 lines + link to that section or to the issue. Reason: there were stories of 15-18K tokens that told the same incident 3-4 times (driver + Origen + root cause + Change Log), and each re-read by the advisors pays that cost on every pipeline iteration.
@@ -794,7 +794,7 @@ The Dev Agent Record is **mandatory** before committing. It is the evidence that
 
 ### Agent Model Used
 
-Modelo exacto usado para implementar, tal como lo informa la sesión (el mismo que va en el `Co-Authored-By` del commit).
+Modelo exacto usado para implementar, tal como lo informa la sesión (el mismo que va en el `Co-Authored-By` del commit). En la nube de Claude, sólo su nivel.
 
 ### Debug Log References
 

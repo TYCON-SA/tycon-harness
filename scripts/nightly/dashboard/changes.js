@@ -64,7 +64,7 @@ function rutaDeCambio(volcado) { return String(volcado).replace(/\.json$/, '') +
 /** El cambio de git de una corrida tal cual quedó en disco; `sin_cambio` o `ilegible` con motivo si no se puede. */
 function leerCambioDeGit(volcado, tope = TOPE_JSON_DESCOMPRIMIDO) {
   const r = rutaDeCambio(volcado);
-  if (!fs.existsSync(r)) return { estado: 'sin_cambio', motivo: 'esta ejecución no tiene el cambio de git guardado (es de antes de que se guardara, o el archivador no lo pudo armar)' };
+  if (!fs.existsSync(r)) return { estado: 'sin_cambio', motivo: 'esta ejecución no tiene el cambio de git guardado (es de antes de que se guardara, el archivador no lo pudo armar o su copia ya se borró por antigüedad)' };
   try {
     const x = JSON.parse(abrirGz(r, tope).toString('utf8'));
     if (!x || typeof x !== 'object' || !x.estado) throw new Error('no trae estado');

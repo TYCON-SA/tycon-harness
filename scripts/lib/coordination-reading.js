@@ -13,11 +13,16 @@
  *   · `coordinatorAtStart(home, me)` → si owner-wait arranca a esperar.
  *   · `coordinatorGone(home, me, opts)` → null si `me` sigue siéndolo; `{ lines: [], unsure: true, why }` si todavía no
  *     se sabe; `{ lines: [], stop: true, why }` si deja de esperar.
+ *
+ * Y otra lectura, la de `open` y `relaunch`: ¿la cuenta de Claude de la consola, con la que corren las sesiones de fondo,
+ * es la de la aplicación? (`withAccountNotice`, T-2735.)
  */
+const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const SKILL_LIB = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const { claudeDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
+const { claudeDir, stateDir } = require(path.join(SKILL_LIB, 'state-dir.js'));
 const { sessionsBySid } = require(path.join(__dirname, '..', 'tools', 'work-in-progress.js'));
 
 // cuánto separa las dos lecturas que dicen que la sesión ya no es la coordinadora antes de dejar de esperar, y cuánto
@@ -93,4 +98,55 @@ function coordinatorAtStart(home, me) {
   return r.sid === me || !!r.unknown;
 }
 
-module.exports = { coordinatorReading, coordinatorGone, coordinatorAtStart, OWNER_WAIT_GONE_MS, OWNER_WAIT_UNSURE_MAX_MS };
+// cuánto se espera a que Claude Code diga la cuenta de la consola
+const ACCOUNT_TIMEOUT_MS = 5000;
+// la cuenta de la aplicación, que la consulta no hereda: sin una cuenta anotada en la consola, Claude Code contesta con la
+// de estas variables, y se compararía la aplicación consigo misma
+const APP_ACCOUNT = ['CLAUDE_CODE_USER_EMAIL', 'CLAUDE_CODE_ACCOUNT_UUID', 'CLAUDE_CODE_ORGANIZATION_UUID'];
+// cuántas sesiones que ya vieron el «no medido» se recuerdan
+const UNMEASURED_KEPT = 20;
+const sameForm = (mail) => (typeof mail === 'string' ? mail.trim().toLowerCase() : '');
+
+/** El correo de la cuenta de la consola, `{ mail }`, o `{ why }` si no se pudo saber. Nunca devuelve lo que dijo el comando. */
+function consoleAccount({ bin, prefix = [] }, { env: whole, timeout }) {
+  const env = Object.fromEntries(Object.entries(whole).filter(([k]) => !APP_ACCOUNT.includes(k.toUpperCase())));
+  // SIGKILL: con el corte de fábrica, uno que no hace caso se espera hasta que termine, y el tope no sería un tope
+  const r = spawnSync(bin, [...prefix, 'auth', 'status'], { encoding: 'utf8', timeout, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env });
+  if (r.error) return { why: r.error.code === 'ETIMEDOUT' ? `Claude Code no contestó en ${timeout / 1000} s` : `no pude lanzar Claude Code (${r.error.code || 'sin código'})` };
+  let said = null;
+  try { said = JSON.parse(r.stdout); } catch { /* no es el JSON esperado: abajo */ }
+  const mail = sameForm(said && said.email);
+  if (mail) return { mail };
+  return { why: said || r.status === 0 ? 'la consola no dice su cuenta' : 'claude auth status falló' };
+}
+
+/**
+ * Corre `launch(opts)` (`open` o `relaunch`) y suma a su mensaje un renglón si la cuenta de la consola no es la de la
+ * aplicación: las sesiones de fondo usan la de la consola, y se frenan por el tope de esa cuenta sin que se vea en la
+ * aplicación. Avisa, no frena: el resultado queda igual. Mira después del lanzamiento, con el candado de las aperturas
+ * suelto, y sólo si `launch` anotó en `opts.used.launcher` el Claude Code que eligió. Sólo desde la aplicación de
+ * escritorio: una sesión de fondo hereda la variable del correo y puede tenerla vieja. Sin uno de los dos correos dice «no
+ * medido» una vez por sesión que llama. Ningún correo va al mensaje ni al disco.
+ */
+function withAccountNotice(opts, launch, launchEnv) {
+  const env = opts.env || process.env;
+  if (env.CLAUDE_CODE_ENTRYPOINT !== 'claude-desktop') return launch(opts);
+  const used = {};
+  const r = launch({ ...opts, used });
+  if (!used.launcher || used.launcher.error) return r;
+  const app = sameForm(env.CLAUDE_CODE_USER_EMAIL);
+  const its = app ? consoleAccount(used.launcher, { env: launchEnv(), timeout: opts.accountTimeoutMs || ACCOUNT_TIMEOUT_MS }) : { why: 'la aplicación no dice la suya' };
+  if (its.mail === app) return r;
+  const add = (line) => ({ ...r, message: `${r.message.replace(/([^.!?])$/, '$1.')} ${line}` });
+  if (its.mail) return add('Ojo: la cuenta de Claude de la consola no es la de la aplicación, y las sesiones de fondo usan la de la consola: se pueden frenar por el tope de esa cuenta. Para igualarlas, con el sí de la persona, corré claude auth login: ella sólo autoriza en el navegador.');
+  // la marca lleva los números de las sesiones que ya lo vieron; sin poder leerla o escribirla, el renglón se repite
+  const mark = path.join(stateDir(opts.home || require('os').homedir()), 'coordination', 'account-unmeasured.json');
+  const sid = String(opts.sessionId || env.CLAUDE_CODE_SESSION_ID || '');
+  let sids = [];
+  try { sids = JSON.parse(fs.readFileSync(mark, 'utf8')).sids.map(String); } catch { /* todavía no se dijo */ }
+  if (sid && sids.includes(sid)) return r;
+  try { fs.mkdirSync(path.dirname(mark), { recursive: true }); fs.writeFileSync(mark, `${JSON.stringify({ sids: [...sids, sid].slice(-UNMEASURED_KEPT) })}\n`); } catch { /* se repite */ }
+  return add(`La cuenta de la consola: no medido (${its.why}), así que no sé si es la de la aplicación. No lo repito en esta sesión.`);
+}
+
+module.exports = { withAccountNotice, coordinatorReading, coordinatorGone, coordinatorAtStart, OWNER_WAIT_GONE_MS, OWNER_WAIT_UNSURE_MAX_MS };
