@@ -155,6 +155,9 @@ value other than `true` or `false` they stay off, and the session says so when i
 harness version 2026.12.30.4 or newer: an older one does not know it and discards the whole file. If the product has the
 harness gate in its CI, that gate still goes by the date ([ci-gate.en.md](ci-gate.en.md), "The three phases").
 
+In the cloud, the program that sends a request leaves a single mode active, the one the person chose, and the harness starts without
+asking again. Who approves the plan there is in [automatic-reviews.en.md](automatic-reviews.en.md), "Leaving delicate plans to the review".
+
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
 model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A fix without a
 story also asks for the reviewers, the deep review and the live check its mode has; and if it has «Aprobar el plan»
@@ -171,7 +174,7 @@ If you already used the harness, this is what changes where work modes are on:
 | Short path or fast path | It opens the same way, with its list of files and its cap. The mode says which steps it takes; usually «Cambio chico» (small change) or «Urgencia» (urgent) |
 | Delicate or high-risk story | It is measured the same way. It adds the reviewers and the deep review in any mode, and the pull request says which rule asked for them |
 | Who approves a routine plan (`plan_review.routine_approval`) | With `person`, always a person. With `review`, the mode says |
-| Leaving a delicate plan to the review (`plan_review.delicate_approval`) | It does not apply with a mode: a person approves it |
+| Leaving a delicate plan to the review (`plan_review.delicate_approval`) | With a mode it applies only in the Claude cloud, and there it also covers the plan of «Mejora» (improvement). On a Mac or on Windows a person approves it |
 | The lenses of the plan review (`plan_review.lenses`) | They are checks of each mode's «Revisar el plan» (review the plan) step |
 | When the deep review runs (`deep_review`) | First the mode says whether it has it. If it does, or something delicate adds it, those options work as before |
 | The cap on rounds (`review.max_rounds`) | The repo's still rules. Without it, the mode's applies, not the organization's |

@@ -179,8 +179,9 @@ plataforma ni la consulta.
   `assigned.also`, una lista de hasta 5: `[{ "platform": "<conector>", "org": "<espacio de trabajo>" }]`. `org` y `host` (el
   servidor) van sólo si la herramienta los pide: lo dice la guía de cada una, en `guides/integrations/`. Uno que la
   herramienta no usa, o uno obligatorio que falta, es un error del perfil. Se agrega con un pedido al repo del perfil, no desde la pantalla, y sólo cuando el perfil pide una versión del arnés que la sabe leer. En el archivo de una
-  máquina no cuenta. El Inicio junta las listas y debajo dice, por herramienta, a qué hora se leyó y si le falta una parte.
-  Si una no contesta, la otra se sigue leyendo: de la que falló se ve la última lista buena, con el motivo.
+  máquina no cuenta. El Inicio junta las listas: cada tarea dice, al lado de su número, de qué herramienta es, porque dos
+  pueden tener el mismo. Debajo dice, por herramienta, a qué hora se leyó y si le falta una parte. Con una sola
+  herramienta, las tareas no la nombran. Si una no contesta, la otra se sigue leyendo: de la que falló se ve la última lista buena, con el motivo.
 - **Cómo se apaga**: `assigned.live: off` en el perfil del equipo (Configuración → Lo asignado en vivo), para toda la
   organización; una máquina sola, con `TYCON_ASSIGNED_LIVE=0`. Cada cuántos minutos: `assigned.every_minutes` (de 1 a
   1440). Apagado, el Inicio muestra lo de la noche, como antes.
