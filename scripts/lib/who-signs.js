@@ -347,7 +347,8 @@ function decide({ firma, sesion, destino, repo, cwd = null, casa, estado, ahora,
   // el camino corto delegado, con su pedido entero: el tope, la lista, el riesgo con la rama, la regla de fábrica y el
   // motivo, con la suspensión medida en los repos de la lista (owner-window.js `adhocDeUnaPersona`). Pasar el tope se mide
   // igual, sin el tope delegado y sin que la suspensión levante el riesgo alto. En los repos del arnés, el riesgo alto y
-  // la regla de fábrica no lo niegan, en las dos firmas (decisión 98, adhoc-list.js `listaDelArnes`); en un producto, sí
+  // la regla de fábrica no lo niegan, en las dos firmas, ni el tope delegado si la lista no toca producción ni datos
+  // (decisión 98, adhoc-list.js `listaDelArnes`); en un producto, sí
   const sobreCupo = firma === cat.SOBRE_CUPO;
   if ((firma === 'adhoc-lane' || sobreCupo) && ctx.carril && Array.isArray(ctx.carril.palabras)) {
     let n;
