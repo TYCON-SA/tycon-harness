@@ -366,3 +366,23 @@ test('T16 TestEnvironment_Step_PathsInTheEnvironment_NotInTheCommand', async () 
   assert.equal(tenv.envAfterPrepare(dump, base).env.ACME_TEST_SQL, 'z');
   assert.ok(!fs.existsSync(path.join(d, 'x')), 'el $(…) de la ruta no corrió');
 });
+
+// 🔴 mutación: cortar el grupo de un candado sin mirar de quién es, o no cortar tampoco el del propio usuario.
+for (const [deQuien, propio] of [['del mismo usuario', true], ['de otro usuario', false]]) {
+  test(`T17 TestEnvironment_StaleLock_Owner (${deQuien}): ${propio ? 'corta lo que dejó andando la corrida que murió' : 'no corta ningún proceso'}`,
+    { skip: process.platform === 'win32' && 'NO MEDIDO en Windows: no hay grupos de procesos ni número de usuario, y el candado nunca corta nada' }, async (t) => {
+      const dir = tmp('te-lock-');
+      const p = require('child_process').spawn('sleep', ['300'], { detached: true, stdio: 'ignore' });
+      let salio = false;
+      const fin = new Promise((r) => { p.on('exit', () => { salio = true; r(); }); });
+      t.after(async () => { if (!salio) { process.kill(-p.pid, 'SIGKILL'); await fin; } });
+      fs.writeFileSync(path.join(dir, 'tycon-test-env-acme-dueno.lock'), JSON.stringify({ pid: 2147483646, ts: 0, group: p.pid }));
+      const uid = process.getuid();
+      if (!propio) t.mock.method(process, 'getuid', () => uid + 1);
+      const lock = await tenv.takeLock('acme-dueno', { dir });
+      if (lock.ok) lock.release();
+      if (propio) await fin;
+      else await new Promise((r) => setTimeout(r, 200));
+      assert.equal(salio, propio);
+    });
+}

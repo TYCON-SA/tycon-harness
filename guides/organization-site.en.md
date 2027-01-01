@@ -178,6 +178,13 @@ and does not query the platform.
 - **With the night's read**: for each platform the newest wins. Below the list, one line per source ("up to date N min
   ago, from your machine" or "from the night of dd/mm"); if your machine could not read, it says so and the night's read
   shows. If the platform account is not one of your identities, the line says so: that is how a wrong token shows.
+- **With more than one tool**: if part of the work lives in another one, the organization adds it in the team profile with
+  `assigned.also`, a list of up to 5: `[{ "platform": "<connector>", "org": "<workspace>" }]`. `org` and `host` (the server) go
+  only if the tool asks for them: each one's guide says so, in `guides/integrations/`. One the tool does not use, or a
+  mandatory one that is missing, is an error of the profile. It is added with a change request to the profile repo, not from the screen, and only once the profile requires a harness version that can read it. In a machine's file it
+  does not count. Home joins the lists: each task says, next to its number, which tool it comes from, because two can share
+  the same number. Below them it says, per tool, when it was read and whether a part is missing. With a single tool, the
+  tasks do not name it. If one does not answer, the other keeps being read: the one that failed shows its last good list, with the reason.
 - **How to turn it off**: `assigned.live: off` in the team profile (Configuration → Live assigned work), for the whole
   organization; a single machine, with `TYCON_ASSIGNED_LIVE=0`. How often: `assigned.every_minutes` (1 to 1440). Off,
   Home shows the night's read, as before.
@@ -545,6 +552,19 @@ changed together.
 - A plan nobody would look at cannot be sent, and the bar says what is missing. There must always be one mode with
   "Reviewers": the last one cannot be turned off.
 - "Fix the verification on its own" is shown and saved, but it does not work yet.
+
+**Creating, archiving and picking the default.** Also with "Edit", and sent together with everything else:
+
+- **"+ New"** asks for a name and which mode to copy. It is copied once, as it looks at that moment, with its actions;
+  after that, each one goes its own way. A rule that names the modes it applies to does not reach it: the page says which.
+- **"Use as the default"** picks the mode that comes first and the one that runs when nobody is there to pick. The previous
+  one stops being the default in the same change. If the new one has fewer controls, "Review" puts that first and says
+  which.
+- **"Archive"** stops offering a mode and does not delete it: it stays in the file, and what was already done with it still
+  counts. It is grayed out, with the reason, on the default, on the only one left and on the last one with "Reviewers".
+  Under "Archived", **"Offer it again"** brings it back; if another mode already uses its name, it asks you to change it.
+- **"Back to the built-in one"** shows on a factory mode your organization changed. It first shows what is lost, and only
+  then changes it. It stays the default if it was.
 
 "Review" says in words what changes. Whatever removes a control goes first and apart, with what is lost. "Send" opens a
 pull request in the profile repo, or applies it by itself if the organization chose so, with the same path and the same

@@ -4073,6 +4073,12 @@
       "requiere": []
     },
     {
+      "__nota": "el candado del arnés que deja un proceso cortado a propósito (disownCutLock de scripts/tests/lib/dead-process.js): queda a nombre de un número que no existe sólo si es del que se cortó y ése murió, también cuando el sistema ya le dio su número a otro programa; con el cortado vivo o el candado de otro, falla y no lo toca. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dead-process.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/harness-copy.test.js",
@@ -5929,6 +5935,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 12.1: leer una tarjeta entera por la capa de plataforma (título, texto en markdown, enlace, asignados y proyecto) en las cuatro herramientas: igual que su fila de lo asignado, con el HTML pasado a markdown, un conector viejo que no trae los campos nuevos, el texto sólo si se pide, y el borrador de card-intake.js con el conector de verdad. Sin red: fake-gh.js, fake-glab.js, fake-az.sh y fake-clickup.js.",
+      "raiz": "arnes",
+      "ruta": "tests/platform-cards.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el lector del repo de la capa.",
       "raiz": "arnes",
       "ruta": "tests/platform-gitlab.test.js",
@@ -6504,6 +6516,12 @@
       "__nota": "story 9.16: cambiar un modo de trabajo desde el sitio. Lo que arrastra cada paso y cada casilla, por qué algo no se puede tocar, lo que se escribe en team-repos.json (sólo lo tocado, con los comentarios, los modos rotos y lo que esta versión no conoce) y que leerlo de nuevo da lo que se veía; las palabras de «Revisar», con lo que se pierde; el envío por Configuración con dos personas a la vez, siempre un modo con Revisores y un dev afuera; y el guion corrido sobre un documento de mentira. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-mode-changes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.16: lo que se hace con un modo de trabajo entero desde el sitio. Uno nuevo copiado de otro, escrito entero, con su id y su nombre; archivar sin borrar y volver a ofrecerlo; siempre un solo predeterminado, de cualquier punto de partida; volver uno al de fábrica con lo que se pierde dicho antes; por qué no se archiva el predeterminado, el único que queda ni el último con Revisores; las palabras de «Revisar» en los dos idiomas; dos personas a la vez; el guion corrido sobre un documento de mentira, y que el cuadro donde elige el dev no trae el archivado. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-lifecycle.test.js",
       "requiere": []
     },
     {

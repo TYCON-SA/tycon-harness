@@ -119,7 +119,7 @@ instalador, una migración, la constancia de controles, o `sensible:` en el fron
 nivel 2: lo aprueba el dev con su click o su «aprobado», también de noche, y su maqueta lo mismo. La revisión corre
 sobre él, pero sólo ataca y avisa. No hay salida sin el dev: ni la coordinadora, ni la firma de trámite, ni la revisión
 de la propia sesión, aunque el perfil nombre `plan-approval:delicada`. La única excepción la escribe la organización:
-con `plan_review.delicate_approval: review` y sin modo de trabajo, lo aprueba su revisión si dio «aprobado».
+con `plan_review.delicate_approval: review`, sin modo de trabajo o en la nube de Claude, lo aprueba su revisión si dio «aprobado».
 `marker.js plan-review` te dice cuál de los dos es tu caso: seguí lo que dice
 (`guides/automatic-reviews.md`, «Dejar lo delicado a la revisión»).
 
