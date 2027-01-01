@@ -56,6 +56,14 @@ harness sessions and product sessions, on any machine, with no list of machines.
   list, the tests, the reviewers and the deep review stay the same, and the owner still signs the entry to main. When in doubt
   (a repo it cannot place, an unreadable `team-repos.json`, a list mixed with a product, a risk it could not measure), a
   person opens it. Nothing changes in a product. From 6 to 8 code files, a person opens it in the harness too.
+- **With work modes on, an ordinary fix does not ask for `adhoc-lane`.** The click that chooses the mode opens it
+  ([work-modes.en.md](work-modes.en.md), "How it is chosen"), and that click stays in the signature record. Since the person did
+  not see the list of files, the fix carries the «hecho y avisado» (done and notified) mark, `via: avisado` with
+  `porElModo`: it does not edit or save anything sensitive, anything the list does not name, or a test in a sensitive folder.
+  These still ask for their signature: something high-risk or sensitive, going past the cap, a mockup to approve and a second
+  fix with the same click. So do a fix asked for another session, in Codex, in a session with an open run, or with the mode
+  chosen in the coordinator's box. If the fix could not be opened, the click is not spent. The guard leaves a record that it saw
+  the command, and without it the script does not open the fix.
 - **The first extra round of reviewers past the cap goes without a signature**, if there is something to review and
   nothing about security or data is open. From the second on, the owner signs it. An authorized extra round that launched
   no reviewer is asked for again without another signature; with a single one launched, it already counts.

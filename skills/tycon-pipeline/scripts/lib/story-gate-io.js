@@ -1139,6 +1139,10 @@ function riesgoDeLaRutaYSuReal(abs, repo, { carril = null } = {}) {
   }
   return ultimo || { value: false, rule: null, file: null, reason: 'ninguna' };
 }
+/** Lo mismo; sin poder calcularlo, riesgo alto («no-pude-saber»). */
+function riskOrUnknown(abs, repo, opciones) {
+  try { return riesgoDeLaRutaYSuReal(abs, repo, opciones); } catch (e) { return { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` }; }
+}
 
 /**
  * Anota una ruta escrita por el carril de la sesión (lo llama on-edit.js en PostToolUse, en cualquier repo y sea código
@@ -1192,8 +1196,7 @@ function anotarRutaDelCarril(stateDir, numero, filePath) {
   if (!nuevo.riesgoAlto) {
     // sin repo, las reglas que sólo miran la ruta igual valen (`.sql`, `auth/`, producción); «no pude saber» marca. La
     // marca pide revisores y pase: de los controles, sólo lo grave
-    let r;
-    try { r = riesgoDeLaRutaYSuReal(abs, repo, { carril: 'corto' }); } catch (e) { r = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` }; }
+    const r = riskOrUnknown(abs, repo, { carril: 'corto' });
     if (r && r.value) nuevo.riesgoAlto = { regla: r.rule, archivo: abs, motivo: r.reason, ts: new Date().toISOString() };
   }
   nuevo.lastTouch = new Date().toISOString();
@@ -1709,9 +1712,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
     adhocRepoRoot = contextoDelRepo(abs).repoRoot;
     if (adhoc.via === 'delegacion') {
       // sin raíz, igual las reglas que miran la ruta (`.sql`, `auth/`); la ruta real también cuenta (un enlace)
-      try { riesgoAlto = riesgoDeLaRutaYSuReal(abs, adhocRepoRoot); } catch (e) {
-        riesgoAlto = { value: true, rule: 'no-pude-saber', reason: `no pude saber: no pude calcular el riesgo (${e.message})` };
-      }
+      riesgoAlto = riskOrUnknown(abs, adhocRepoRoot);
       // en los repos del arnés, lo sensible y lo de riesgo alto que nombra su lista lo escribe con la medida con la que se
       // abrió, rija o no la suspensión (adhoc-list.js `delegadoEnElArnes`, decisión 98)
       delArnes = require('./adhoc-list.js').delegadoEnElArnes({ carril: adhoc, filePath: abs, real: realFilePath, repoRoot: adhocRepoRoot, riesgo: riesgoAlto });
@@ -1719,6 +1720,12 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
       // el carril delegado, y lo sensible que la suspensión cubre también (adhoc-list.js `sensibleFueraDeLaSuspension`)
       suspendido = suspensionDelCarrilDelegado(abs, adhocRepoRoot, riesgoAlto);
       if ((delArnes || suspendido) && riesgoAlto && riesgoAlto.value) riesgoAlto = null;
+    } else if (adhoc.porElModo) {
+      // el que abrió el click del modo: su lista ya se midió al abrir, y nadie la vio. La prueba de un archivo de la lista pasa
+      // sin que la lista la nombre: se mide como si se la sumara, para que una de una carpeta delicada no llegue al guardado
+      const { fueraDeLaLista } = require('./adhoc-list.js');
+      const mira = { lista: adhoc.allowedFiles, filePath: abs, real: realFilePath, repoRoot: adhocRepoRoot, delegado: true };
+      if (!fueraDeLaLista(mira) && fueraDeLaLista({ ...mira, estricta: true })) riesgoAlto = riskOrUnknown(abs, adhocRepoRoot);
     }
   }
   // la lista del camino corto se compara con la raíz real del repo del archivo, y la del carril de una persona se apaga
@@ -1821,7 +1828,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   });
   const delCaminoCorto = ['adhoc-high-risk', 'adhoc-cap', 'adhoc-out-of-list'].includes(verdict.kind);
   // con más de un carril en la sesión, el comando que amplía el carril nombra la copia del que frenó (@story-10.34 B4)
-  const repoDelCarril = delCaminoCorto && numero && adhoc && carrilesQueLleva(stateDir, sessionId).carriles.length > 1
+  const repoDelCarril = (delCaminoCorto || verdict.porElModo) && numero && adhoc && carrilesQueLleva(stateDir, sessionId).carriles.length > 1
     ? (adhoc.cwd || (copiaPrincipal(adhoc) || {}).real || null) : null;
   let message = gate.blockMessage(verdict, { filePath: abs, repoRoot: repo.repoRoot, marker, otherMarkers, via, repoDelCarril,
     // los mensajes del camino corto con dos perfiles: en un producto hablan de vos y no nombran la delegación

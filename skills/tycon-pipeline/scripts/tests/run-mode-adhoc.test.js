@@ -167,11 +167,14 @@ function modosPrendidos(raiz, on = true) {
   return f;
 }
 const modosApagados = (raiz) => modosPrendidos(raiz, false);
-/** El click en el cuadro que arma `adhoc set`, anotado como lo anota el gancho para `sesion`, sin registrar nada todavía. */
-function clickDelCuadro(casa, dir, nombre, sesion) {
+/**
+ * El click en el cuadro que arma `adhoc set`, anotado como lo anota el gancho para `sesion`, sin registrar nada todavía. El
+ * cuadro dice para qué arreglo es (`motivo`; null, el que se arma sin decirlo).
+ */
+function clickDelCuadro(casa, dir, nombre, sesion, motivo = PEDIDO.reason) {
   const ahora = Date.now();
   const tree = perfil();
-  const c = WMC.askFor({ live: true, ahora, presencia: null, casa, tree, sesion, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir });
+  const c = WMC.askFor({ live: true, ahora, presencia: null, casa, tree, sesion, fix: motivo, cambio: git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), tanda: null, historia: null, repo: dir });
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(c.pregunta + nombre + ahora).slice(0, 6)}`, tool_response: { answers: { [c.pregunta]: nombre } } };
   for (const r of registrosDe(evento, { ahora: ahora - 5000 })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
 }
@@ -850,7 +853,7 @@ test('T10 AdhocSet_ForSession_ElClickEsDeQuienLlama @story-9.7 @ac-23', () => {
   const dir = repo(raiz);
   // la coordinadora contesta el cuadro en su pestaña: el click lleva su sesión, no la del arreglo. El registro de verdad,
   // en un proceso con la casa de prueba (la firma por otra sesión pide un aviso entregado: la cubren sus propias pruebas)
-  clickDelCuadro(cuentaDe(h), dir, 'Cambio chico', 'ses-coord');
+  clickDelCuadro(cuentaDe(h), dir, 'Cambio chico', 'ses-coord', null);
   const correr = (propia) => {
     const guion = [
       `const MA = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'marker-adhoc.js'))});`,

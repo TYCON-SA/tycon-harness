@@ -3058,6 +3058,7 @@ function frenoDeLaLista(a, sid, home, { registrar = true, medida, sinSeguir = tr
   const nombres = (fs_) => fs_.slice(0, gate.TOPE_DE_NOMBRES).map((f) => `   · ${f}`).join('\n');
   if (sensibles.length) {
     if (registrar) io.appendLog(dir, 'gates.log', sid, { name: 'save-brake', status: 'blocked', reason: 'camino corto delegado: guarda algo sensible', archivos: sensibles.slice(0, gate.TOPE_DE_NOMBRES) });
+    if (a.porElModo) return { texto: ['🔒 GUARDAR: no guarda. El cambio trae algo sensible del arnés:', nombres(sensibles), ...gate.openedByModeLines(copiaDelCarrilParaElComando(io, dir, sid, a)), '  O sacalo del cambio.'].join('\n') };
     return { texto: `🔒 GUARDAR: no guarda. Este camino corto lo abrió la coordinadora por delegación, y el cambio trae algo sensible del arnés:\n${nombres(sensibles)}\n  Lo sensible lo firma una persona: sacalo del cambio, o que la persona abra el camino corto en su ventana.` };
   }
   if (!fuera.length) return null;

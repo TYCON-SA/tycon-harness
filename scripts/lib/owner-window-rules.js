@@ -745,6 +745,25 @@ function firmaDeTramite(e) {
 }
 
 /**
+ * Un arreglo común, con los modos prendidos, lo abre el click con que la persona elige el modo. La regla suelta el comando
+ * con la constancia que el guion exige (la del rojo propio); el guion registra el modo y, sin uno elegido por una persona,
+ * no abre. Con el modo sin elegir, sólo donde hay un cuadro que reemplazar en esta pestaña: una sesión cuyas preguntas van
+ * a la coordinadora sigue con su firma, y lo de rutina en una pestaña sin permisos, «hecho y avisado».
+ */
+function caminoCortoPorElModo(e) {
+  const a = A();
+  if (!(e.guion === 'adhoc-lane' && e.destino === e.sesion && e.pedida === null)) return SIGO;
+  const pedido = { palabras: e.can.palabras, cwd: e.evento.cwd || null, casa: e.casa, sesion: e.sesion };
+  const preguntaAca = () => (e.enWindows || !a.coordinadoraDeLaSesion({ home: e.casa, sid: e.sesion, ahora: e.ahora, ...(e.lista && e.lista.env ? { env: e.lista.env } : {}) }))
+    && !(e.sinVentana && !e.deFondo && a.rutinaSinPermisos({ guion: e.guion, pendientes: e.pendientes, destino: e.destino, topes: e.topes, ...pedido }).ok);
+  if (!a.abreConElModo({ ...pedido, preguntaAca })) return SIGO;
+  try {
+    a.anotarRojoPropio(a.stateDir(e.casa), { firma: e.guion, sesion: e.sesion, comando: e.comando, palabras: e.can.palabras, cwd: e.donde.cwd, ahora: e.ahora });
+  } catch (err) { return niego(`no pude anotar la constancia del arreglo que abre el modo (${err.code || err.message})`); }
+  return NO_HACE_FALTA;
+}
+
+/**
  * La delegación del perfil: cada firma con todas las llaves del perfil corre sin ventana. Pregunta al lugar único por
  * `delegacionDelFreno`, la misma pregunta que le hace owner-next antes de darle una firma a la coordinadora.
  */
@@ -1237,7 +1256,7 @@ function ventanaDelDueno(e) {
 const REGLAS_DE_QUIEN_FIRMA = Object.freeze({
   refirmaTrasTraerMain, rojoPropioDeLaCI, casaDeLaCuenta, caminoCortoYaAbierto,
   tramiteDelPerfil, tramiteSegunElLugarUnico, aprobacionGanaAlTramite, topeDelTramite, chequeoDelTramite, firmaDeTramite,
-  delegacionDelPerfil, soloClickParaOtra, desvioALaCoordinadora, seguirEnAutonomo, controlFueraDeLaPunta,
+  caminoCortoPorElModo, delegacionDelPerfil, soloClickParaOtra, desvioALaCoordinadora, seguirEnAutonomo, controlFueraDeLaPunta,
   aprobacionDeLaPersona, negativaSinVentana, aprobacionDelPlan, controlSinCuadro, chequeoDelGuion, cuadroIlegible,
   gastoDeLaAprobacion, registroDelPedido, respuestaFirmada, ventanaDelDueno,
 });

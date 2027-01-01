@@ -105,10 +105,33 @@ fewer steps or more: one click is enough, and nothing asks you again. A mode wit
 suggested: you are the one who knows that something cannot wait. If the reason says something is broken, the suggested
 option reminds you of it.
 
+**With more than four modes,** the box shows three and, in the fourth place, «Ver los demás (17)» (see the others), with how
+many are left. The suggested one goes first. Then come the ones that share a word with your request, and the box tells you
+which word. The default is always among the three. If you click «Ver los demás», the whole list comes out in the chat,
+numbered and with no limit. You type the number or the name, and a box shows you that mode so you can confirm it with a
+click. What you type chooses nothing: the click does. If the number does not exist, it tells you how far the list goes. If
+the name is incomplete, it shows you the ones that look like it.
+
+**In a fix without a story, a single click.** The click that chooses the mode also opens the fix. The box says which fix it
+is, and there is no other box to approve it. The one that shows the list of files still comes up if the fix:
+
+- touches something sensitive, or the branch already did;
+- goes past your organization's file cap (8 out of the box);
+- brings a mockup for you to approve.
+
+Each click opens the fix its box names, only once. The next one on the same branch asks for its box with the list, and does
+not ask for the mode again. Since you did not see the list, the assistant works only with the files it named when asking:
+while the fix is open it can add other ordinary ones, and if it needs a sensitive one the box comes up.
+
+The mode chosen in the coordinator's box only chooses the mode: the fix then shows its own box, with the list. In Codex, with
+a single active mode, and in a session the coordinator opened without you having chosen the mode, the fix is signed as
+always.
+
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
-  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number. The session tells you the
-  suggested one, next to the command: the list in the terminal marks the default.
+  `harness.js sign work-mode --session <session> --seal "<seal>"`. The whole list comes out and you type the mode's number
+  or name: that already chooses it. If you make a mistake, it asks you again. The session tells you the suggested one, next
+  to the command: the list in the terminal marks the default and, with more than four modes, the suggested one too.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
   `coordination.js propose-modes --task "<task>" --repo <folder> --mode <id> --why "<reason>"`. You see the box with the
   proposed one first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If
@@ -133,7 +156,7 @@ If it brings a mode, that mode lowers none of them.
 
 **The pull request says it.** Its text starts with a line such as «Modo de trabajo: Mejora · eligió <dev> (click) ·
 <date>». In a public repo, neither the file nor the pull request carries your name: they say «eligió la persona» (the person
-chose).
+chose). It also says how many signatures the mode did not ask you for: one for each fix you opened with that click.
 
 ## Where it is configured
 

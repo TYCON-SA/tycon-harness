@@ -100,10 +100,33 @@ con menos pasos o con más: vale con un click, y nada te lo vuelve a preguntar. 
 sugiere nunca: que algo no puede esperar lo sabés vos. Si el motivo dice que algo está roto, la opción sugerida te lo
 recuerda.
 
+**Con más de cuatro modos,** el cuadro muestra tres y, en el cuarto lugar, «Ver los demás (17)», que dice cuántos faltan.
+Primero va el sugerido. Después, los que comparten una palabra con tu pedido, y el cuadro te dice cuál. El predeterminado
+siempre está entre los tres. Si tocás «Ver los demás», sale en el chat la lista entera, numerada y sin tope. Escribís el
+número o el nombre, y un cuadro te muestra ese modo para que lo confirmes con un click. Lo que escribís no elige nada:
+elige el click. Si el número no existe, te dice hasta cuál llega la lista. Si el nombre está a medias, te muestra los que se
+parecen.
+
+**En un arreglo sin historia, un solo click.** El click con que elegís el modo también abre el arreglo. El cuadro dice de
+qué arreglo se trata, y ya no sale otro para aprobarlo. El que muestra la lista de archivos sigue saliendo si el arreglo:
+
+- toca algo delicado, o la rama ya lo tocó;
+- pasa el tope de archivos de tu organización (8 de fábrica);
+- trae una maqueta para que la apruebes.
+
+Cada click abre el arreglo que nombra el cuadro, una sola vez. El siguiente en la misma rama pide su cuadro con la lista, y no
+vuelve a preguntar el modo. Como no viste la lista, el asistente trabaja sólo con los archivos que nombró al pedirlo: mientras
+el arreglo está abierto puede sumar otros comunes, y si necesita uno delicado sale el cuadro.
+
+El modo elegido en el cuadro de la coordinadora sólo elige el modo: el arreglo muestra después su cuadro, con la lista. En
+Codex, con un solo modo activo, y en una sesión que abrió la coordinadora sin que hayas elegido el modo, el arreglo se firma
+como siempre.
+
 - **En Codex** no hay cuadro. La sesión te muestra su sello (un código que ata tu elección a esa sesión), y en tu
   terminal corrés
-  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Escribís el número del modo. El sugerido lo dice la
-  sesión, al lado del comando: la lista de la terminal marca el predeterminado.
+  `harness.js sign work-mode --session <sesión> --seal "<sello>"`. Sale la lista entera y escribís el número o el nombre
+  del modo: ahí ya queda elegido. Si te equivocás, te vuelve a preguntar. El sugerido lo dice la sesión, al lado del
+  comando: la lista de la terminal marca el predeterminado y, con más de cuatro modos, también el sugerido.
 - **Con una coordinadora,** ella propone un modo para cada tarea, con su porqué:
   `coordination.js propose-modes --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>"`. Vos ves el cuadro con
   el propuesto primero y elegís; ella abre la sesión con `coordination.js open … --mode-choice <tarea>`. Si avisaste que
@@ -126,7 +149,8 @@ la historia de la misma rama.
 controles que siempre. Si trae un modo, no le baja ninguno.
 
 **El pedido lo dice.** Su texto arranca con un renglón como «Modo de trabajo: Mejora · eligió <dev> (click) · <fecha>».
-En un repo público, ni el archivo ni el pedido llevan tu nombre: dicen «eligió la persona».
+En un repo público, ni el archivo ni el pedido llevan tu nombre: dicen «eligió la persona». También dice cuántas firmas no
+te pidió el modo: una por cada arreglo que abriste con ese click.
 
 ## Dónde se configura
 

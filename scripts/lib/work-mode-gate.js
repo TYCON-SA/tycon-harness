@@ -198,6 +198,8 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
 
 /** El vigente de cada tanda (el de `en` más reciente), en el orden del renglón del pedido. */
 const vigentes = (aceptados) => wmc().vigentesDe(aceptados);
+/** ¿El click del modo abre este arreglo sin otra firma? Lo pregunta la ventana del dueño, que no lee los registros. */
+const modeOpens = (o) => wmc().modeOpens(o);
 
 /** Lo que el modo no tuvo: sus pasos apagados y los controles que «Funcionalidad nueva» prende, ya deciden algo y él apaga. */
 function noTuvo(reg) {
@@ -416,5 +418,5 @@ function resumen(modo, hallazgos = []) {
 
 module.exports = {
   FASES, VERIFICACION, CARPETA, ES_REGISTRO, SIN_CUERPO, PERDONES,
-  faseDe, faseDelPorton, baseDelCommit, registrosDelPedido, verificarRegistro, vigentes, noTuvo, compararLinea, perdona, juzgar, revisarModo, resumen, seguro,
+  faseDe, faseDelPorton, baseDelCommit, registrosDelPedido, verificarRegistro, vigentes, modeOpens, noTuvo, compararLinea, perdona, juzgar, revisarModo, resumen, seguro,
 };

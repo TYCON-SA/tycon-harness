@@ -59,7 +59,8 @@ function registrosDe(evento, { ahora = Date.now() } = {}) {
  * Las fichas de las tareas que esperan sesión (work-priority.js `tareas/`): por cada renglón `modo` anotado que contesta
  * la pregunta de una propuesta de `propose-modes` de esa misma sesión, la ficha con el modo elegido y su prioridad según
  * los modos activos a esta hora, y `desde` = la hora del click. Apagado (`live` falso, como `LIVE` de los modos) no
- * escribe nada. `{ escritas, problemas }`: una ficha que no se escribe se dice, no frena.
+ * escribe nada. `{ escritas, problemas, faltaElegir? }`: una ficha que no se escribe se dice, no frena. `faltaElegir`: la
+ * respuesta que todavía no elige (pidió la lista de los modos, un número), con lo que hay que mostrarle; no es una falla.
  */
 function fichasDeTareas(casa, registros, { live, tree } = {}) {
   const WMC = require(path.join(LIB, 'work-mode-choice.js'));
@@ -78,6 +79,14 @@ function fichasDeTareas(casa, registros, { live, tree } = {}) {
     try { propuesta = JSON.parse(fs.readFileSync(path.join(estado, `${m[1]}.json`), 'utf8')); } catch (e) { sinFicha(`su propuesta no se lee: ${e.code || e.message}`); continue; }
     // una pregunta que no es la de la propuesta (o de otra sesión) no es el click de esta tarea: no se dice nada
     if (!propuesta || propuesta.pregunta !== r.pregunta || propuesta.sesion !== r.sesion) continue;
+    // «Ver los demás», un número o un nombre a medias todavía no elige: la ficha sale con el click en el nombre
+    // cómo sigue se dice en el momento: `open` puede tardar (el tope de sesiones), y el click pedido vence
+    const falta = WMC.sinElegir({ casa, tree, pregunta: r.pregunta, respuesta: r.respuesta });
+    if (falta) {
+      const cuadro = falta.cuadro && falta.cuadro.questions ? `\n${JSON.stringify({ questions: falta.cuadro.questions })}` : '';
+      out.faltaElegir = [...(out.faltaElegir || []), `La tarea ${m[1]} todavía no tiene su modo elegido: ${falta.motivo}${cuadro}`];
+      continue;
+    }
     if (!activos) activos = WMC.modosActivos(tree);
     const modo = activos.find((x) => String(x.name).trim().toLowerCase() === String(r.respuesta).trim().toLowerCase());
     if (!modo) { sinFicha(`el modo «${String(r.respuesta).slice(0, 60)}» ya no está entre los activos`); continue; }
@@ -261,7 +270,8 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
   // la ficha de prioridad de cada tarea propuesta que el dev contestó: apagada mientras los modos lo estén
   // una excepción acá no corta los avisos de los clicks sin anotar ni el del click tardío: se anota como una falla más
   let deTareas;
-  try { deTareas = fichasDeTareas(casa, anotados).problemas; } catch (e) { deTareas = [`no pude dejar la ficha de prioridad de las tareas contestadas (${String((e && e.message) || e).slice(0, 120)})`]; }
+  let faltaElegir = [];
+  try { ({ problemas: deTareas, faltaElegir = [] } = fichasDeTareas(casa, anotados)); } catch (e) { deTareas = [`no pude dejar la ficha de prioridad de las tareas contestadas (${String((e && e.message) || e).slice(0, 120)})`]; }
   for (const aviso of deTareas) { anotarFalla(casa, aviso); sinEscribir.push(aviso); }
   // la decisión con código del cuadro (owner-decisions.js): con el click ya anotado, este gancho la aplica en el momento.
   // Lo que no se aplica se dice en el mismo evento: callado, la persona cree que aprobó
@@ -287,7 +297,7 @@ function atender(evento, { casaDe = () => require(path.join(LIB, 'real-home.js')
     }
   }
   const tarde = clickTardio(casa, rs);
-  const avisos = [...sinEscribir, ...deDecisiones, ...deLocal, ...(tarde ? [tarde] : [])];
+  const avisos = [...sinEscribir, ...faltaElegir, ...deDecisiones, ...deLocal, ...(tarde ? [tarde] : [])];
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
   if (avisos.length) escribir(salidaDelClick(avisos.join('\n\n')));
 }
