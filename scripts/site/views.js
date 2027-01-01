@@ -522,10 +522,12 @@ const deLaPlataforma = (mapa, prefijo, valor, idioma) => {
 };
 /**
  * El renglón de una tarea asignada: «título · tipo · estado · N días», con el tipo y el estado en el idioma del sitio. Los
- * días van sólo si la herramienta los da.
+ * días van sólo si la herramienta los da. Adelante, si se pasa, el nombre de la `herramienta`.
  */
-function renglonDePedido(p, idioma = POR_DEFECTO) {
-  const partes = [p.titulo ? esc(p.titulo) : null, esc(deLaPlataforma(TIPOS_DE_PLATAFORMA, 'plataforma.tipo', p.tipo, idioma)) || null,
+function renglonDePedido(p, idioma = POR_DEFECTO, herramienta = null) {
+  const deCual = String(herramienta || '').trim();
+  const partes = [deCual ? `<b>${esc(deCual)}</b>` : null, p.titulo ? esc(p.titulo) : null,
+    esc(deLaPlataforma(TIPOS_DE_PLATAFORMA, 'plataforma.tipo', p.tipo, idioma)) || null,
     esc(deLaPlataforma(ESTADOS_DE_PLATAFORMA, 'plataforma.estado', p.estado, idioma)) || null, Number.isFinite(p.dias) ? esc(dias(p.dias, idioma)) : null].filter(Boolean);
   return conNumeroDe(p.enlace, `#${esc(p.id)}`, `${partes.join(' · ')}${p.dependencias ? ` · <b>${esc(t(idioma, 'inicio.dependencias'))}</b>` : ''}`);
 }
@@ -606,6 +608,9 @@ function nombreDeHerramienta(plataforma) {
   return m ? m.label : plataforma;
 }
 
+/** Si hay más de una herramienta: la organización agregó otra (`deMas`), o las listas en vivo y las tareas que se ven son de dos. */
+const variasHerramientas = (vivas, tareas = []) => vivas.some((v) => v.deMas) || new Set([...vivas, ...tareas].map((x) => x.plataforma).filter(Boolean)).size > 1;
+
 /**
  * La falla de una máquina que no supo cuál es la herramienta del equipo (llega sin `plataforma`), si no está ya en
  * `fallas`: la lista de otra herramienta leída a la misma hora, o después, no la tapa. Sí la tapa una lista de la del
@@ -628,7 +633,7 @@ function sinElegir(vivas, fallas) {
 function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO, vivas = []) {
   const T = (k, v) => t(idioma, k, v);
   const out = [];
-  const varias = vivas.some((v) => v.deMas) || new Set(vivas.map((v) => v.plataforma).filter(Boolean)).size > 1;
+  const varias = variasHerramientas(vivas);
   const fallas = [...(j.fallas || []), ...(varias ? sinElegir(vivas, j.fallas || []) : [])];
   const deUna = (o, min) => {
     const falta = vivas.some((v) => v.plataforma === o.plataforma && v.medido_en === o.medido_en && v.recortado === true);
@@ -665,7 +670,12 @@ function paginaInicio(ctx) {
   // cada renglón: el enlace (o el marcador vacío) y el texto; sin enlace, el número va con el texto
   const lista = (items, fmt) => (items.length ? `<ul class="lista dos">${items.map((x) => renglonDeLista(...fmt(x))).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`);
   const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma, nombradorDeProductos(m.productos))) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
-  const ped = d.pedidos.estado === 'medido' ? lista(d.pedidos.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo);
+  // con más de una herramienta, cada tarea dice de cuál es: dos pueden tener el mismo número
+  const listaDeTareas = (items, enVivo = []) => {
+    const nombres = new Map(variasHerramientas(enVivo, items) ? [...new Set(items.map((p) => p.plataforma))].map((x) => [x, nombreDeHerramienta(x)]) : []);
+    return lista(items, (p) => renglonDePedido(p, idioma, nombres.get(p.plataforma)));
+  };
+  const ped = d.pedidos.estado === 'medido' ? listaDeTareas(d.pedidos.lista) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo);
   const proy = d.proyectos.estado === 'medido' ? lista(d.proyectos.lista, (p) => [null, esc(p)]) : filaNo(T('inicio.tusProyectos'), d.proyectos.motivo);
   const sinMedirAsignado = Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : '';
   // con listas en vivo de sus máquinas, lo de la noche se junta con ellas y la línea fija del atraso
@@ -674,7 +684,7 @@ function paginaInicio(ctx) {
   let asignado = `${ped}${sinMedirAsignado}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`;
   if (vivas.length) {
     const j = require('./access.js').juntarAsignados({ noche: m.pedidos, vivas, identidades: ctx.identidades });
-    const cuerpo = j.estado === 'medido' ? lista(j.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo || T('vista.noMedido'));
+    const cuerpo = j.estado === 'medido' ? listaDeTareas(j.lista, vivas) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo || T('vista.noMedido'));
     asignado = `${cuerpo}${sinMedirAsignado}${lineasDeAsignado(j, ctx.ahora, idioma, vivas).map((l) => `<p class="q-note">${esc(l)}</p>`).join('')}`;
   }
   return layout(ctx, T('pestana.inicio'), [
