@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
-const { DEAD_PID, deadPid, disownCutLock, ownProcesses, startedAt } = require('./lib/dead-process.js');
+const { DEAD_PID, deadPid, disownCutLock, ownProcesses, startOf } = require('./lib/dead-process.js');
 const lock = require('../setup/harness/lock.js');
 
 const LIB = path.join(__dirname, 'lib', 'dead-process.js');
@@ -78,12 +78,14 @@ test('T4 LockOfAnother_FailsAndLeavesTheLock — otro número, otra toma del mis
   assert.throws(() => disownCutLock(path.join(BASE, 'no-hay'), { pid: 4 }), /no dejó un candado legible/);
 });
 
-test('T5 StartedAt — la hora de arranque de un proceso vivo, y null para uno que no existe', () => {
-  const own = startedAt(process.pid);
+test('T5 StartOf — la hora de arranque de un proceso vivo, y por qué no la hay para uno que no existe', () => {
+  const own = startOf(process.pid);
   // reloj: la hora de arranque de este proceso, contra la que dice el sistema; `ps` no da las fracciones de segundo
   const real = Date.now() - process.uptime() * 1000;
-  assert.ok(own !== null && Math.abs(own - real) < 5000, `${own} contra ${real}`);
-  assert.strictEqual(startedAt(deadPid()), null);
+  assert.ok(own.at !== null && Math.abs(own.at - real) < 5000, own.why || `${own.at} contra ${real}`);
+  const none = startOf(deadPid());
+  assert.strictEqual(none.at, null);
+  assert.match(none.why, /no dijo cuándo arrancó/);
 });
 
 test('T6 CommandLine — owner, run y disown, como los usan las suites de consola', () => {

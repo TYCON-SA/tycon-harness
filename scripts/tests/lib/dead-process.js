@@ -95,22 +95,24 @@ function ownProcesses() {
 }
 
 /**
- * Cuándo arrancó un proceso, en milisegundos, o null si no está o el sistema no lo dice. En Mac y Linux, `ps` lo da sin
- * las fracciones de segundo: nunca más tarde que la hora real. En Windows, el módulo de la consulta se carga por su ruta
- * fija y con la búsqueda de módulos apagada: esa búsqueda tarda de 12 a 28 s en la CI (scripts/lib/owner-window.js,
- * FIXED_MODULES).
+ * Cuándo arrancó un proceso: `{ at, why }`, con `at` en milisegundos, o null si no está o el sistema no lo dice (`why`, lo
+ * que contestó). En Mac y Linux, `ps` lo da sin las fracciones de segundo: nunca más tarde que la hora real. En Windows,
+ * los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a 28 s en la CI
+ * (scripts/lib/owner-window.js, FIXED_MODULES).
  */
 const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
-function startedAt(pid) {
-  const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
+function startOf(pid) {
+  const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1','${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
     + `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; if ($p) { [Console]::Out.Write(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()) }`;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PSModulePath$/i.test(k)));
   const r = process.platform === 'win32'
     ? spawnSync(`${POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', timeout: 30000, windowsHide: true, env })
-    : spawnSync('ps',['-o', 'lstart=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000, env: { ...process.env, LC_ALL: 'C' } });
+    : spawnSync('ps', ['-o', 'lstart=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000, env: { ...process.env, LC_ALL: 'C' } });
   const out = String(r.stdout || '').trim();
   const ms = process.platform === 'win32' ? Number(out || NaN) : Date.parse(out);
-  return Number.isFinite(ms) ? ms : null;
+  if (Number.isFinite(ms)) return { at: ms, why: null };
+  const said = [r.error && r.error.message, String(r.stderr || ''), out].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid} (salió ${r.status}): ${said || 'sin salida'}` };
 }
 
 // lock.js se carga recién acá: este archivo también se usa copiado en una carpeta donde el arnés no está
@@ -135,15 +137,17 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
   mine();
   const takenAt = fs.statSync(lockDir).mtimeMs;
   let looks = 0;
+  let born = null;
   const died = () => {
     if (!exists(pid)) return true;
     // preguntar la hora de arranque cuesta: recién cuando no murió en un segundo, y después cada diez
     looks += 1;
     if (looks % 200 !== 20) return false;
-    const born = startedAt(pid);
-    return born !== null && born > takenAt;
+    born = startOf(pid);
+    return born.at !== null && born.at > takenAt;
   };
   try { esperarHastaSync(died, { que: 'la muerte del proceso cortado', tope: waitMs }); } catch (e) {
+    if (born && born.why) throw new Error(`dead-process: el ${pid} sigue vivo después del corte y no se sabe si es el dueño del candado: ${born.why}`);
     throw new Error(`dead-process: el proceso ${pid} sigue vivo después del corte y es el dueño del candado (${e.message})`);
   }
   const { host, token: left } = mine();
@@ -152,7 +156,7 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
   return dead;
 }
 
-module.exports = { DEAD_PID, deadPid, stopOffice, ownProcesses, startedAt, disownCutLock };
+module.exports = { DEAD_PID, deadPid, stopOffice, ownProcesses, startOf, disownCutLock };
 
 function main([command, ...args]) {
   if (command === 'owner') {
