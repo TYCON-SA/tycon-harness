@@ -96,12 +96,18 @@ function ownProcesses() {
 
 /**
  * Cuándo arrancó un proceso, en milisegundos, o null si no está o el sistema no lo dice. En Mac y Linux, `ps` lo da sin
- * las fracciones de segundo: nunca más tarde que la hora real.
+ * las fracciones de segundo: nunca más tarde que la hora real. En Windows, el módulo de la consulta se carga por su ruta
+ * fija y con la búsqueda de módulos apagada: esa búsqueda tarda de 12 a 28 s en la CI (scripts/lib/owner-window.js,
+ * FIXED_MODULES).
  */
+const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
 function startedAt(pid) {
+  const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
+    + `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; if ($p) { [Console]::Out.Write(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()) }`;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PSModulePath$/i.test(k)));
   const r = process.platform === 'win32'
-    ? spawnSync('powershell', ['-NoProfile', '-Command', `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; if ($p) { ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }`], { encoding: 'utf8', timeout: 20000, windowsHide: true })
-    : spawnSync('ps', ['-o', 'lstart=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000, env: { ...process.env, LC_ALL: 'C' } });
+    ? spawnSync(`${POWERSHELL_DIR}\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', timeout: 30000, windowsHide: true, env })
+    : spawnSync('ps',['-o', 'lstart=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000, env: { ...process.env, LC_ALL: 'C' } });
   const out = String(r.stdout || '').trim();
   const ms = process.platform === 'win32' ? Number(out || NaN) : Date.parse(out);
   return Number.isFinite(ms) ? ms : null;
@@ -131,9 +137,9 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
   let looks = 0;
   const died = () => {
     if (!exists(pid)) return true;
-    // preguntar la hora de arranque cuesta: recién cuando no murió enseguida, y una vez cada tanto
+    // preguntar la hora de arranque cuesta: recién cuando no murió en un segundo, y después cada diez
     looks += 1;
-    if (looks % 20 !== 0) return false;
+    if (looks % 200 !== 20) return false;
     const born = startedAt(pid);
     return born !== null && born > takenAt;
   };
