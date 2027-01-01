@@ -253,7 +253,8 @@ function textoDeLaNegativa({ nombre, sid, firma = null, soloClick = false, duda 
     'lo que se decide en tres renglones (el plan, si es un plan) y la ruta del archivo. Esperá su aviso.',
   ];
   if (firma && soloClick) partes.push('Es una firma que sólo aprueba un click en la pestaña que trabaja, y su sello nombra otra sesión: se muestra en la pestaña de esa sesión, y el dueño lo contesta ahí o por control remoto.');
-  else if (firma) partes.push('Es una pregunta de firma: va tal cual, sin cambiarle una letra; la coordinadora la muestra en su pestaña, y con el click repetís el comando acá.');
+  // un cambio de control lo completa la coordinadora en su pestaña (T-2482); las demás las repite esta sesión
+  else if (firma) partes.push(`Es una pregunta de firma: va tal cual, sin cambiarle una letra; la coordinadora la muestra en su pestaña, y con el click ${/^(control-change|refresh-after-main)$/.test(firma) ? 'la completa ella ahí: no repitas el comando acá.' : 'repetís el comando acá.'}`);
   return partes.join(' ');
 }
 

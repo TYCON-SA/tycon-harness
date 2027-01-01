@@ -77,6 +77,7 @@ test('Rules_TravelWithConnector_NotInGlobalBlocks @story-8.85 @ac-34', () => {
     /`succeeded` habla de staging, no de prod/i]) assert.match(ado, punto);
   const gh = read(path.join(GH, 'rules.md'));
   for (const punto of [/The merge strategy for main is set by the merge queue/, /autoMergeRequest/, /`gh pr checks`/, /noreply/]) assert.match(gh, punto);
+  pedidoSinGhPr(gh);
   // la línea neutra, y el presupuesto bajó en lo que pesaba el bloque
   assert.match(read(path.join(BLOCKS, 'platform-rules.md')), /las reglas de tu plataforma aparecen la primera vez que usás su CLI/i);
   const budget = JSON.parse(read(path.join(BLOCKS, 'budget.json')));
@@ -85,6 +86,19 @@ test('Rules_TravelWithConnector_NotInGlobalBlocks @story-8.85 @ac-34', () => {
   assert.ok(budget.total_codex <= 18700 - 4500 + (budget.blocks['platform-rules'] || budget.default), `el total de Codex bajó (${budget.total_codex})`);
   retiradoSeVaDeLoInstalado();
 });
+
+/**
+ * Donde `gh pr` no anda, el comando que dan las reglas abre el pedido por la API, y el lector del freno de guardar lo toma
+ * por un pedido: sale con la ventana de siempre. El que lo lee no es un pedido.
+ */
+function pedidoSinGhPr(gh) {
+  const { comandosQueGuardan } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js'));
+  const comandos = gh.split('\n').filter((l) => /^ {4}gh api repos\//.test(l)).map((l) => l.trim());
+  assert.equal(comandos.length, 2, comandos.join('\n'));
+  const guarda = (c) => comandosQueGuardan(c.replace('<dueño>/<repo>', 'acme/tienda').replace(/<[^>]*>/g, 'x'), ROOT).map((x) => x.tipo);
+  assert.deepEqual(guarda(comandos[0]), ['pr'], comandos[0]);
+  assert.deepEqual(guarda(comandos[1]), [], comandos[1]);
+}
 
 /** Una máquina que ya tiene el bloque escrito lo pierde, en el CLAUDE.md y en el AGENTS.md; lo de la persona queda. */
 function retiradoSeVaDeLoInstalado() {

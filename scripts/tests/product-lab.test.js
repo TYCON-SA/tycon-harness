@@ -88,17 +88,19 @@ async function deAVarias(tareas) {
 }
 
 /**
- * El proceso de al lado. Los casos sueltos sobre un arnés de juguete no dependen de las otras pruebas: se piden al cargar
- * el archivo (`pedirCaso`, `pedirPasada`), corren uno detrás de otro en UN proceso más, con su propia base, mientras éste
- * hace las pasadas y las pruebas de siempre, y las pruebas que los miran van al final del archivo. Sin eso la suite no entra
- * en su tope en Windows, donde cada caso tarda unos diez segundos. Con un solo proceso permitido, corren al llegar a ellas.
+ * El proceso de al lado. Los casos sueltos sobre un arnés de juguete, o sobre el real si no se dan `guiones`, no dependen
+ * de las otras pruebas: se piden al cargar el archivo (`pedirCaso`, `pedirPasada`), corren uno detrás de otro en UN proceso
+ * más, con su propia base, mientras éste hace las pasadas y las pruebas de siempre, y las pruebas que los miran van al final
+ * del archivo. Sin eso la suite no entra en su tope en Windows, donde cada caso tarda unos diez segundos. Con un solo
+ * proceso permitido, corren al llegar a ellas.
  */
 const pedidos = [];
-const pedirCaso = (caso, guiones, opciones = {}) => pedidos.push({ guiones, args: { solo: [caso], ...opciones } }) - 1;
+const pedirCaso = (caso, guiones = null, opciones = {}) => pedidos.push({ guiones, args: { solo: [caso], ...opciones } }) - 1;
 const pedirPasada = (guiones) => pedidos.push({ guiones, pasada: true }) - 1;
+// un archivo y no `node -e`: sin un guion principal, la ventana de las pruebas (window-passed.js) cree que la precargaron
 const DE_AL_LADO = `const fs = require('fs');
 const lab = require(${JSON.stringify(LAB)});
-const [, lista, salida] = process.argv;
+const [, , lista, salida] = process.argv;
 const corre = ({ pasada, args }) => (pasada
   ? { status: require('child_process').spawnSync(process.execPath, [${JSON.stringify(LAB)}, '--harness', args.harness, '--json'], { stdio: 'ignore' }).status }
   : lab.correrCasos(args).resultados);
@@ -106,10 +108,11 @@ fs.writeFileSync(salida, JSON.stringify(JSON.parse(fs.readFileSync(lista, 'utf8'
 let alLado = null;
 function lanzarAlLado() {
   if (alLado) return alLado;
-  const [lista, salida] = ['lista.json', 'salida.json'].map((n) => path.join(carpeta(), n));
-  fs.writeFileSync(lista, JSON.stringify(pedidos.map(({ guiones, pasada, args }) => ({ pasada, args: { ...args, harness: juguete(guiones), tmp: carpeta() } }))));
+  const [guion, lista, salida] = ['al-lado.js', 'lista.json', 'salida.json'].map((n) => path.join(carpeta(), n));
+  fs.writeFileSync(guion, DE_AL_LADO);
+  fs.writeFileSync(lista, JSON.stringify(pedidos.map(({ guiones, pasada, args }) => ({ pasada, args: { ...args, harness: guiones ? juguete(guiones) : RAIZ, tmp: carpeta() } }))));
   alLado = new Promise((resolve) => {
-    const p = spawn(process.execPath, ['-e', DE_AL_LADO, lista, salida], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const p = spawn(process.execPath, [guion, lista, salida], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
     p.on('error', (e) => { err += e.message; });
@@ -181,6 +184,27 @@ test('Lab_Remotos_SinMantenimientoDeFondo', () => {
         assert.strictEqual(base.git(repo, ['config', '--file', archivo, '--get', clave]), 'false', `${clave} en ${path.basename(path.dirname(archivo))}`);
       }
     }
+  });
+});
+
+// 🔴 Falla con: un comando del laboratorio que ve la cuenta de la máquina. Con la persona ausente ahí, el arnés registra
+// solo el modo de trabajo: el caso que espera la pregunta da rojo, y el registro queda en el estado de verdad.
+test('Lab_CasaDeLaCuenta_EsLaDelCasoYNoLaDeLaMaquina', () => {
+  const machine = carpeta();
+  const account = path.join(carpeta(), 'account.js');
+  fs.writeFileSync(account, "const os = require('os'); const real = os.userInfo; os.userInfo = (...a) => ({ ...real(...a), homedir: process.env.TEST_MACHINE_HOME });");
+  const ask = (env) => {
+    const r = spawnSync(process.execPath, ['-p', 'require(process.argv[1]).casaDeLaCuenta()', path.join(RAIZ, 'scripts', 'lib', 'real-home.js')], {
+      encoding: 'utf8', windowsHide: true, env: { ...env, TEST_MACHINE_HOME: machine, NODE_OPTIONS: `--require ${JSON.stringify(account)} ${env.NODE_OPTIONS || ''}` } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  lab.conBase({ tmp: carpeta() }, (base) => {
+    const env = base.entorno();
+    assert.strictEqual(ask({ ...env, NODE_OPTIONS: '' }), machine, 'sin lo que carga el laboratorio, es la de la máquina');
+    const seen = ask(env);
+    assert.ok(seen.startsWith(env.TMPDIR + path.sep), `la cuenta del caso está en su carpeta: ${seen}`);
+    assert.deepStrictEqual(fs.readdirSync(seen), [], 'sin la marca de ausente: la persona está presente');
   });
 });
 
@@ -457,6 +481,25 @@ test('T47 Lab_EntornoSinCredenciales @story-8.193 @ac-31', () => {
   conVariables({ GH_TOKEN: 'prueba', SYSTEM_ACCESSTOKEN: 'prueba', AZURE_DEVOPS_EXT_PAT: 'prueba' }, () => correrUno('cambio-real', dir));
   const vistas = JSON.parse(fs.readFileSync(volcado, 'utf8'));
   for (const k of ['GH_TOKEN', 'SYSTEM_ACCESSTOKEN', 'AZURE_DEVOPS_EXT_PAT']) assert.ok(!vistas.includes(k), `${k} llegó al comando`);
+});
+
+// 🔴 Falla con: el laboratorio no dice dónde están sus repos y el arnés los busca al lado de donde está instalado: un repo
+//    «DataBase» de la máquina hace que la carpeta `database/` de un caso se tome por ese repo, y el camino corto no abre.
+test('T66 Lab_ReposVecinosDeLaMaquina_NoLosMira @story-8.193 @ac-31', () => {
+  const { resolveReposRoot } = require('../lib/repos-root.js');
+  const { deOtroRepo } = require('../../skills/tycon-pipeline/scripts/lib/adhoc-list.js');
+  // una máquina de mentira: el arnés, un repo al lado y otro, un nivel más abajo, con el nombre de la carpeta del caso
+  const maquina = carpeta();
+  const clon = path.join(maquina, 'arnes');
+  for (const d of ['arnes/.git', 'arnes/scripts', 'Vecino/.git', 'Grupo/DataBase/.git']) fs.mkdirSync(path.join(maquina, d), { recursive: true });
+  const pedida = [{ entrada: 'database/migrations/0042-sucursal.sql', carpeta: 'database' }];
+  lab.conBase({ tmp: carpeta() }, ({ repos, entorno }) => {
+    const ajenos = (env) => resolveReposRoot(undefined, { env, home: env.HOME, tmp: env.TMPDIR, clon }).roots.flatMap((raiz) => deOtroRepo(pedida, { raiz }).map((x) => x.repo));
+    const env = entorno();
+    assert.deepStrictEqual(ajenos({ ...env, TYCON_REPOS_ROOT: '' }), [path.join(maquina, 'Grupo', 'DataBase')], 'el vecino de mentira no se ve: la prueba no mide nada');
+    assert.deepStrictEqual(ajenos(env), [], 'el laboratorio miró los repos de la máquina');
+    assert.strictEqual(env.TYCON_REPOS_ROOT, path.dirname(repos['Lab-Backend']));
+  });
 });
 
 test('T48 Lab_ConVariablesDeGit_NoTocaElRepoDelPadre @story-8.193 @ac-31', () => {
@@ -856,6 +899,15 @@ test('T46 Lab_ClientesDeRed_NoMedido @story-8.193 @ac-31', async () => {
     assert.strictEqual(r.estado, 'no-medido', cmd);
     assert.match(r.motivo, new RegExp(`\\b${cmd}\\b`));
   }
+});
+
+// 🔴 Falla con: un arreglo en «Cambio chico» que toca una migración se guarda sin revisores ni pase porque su modo no los
+//    trae; el freno no dice qué regla lo pide o por qué archivo; o el modo pide algo distinto que el camino corto sin modo.
+const [MIGRACION_SIN_MODO, MIGRACION_EN_CHICO, SUELTO_EN_CHICO] = ['migracion-sin-modo', 'migracion-en-cambio-chico', 'sql-suelto-en-cambio-chico'].map((id) => pedirCaso(id));
+test('T65 Caso_CambioChico_PideLoQuePideSinModo @story-9.9 @ac-26', async () => {
+  const [sinModo, enChico, suelto] = await Promise.all([MIGRACION_SIN_MODO, MIGRACION_EN_CHICO, SUELTO_EN_CHICO].map(casoPedido));
+  for (const r of [sinModo, enChico, suelto]) assert.strictEqual(r.estado, 'ok', `${r.id}: ${r.estado} — ${r.motivo}`);
+  assert.strictEqual(enChico.detalle.guardar.dijo, sinModo.detalle.guardar.dijo, 'con el modo, el freno dice otra cosa que sin él');
 });
 
 // Al final del archivo, con todos los casos ya pedidos: node corre este gancho apenas se registra.

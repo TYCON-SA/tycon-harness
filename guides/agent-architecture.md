@@ -59,7 +59,7 @@ Qué autoridad tiene su output:
 | Severity | Semántica | Comportamiento |
 |---|---|---|
 | `CRITICAL` | Violación dura de seguridad / correctitud / invariantes | **Bloquea merge**. Override requiere comentario justificativo en PR + approval de otro dev |
-| `WARNING` | Regla importante que puede tener excepciones legítimas | Advisory. Reportado en consolidado, humano decide |
+| `WARNING` | Regla importante que puede tener excepciones legítimas | No frena: se anota en la historia y se sigue, sin tocar código. Se arregla en el momento sólo si es de seguridad, de quién ve qué dato o de producción |
 | `INFO` | Información útil, telemetría, sugerencias | No interrumpe. Se consume bajo pedido o en retros |
 
 **El bloqueo es al merge, no al commit local.** Los devs pueden commitear libremente. El CRITICAL se aplica cuando el PR intenta mergear a main.
@@ -396,7 +396,7 @@ _abrir el detalle completo en `.advisors/story-<N.M>-report.md`_
 
 ---
 
-**Severity CRITICAL bloquea merge.** WARNING/INFO son advisory — humano decide.
+**Severity CRITICAL bloquea merge.** WARNING/INFO no frenan: quedan anotados en la historia.
 **Tiempo total del pipeline**: 42s
 ```
 

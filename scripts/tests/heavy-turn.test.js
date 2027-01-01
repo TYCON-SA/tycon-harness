@@ -2208,3 +2208,28 @@ test('Reserva_SinTrabajo_QuedaPorSesionYLoDice (@story-10.34 @ac-8 T23)', () => 
     assert.match(r3.message, /reserva por sesión: no sé de qué trabajo es, git no contestó/);
   }
 });
+
+// 🔴 Falla con: mirar en `reserve` sólo a quien espera su pase. La sesión con prioridad que espera una suite perdía el
+// turno con la primera reserva de otra. Da lo mismo con los modos apagados y prendidos: las fechas las pone la prueba.
+test('T14b HeavyTurn_Reserve_PrioridadEsperaUnaSuite @story-9.12 @ac-14: con una sesión con prioridad esperando una suite, la reserva es para ella', () => {
+  const { withModes } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
+  for (const on of [false, true]) {
+    withModes(() => {
+      const m = toy();
+      addSession(m, 's-pri', 'Pri');
+      HT.noteWait(m.home, 's-uma', 'suite completa', Date.now() - 30 * 60000);
+      HT.noteWait(m.home, 's-pri', 'suite completa', Date.now() - 5 * 60000);
+      withPriority(m, 's-pri', 40);
+      const reserve = (to) => HT.reserve({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: COORD }, what: 'pase adversarial', ...(to ? { to } : {}) });
+      for (const [who, r] of [['sin --to', reserve()], ['para otra', reserve('s-uma')]]) {
+        assert.strictEqual(r.code, 2, `${who}: ${r.message}`);
+        // lo que se propone reservar es lo que espera ella (la suite), no lo que pidió quien llama
+        assert.match(r.message, /sesión con prioridad: Pri \(modo Urgencia, desde \d\d:\d\d\): el turno es para Pri\. Reservaselo con heavy-turn\.js reserve --for "suite completa" --to s-pri$/, who);
+      }
+      assert.ok(!fs.existsSync(coordFile(m, 'suite-reserve.json')), 'una reserva frenada no deja nada escrito');
+      const hers = reserve('s-pri');
+      assert.strictEqual(hers.code, 0, hers.message);
+      assert.strictEqual(JSON.parse(fs.readFileSync(coordFile(m, 'suite-reserve.json'), 'utf8')).to, 's-pri');
+    }, on);
+  }
+});

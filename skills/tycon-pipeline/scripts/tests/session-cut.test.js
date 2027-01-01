@@ -503,10 +503,13 @@ test('Codex_NoOfreceCorte @story-7.57 @ac-1', (t) => {
 // 🔴 Falla con: el corte cambia lo que hereda la sesión nueva del plan aprobado.
 test('Adoptar_ConPlanAprobado_IgualYCambiado @story-7.57 @ac-12', (t) => {
   const crypto = require('crypto');
-  const armarCorte = (texto) => {
+  const armarCorte = (texto, maqueta = '<html>la aprobada</html>') => {
     const c = casa(t);
     const plan = 'el plan de la historia de prueba\n';
-    const m = marcador(c, 'findings', { planApproval: { planSha: crypto.createHash('sha256').update(plan).digest('hex'), at: ahora() } });
+    const de = (x) => crypto.createHash('sha256').update(x).digest('hex');
+    const file = path.join(c.repo, 'maqueta.html');
+    fs.writeFileSync(file, maqueta);
+    const m = marcador(c, 'findings', { planApproval: { planSha: de(plan), at: ahora() }, mockupApproval: { file, sha256: de('<html>la aprobada</html>'), mode: 'user', at: ahora() } });
     fs.writeFileSync(path.join(m.runDir, 'step-02-bmad-plan.md'), plan);
     revisores(c, ['tycon-plugin-security-basics']);
     informe(c, m, 'tycon-plugin-security-basics');
@@ -514,7 +517,7 @@ test('Adoptar_ConPlanAprobado_IgualYCambiado @story-7.57 @ac-12', (t) => {
     if (texto) fs.writeFileSync(path.join(m.runDir, 'step-02-bmad-plan.md'), texto);
     const r = correr(c, 'marker.js', ['adopt-session', SID], { CLAUDE_CODE_SESSION_ID: 'sess-corte-2' });
     assert.strictEqual(r.status, 0, r.stderr);
-    return { r, nuevo: leerMarcador(c, 'sess-corte-2') };
+    return { c, r, nuevo: leerMarcador(c, 'sess-corte-2') };
   };
   const igual = armarCorte(null);
   assert.match(igual.r.stderr, /el plan es el que se aprobó: la aprobación sigue/);
@@ -523,6 +526,13 @@ test('Adoptar_ConPlanAprobado_IgualYCambiado @story-7.57 @ac-12', (t) => {
   assert.match(cambiado.r.stderr, /el plan cambió desde que se aprobó/);
   assert.strictEqual(cambiado.nuevo.planApproval, undefined);
   assert.ok(cambiado.nuevo.stepsPending.includes('approve-plan'), JSON.stringify(cambiado.nuevo.stepsPending));
+  // sólo la maqueta cambiada: la aprobación del plan pasa, y `next` en la sesión nueva pide aprobar la maqueta
+  const otra = armarCorte(null, '<html>otra</html>');
+  assert.match(otra.r.stderr, /el plan es el que se aprobó: la aprobación sigue/);
+  assert.ok(otra.nuevo.planApproval);
+  const { j } = next(otra.c, { CLAUDE_CODE_SESSION_ID: 'sess-corte-2' });
+  assert.strictEqual(j.next_step, 'approve-plan');
+  assert.match(j.note, /La maqueta cambió desde que se aprobó/);
 });
 
 // La sesión que adoptó el corte no lo vuelve a ofrecer en el mismo punto.

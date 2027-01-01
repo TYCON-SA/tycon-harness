@@ -16,7 +16,8 @@
  * - ningún tramo del comando es un cliente de base, `dotnet ef` o algo que corre un texto (sh, bash, eval, xargs…).
  * Lo que el lector saca del comando (el cuerpo de un heredoc) cuenta como fuera del buscador: frena.
  *
- * Uso desde el freno: `printf '%s' "$CMD" | node sql-text-search.js` imprime `busca=1` o `busca=0`.
+ * Uso desde el freno: `printf '%s' "$CMD" | node sql-text-search.js` imprime `busca=1` o `busca=0`. También contesta
+ * `busca=1` cuando lo único que el comando borra son vínculos de Oracle (`onlyDropsLinks`, T-2488).
  *
  * La segunda pregunta del freno (U1c, 12/12, el lector común de comandos): ¿el comando le da la sentencia a un cliente de
  * base que corre? (`sqlRunByClient`, abajo). `printf '%s' "$CMD" | node sql-text-search.js --runs --cwd <carpeta>`
@@ -35,6 +36,34 @@ const RUNS_TEXT = /^(?:sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sq
 // ag --pager, --hook): por su comienzo
 const EXEC_OPTION = /^(?:-{2}(?:pre|pa|op|ho)|-[A-Za-z]*O)/;
 
+// los clientes de base, como el freno los nombra (`_sql_c1_cliente_re` de safety-guard-pre.sh)
+const CLIENTS = 'sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage';
+const CLIENT_NAMED = new RegExp(`(?:^|[^\\w-])(?:${CLIENTS})(?![\\w-])`, 'i');
+
+// lo que sigue a «database» en el borrado de un vínculo de Oracle: LINK, un nombre en el mismo renglón, y ahí termina
+const LINK_NAME = /[ \t]+link[ \t]+([a-z][\w#.@]*)(?:["']|[ \t]*(?:[;|\r\n]|$))/iy;
+// lo que otros motores aceptan ahí después de una base que se llama «link»: no es el nombre de un vínculo
+const NOT_A_LINK_NAME = new Set(('at cascade destroy dump force if no nowait on restrict sync wait with '
+  + 'alter begin break checkpoint commit continue create declare delete drop else end exec execute go insert print '
+  + 'reconfigure return revert rollback select set shutdown throw update use').split(' '));
+
+/** ¿En `at`, justo después de «database», sigue un vínculo de Oracle? «DROP DATABASE link» solo borra una base «link». */
+function linkAt(s, at) {
+  LINK_NAME.lastIndex = at;
+  const m = LINK_NAME.exec(s);
+  return Boolean(m) && !NOT_A_LINK_NAME.has(m[1].toLowerCase());
+}
+
+/**
+ * ¿Lo único que el comando borra son vínculos de Oracle (`DROP DATABASE LINK ventas_remotas`)? Un vínculo es un acceso a
+ * otra base: borrarlo no borra datos. Con un cliente de CLIENTS en el comando la respuesta es no: son de otros motores,
+ * donde LINK no es una palabra de la sentencia (`usql`, que habla con todos, queda con ellos).
+ */
+function onlyDropsLinks(cmd) {
+  const text = String(cmd || '');
+  return hasSentence(text, ['database']) && !hasSentence(text, OBJECTS, { beyondLinks: true }) && !CLIENT_NAMED.test(text);
+}
+
 /**
  * ¿El texto trae la sentencia que borra una tabla o una base? «drop», uno o más separadores (un espacio, un comentario
  * `/* … *\/` o uno de renglón `-- …` con su fin de renglón) y «table» o «database» como palabra entera, sin distinguir
@@ -45,8 +74,11 @@ const EXEC_OPTION = /^(?:-{2}(?:pre|pa|op|ho)|-[A-Za-z]*O)/;
  * vuelve atrás de forma exponencial con «drop/*» y muchos «*\/\/*», y un freno lento deja pasar. `reach[i]`: se llega a
  * la posición i desde un «drop» con al menos un separador; `commentFrom`: desde dónde vale el cierre de un comentario
  * abierto en una posición alcanzada.
+ *
+ * Con `beyondLinks`, si trae algo más que vínculos de Oracle (`linkAt`): ahí «table» y «database» cuentan también como
+ * comienzo de palabra (`DROP TABLES`), como en la regla de texto del freno.
  */
-function hasSentence(text, objects = OBJECTS) {
+function hasSentence(text, objects = OBJECTS, { beyondLinks = false } = {}) {
   const s = String(text || '');
   const low = s.toLowerCase();
   const n = s.length;
@@ -57,7 +89,10 @@ function hasSentence(text, objects = OBJECTS) {
   for (let i = 0; i <= n; i++) {
     if (!reach[i] && i >= 2 && i - 2 >= commentFrom && s[i - 2] === '*' && s[i - 1] === '/') reach[i] = 1;
     if (reach[i]) {
-      for (const w of objects) if (low.startsWith(w, i) && !isWord(s[i + w.length])) return true;
+      for (const w of objects) {
+        if (!low.startsWith(w, i)) continue;
+        if (beyondLinks ? !(w === 'database' && linkAt(s, i + w.length)) : !isWord(s[i + w.length])) return true;
+      }
     }
     if (!reach[i] && !(i >= 4 && low.startsWith('drop', i - 4))) continue;
     if (i === n) break;
@@ -113,8 +148,8 @@ function onlySearchesSqlText(cmd) {
   return !hasSentence(rest);
 }
 
-// los clientes de base, como el freno los nombra (`_sql_c1_cliente_re` de safety-guard-pre.sh), por el programa que corre
-const SQL_CLIENT = /^(?:sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage)(?:\.exe)?$/i;
+// los clientes de base, por el programa que corre
+const SQL_CLIENT = new RegExp(`^(?:${CLIENTS})(?:\\.exe)?$`, 'i');
 
 /**
  * ¿El comando le da la sentencia a un cliente de base que corre? Lo lee el lector común (`leerComando`): si alguno de
@@ -157,13 +192,14 @@ function sqlRunByClient(cmd, opciones) {
   return { rule: null };
 }
 
-module.exports = { onlySearchesSqlText, sqlRunByClient, hasSentence };
+module.exports = { onlySearchesSqlText, onlyDropsLinks, sqlRunByClient, hasSentence };
 
 if (require.main === module) {
   // la salida llega entera aunque salga en el acto (T-1003)
   try { require('./script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ }
   // `--runs [--cwd <carpeta>]`: la pregunta de sqlRunByClient, contestada `corre=SQL-C1`, `corre=SQL-C2` o `corre=0`
-  // (`corre=0 <motivo>` si el lector no pudo leer). Sin opciones, la de onlySearchesSqlText: `busca=1` o `busca=0`.
+  // (`corre=0 <motivo>` si el lector no pudo leer). Sin opciones, si la regla de texto no tiene que frenar: `busca=1` si
+  // el comando sólo busca la sentencia (onlySearchesSqlText) o sólo borra vínculos (onlyDropsLinks); si no, `busca=0`.
   const args = process.argv.slice(2);
   const runs = args.includes('--runs');
   const at = args.indexOf('--cwd');
@@ -172,7 +208,7 @@ if (require.main === module) {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (d) => { input += d; });
   process.stdin.on('end', () => {
-    if (!runs) { process.stdout.write(onlySearchesSqlText(input) ? 'busca=1' : 'busca=0'); return; }
+    if (!runs) { process.stdout.write(onlySearchesSqlText(input) || onlyDropsLinks(input) ? 'busca=1' : 'busca=0'); return; }
     const r = sqlRunByClient(input, { cwd });
     process.stdout.write(r.rule ? `corre=${r.rule}` : `corre=0${r.problem ? ` ${r.problem.replace(/\s+/g, ' ')}` : ''}`);
   });

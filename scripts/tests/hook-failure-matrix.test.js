@@ -18,6 +18,7 @@ const { ROOT, GUARD, LAUNCHER, lab } = require('./lib/public-guard-lab.js');
 const HL = require('./lib/hook-failure-lab.js');
 const { bashArgv } = require('./lib/real-shell.js');
 const { sh } = require('./lib/shell-path.js');
+const { partitioned } = require('./lib/suite-parts.js');
 const { CASOS, CONTROLES } = require('./lib/hook-failure-cases.js');
 
 const POLICY = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'hook-failure-policy.json'), 'utf8'));
@@ -89,6 +90,13 @@ test('Matrix_PublicPush_EveryModeInTerrainBlocks_OutsidePasses @story-8.159 @ac-
 const POL = HL.leerPolicy();
 const LISTA = HL.leerLista();
 const SUITES = JSON.stringify(JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8')));
+const PARTIDAS = partitioned(__dirname);
+/** ¿Alguien corre esta suite? Está en suites.json o, si va partida (lib/suite-parts.js), están todas sus partes. */
+function suiteRegistrada(ruta) {
+  const partes = PARTIDAS.get(path.posix.basename(ruta));
+  if (!partes || path.posix.dirname(ruta) !== 'tests') return SUITES.includes(JSON.stringify(ruta));
+  return Array.from({ length: partes }, (_, i) => ruta.replace(/\.test\.(js|sh)$/, `.p${i + 1}.test.$1`)).every((p) => SUITES.includes(JSON.stringify(p)));
+}
 // los modos de falla de la matriz; cada renglón corre los que le aplican y declara los demás con su motivo
 const MODOS = ['not-json', 'empty', 'json-without-field', 'missing-library', 'without-node', 'without-jq-or-node', 'without-ps', 'without-git'];
 const PROPIOS_DE_SHELL = new Set(['without-jq-or-node']);
@@ -201,11 +209,11 @@ test('T2 Policy_RowWithoutRegistration_Fails_ExceptManagedSettings @story-8.159 
   for (const f of POL.frenos) {
     for (const [modo, o] of Object.entries(f.owner || {})) {
       assert.match(String(o.historia), /^\d+\.\d+$/, `${f.guion} · ${modo}: nombra la historia`);
-      assert.ok(SUITES.includes(JSON.stringify(o.suite)), `${f.guion} · ${modo}: la suite de la ${o.historia} (${o.suite}) está en suites.json`);
+      assert.ok(suiteRegistrada(o.suite), `${f.guion} · ${modo}: la suite de la ${o.historia} (${o.suite}) está en suites.json`);
     }
     for (const x of f.fuera_de_la_matriz) {
       assert.ok(x.motivo && x.dispara, `${f.guion} · ${x.camino}: dice qué lo dispara y por qué no está en la matriz`);
-      assert.ok(SUITES.includes(JSON.stringify(x.suite)), `${f.guion} · ${x.camino}: su suite (${x.suite}) está en suites.json`);
+      assert.ok(suiteRegistrada(x.suite), `${f.guion} · ${x.camino}: su suite (${x.suite}) está en suites.json`);
     }
   }
 });

@@ -198,6 +198,26 @@ test('ReviewPolicy_RoutineApproval_KeyAliasAndBadValue (T23) @story-8.267 @ac-18
   assert.strictEqual(ap({}, viejo.values), 'owner');
 });
 
+// 🔴 Mutaciones: que de fábrica no sea `person`, que un valor malo afloje o se calle, o que la matriz decida por su cuenta
+// lo que decide approverOf (plan-review.js).
+test('ReviewPolicy_DelicateApproval_ApagadaDeFabrica — quién aprueba el plan delicado: una persona, salvo que la organización lo deje a la revisión', () => {
+  const con = (v) => cfg({ plan_review: { delicate_approval: v } });
+  assert.strictEqual(cfg().plan_review.delicate_approval, 'person', 'de fábrica');
+  assert.strictEqual(con('review').plan_review.delicate_approval, 'review');
+  for (const v of ['quizas', 'Review', '', true, 1, null, ['review']]) {
+    const malo = P.normalize({ plan_review: { delicate_approval: v } });
+    assert.strictEqual(malo.values.plan_review.delicate_approval, 'person', JSON.stringify(v));
+    assert.ok(malo.problems.some((p) => p.path === 'plan_review.delicate_approval'), `${JSON.stringify(v)}: el problema se dice`);
+  }
+  const plan = (o) => P.planReview({ delicate: true, coordinator: false, ownerAway: false, config: con('review'), ...o });
+  // la clave sola no cambia la matriz: quién aprueba lo dice approverOf, y llega en `persona`
+  assert.strictEqual(plan({}).approves, 'owner');
+  assert.strictEqual(plan({ persona: false }).approves, 'session');
+  assert.strictEqual(plan({ persona: false, coordinator: true }).approves, 'coordinator');
+  // la revisión de una delicada corre siempre, la apruebe quien la apruebe
+  assert.strictEqual(plan({ persona: false }).decision, 'run');
+});
+
 test('ReviewPolicy_DelicadaSinCodigo_NoCorre @story-8.282 @ac-13 @ac-14 @ac-28 — sin código no hay pase; con otro criterio o con código, como antes', () => {
   const base = { delicate: true, codeFiles: 0, onlyDocs: true, normalByOtherCriterion: false, dense: false, ownerAway: false };
   // 0 archivos que cuente code-files, pero no todo es documentación (instrucciones del agente, un .yml): corre como antes

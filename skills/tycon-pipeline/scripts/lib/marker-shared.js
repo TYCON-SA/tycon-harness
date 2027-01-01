@@ -925,11 +925,11 @@ function planEnLaConversacion(planTxt, opts = {}) {
  */
 function planParaLaPersona(planTxt) {
   console.log([
-    'Mostrale esto a la persona, en un mensaje tuyo o en la pregunta que le hagas, antes de seguir (el plan entero, tal cual):',
+    'Mostrale esto a la persona, en la pregunta que le hagas o como último mensaje de un turno tuyo, sin ningún comando después (el plan entero, tal cual):',
     '',
     planTxt.trim(),
     '',
-    'Si creés que ya se lo mostraste: no alcanza, el control no lo encontró en lo que ella ve. Escribilo de nuevo tal cual.',
+    'Si creés que ya se lo mostraste: no alcanza, el control no lo encontró en lo que ella ve. De un texto largo escrito antes de un comando le llega sólo un resumen. Escribilo de nuevo tal cual y pedí la aprobación en el turno siguiente.',
   ].join('\n'));
 }
 

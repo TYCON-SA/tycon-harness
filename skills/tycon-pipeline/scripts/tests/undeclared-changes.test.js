@@ -825,3 +825,181 @@ test('Troncal_LlaveAgregadaEnLaCorrida_NoDescuenta @story-1.8 @ac-3 — declarar
   assert.ok(!r.avisos.some((a) => /entró por staging/.test(a)), `nada se descontó: ${JSON.stringify(r.avisos)}`);
   fs.rmSync(c.home, { recursive: true, force: true });
 });
+
+// ── con modo de trabajo, la base puede ser anterior al arranque ──────────────
+
+const ARRANQUE = '2026-10-22T12:00:00.000Z';
+/** Guardado en la rama antes de arrancar: un archivo nuevo y un borrado. Sin guardar, uno que ya estaba cambiado. */
+function conLoDeAntes() {
+  const c = corral({ modificar: ['src/a.ts'] });
+  const antes = new Date('2026-10-22T11:00:00.000Z');
+  fs.mkdirSync(path.join(c.repo, 'database'));
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE x;\n');
+  git(c.repo, 'rm', '-q', 'package.json');
+  git(c.repo, 'add', '-A');
+  git(c.repo, 'commit', '-q', '-m', 'lo de antes de la corrida');
+  fs.writeFileSync(path.join(c.repo, 'suelto.txt'), 'x\n');
+  for (const f of ['database/007_baja.sql', 'suelto.txt']) fs.utimesSync(path.join(c.repo, f), antes, antes);
+  return { ...c, startHead: git(c.repo, 'rev-parse', 'HEAD') };
+}
+
+test('ConModo_LoGuardadoAntesDeArrancar_SeAvisaQueSeRevisa_YNoFrena', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conLoDeAntes();
+  const medir = (extra) => uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, startHead: c.startHead, ...extra });
+  const r = medir({ conModo: true });
+  const borrados = r.avisos.find((a) => /ya venía\(n\) borrado\(s\)/.test(a)) || '';
+  assert.match(borrados, /no les llega\(n\) solo\(s\).*package\.json/, 'de un borrado no se dice que se revisa');
+  assert.deepEqual(r.sobra, [], JSON.stringify(r));
+  const deLaRama = r.avisos.find((a) => /ya venía\(n\) en la rama/.test(a)) || '';
+  assert.match(deLaRama, /también se revisa\(n\).*database\/007_baja\.sql/);
+  const sinContar = r.avisos.find((a) => /no cuenta\(n\) como de esta ejecución/.test(a)) || '';
+  assert.match(sinContar, /suelto\.txt/, 'lo que nadie guardó no les llega: el aviso de siempre');
+  assert.doesNotMatch(sinContar, /007_baja/, 'los dos avisos no se contradicen');
+  // el mismo archivo con la hora de después, como en una copia recién hecha: sigue siendo de antes
+  fs.utimesSync(path.join(c.repo, 'database', '007_baja.sql'), new Date('2026-10-22T13:00:00.000Z'), new Date('2026-10-22T13:00:00.000Z'));
+  assert.deepEqual(medir({ conModo: true }).sobra, []);
+  // cambiado en la corrida por fuera de Edit/Write, cuenta
+  fs.appendFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE y;\n');
+  assert.deepEqual(medir({ conModo: true }).sobra, ['database/007_baja.sql']);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_LoQueLlegaEnLaCorrida_Cuenta_AunqueSuCommitSeaDeAntes', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conLoDeAntes();
+  const sobra = (extra) => uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE,
+    startHead: c.startHead, conModo: true, ...extra }).sobra;
+  // borrado antes de arrancar y vuelto a crear en la corrida, sin guardar
+  fs.writeFileSync(path.join(c.repo, 'package.json'), '{"name":"otro"}\n');
+  assert.deepEqual(sobra(), ['package.json']);
+  fs.rmSync(path.join(c.repo, 'package.json'));
+  assert.deepEqual(sobra(), []);
+  // un commit con fecha de antes que llegó con la corrida abierta
+  fs.writeFileSync(path.join(c.repo, 'tarde.js'), 'x\n');
+  git(c.repo, 'add', 'tarde.js');
+  execFileSync('git', ['-C', c.repo, 'commit', '-q', '-m', 'de otra rama'], { env: { ...process.env, ...GIT_ENV,
+    GIT_AUTHOR_DATE: '2026-10-22T09:00:00Z', GIT_COMMITTER_DATE: '2026-10-22T09:00:00Z' } });
+  assert.deepEqual(sobra(), ['tarde.js']);
+  // guardado en la corrida y vuelto atrás sólo en el disco: el commit lo lleva
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE y;\n');
+  git(c.repo, 'commit', '-q', '-am', 'cambia la migración');
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE x;\n');
+  assert.deepEqual(sobra(), ['database/007_baja.sql', 'tarde.js']);
+  git(c.repo, 'reset', '-q', '--hard', 'HEAD~1');
+  // lo mismo, preparado y sin guardar
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE y;\n');
+  git(c.repo, 'add', 'database/007_baja.sql');
+  fs.writeFileSync(path.join(c.repo, 'database', '007_baja.sql'), 'DROP TABLE x;\n');
+  assert.deepEqual(sobra(), ['database/007_baja.sql', 'tarde.js']);
+  git(c.repo, 'reset', '-q', '--hard');
+  fs.utimesSync(path.join(c.repo, 'database', '007_baja.sql'), new Date('2026-10-22T11:00:00.000Z'), new Date('2026-10-22T11:00:00.000Z'));
+  // si git no puede comparar, frena como siempre y se dice por qué
+  const roto = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: 'f'.repeat(40) });
+  assert.deepEqual(roto.sobra, ['package.json', 'tarde.js']);
+  assert.ok(roto.avisos.some((a) => /no pude comparar con el commit donde arrancó la corrida/.test(a)), JSON.stringify(roto.avisos));
+  // lo que no es un hash no llega a git, que lo leería como una opción: frena igual y se dice
+  const escrito = path.join(c.home, 'escrito-por-git');
+  const opcion = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: `--output=${escrito}` });
+  assert.ok(!fs.existsSync(escrito), 'git no escribió nada');
+  assert.deepEqual(opcion.sobra, ['package.json', 'tarde.js']);
+  assert.ok(opcion.avisos.some((a) => /no es un hash/.test(a)), JSON.stringify(opcion.avisos));
+  // sin saber dónde estaba la rama al arrancar, nada pasa por igual
+  assert.deepEqual(sobra({ startHead: null }), ['package.json', 'tarde.js']);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_LoQueLlegoDeDev_YLoQueNoSePudoSeparar_NoSeAnuncianComoRevisados', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const BF = require(path.join(SCRIPTS, 'lib', 'branch-files.js'));
+  const c = conLoDeAntes();
+  // lo guarda otra persona desde su copia, entra por dev y la rama lo trae antes de arrancar
+  const otra = path.join(c.home, 'otra');
+  git(c.home, 'clone', '-q', c.repo, otra);
+  fs.writeFileSync(path.join(otra, 'de-otro.sql'), 'DROP TABLE z;\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'lo de otro');
+  git(c.repo, 'fetch', '-q', otra, 'HEAD');
+  git(c.repo, 'update-ref', 'refs/remotes/origin/dev', 'FETCH_HEAD');
+  git(c.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  const medir = () => uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead: git(c.repo, 'rev-parse', 'HEAD') });
+  const aviso = (r, re) => r.avisos.find((a) => re.test(a)) || '';
+  const r = medir();
+  assert.deepEqual(r.sobra, [], JSON.stringify(r));
+  assert.match(aviso(r, /también se revisa\(n\)/), /007_baja\.sql/);
+  assert.doesNotMatch(aviso(r, /también se revisa\(n\)/), /de-otro/);
+  assert.match(aviso(r, /no cuenta\(n\) como de esta ejecución/), /de-otro\.sql/);
+  // sin poder separarlos no se promete que alguien los mira
+  const deVerdad = BF.branchFiles;
+  BF.branchFiles = () => { throw new Error('git no contestó'); };
+  let sinSeparar;
+  try { sinSeparar = medir(); } finally { BF.branchFiles = deVerdad; }
+  assert.ok(aviso(sinSeparar, /no pude separar lo que la rama ya traía \(git no contestó\)/), JSON.stringify(sinSeparar.avisos));
+  assert.equal(aviso(sinSeparar, /también se revisa\(n\)/), '');
+  assert.match(aviso(sinSeparar, /no cuenta\(n\) como de esta ejecución/), /007_baja\.sql/);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_UnNombreRaroCreadoEnLaCorrida_Cuenta', { skip: process.platform === 'win32' && 'Windows no admite esos nombres' }, () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conLoDeAntes();
+  // git los escribe entre comillas, o la lista les recorta el espacio
+  const raros = ['comi"llas.js', 'barra\\invertida.js', 'ta\tb.js', ' espacio-adelante.js'];
+  for (const f of raros) fs.writeFileSync(path.join(c.repo, f), '1;\n');
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, startHead: c.startHead, conModo: true });
+  assert.equal(r.sobra.length, raros.length, JSON.stringify(r));
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_MuchosArchivosDeAntes_NoSumanConsultasAGit', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const consultas = (cuantos) => {
+    const c = corral();
+    for (let i = 0; i < cuantos; i += 1) fs.writeFileSync(path.join(c.repo, 'src', `n${i}.js`), `${i};\n`);
+    git(c.repo, 'add', '-A');
+    git(c.repo, 'commit', '-q', '-m', 'lo de antes');
+    // con la hora de después del arranque, como en una copia recién hecha: la fecha no alcanza y se le pregunta a git
+    for (let i = 0; i < cuantos; i += 1) fs.utimesSync(path.join(c.repo, 'src', `n${i}.js`), new Date('2026-10-22T13:00:00.000Z'), new Date('2026-10-22T13:00:00.000Z'));
+    const startHead = git(c.repo, 'rev-parse', 'HEAD');
+    const traza = path.join(c.home, 'git.log');
+    const antes = process.env.GIT_TRACE;
+    process.env.GIT_TRACE = traza;
+    let r;
+    try { r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE, conModo: true, startHead }); } finally {
+      if (antes === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = antes;
+    }
+    assert.deepEqual(r.sobra, [], JSON.stringify(r));
+    const n = fs.readFileSync(traza, 'utf8').split('\n').filter((l) => /trace: built-in: git/.test(l)).length;
+    fs.rmSync(c.home, { recursive: true, force: true });
+    assert.ok(n > 0, 'la traza anotó las consultas');
+    return n;
+  };
+  assert.equal(consultas(12), consultas(2));
+});
+
+test('SinModo_LoGuardadoAntesDeArrancar_QuedaComoSiempre', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conLoDeAntes();
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, startedAt: ARRANQUE });
+  assert.deepEqual(r.sobra, ['package.json']);
+  assert.deepEqual(r.avisos, ['ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): database/007_baja.sql, suelto.txt']);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('ConModo_ElCierreLoPasa', (t) => {
+  const MR = require('./lib/mode-run.js');
+  const c = conLoDeAntes();
+  t.after(() => fs.rmSync(c.home, { recursive: true, force: true }));
+  const cierre = (sid, extra) => {
+    marcador(c.home, sid, { repoPath: c.repo, storyPath: c.storyPath, baseSha: c.baseSha, startedAt: ARRANQUE, workMode: { startHead: c.startHead } });
+    return cerrar(c.home, sid, extra).stderr;
+  };
+  const sin = cierre('sin-modo', MR.llave({ dir: c.home, prendida: false }));
+  assert.match(sin, /antes de arrancar.*007_baja\.sql/);
+  assert.match(sin, /cambios sin declarar: 1 archivo[^]*package\.json/);
+  // el cierre toma el modo del registro de la rama, con el click de la persona: uno escrito en el marcador se descarta
+  const env = MR.fixedDates({ on: true, casa: c.home, dir: c.repo, keyDir: c.home });
+  const con = cierre('con-modo', env);
+  assert.match(con, /ya venía\(n\) en la rama.*007_baja\.sql/);
+  assert.doesNotMatch(con, /cambios sin declarar: \d+ archivo/);
+});

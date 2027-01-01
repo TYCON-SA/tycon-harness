@@ -37,6 +37,8 @@
 #         atrás (T-2371).
 #   CD  · una máquina ya trabada por ese corte con versiones que no lo toleran se destraba sola en la actualización a
 #         una que sí: queda en la nueva, sin nada fallido, con la lista de la copia fija al día y doctor sin rojos.
+#   CE  · la vuelta atrás sola al arrancar (la salud retomada en rojo, o el respaldo en shell) repone la copia fija y su
+#         lista desde la versión que quedó; si no puede, el arranque sigue y el aviso lo dice (T-2377).
 #
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
@@ -44,7 +46,7 @@
 #   RB  · la vuelta atrás a mano quita los ganchos que sumó la versión deshecha (en Claude Code, en Codex y del
 #         registro) y deja los propios de la persona; la ida otra vez los registra una sola vez.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|CC|CD|TT|RB]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|T13|HP|VC|AP|SK|SJ|CF|CA|CC|CD|CE|TT|RB]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -582,6 +584,8 @@ elif corre T13; then
   bash "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh" >/dev/null 2>&1
   [ ! -e "$T/harness" ] && [ -d "$T/incoming/2026.10.07.9" ] && [ -e "$T/swap.json" ] && ok "el respaldo en shell tampoco" || mal "el respaldo en shell reparó con el candado tomado: $(ls "$T")"
   kill "$DORMIDO" 2>/dev/null; wait "$DORMIDO" 2>/dev/null
+  # muerto de verdad, y a nombre de un número que no existe: el suyo lo puede heredar otro programa (lib/dead-process.js)
+  SIN_DUENO="$(node "$RAIZ/scripts/tests/lib/dead-process.js" disown "$LOCKD" "$VIVO" token-lab 2>&1)" || mal "candado del arnés: $SIN_DUENO"
   node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
   [ -d "$T/harness" ] && [ ! -e "$T/swap.json" ] && ok "con el dueño del candado muerto, el arranque siguiente lo pisa y repara" || mal "no reparó con el candado huérfano: $(ls "$T")"
   # sin node en el PATH el respaldo no sabe si harness.js arranca: no vuelve a nada, y lo dice. «Sin node» de verdad: los
@@ -808,6 +812,77 @@ if corre CD; then
   [ "$(estado "'program/harness/lab-retired.js' in d['bootstrap']['sha256']")" = False ] && ok "la lista de la copia fija ya no nombra el módulo retirado" || mal "la lista sigue nombrando el módulo retirado"
   out="$(harness_release doctor 2>&1)"; rc=$?
   [ "$rc" = 0 ] && ok "doctor sin rojos: destrabada" || mal "doctor salió $rc: $(printf '%s\n' "$out" | grep '✗' | head -3)"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── CE ─────────────────────────────────────────────
+# la copia fija después de una vuelta atrás sola: la de la versión que quedó, comparada archivo por archivo con su árbol
+if corre CE; then
+  echo "CE · la vuelta atrás sola al arrancar repone la copia fija de la versión que quedó (T-2377)"
+  harness_lab_create "$BASE/labce" || no_medido
+  harness_lab_release_server || no_medido
+  # la 1 trae un módulo que la 2 saca, y cada una su bootstrap.js: el contenido dice de cuál es la copia
+  autor_cambia 'const fs = require("fs"), d = process.argv[1] + "/scripts/setup/harness/"; fs.writeFileSync(d + "lab-retired.js", "module.exports = {};\n"); fs.appendFileSync(d + "bootstrap.js", "// lab: la 1\n");' || mal "no pude armar la 1"
+  harness_lab_publish_stable 2026.10.07.1
+  autor_cambia 'const fs = require("fs"), d = process.argv[1] + "/scripts/setup/harness/"; fs.rmSync(d + "lab-retired.js"); fs.appendFileSync(d + "bootstrap.js", "// lab: la 2\n");' || mal "no pude armar la 2"
+  harness_lab_publish_stable 2026.10.07.2
+  # una máquina nueva por caso, de la 1 a la 2, con el corte: la copia fija ya es la de la 2; el estado, el de antes de la
+  # salud con la lista de la 1
+  ce_en_la_2() {
+    instala 2026.10.07.1
+    [ "$INSTALL_RC" = 0 ] || mal "$1: install salió $INSTALL_RC: $INSTALL_OUT"
+    cp "$(ESTADO)" "$BASE/cc-estado-1.json"
+    CE_COPIA="$(node -p 'require(process.argv[1]).paths(process.argv[2]).bootstrapDir' "$LAB_HOME/.tycon/harness/scripts/setup/harness/state.js" "$LAB_HOME")"
+    harness_release update --yes >/dev/null 2>&1
+    [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && grep -q "lab: la 2" "$CE_COPIA/bootstrap.js" && ok "$1: en la 2, con su copia fija" || mal "$1: no quedó en la 2 con su copia fija: el caso no mide nada"
+    [ "${2:-}" = sin-corte ] || corte
+  }
+  # la 2 no arranca: el respaldo en shell vuelve las carpetas a la 1 y el arranque siguiente lo registra
+  ce_respaldo() {
+    printf 'esto no es js (\n' > "$(TYCON_DIR)/harness/scripts/setup/harness.js"
+    bash "$CE_COPIA/bootstrap-fallback.sh" >/dev/null 2>&1
+    harness_lab_bootstrap startup >/dev/null 2>&1
+    ce_repuesta "$1"
+  }
+  # la copia y su lista son las del árbol de la 1; doctor no acusa la copia (sí la actualización fallida, a propósito)
+  ce_repuesta() {
+    [ "$(j "$(TYCON_DIR)/harness/.tycon-release.json" "d['version']")" = 2026.10.07.1 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "$1: volvió a la 1" || mal "$1: no volvió a la 1: $(estado "d.get('notice')")"
+    grep -q "lab: la 1" "$CE_COPIA/bootstrap.js" && ! grep -q "lab: la 2" "$CE_COPIA/bootstrap.js" && ok "$1: la copia fija es la de la 1, por su contenido" || mal "$1: la copia fija no es la de la 1: $(tail -1 "$CE_COPIA/bootstrap.js")"
+    # cada módulo del árbol, igual en la copia (el que falta también cuenta), y ninguno de más
+    ce_arbol="$(TYCON_DIR)/harness/scripts/setup/harness"
+    { for f in "$ce_arbol"/*.js "$ce_arbol/team-skill-extras.json"; do cmp -s "$f" "$CE_COPIA/program/harness/${f##*/}" || echo "falta o difiere: ${f##*/}"; done
+      for f in "$CE_COPIA/program/harness"/*; do [ -f "$ce_arbol/${f##*/}" ] || echo "de más: ${f##*/}"; done; } > "$BASE/ce-diff.txt"
+    [ ! -s "$BASE/ce-diff.txt" ] && cmp -s "$CE_COPIA/program/harness.js" "$(TYCON_DIR)/harness/scripts/setup/harness.js" && [ -f "$CE_COPIA/program/harness/lab-retired.js" ] && ok "$1: su programa y sus módulos son los del árbol que quedó" || mal "$1: el programa de la copia difiere del árbol: $(head -3 "$BASE/ce-diff.txt")"
+    [ "$(estado "d['bootstrap']['version']")" = 2026.10.07.1 ] && ok "$1: el estado registra la copia de la 1" || mal "$1: el estado registra la copia de $(estado "d['bootstrap']['version']")"
+    out="$(harness_release doctor 2>&1 | grep '✗')"
+    case "$out" in *"copia fija"*) mal "$1: doctor acusa la copia fija: $out" ;; *"última actualización fallida: 2026.10.07.2"*) ok "$1: doctor no acusa la copia fija, sólo la actualización fallida" ;; *) mal "$1: doctor no dijo lo esperado: ${out:0:240}" ;; esac
+  }
+  ce_en_la_2 "salud en rojo"
+  rm "$CE_COPIA/program/harness/team-skill-extras.json"
+  harness_lab_bootstrap startup >/dev/null 2>&1
+  ce_repuesta "salud en rojo"
+  # con la 2 ya grabada en el estado (la copia y su lista son las de la 2), y con el corte
+  ce_en_la_2 "respaldo en shell" sin-corte
+  ce_respaldo "respaldo en shell"
+  ce_en_la_2 "respaldo en shell tras un corte"
+  ce_respaldo "respaldo en shell tras un corte"
+  # sin poder reponerla (una carpeta en el lugar del módulo que la 1 trae): el arranque sale 0, vuelve igual y lo dice
+  ce_en_la_2 "sin poder reponerla"
+  rm "$CE_COPIA/program/harness/team-skill-extras.json"
+  mkdir "$CE_COPIA/program/harness/lab-retired.js"
+  harness_lab_bootstrap startup >/dev/null 2>&1; rc=$?
+  [ "$rc" = 0 ] && [ "$(estado "d['version']['number']")" = 2026.10.07.1 ] && ok "sin poder reponerla: el arranque sale 0 y vuelve a la 1" || mal "sin poder reponerla: rc $rc, versión $(estado "d['version']['number']")"
+  ce_aviso() { case "$(estado "d.get('notice') or ''")" in *"volvió a 2026.10.07.1, pero NO pude reponer la copia fija de arranque"*"harness.js install --version 2026.10.07.1"*) ok "sin poder reponerla: $1" ;; *) mal "sin poder reponerla: $1: el aviso es: $(estado "d.get('notice')")" ;; esac; }
+  ce_aviso "el aviso lo dice, con el comando de una versión bajada"
+  # sin el aviso ya grabado: si el arranque siguiente muere, no queda uno viejo que lo tape
+  node -e 'const fs = require("fs"), f = process.argv[1], d = JSON.parse(fs.readFileSync(f, "utf8")); delete d.notice; fs.writeFileSync(f, JSON.stringify(d, null, 2));' "$(ESTADO)" && [ "$(estado "d.get('notice')")" = None ] || mal "sin poder reponerla: no pude borrar el aviso grabado: lo que sigue no mide nada"
+  harness_lab_bootstrap startup >/dev/null 2>&1; rc=$?
+  [ "$rc" = 0 ] || mal "sin poder reponerla: el arranque siguiente salió $rc"
+  ce_aviso "el arranque siguiente lo sigue diciendo"
+  # el comando del aviso la repone, una vez sacado lo que estorbaba
+  rmdir "$CE_COPIA/program/harness/lab-retired.js"
+  out="$(harness_release install --version 2026.10.07.1 --yes 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && grep -q "lab: la 1" "$CE_COPIA/bootstrap.js" && [ -f "$CE_COPIA/program/harness/lab-retired.js" ] && [ -f "$CE_COPIA/program/harness/team-skill-extras.json" ] && ok "sin poder reponerla: el comando del aviso repone la copia" || mal "sin poder reponerla: el comando del aviso salió $rc y no la repuso: ${out:0:300}"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

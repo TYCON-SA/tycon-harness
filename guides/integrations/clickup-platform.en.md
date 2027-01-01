@@ -76,6 +76,22 @@ operation answers "no credential" with that command, without calling ClickUp.
   told in a warning; if the hours fail, nothing else is done.
 - **Searching by tag and assigned work**: they read every page of the workspace (the search also includes closed tasks
   and subtasks). A page that fails is "not measured", never a half list.
+- **Reading the card**: it brings its title, its text in markdown, its link and the accounts of whoever has it, besides
+  the state. A person wrote the text: the harness keeps it as data and does not show it unless asked.
+
+## If the team also uses another tool
+
+The team's tool is one: that is where cards are created, moved and closed. If part of the work lives in a ClickUp
+workspace and the team's tool is another, the organization adds it in the profile, and each dev's machine reads what is
+assigned in both:
+
+```json
+{ "assigned": { "also": [{ "platform": "clickup", "org": "1234567" }] } }
+```
+
+`org` is the workspace number, the same one in `.tycon/work-items.yaml`. Two workspaces are two entries, and the cards of
+both end up in a single list. The machine reads them with the person's token, and creates or changes nothing there. How
+it looks on the site: `guides/organization-site.en.md`, "What is assigned to you, live".
 
 ## The team's pending items
 

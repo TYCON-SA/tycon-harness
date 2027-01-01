@@ -46,6 +46,7 @@ corrida, o uno en la misma rama o en una que la nombra (una carpeta compartida q
 cuenta). Pasada la hora estimada, el fin dice «esperando entrar desde <hora>»: no está atrasada, espera la CI o la cola.
 Un pedido sin lugar en la cola ni auto-merge (GitHub), o sin auto-completar (Azure), sale «(fuera de la cola)»; si
 ninguno de sus pedidos está en camino, la story sale «Pedidos sin encolar», sin hora: alguien tiene que encolarlo.
+Uno que está afuera a propósito, con «No encolar» al principio del título, sale «(no encolar)» y no se pide encolarlo.
 
 Cada sesión tiene una sola fila. Con una story en curso o entrando, la story es lo principal, con su estado; lo otro
 que hace la sesión va en el estado como «mientras tanto»: su arreglo rápido (`adhoc`), su nota (`doing`), o el repo y

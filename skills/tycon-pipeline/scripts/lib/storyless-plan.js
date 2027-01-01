@@ -350,10 +350,12 @@ function planALaVista(via, texto, { conversacion = null, log = () => {} } = {}) 
     return null;
   }
   if (v.mostrado) return null;
+  // Claude Code no le muestra entero un texto largo que va antes de un comando: le deja un resumen de unas 200 letras. Un
+  // aviso que sólo diga «mostráselo y volvé a pedirla» lleva a hacer las dos cosas en el mismo turno, y se niega otra vez
   return {
-    motivo: 'la persona no vio el plan: no está en lo que le escribiste. Mostráselo entero (abajo) y volvé a pedir su aprobación',
-    salida: ['Mostrale esto a la persona, en un mensaje tuyo, antes de pedir su aprobación (el plan entero, tal cual):', '', texto.trim(), '',
-      `Después: ${COMANDO_APROBAR}`],
+    motivo: 'la persona no vio el plan: no está en lo que le llegó. Escribilo entero, tal cual, como último mensaje de un turno tuyo, sin ningún comando después, y pedí su aprobación en el turno siguiente: de un texto largo escrito antes de un comando le llega sólo un resumen. Si nadie te va a escribir, dejá antes un comando corto en segundo plano: su aviso abre ese turno',
+    salida: ['Mostrale esto a la persona, como último mensaje de un turno tuyo, sin ningún comando después (el plan entero, tal cual):', '', texto.trim(), '',
+      `En el turno siguiente: ${COMANDO_APROBAR}`],
   };
 }
 

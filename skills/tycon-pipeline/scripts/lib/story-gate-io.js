@@ -62,6 +62,20 @@ function defaultInstalledRoots() {
   if (r.length) installedRootsMemo = r;
   return r;
 }
+
+/**
+ * El commit que el instalador anotó para la copia `arbol` (su ruta real), o null: sin estado, con otra copia o en modo
+ * desarrollador, donde la copia es de quien la edita. Es lo instalado en una máquina con el arnés en un clon.
+ */
+function installedCommit(arbol) {
+  // una fuente cuya carpeta ya no está no es esta copia, y no corta la búsqueda de las que siguen
+  const esEsta = (x) => { try { return fs.realpathSync.native(x.dir) === arbol; } catch { return false; } };
+  try {
+    const s = readJson(path.join(stateDirOf(os.homedir()), 'harness-state.json'));
+    return (s.mode === 'managed' && s.sources.find(esEsta).commit) || null;
+  } catch { return null; } // sin estado o sin esta copia: el freno sigue como sin instalación, que es frenar
+}
+
 const STALE_HOURS = 6; // mismo TTL que los markers ajenos en on-prompt.js
 const DISCOVERY_BUDGET_MS = Number(process.env.TYCON_STORY_SCAN_BUDGET_MS) || 500;
 
@@ -1735,6 +1749,17 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
       if (require('./run-facts.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
     } catch (e) { extraActionStop = { ref: null, nombre: '(no pude leerla)', motivo: `no pude leer las acciones extra (${String(e.message).split('\n')[0]})` }; }
   }
+  // lo aprobado en «Aprobar el plan» contra el plan y la maqueta de ahora (plan-review.js), con lo que cambió en palabras.
+  // No poder compararlo no es que esté igual: frena con el motivo
+  let planNotice = null;
+  if (conHistoria) {
+    try {
+      const PR = require('./plan-review.js');
+      const change = PR.approvedPlanChange(marker);
+      if (change) planNotice = PR.approvedPlanNotice(change);
+      if (change && change.plan !== 'not-recorded') planNotice.push('Si el cambio sobra, o el archivo se perdió, volvé a lo aprobado antes de correr `next`: sin cambios, la aprobación vale.');
+    } catch (e) { planNotice = [`No pude comparar el plan con el que se aprobó (${String((e && e.message) || e).split('\n')[0]}).`]; }
+  }
   // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)
   const controlGrave = !adhoc && !(marker && marker.storyId) ? controlGraveSinCarril(abs) : null;
   // el camino corto en un modo que trae plan: el código espera su aprobación (lib/storyless-plan.js). Sólo con código,
@@ -1744,7 +1769,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, controlGrave, storylessPlan, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
+    extraActionStop, controlGrave, storylessPlan, planNotice, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;
@@ -1827,7 +1852,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
 module.exports = {
   DEFAULT_STATE_DIR, STALE_HOURS, WAIT_TURN_MAX_MS,
   waitingTurn, savePruned, readPruned, readMarker, readAdhoc, adhocFirmado, quienManda, esRepoDelCarril, writeAdhoc, anotarPaseLanzado, recordAdhocFile, anotarRutaDelCarril, archivosQueSuman, adhocPath, listOtherMarkers,
-  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, isProductRepo, defaultInstalledRoots, topesDelCaminoCorto,
+  repoContext, gateEnabledForRepo, appendLog, evaluate, grupoDelArchivo, isHarnessRepo, isProductRepo, defaultInstalledRoots, installedCommit, topesDelCaminoCorto,
   listaDelPlanDelegado, constanciaDelMismoArchivo, controlGraveSinCarril, primeraGraveSinCarril, rutasDondePuedeCaer, nombresQueLleganDelComando, anotarLlegadas, conMayusculasDelDisco,
   // el almacén del camino corto (@story-10.34 B4)
   sesionDelNumero, archivoDelCarril, carpetaDelPase, carpetasQueVigilar, borrarCarril, carrilVigente, carrilesQueLleva, todosLosCarriles,

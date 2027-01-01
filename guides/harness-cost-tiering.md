@@ -198,8 +198,8 @@ perfil a la versión que trae este lector: una máquina con el lector anterior r
 
 ## El nivel y el esfuerzo de cada paso del modo de trabajo
 
-> Apagada hasta la salida de los modos (9.24): sin un modo registrado para la rama, todo lo de arriba sigue igual y
-> ningún lanzamiento lleva esfuerzo.
+> Apagada hasta la fecha del grupo del repo (`modes-launch.js`): sin un modo registrado para la rama, todo lo de arriba
+> sigue igual y ningún lanzamiento lleva esfuerzo.
 
 Cada paso de un modo de trabajo trae un nivel (`economy` a `max`) y un esfuerzo (`low` a `max`). En una ejecución
 con modo, cada agente que lanza el arnés pide los de su paso (`skills/tycon-pipeline/scripts/lib/step-runners.js`):

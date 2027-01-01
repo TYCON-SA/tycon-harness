@@ -276,7 +276,7 @@ Los advisors Core skipean automático si no aplican al repo:
 ### Cuándo NO invocar advisors
 
 - **Spikes / prototipos exploratorios**: si el usuario marca la tarea como spike, los advisors no aplican. Advisors son para código que va a producción.
-- **Hotfixes P0 off-hours**: el dev puede saltear el pipeline completo con override explícito. El retrospective-capturer lo registra.
+- **Algo roto que no puede esperar**: el dev elige el modo de trabajo «Urgencia», que no trae revisores (`work-modes.md`). Si el cambio toca algo delicado, corren igual.
 - **Tareas puramente no-código**: refactor de documentación, actualización de guías, cambios de config que no tocan lógica ejecutable.
 - **Retrospectiva de un push sólo de tests/docs**: desde 2026-09-16 la decide el hook `retro-pending.js` y no el agente — exento si TODO lo que trajo el push vive bajo `tests/`/`__tests__/`, es `.md`, `.dashboard/` o `.engram/` y no cierra una story (nada bajo `.advisors/`, ningún `status:` que cambie); deja constancia en el ledger (`exento: 'solo-tests-docs'`) y el aviso de arranque cuenta exentos vs con retrospectiva. La regla 10b («una retro por repo en cada merge») no cambia: un merge de story la pide siempre — y esa retro es el latido de un segundo (`retro-heartbeat.js`), no un agente. Medido antes: 30 días, 346 de 1812 pushes eran de ese tipo y 82 de 119 retrospectivas no tenían story.
 

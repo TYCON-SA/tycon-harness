@@ -557,10 +557,10 @@ test('T11 SuitesForChange_MdDoesNotChoose_ExceptHeavyThatReadsMd — un README d
   assert.ok(depsPlan(dir, ['adapters/x.json'], { docs: ['adapters/x.json'] }).skip.some((s) => s.startsWith('SKIP\texport-real.test.sh\t')));
   const real = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'ci', 'heavy-suites.json'), 'utf8'));
   // Las que leen el texto de un .md real del repo, y sólo ésas: la máquina limpia (INSTALL.md y la portada) y el
-  // freno de producción (su guía, T33). La copia pública armada (export-real) no está en la lista: el arnés se escribe
-  // en GitHub y de ningún repo sale una copia.
+  // freno de producción (su guía, T33), que corre en cuatro partes con el mismo criterio. La copia pública armada
+  // (export-real) no está en la lista: el arnés se escribe en GitHub y de ningún repo sale una copia.
   const readers = Object.entries(real.suites).filter(([, e]) => e.reads_md !== undefined).map(([n]) => n).sort();
-  assert.deepStrictEqual(readers, ['clean-machine.test.sh', 'prod-access-guard.test.sh'], 'las pesadas que declaran mirar .md');
+  assert.deepStrictEqual(readers, ['clean-machine.test.sh', ...[1, 2, 3, 4].map((k) => `prod-access-guard.p${k}.test.sh`)], 'las pesadas que declaran mirar .md');
   for (const n of readers) assert.strictEqual(real.suites[n].reads_md, true, `${n} declara que mira .md`);
 });
 

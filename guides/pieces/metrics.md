@@ -124,9 +124,9 @@ _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json +
 
 _(scripts/tools/command-replay.js + scripts/tools/command-corpus.js)_
 
-**Qué es:** La repetición de comandos reales. `command-corpus.js` saca los comandos de consola de las últimas dos semanas de los registros de sesiones, a un archivo local. `command-replay.js` pasa cada uno por el freno de hoy y por el nuevo, sin ejecutarlo, y dice dónde difieren.
+**Qué es:** La repetición de comandos reales. `command-corpus.js` junta en un archivo local los comandos de consola de las últimas dos semanas. `command-replay.js` pasa cada uno por el freno de hoy y el nuevo, sin ejecutarlo, y dice dónde difieren. Con `--open-run`, como durante una ejecución: hay frenos que sólo actúan ahí.
 
-**Por qué existe:** Un freno pasa al lector común de comandos sólo si no decide peor que hoy en ningún comando real. Los comandos pueden traer secretos: el corpus nunca va a un repo ni a la nube, y las diferencias salen con los secretos tapados.
+**Por qué existe:** Un freno pasa al lector común sólo si no decide peor que hoy en ningún comando real. Los comandos pueden traer secretos: el corpus nunca va a un repo ni a la nube, y las diferencias los tapan.
 
 **Quién la usa:** Quien pasa un freno al lector común, en cada máquina, antes de que deje la sombra.
 

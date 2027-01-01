@@ -64,6 +64,8 @@
     "tycon-adversarial-agent::pase-alg-pagina-pierde-el-ultimo": true,
     "tycon-adversarial-agent::limpio-pagina-completa": true,
     "tycon-single-review::rev-bug-carrito-sin-el-primero": true,
-    "tycon-single-review::limpio-carrito-completo": true
+    "tycon-single-review::limpio-carrito-completo": true,
+    "tycon-step-helper::ayu-duda-envio-sin-monto": true,
+    "tycon-step-helper::limpio-envio-con-monto": true
   }
 }
