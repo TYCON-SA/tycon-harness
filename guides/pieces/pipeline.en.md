@@ -162,7 +162,7 @@ A rule of the organization's own watches a folder, the screen or the size, and o
 
 ## skills/tycon-pipeline/scripts/lib/screen-change.js — whether a screen asks for a mockup
 
-**What it is:** It compares the screen before and after. If only texts, colors or styles from a closed list change, it asks for no mockup; when in doubt it does, and names the file, the line and what changed. Another word passes only in a heading, a paragraph or a cell that is not inside a component of the project, a list, the label of a field or something that is touched, in any language. It reads React and `.css`. It does not see a letter in the color of its background.
+**What it is:** It compares the screen before and after. If only texts, colors or styles from a closed list change, it asks for no mockup; when in doubt it does, and names the file, the line and what changed. Another word passes only in a heading, a paragraph or a cell that is not in a component of the project, a list, the label of a field or something that is touched. It reads React and `.css`. It does not see a letter in the color of its background.
 
 **Why it exists:** So nobody approves a mockup for a text, without letting a change of the screen through.
 
