@@ -278,7 +278,8 @@ function askFor(o = {}) {
   const tanda = o.tanda == null ? null : String(o.tanda);
   const historia = o.historia == null ? null : String(o.historia);
   const cambio = o.cambio || (o.repo ? ramaDe(o.repo) : null);
-  const codigo = sha(sra().canonico({ modos: activos.map((m) => [m.id, m.name]), cambio, tanda, historia, sesion })).slice(0, 12);
+  // el cuadro que abre un arreglo lleva su código: el click del que sale después de una firma, con el mismo motivo, no lo abre
+  const codigo = sha(sra().canonico({ modos: activos.map((m) => [m.id, m.name]), cambio, tanda, historia, sesion, ...(o.opens === true ? { opens: true } : {}) })).slice(0, 12);
   const sello = `modo de trabajo · sesión ${sesion} · código ${codigo}`;
   const objeto = historia ? laHistoria({ historia, tanda }) : `el cambio ${cambio}`;
   const porque = o.fix ? ` ${forFix(o.fix)}.` : o.porque ? ` ${una(o.porque, 240)}.` : '';
@@ -871,7 +872,7 @@ function record(o = {}) {
   // `destino` (record-process): la carpeta donde lo deja, para que el guion lo sume a la rama que arma sin copia de trabajo
   try {
     guardarSesion(casa, final, reg.sesion);
-    if (o.historia == null) leavePermit({ casa, repo, cambio, permit: o.opens === true && reg.como === 'click' ? { aprobacion: gastar.click.id, fix: String(o.fix), sesion } : null });
+    leavePermit({ casa, repo, cambio, permit: o.opens === true && o.historia == null && reg.como === 'click' ? { aprobacion: gastar.click.id, fix: String(o.fix), sesion } : null });
     archivo = o.destino ? escribirEn(o.destino, final) : escribir(repo, final);
   } catch (e) {
     if (gastar && gastar.click) oa().devolver(casa, gastar.click);

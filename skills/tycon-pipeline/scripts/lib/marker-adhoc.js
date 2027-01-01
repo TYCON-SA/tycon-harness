@@ -1380,7 +1380,7 @@ function cmdAdhoc(sub, payloadJson) {
         firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, opens: true, change: { files: allowedFiles, risk: clasificacion, reason } });
       const abre = porElModo.negado ? null : opens();
       if (!abre && porElModo.texto) console.error(porElModo.texto);
-      if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual });
+      if (porElModo.negado) negarPorElModo(porElModo.negado, { destino, abierto: !!actual, opens: true });
       if (!abre) {
         // con la lista entera en el chat, el texto de arriba ya dice cómo sigue: repetir ahora no elige nada
         const sigueAsi = porElModo.conLista ? ', y no hace falta otra firma.'
@@ -1649,9 +1649,11 @@ function cargarWMC() {
 const SIN_MODO_HEREDADO = 'sin modo: la rama ya tenía el de su historia';
 
 /** El modo no deja abrir el camino corto, o no se pudo guardar el que eligió una persona: lo anota, dice cómo seguir y sale. */
-function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = false }) {
+function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = false, opens = false }) {
   appendLog('gates.log', { name: 'adhoc-mode', status: 'denied', reason, destino, ...(via ? { via } : {}) });
   const como = reason === 'delegado-sin-modo' ? 'esto lo abre una persona, o va con historia (`pipeline.js start`)'
+    // el click que abre vuelve a servir: elegir de nuevo con `choose` lo gastaría
+    : opens && reason === 'modo-sin-guardar' ? `no pude guardar el modo de trabajo elegido (${motivo}): repetí este mismo comando`
     : `no pude ${reason === 'modo-ilegible' ? 'leer' : 'guardar'} el modo de trabajo elegido (${motivo}): volvé a elegirlo con \`work-mode-choice.js choose\` y repetí este comando`;
   console.error(`marker.js adhoc set: ${como}. ${abierto ? 'No cambié el camino corto que está abierto' : 'No abrí el camino corto'}.`);
   process.exit(2);

@@ -461,7 +461,42 @@ test('T4 ElClickDelModoDeUnArregloFirmado_NoAbreOtro @story-9.21 @ac-25', () => 
   }
 });
 
-test('T4 ElMotivo_EsElDelCuadroEntero @story-9.21 @ac-25', () => {
+test('T4 ElClickDelCuadroDeUnaFirma_SinRegistrar_NoAbreOtro @story-9.21 @ac-25', () => {
+  const delicate = { ...FIX, allowedFiles: ['src/a.js', HIGH_RISK] };
+  const other = { ...FIX, allowedFiles: ['src/b.js'] };
+  for (const [signed, closed] of [[delicate, false], [delicate, true], [FIX, false]]) {
+    const when = `${signed.allowedFiles.join(' ')}, ${closed ? 'cerrado' : 'abierto'}`;
+    const w = world();
+    const first = run(w, signed, SID, {}, true);
+    assert.equal(first.status, 0, first.stderr);
+    click(w, boxOf(first).question, 'Cambio chico');
+    if (closed) fs.rmSync(laneFile(w));
+    const before = laneOf(w);
+    // el mismo motivo con otra lista, antes de repetir el comando firmado: ese click no es para abrir
+    const r = ask(w, other);
+    assert.notEqual(r.status, 0, `${when}: ${r.decision} ${r.stderr}`);
+    assert.deepEqual(laneOf(w), before, when);
+    // y sigue valiendo para lo que se preguntó: el modo del arreglo firmado
+    if (closed) continue;
+    const withMode = ask(w, signed);
+    assert.equal(withMode.status, 0, `${when}: ${withMode.decision} ${withMode.stderr}`);
+    assert.deepEqual([laneOf(w).via, laneOf(w).porElModo, laneOf(w).workMode.id], ['click', undefined, 'small-change'], when);
+  }
+});
+
+test('T4 ElegirElModoDeUnaHistoria_BorraElPermisoAnterior @story-9.21 @ac-25', () => {
+  const w = world();
+  choose(w);
+  const dir = path.join(w.dir, '.tycon', 'work-mode-choices');
+  const [old] = choices(w);
+  assert.equal(brake(w, FIX), 'none');
+  choose(w, { name: 'Mejora', historia: '9.9', fix: null });
+  for (const f of choices(w)) if (f !== old) fs.rmSync(path.join(dir, f));
+  assert.equal(WMC.read({ repo: w.dir, casa: w.home }).vigente.modo, 'small-change', 'el registro viejo vale');
+  assert.notEqual(brake(w, FIX), 'none', 'volver al registro viejo no trae el permiso de vuelta');
+});
+
+test('T4 ElMotivo_EsElDelCuadroEntero@story-9.21 @ac-25', () => {
   const w = world();
   choose(w, { fix: 'el listado». Y el botón' });
   assert.notEqual(brake(w, { ...FIX, reason: 'el listado' }), 'none', 'el comienzo del motivo no es el motivo');
@@ -894,8 +929,8 @@ test('T12 ElModoElegidoQueNoSePudoGuardar_NoAbreYLoDice @story-9.21 @ac-25', () 
   fs.writeFileSync(place, '');
   const failed = ask(w, FIX);
   assert.equal(failed.status, 2, `${failed.decision} ${failed.stderr}`);
-  assert.match(failed.stderr, /no pude guardar el modo de trabajo elegido/);
-  assert.doesNotMatch(failed.stderr, /— cuadro: /);
+  assert.match(failed.stderr, /no pude guardar el modo de trabajo elegido .*: repetí este mismo comando/);
+  assert.doesNotMatch(failed.stderr, /choose|— cuadro: /, 'volver a elegir gastaría un click bueno');
   assert.equal(laneOf(w), null);
   fs.rmSync(place);
   const again = ask(w, FIX);
