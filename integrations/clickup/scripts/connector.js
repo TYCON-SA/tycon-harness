@@ -22,7 +22,7 @@ async function asignados(args, ctx) {
   if (!persona || !/^\d{1,20}$/.test(String(persona.id))) return no('no_medido', 'ClickUp no dijo quién es la persona del token');
   const l = await api.todas(`/team/${d.org}/task?assignees[]=${encodeURIComponent(String(persona.id))}&subtasks=true`, 'las tareas asignadas');
   if (!l.ok) return l;
-  const asignado = String(persona.username || persona.id).toLowerCase();
+  const asignado = W.cuentaDe(persona);
   const value = l.value
     .filter((t) => t && W.idValido(t.id) && !W.cerradoPorTipo(t))
     .map((t) => ({ tipo: W.tipoDeLista(t.list && t.list.id, d.lists), id: t.id, titulo: String(t.name || ''), estado: String((t.status && t.status.status) || ''), asignado, enlace: String(t.url || '') }));

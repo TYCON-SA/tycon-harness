@@ -25,7 +25,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { glab, todas, no, servidorDe, projectPath } = require('./glab-api.js');
+const { glab, todas, no, servidorDe, servidorUnico, projectPath, proyectoDe } = require('./glab-api.js');
 const HTTP = require('./gitlab-http.js');
 
 const MAX_PAGINAS_HTTP = 50;
@@ -319,10 +319,29 @@ async function listarPedidos(args, ctx) {
   return { ok: true, value };
 }
 
-/** Los issues y merge requests abiertos con alguien asignado: una fila por persona. */
+/**
+ * Con `mine`: los issues abiertos asignados al usuario del token en todos los proyectos del servidor que el token ve;
+ * `asignado` es ese usuario, y el lugar de cada uno es `proyecto` (`grupo/proyecto`) con su `host`: el mismo proyecto puede
+ * estar en dos servidores. Sin los merge requests: no son tarjetas. Si no se sabe quién es el usuario, o una página falla,
+ * es el «no» de esa falla: nunca una lista más corta.
+ */
+function asignadosMios(args, ctx) {
+  const s = servidorUnico(ctx, args.host);
+  if (s.problem) return s.problem;
+  const u = glab(ctx, s.host, 'GET', 'user');
+  if (u.problem) return u.problem;
+  const asignado = u.value && typeof u.value.username === 'string' ? u.value.username.trim().toLowerCase() : '';
+  if (!asignado) return no('no_medido', 'GitLab no dijo quién es el usuario del token');
+  const l = todas(ctx, s.host, 'issues?scope=assigned_to_me&state=opened');
+  if (l.problem) return l.problem;
+  const value = l.value.filter((i) => i && i.state === 'opened').map((i) => ({ tipo: 'issue', id: Number(i.iid), proyecto: proyectoDe(i) || null, host: s.host,
+    titulo: String(i.title || ''), estado: 'open', asignado, enlace: String(i.web_url || '') }));
+  return { ok: true, value };
+}
+
+/** Los issues y merge requests abiertos con alguien asignado: una fila por persona. Con `mine`, los issues de la persona del token. */
 async function asignados(args, ctx) {
-  // lo de la persona del token en todo el servidor todavía no se lee: la lectura por proyecto no es «lo tuyo»
-  if (args && args.mine === true) return no('no_soportado', 'GitLab todavía no lee lo asignado a la persona del token en todo el servidor');
+  if (args && args.mine === true) return asignadosMios(args, ctx);
   const lector = lectorDe(args, ctx);
   if (lector.problem) return lector.problem;
   const value = [];

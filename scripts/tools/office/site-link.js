@@ -405,20 +405,20 @@ function fitCharla(name, datos, home) {
 
 /**
  * Lo asignado a la persona (my-assigned.js), con la forma de `ASIGNADOS`: hasta ASSIGNED_MAX pedidos y, si el mensaje no
- * entra en 64 KB, los del final salen hasta que entre; lo cortado queda `recortado: true`. Devuelve el texto del mensaje,
- * o null si ni sin pedidos entra.
+ * entra en 64 KB, los del final salen hasta que entre; lo cortado queda `recortado: true`. Con más de una herramienta, el
+ * tope de pedidos es el mismo para todas: así se corta primero la lista más larga, y sólo la que se cortó lo dice.
+ * Devuelve el texto del mensaje, o null si ni sin pedidos entra.
  */
 function fitAsignados(datos, home) {
   const d = pickAsignados(datos, home);
-  const all = Array.isArray(d.pedidos) ? d.pedidos : null;
+  const lists = [d, ...(Array.isArray(d.otras) ? d.otras : [])].filter((l) => Array.isArray(l.pedidos)).map((l) => ({ l, all: l.pedidos, cut: l.recortado === true }));
   const msgWith = (n) => {
-    if (all) { d.pedidos = all.slice(0, n); d.recortado = datos && datos.recortado === true ? true : n < all.length; }
+    for (const { l, all, cut } of lists) { l.pedidos = all.slice(0, n); l.recortado = cut || n < all.length; }
     return JSON.stringify({ type: 'asignados', datos: d });
   };
-  if (!all) { const m = JSON.stringify({ type: 'asignados', datos: d }); return Buffer.byteLength(m) <= MAX_MESSAGE_BYTES ? m : null; }
-  // la mayor cantidad que entra, desde el principio de la lista
+  // la mayor cantidad que entra, desde el principio de cada lista
   let lo = 0;
-  let hi = Math.min(all.length, ASSIGNED_MAX);
+  let hi = Math.min(Math.max(0, ...lists.map((x) => x.all.length)), ASSIGNED_MAX);
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (Buffer.byteLength(msgWith(mid)) <= MAX_MESSAGE_BYTES) lo = mid; else hi = mid - 1;

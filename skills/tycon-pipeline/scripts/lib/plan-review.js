@@ -232,10 +232,35 @@ function configDeLaOrganizacion({ leer, arnes } = {}) {
 /** La configuración que se usa: la inyectada pasa por `normalize` (una sin la llave vale como de fábrica). */
 const configUsada = (config) => (config ? policy().normalize(config).values : configDeLaOrganizacion().values);
 
+/** ¿La organización, sin contar la variable de la máquina, pide que el plan lo apruebe una persona? */
+const orgPidePersona = (raw) => policy().normalize(raw || {}).values.plan_review.routine_approval !== 'review';
+
+/**
+ * La configuración con que se decide quién aprueba el plan: `{ values, problems, raw }`. La dicen dos arneses, el que
+ * corre y el instalado en su lugar; las variables que nombran un arnés no cuentan. Si cualquiera de los dos pide una
+ * persona, vale ése: una copia de trabajo no trae la configuración de la organización, y el instalado sí. Los problemas
+ * son los de los dos. Si no hay ninguno instalado y en su lugar hay algo que no es un arnés, también es uno: sin saber
+ * qué pide, una persona. Con el lugar roto y un arnés en el nombre viejo, vale el del nombre viejo.
+ */
+function configDelAprobador() {
+  const HP = require('./harness-path.js');
+  const problems = [];
+  let instalado = HP.soloEnlace().dir;
+  if (!instalado) {
+    const hayAlgo = (p) => { try { fs.lstatSync(p); return true; } catch (e) { return !['ENOENT', 'ENOTDIR'].includes(e.code); } };
+    instalado = [HP.enlace(), HP.legacyLink()].find(hayAlgo) || null;
+    if (instalado) problems.push({ path: 'team-repos.json', message: `en ${instalado} no hay un arnés que se pueda leer: no sé qué pide la organización` });
+  }
+  const leidas = [RAIZ, instalado].filter(Boolean).map((arnes) => configDeLaOrganizacion({ arnes }));
+  const { values, raw } = leidas.find((c) => orgPidePersona(c.raw)) || leidas[0];
+  return { values, problems: [...problems, ...leidas.flatMap((c) => c.problems)], raw };
+}
+const delAprobador = (config) => (config ? policy().normalize(config) : configDelAprobador());
+
 /**
  * ¿El problema es de quién aprueba? Todo lo de la sección `plan_review` (un valor malo, también del nombre viejo; una
  * llave mal escrita; la sección que no es un objeto), la variable, o el archivo de la organización que no se lee. El
- * nombre viejo bien escrito es sólo un aviso, y sin arnés instalado vale la de fábrica.
+ * nombre viejo bien escrito es sólo un aviso, y sin arnés instalado vale la del que corre.
  */
 function esProblemaDelAprobador(x) {
   const ruta = String((x && x.path) || '');
@@ -248,8 +273,7 @@ function esProblemaDelAprobador(x) {
  * aprueba solo: por eso el plan espera a una persona.
  */
 function problemaDelAprobador(config) {
-  const problems = config ? policy().normalize(config).problems : configDeLaOrganizacion().problems;
-  const p = problems.find(esProblemaDelAprobador);
+  const p = delAprobador(config).problems.find(esProblemaDelAprobador);
   return p ? `${p.path} ${p.message}` : null;
 }
 
@@ -1567,11 +1591,10 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
       const porque = clave.ignorada || (clave.deja ? 'no pude leer la historia o el plan: no hay qué aprobar' : null);
       return unaPersona('delicada', `${d.reason || 'historia delicada'}${porque ? ` — ${porque}` : ''}`, porque ? { porque } : {});
     }
-    const cfg = configUsada(config);
+    const { values: cfg, raw } = delAprobador(config);
     if (cfg.plan_review.routine_approval !== 'review') {
       // la variable de la máquina sólo cuenta sin configuración inyectada: ahí la organización sola decía `review`
-      const deLaOrg = config ? cfg : policy().normalize(configDeLaOrganizacion().raw || {}).values;
-      return unaPersona(deLaOrg.plan_review.routine_approval !== 'review' ? 'organizacion' : 'maquina', PIDE_EL_CLICK(cfg));
+      return unaPersona(config || orgPidePersona(raw) ? 'organizacion' : 'maquina', PIDE_EL_CLICK(cfg));
     }
     if (porSuRevision) {
       return { quien: 'revision', fuente: 'organizacion',
@@ -1619,7 +1642,7 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
   // si no se sabe qué pide (un valor mal escrito, el archivo que no se lee), tampoco: una persona
   let cfgOrg;
   let rota;
-  try { rota = problemaDelAprobador(config); cfgOrg = configUsada(config); } catch (e) { rota = String((e && e.message) || e).split('\n')[0]; }
+  try { rota = problemaDelAprobador(config); cfgOrg = delAprobador(config).values; } catch (e) { rota = String((e && e.message) || e).split('\n')[0]; }
   if (rota) return unaPersona('no-medido', `no pude saber si la organización pide una persona (${rota}): el plan lo aprueba una persona`);
   if (cfgOrg.plan_review.routine_approval !== 'review') return unaPersona('organizacion', PIDE_EL_CLICK(cfgOrg));
   if (process.env.TYCON_PLAN_ROUTINE_APPROVAL === 'person') return unaPersona('maquina', 'la máquina pide el click (TYCON_PLAN_ROUTINE_APPROVAL=person)');

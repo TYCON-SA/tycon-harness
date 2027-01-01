@@ -85,10 +85,11 @@ el arnés no pudo saber si es delicada.
 
 Con un modo de trabajo, quién aprueba el plan lo dice el modo, y la organización manda sobre él para pedir más: con
 `plan_review.routine_approval: person`, el plan lo aprueba siempre una persona, aunque el modo lo deje a la revisión. Al
-revés no: `review` no le saca el click a un modo que lo pide. El plan va a una persona, en este orden, si: una regla pide
-que lo apruebe una persona, o no se pudo medir; el modo no tiene «Revisar el plan»; el modo tiene prendida «lo aprueba
-una persona»; lo pide la organización, o no se pudo leer qué pide; o lo pide la máquina
-(`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
+revés no: `review` no le saca el click a un modo que lo pide. Con modo o sin él, alcanza con que lo pida el arnés que corre
+o el instalado en la máquina, y si uno de los dos no se puede leer también aprueba una persona. El plan va a una persona,
+en este orden, si: una regla pide que lo apruebe una persona, o no se pudo medir; el modo no tiene «Revisar el
+plan»; el modo tiene prendida «lo aprueba una persona»; lo pide la organización, o no se pudo leer qué pide; o lo pide la
+máquina (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Si no, lo aprueba el «aprobado» de la revisión. Un cambio que toca producción,
 la base de datos o quién ve qué va siempre a una persona: ninguna casilla del modo ni una regla editada lo cambian. Las
 lentes son las casillas de «Revisar el plan» del modo, no `plan_review.lenses`; ésas corren sólo si una regla le suma la
 revisión a un modo que no la trae. El tope de rechazos sigue el mismo orden que las vueltas de
@@ -129,8 +130,8 @@ Sin coordinadora, el «aprobado» de la revisión que lanza la propia sesión ap
   de Claude Code el resultado pasa por la sesión, no llega a esa ruta, y el plan espera a una persona.
 - **La sesión no puede sacarse el click**: la variable `TYCON_PLAN_ROUTINE_APPROVAL` sólo aprieta (`person`); en
   `review` no saca el que pide la organización. Una llave de quién aprueba mal escrita, o una configuración de la
-  organización que no se lee o que la variable del arnés esconde, no aprueba sola: el plan espera a una persona, con el
-  problema en el motivo.
+  organización que no se lee, o un lugar del arnés donde no hay un arnés, no aprueba sola: el plan espera a una persona,
+  con el problema en el motivo.
 
 Lo que **no** garantiza: que el plan sea lo que el dueño quería. La revisión busca errores sobre el código, no
 intenciones. Por eso vale sólo para rutina: el dueño lo ve en el pedido (las aprobaciones de la ejecución) y puede

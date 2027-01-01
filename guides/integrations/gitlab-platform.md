@@ -23,7 +23,7 @@ El conector vive en `integrations/gitlab/`. Habla con GitLab por el `glab` de la
 | el pedido de cambio | un merge request |
 | que entre solo | «mergear cuando el pipeline dé verde», o la espera de los estados de commit de la punta |
 | la CI | los estados de commit de la punta, de cada contexto el más nuevo; un trabajo que GitLab deja fallar y uno manual sin disparar no cuentan en contra |
-| lo asignado | los issues y los merge requests abiertos, una fila por persona asignada |
+| lo asignado | los issues y los merge requests abiertos, una fila por persona asignada; cada máquina lee los issues abiertos de su persona en todo el servidor |
 
 Lo que un issue no tiene en todos los planes (la prioridad, un campo propio, el épico padre) no se carga en silencio: el
 paso lo recibe como «no soportado» con su nombre. Una estimación en puntos, igual.
@@ -76,6 +76,21 @@ default_tags: "tycon"
 
 El servidor es el del repo de GitLab con esa ruta que declara `team-repos.json`. Si el archivo está y no se puede leer,
 la operación contesta «no medido»: no manda nada al servidor público por las dudas.
+
+## Lo asignado a cada persona
+
+La máquina de cada dev lee los issues abiertos asignados al usuario de su `glab`, en todos los proyectos del servidor que
+ese usuario ve. Los merge requests no entran: no son tarjetas, y su número se confunde con el de un issue. El servidor es el
+único en que `team-repos.json` declara repos de GitLab, o el público si no declara ninguno. Con más de uno no elige.
+
+Si la herramienta del equipo es otra y parte del trabajo está en GitLab, la organización lo agrega en el perfil. `host` va
+sólo con una instalación propia, y con más de una es obligatorio:
+
+```json
+{ "assigned": { "also": [{ "platform": "gitlab", "host": "gitlab.example.com" }] } }
+```
+
+La máquina sólo lee: los issues que crea y mueve el arnés van siempre a la herramienta del equipo.
 
 ## Los pendientes del equipo
 
