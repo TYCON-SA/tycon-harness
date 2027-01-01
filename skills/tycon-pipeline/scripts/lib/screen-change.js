@@ -60,7 +60,7 @@ const BEFORE_EXPRESSION = words('return case default typeof else do in of void a
 const NEWLINE_MATTERS = words('return throw break continue yield');
 const CLOSES = { '(': ')', '[': ']', '{': '}' };
 const LITERAL = /\{\s*(?:'([^'\\\n]*)'|"([^"\\\n]*)")\s*\}/y;
-const STYLE = /\{\{((?:\s*(?:[A-Za-z]+|'[-\w]+')\s*:\s*(?:'[^'\\\n]*'|"[^"\\\n]*"|\d*\.?\d+)\s*(?:,|(?=\s*\}\})))*)\s*\}\}/y;
+const STYLE = /\{\{((?:\s*(?:[A-Za-z]+|'[-\w]+')\s*:\s*(?:'[^'\\\n]*'|"[^"\\\n]*"|\d+(?:\.\d+)?|\.\d+)\s*(?:,|(?=\}\})))*)\s*\}\}/y;
 const literalOf = (m) => (m[1] === undefined ? m[2] : m[1]);
 
 /** Las declaraciones de estilo: las de aspecto van juntas en una pieza que puede cambiar; las demás, tal cual. */
@@ -79,7 +79,10 @@ function readScript(src, push, jsx = true) {
   const chain = [];
   let i = 0;
   const take = (re) => { re.lastIndex = i; const m = re.exec(src); if (m) i = re.lastIndex; return m; };
-  const skipSpace = () => { while (take(/\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y)); };
+  const skipSpace = () => {
+    while (take(/\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y));
+    if (src.startsWith('/*', i)) throw unreadable('un comentario sin cerrar', i);
+  };
   // un tramo de código entre llaves, con las llaves como piezas
   const braces = (open = '{') => { push(open, i++); code('}'); push('}', i++); };
 
@@ -112,7 +115,9 @@ function readScript(src, push, jsx = true) {
         if (!m) throw unreadable('un texto sin cerrar', at);
         push(m[0], at); prev = ')';
       } else if (jsx && c === '<' && expression && /^<(?:>|[A-Za-z][\w$.:-]*(?!\s+extends\b)[\s/>])/.test(src.slice(i, i + 200))) { element(); prev = ')'; } else {
-        const m = (c === '/' && expression && take(/\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/[\\\n])+\/\w*/y)) || take(/[\p{L}\p{N}_$#@]+|=>|\+\+|--|[\s\S]/uy);
+        const regex = c === '/' && expression;
+        const m = take(regex ? /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/[\\\n])+\/\w*/y : /[\p{L}\p{N}_$#@]+|=>|\+\+|--|[\s\S]/uy);
+        if (!m) throw unreadable('una expresión sin cerrar', at);
         prev = m[0];
         push(NEWLINE_MATTERS.has(prev) && /^[^\S\n]*\n/.test(src.slice(i, i + 200)) ? `${prev}\n` : prev, at);
       }
@@ -182,7 +187,7 @@ function readScript(src, push, jsx = true) {
 /** Las piezas de una hoja de estilos: cada selector y cada declaración que no es de aspecto, en su orden. */
 function readCss(src, push) {
   const blocks = [[]];
-  const clean = src.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\//g, (c) => (c[0] === '/' ? c.replace(/[^\n]/g, ' ') : c));
+  const clean = src.replace(/"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\/\*[\s\S]*?(?:\*\/|$)/g, (c) => (c[0] === '/' ? c.replace(/[^\n]/g, ' ') : c));
   for (const m of clean.matchAll(/([^{};]*)([{};]|$)/g)) {
     const at = m.index + m[1].search(/\S|$/);
     const head = m[1].trim().replace(/\s+/g, ' ');

@@ -104,11 +104,27 @@ test('T7 un archivo que no se lee entero pide, y no se cae', () => {
     const r = tsx(screen('<p>uno</p>'), screen(roto));
     assert.match(r.problem, /no lo pude leer entero/, roto);
   }
-  // entradas armadas para que una expresión pruebe todas las combinaciones: sin el arreglo, no contesta nunca
-  for (const larga of [`const r = /${'[]'.repeat(5000)}`, `const r = <p>{${'/**/'.repeat(5000)}a</p>`]) assert.ok(tsx(screen('<p>uno</p>'), larga).problem, larga.slice(0, 20));
   const hondo = `${'<div>'.repeat(20000)}${'</div>'.repeat(20000)}`;
   assert.ok(tsx(screen('<p>uno</p>'), screen(hondo)).problem, 'uno larguísimo tampoco se cae');
   assert.ok(changeOf('a.css', '.a { color: #fff; }', '.a { color: #fff; }}').problem, 'una hoja con una llave de más');
+});
+
+// 🔴 Falla con: una expresión que prueba todas las combinaciones y tarda minutos, o no contesta nunca.
+test('T31 un texto largo, armado a propósito o no, se contesta enseguida', () => {
+  // cada uno con 400 mil letras: con una expresión que crece al cuadrado serían minutos, y así, menos de un segundo entre todos
+  // lo de antes, lo que se repite, cuántas veces y lo de después
+  const largos = [
+    ['.tsx', 'const r = <p style={{', 'a:11,', 8e4], ['.tsx', 'const r = <p style={{a:1', ' ', 4e5], ['.tsx', 'const r = <p style={{a:', '1', 4e5], ['.tsx', 'const r = <p style={{', 'a', 4e5], ['.tsx', 'const r = ', '/[', 2e5], ['.tsx', 'const r = /', '[]', 2e5],
+    ['.tsx', '', '/* ', 13e4], ['.tsx', 'const r = <p>{', '/**/', 1e5, 'a</p>'], ['.tsx', 'const r = <p>', '{/* ', 1e5], ['.tsx', 'const r = "', '\\"', 2e5], ['.tsx', '', '`${', 13e4], ['.tsx', '', '(', 4e5], ['.tsx', 'const r = ', '<', 4e5],
+    ['.tsx', 'const r = <p>', ' ', 4e5, 'a</b>'], ['.tsx', 'const r = <p>', '&a', 2e5, '</p>'], ['.css', '', '/* ', 13e4], ['.css', '"', '\\"', 2e5], ['.css', '', '{', 4e5], ['.css', 'a', ' ', 4e5, 'b'], ['.css', '.a{margin:', '1', 4e5, '}'],
+  ];
+  const plan = put(tmp('largo-'), 'plan.md', `screen-change: text-and-style — a${' '.repeat(4e5)}b`);
+  const program = `const { changeOf } = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'screen-change.js'))});
+    for (const [ext, antes, pieza, veces, despues = ''] of ${JSON.stringify(largos)}) { const s = antes + pieza.repeat(veces) + despues; changeOf('a' + ext, 'x', s); changeOf('a' + ext, s, s); console.log(ext + ' ' + antes + pieza); }
+    require(${JSON.stringify(path.join(SCRIPTS, 'mockup.js'))}).textAndStyleInPlan(${JSON.stringify(plan)}, ${JSON.stringify(plan)}); console.log('plan');`;
+  const r = spawnSync(process.execPath, ['-e', program], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const contestados = r.stdout.trim().split('\n');
+  assert.strictEqual(contestados.length, largos.length + 1, `después de «${contestados.pop()}» no contestó: ${r.stderr.slice(0, 300)}`);
 });
 
 // ── qué es un botón, sin mirar palabras ─────────────────────────────────────────────────────────────────────────────
