@@ -188,9 +188,10 @@ function readScript(src, push, jsx = true) {
 /** Las piezas de una hoja de estilos: cada selector y cada declaración que no es de aspecto, en su orden. */
 function readCss(src, push) {
   const blocks = [[]];
-  // un `/*` adentro de un texto, de una dirección o después de una barra invertida no empieza un comentario
-  const clean = src.replace(/"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|url\([^"')]*\)?|\\[\s\S]|\/\*[\s\S]*?(?:\*\/|$)/gi, (c, at) => {
-    if (!c.startsWith('/*')) return c;
+  // adentro de un texto, de una dirección o después de una barra invertida, un `/*` no empieza un comentario, y una llave o un
+  // punto y coma no cortan nada: se cambian por otro signo, el mismo antes y después
+  const clean = src.replace(/"(?:\\[\s\S]|[^"\\\n\r\f])*"?|'(?:\\[\s\S]|[^'\\\n\r\f])*'?|url\(\s*(?!["'\s])(?:\\[\s\S]|[^)\\])*\)?|\\[\s\S]|\/\*[\s\S]*?(?:\*\/|$)/gi, (c, at) => {
+    if (!c.startsWith('/*')) return c.replace(/[{};]/g, (x) => String.fromCharCode(0xe000 + x.charCodeAt(0)));
     if (c.length < 4 || !c.endsWith('*/')) throw unreadable('un comentario sin cerrar', at);
     return c.replace(/[^\n]/g, ' ');
   });

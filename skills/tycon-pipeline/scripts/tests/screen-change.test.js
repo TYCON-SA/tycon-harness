@@ -244,6 +244,11 @@ test('T33 en una hoja de estilos, sólo un comentario de verdad se saltea', () =
     assert.ok(pide(antes), antes);
     assert.ok(pide(antes, '/* un comentario después */'), `${antes}, con un comentario más abajo`);
   }
+  // un texto que corta un salto raro, una dirección con un paréntesis o una comilla adentro, y lo que parece un estilo en un texto
+  for (const antes of ['.b { x: "a\f "/*\n; }', '.b { x: "a\r "/*\n; }', '@import url(a\\)/*b);', '@import url(a"b) "/*";']) assert.ok(pide(antes, '/* c */'), JSON.stringify(antes));
+  assert.ok(changeOf('a.css', '.a[title=";color:#fff;"] { display: none; }', '.a[title=";color:#000;"] { display: none; }').problem, 'un texto del selector no es un estilo');
+  assert.ok(!changeOf('a.css', '.a::after { content: "}"; color: #fff; }', '.a::after { content: "}"; color: #000; }').problem, 'una llave adentro de un texto no rompe la hoja');
+  assert.ok(changeOf('a.css', '.a::after { content: "}"; }', '.a::after { content: "{"; }').problem, 'y su cambio se ve');
   for (const abierto of ['/* sin cerrar', '/*/']) assert.match(changeOf('a.css', '.a { color: #fff; }', `.a { color: #fff; } ${abierto}`).problem, /no lo pude leer entero/, abierto);
   assert.ok(!changeOf('a.css', '.a { color: #fff; } /* uno */', '.a { color: #fff; } /* otro } */').problem, 'un comentario que cambia no pide');
 });
