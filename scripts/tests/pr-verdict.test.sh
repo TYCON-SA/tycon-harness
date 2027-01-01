@@ -950,6 +950,80 @@ if [ -f "$YAML" ]; then
     || no "V17e: hay «git diff --name-only» sin --no-renames (o no encontré ninguno: $N17): $(printf '%s' "$SIN17" | tr '\n' '|' | cut -c1-300)"
 fi
 
+# ── V19. la hora y la huella que imprime un caso no lo vuelven otro caso ─────────────────────────
+# Un caso rojo que imprime un registro trae su hora y su suma, que cambian en cada ejecución: comparado con el texto
+# entero parece nuevo siempre, y una falla que ya estaba en main frena a quien no la rompió. Se tapan dos formas exactas:
+# la fecha con hora y milésimas, y la huella de 40 o 64 letras hexadecimales.
+# 🔴 V19b y V19c son el espejo: si se tapara de más, dos casos distintos tendrían el mismo nombre y una prueba recién
+#    rota pasaría por vieja.
+case_report(){ # $1=archivo $2..=los renglones de los casos rojos de una suite, tal como quedaron guardados
+  local f="$1"; shift
+  node -e '
+    const fs=require("fs"); const [f,...lines]=process.argv.slice(1); const suite="lab-record.test.sh";
+    fs.writeFileSync(f, JSON.stringify({kind:"bash-tests",ts:new Date().toISOString(),corridas:3,failures:[suite],motivos:{},casos:{[suite]:lines}}));
+  ' "$f" "$@"
+}
+hex_of(){ node -e 'const [seed,len]=process.argv.slice(1); process.stdout.write(seed.repeat(len/seed.length))' "$1" "$2"; }
+record_line(){ # $1=qué falló $2=hora $3=letras de sus dos huellas: el renglón de un caso que imprime el registro entero
+  printf 'MAL — %s: {"ts":"%s","sha256":"%s","commit":"%s"}' "$1" "$2" "$(hex_of "$3" 64)" "$(hex_of "$3" 40)"
+}
+# La foto trae el renglón sin tapar, como lo guardó una noche anterior a esta regla.
+OLD19="$(record_line 'el registro cambió en 2 lugares' 2026-01-05T03:10:00.123Z a1b2)"
+SAME19="$(record_line 'el registro cambió en 2 lugares' 2026-01-06T17:30:59.004Z 9f0e)"
+NEW19="$(record_line 'el registro cambió en 3 lugares' 2026-01-06T17:30:59.004Z 9f0e)"
+case_report "$TMP/foto-c.json" "$OLD19"
+case_report "$TMP/ahora-c.json" "$SAME19"
+rc=$(corre --suites-actual "$TMP/ahora-c.json" --suites-snapshot "$TMP/foto-c.json")
+{ [ "$rc" = 0 ] && grep -q 'ya estaba rojo en main.*lab-record' "$TMP/out.txt" && ! grep -q 'ROJO NUEVO' "$TMP/out.txt" \
+  && ! grep -q 'se juzgó por suite' "$TMP/out.txt"; } \
+  && ok "V19a: 🔴 el mismo caso con otra hora y otras huellas es el de la foto, también si la foto lo guardó sin tapar" \
+  || no "V19a: rc=$rc · $(cat "$TMP/out.txt")"
+# La falla nueva se parece a la vieja en todo —la hora, las huellas, el texto— menos en un número corto.
+case_report "$TMP/ahora-c.json" "$SAME19" "$NEW19"
+rc=$(corre --suites-actual "$TMP/ahora-c.json" --suites-snapshot "$TMP/foto-c.json")
+{ [ "$rc" = 1 ] && grep -q 'ROJO NUEVO.*caso(s) nuevo(s): — el registro cambió en 3 lugares.*ya rojo(s) en el nocturno: — el registro cambió en 2 lugares' "$TMP/out.txt"; } \
+  && ok "V19b: 🔴 (espejo) la falla nueva que sólo difiere de la vieja en un número corto sigue siendo otra, y frena" \
+  || no "V19b: rc=$rc · $(cat "$TMP/out.txt")"
+node -e '
+  const { nombreDeCaso, casosDeLaSalida, casosDe } = require(process.argv[1]);
+  const hex=(seed,len)=>seed.repeat(Math.ceil(len/seed.length)).slice(0,len);
+  const same=(a,b)=>nombreDeCaso(`MAL — ${a} fin`)===nombreDeCaso(`MAL — ${b} fin`);
+  const bad=[]; const check=(name,cond)=>{ if(!cond) bad.push(name); };
+  // lo que se parece y no es ninguna de las dos formas: dos casos distintos
+  for (const [name,a,b] of [
+    ["fecha sin hora","2026-01-05","2026-01-06"],
+    ["fecha con hora sin milésimas","2026-01-05T03:10:00Z","2026-01-06T03:10:00Z"],
+    ["hora suelta","03:10:00","03:11:00"],
+    ["huella de 7",hex("a1b2",7),hex("9f0e",7)],
+    ["huella de 39",hex("a1b2",39),hex("9f0e",39)],
+    ["huella de 41",hex("a1b2",41),hex("9f0e",41)],
+    ["huella de 63",hex("a1b2",63),hex("9f0e",63)],
+    ["huella de 65",hex("a1b2",65),hex("9f0e",65)],
+    ["huella de 128",hex("a1b2",128),hex("9f0e",128)],
+    ["40 letras que no son hexadecimales",hex("wxyz",40),hex("zyxw",40)],
+    ["una huella de 40 y una de 64",hex("a1b2",40),hex("a1b2",64)],
+    ["el texto alrededor de la huella",`uno ${hex("a1b2",64)}`,`dos ${hex("a1b2",64)}`],
+  ]) check(name,!same(a,b));
+  // las dos formas, cada una sola
+  check("la hora",same("2026-01-05T03:10:00.123Z","2026-12-31T23:59:59.999Z"));
+  check("la huella de 40",same(hex("a1b2",40),hex("9f0e",40)));
+  check("la huella de 64",same(hex("a1b2",64),hex("9f0e",64)));
+  check("la huella en mayúsculas",same(hex("A1B2",64),hex("9F0E",64)));
+  // un renglón largo: el portón lo guarda recortado a 300 letras con «…», la foto entero. Tapar no lo acorta, así los
+  // dos lados se comparan hasta la misma letra.
+  const long=(seed)=>`MAL — 2026-01-05T03:10:00.123Z ${hex(seed,64)} ${hex(seed,64)} ${"palabra ".repeat(40)}`;
+  const clipped=`${long("a1b2").slice(0,300)}…`;
+  check("el renglón recortado",nombreDeCaso(clipped)===nombreDeCaso(long("9f0e")));
+  // la foto que se escribe con esta regla ya trae el nombre tapado: leerlo de nuevo no lo cambia
+  const line=(ts,seed)=>`MAL — 3 casos: ${ts} ${hex(seed,40)}`;
+  const saved={casos:{x:casosDeLaSalida(line("2026-01-05T03:10:00.123Z","a1b2")).casos}};
+  const raw={casos:{x:[line("2026-01-06T03:10:00.123Z","9f0e")]}};
+  check("la foto ya tapada",JSON.stringify(casosDe(saved,"x"))===JSON.stringify(casosDe(raw,"x")));
+  if (bad.length) { console.log(bad.join(" · ")); process.exit(1); }
+' "$SCRIPT" > "$TMP/out.txt" 2>&1; rc=$?
+[ "$rc" = 0 ] && ok "V19c: 🔴 sólo esas dos formas se tapan: ni una fecha sin hora, ni un número, ni una huella de otro largo" \
+  || no "V19c: rc=$rc · salió distinto: $(cat "$TMP/out.txt")"
+
 echo "———"
 [ "$fallos" -eq 0 ] && { echo "✅ veredicto-pr: $pasaron chequeo(s), 0 fallas"; exit 0; } \
   || { echo "❌ veredicto-pr: FALLARON $fallos de $((pasaron+fallos))"; exit 1; }

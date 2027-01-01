@@ -277,12 +277,17 @@ test('T17 Mode_Subcarpetas: una historia en una subcarpeta también cuenta para 
   fs.symlinkSync(path.join(afuera, 'enlazada.md'), path.join(d, 'specs', 'enlace.md'));
   assert.strictEqual(correr(['mode', '--repo', d]).json.number, '1.10');
 
-  // más hondo que lo que se recorre: frena en vez de no contarla
+  // una carpeta honda sin historias no frena (T-2644), y una historia se cuenta por honda que esté
   const honda = path.join(d, 'specs', 'a', 'b', 'c', 'd', 'e');
+  fs.mkdirSync(path.join(honda, '__pycache__'), { recursive: true });
+  fs.writeFileSync(path.join(honda, '__pycache__', 'x.pyc'), 'x');
+  assert.strictEqual(correr(['mode', '--repo', d]).json.number, '1.10');
   historiaDeJuguete(honda, 'honda.md', '1.20');
-  const h = correr(['mode', '--repo', d]);
-  assert.strictEqual(h.status, 2, h.stdout);
-  assert.match(h.stderr, /de profundidad/);
+  assert.strictEqual(correr(['mode', '--repo', d]).json.number, '1.21');
+
+  // un enlace que vuelve a una carpeta de arriba no la recorre para siempre
+  fs.symlinkSync(path.join(d, 'specs'), path.join(honda, 'vuelta'), 'junction');
+  assert.strictEqual(correr(['mode', '--repo', d]).json.number, '1.21');
 });
 
 // El recorrido mira el tipo antes de leer (una carpeta con nombre .md se recorre, no se lee): el .md tiene que seguir
@@ -1440,8 +1445,8 @@ test('T99 PuntoSpecs_HistoriasEnOtraCarpeta: manda .specs/ y el número sigue a 
     const r = ver();
     assert.strictEqual(r.json.mode, 'existing', r.stdout);
     assert.deepStrictEqual(r.json.places.map((p) => [p.dir, p.next]), [[path.join(d, '.specs'), '1.8']], otra);
-    // si la otra carpeta no se puede recorrer entera, el lugar se dice igual, sin número
-    fs.mkdirSync(path.join(d, otra, 'a', 'b', 'c', 'd', 'e'), { recursive: true });
+    // si la otra carpeta no se puede leer entera (un enlace a nada), el lugar se dice igual, sin número
+    fs.symlinkSync(path.join(d, 'no-existe'), path.join(d, otra, 'enlace-roto'), 'junction');
     assert.deepStrictEqual(ver().json.places.map((p) => [p.dir, p.next]), [[path.join(d, '.specs'), undefined]], otra);
   }
   // un .specs/ sin historias no tapa las que están en otra carpeta
@@ -1483,4 +1488,121 @@ test('T102 PuntoSpecs_CarpetaDeLa6Vacia_NoLeGana: las historias de .specs/ tambi
   fs.mkdirSync(path.join(d, '_bmad'));
   fs.mkdirSync(path.join(d, '_bmad-output', 'implementation-artifacts'), { recursive: true });
   assert.strictEqual(ver().json.mode, 'existing');
+});
+
+// ── el número, con otra sesión escribiendo a la vez en otra copia del repo ───────────────────────────────────────────
+/** Un repo de verdad con su remoto y `main` empujada: `{ base, remoto, d, git, ver, escribir }`, con cada guion en la casa de la prueba. */
+function repoDeVerdad(t) {
+  const base = tmp('copias');
+  const home = tmp('home');
+  t.after(() => { for (const x of [base, home]) fs.rmSync(x, { recursive: true, force: true }); });
+  const env = { ...entorno(home), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Prueba', GIT_AUTHOR_EMAIL: 'prueba@example.invalid', GIT_COMMITTER_NAME: 'Prueba', GIT_COMMITTER_EMAIL: 'prueba@example.invalid',
+    GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  };
+  const remoto = path.join(base, 'remoto.git');
+  const d = path.join(base, 'producto');
+  git(base, 'init', '-q', '--bare', '-b', 'main', remoto);
+  git(base, 'init', '-q', '-b', 'main', d);
+  fs.writeFileSync(path.join(d, 'README.md'), '# producto\n');
+  git(d, 'add', '-A');
+  git(d, 'commit', '-q', '-m', 'inicio');
+  git(d, 'remote', 'add', 'origin', remoto);
+  git(d, 'push', '-q', '-u', 'origin', 'main');
+  const f = escribirRespuestas(respuestas());
+  t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true }));
+  return { base, remoto, d, git, ver: (repoDir) => correr(['mode', '--repo', repoDir], { home }),
+    escribir: (repoDir, ...extra) => correr(['write', '--repo', repoDir, '--answers', f, ...extra], { home }) };
+}
+
+// 🔴 Falla con: el número elegido mirando sólo la carpeta de esta copia: dos sesiones reciben el mismo, y hay que renumerar
+//    una historia ya validada.
+test('T103 Numero_DosCopiasDelRepo_NoSeRepite: la historia sin commitear de la otra copia ya tiene su número', (t) => {
+  const { base, d, git, ver, escribir: write } = repoDeVerdad(t);
+  const otra = path.join(base, 'producto-otra');
+  git(d, 'worktree', 'add', '-q', '-b', 'otra', otra);
+  const primera = write(otra);
+  assert.strictEqual(primera.status, 0, primera.stderr);
+  assert.strictEqual(primera.json.story, '1.1');
+  assert.deepStrictEqual([ver(d).json.mode, ver(d).json.number, ver(d).json.doubts], ['first-time', '1.2', undefined]);
+  const segunda = write(d);
+  assert.strictEqual(segunda.status, 0, segunda.stderr);
+  assert.strictEqual(segunda.json.story, '1.2');
+  assert.strictEqual(ver(otra).json.number, '1.3', 'la primera copia también ve la de la segunda');
+  // en la otra copia, una historia que dice su número sólo adentro, en la carpeta de un tema que es un enlace
+  const afuera = tmp('afuera');
+  t.after(() => fs.rmSync(afuera, { recursive: true, force: true }));
+  historiaDeJuguete(afuera, 'ingreso.md', '1.6');
+  fs.symlinkSync(afuera, path.join(otra, 'stories', 'tema'), 'junction');
+  assert.strictEqual(ver(d).json.number, '1.7');
+});
+
+// Sin remoto, sin git o con una carpeta honda sin historias, `write` escribe sin preguntar: no hay nada que dudar.
+test('T107 Write_SinDudasFalsas: sin remoto, con una carpeta honda vacía y desde una subcarpeta del repo', (t) => {
+  const { d, git, escribir: write } = repoDeVerdad(t);
+  git(d, 'remote', 'remove', 'origin');
+  const producto = path.join(d, 'apps', 'tienda');
+  fs.mkdirSync(path.join(producto, 'stories', 'a', 'b', 'c', 'd', 'e', '__pycache__'), { recursive: true });
+  // las historias de la raíz son de otro producto: no mueven el número de éste
+  historiaDeJuguete(path.join(d, 'stories'), 'story-1.8-de-la-raiz.md', '1.8');
+  const r = write(producto);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.json.story, '1.1');
+  assert.strictEqual(path.dirname(r.json.path), path.join(producto, 'stories'));
+});
+
+// Una historia de otra copia que no se puede leer puede tener el número que sigue: es una duda, no se adivina.
+test('T106 Numero_OtraCopiaIlegible_EsDuda', { skip: process.platform === 'win32' ? 'en Windows el permiso no se niega con chmod' : !NA.frenan() && NA.SIN_FRENO }, (t) => {
+  const { base, d, git, ver, escribir: write } = repoDeVerdad(t);
+  const otra = path.join(base, 'producto-otra');
+  git(d, 'worktree', 'add', '-q', '-b', 'otra', otra);
+  historiaDeJuguete(path.join(otra, 'stories'), 'ingreso.md', '1.1');
+  const f = path.join(otra, 'stories', 'ingreso.md');
+  NA.sinLecturaPorPermiso(f);
+  try {
+    assert.ok(ver(d).json.doubts.some((x) => /no pude leer .*ingreso\.md/.test(x)), JSON.stringify(ver(d).json));
+    assert.strictEqual(write(d).status, 2);
+  } finally { fs.chmodSync(f, 0o644); }
+});
+
+test('T104 Numero_RamaSinTraer_Cuenta: write trae las ramas; la historia que empujó otra máquina no se repite', (t) => {
+  const { base, remoto, d, git, escribir: write } = repoDeVerdad(t);
+  const clon = path.join(base, 'otra-maquina');
+  git(base, 'clone', '-q', remoto, clon);
+  historiaDeJuguete(path.join(clon, 'specs', 'tema'), 'story-1.4-de-otra.md', '1.4');
+  git(clon, 'checkout', '-q', '-b', 'story/de-otra');
+  git(clon, 'add', '-A');
+  git(clon, 'commit', '-q', '-m', 'de otra');
+  git(clon, 'push', '-q', 'origin', 'story/de-otra');
+  const r = write(d);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.json.story, '1.5');
+});
+
+test('T105 Numero_ConDuda_LoDiceYNoElige: sin poder traer las ramas no escribe; con el número que elige la persona, sí', (t) => {
+  const { base, d, git, ver, escribir: write } = repoDeVerdad(t);
+  git(d, 'remote', 'set-url', 'origin', path.join(base, 'ya-no-esta.git'));
+  const r = write(d);
+  assert.strictEqual(r.status, 2, r.stdout);
+  assert.match(r.stderr, /no estoy seguro de qué número/);
+  assert.match(r.stderr, /no pude traer las ramas remotas/);
+  assert.match(r.stderr, /Saldría la 1\.1.*--number/);
+  assert.ok(!fs.existsSync(path.join(d, 'stories')), 'no dejó nada escrito');
+  for (const malo of ['2.1', '1.0', '1.1000', '3', '1.2.3', '../1.2']) {
+    const m = write(d, '--number', malo);
+    assert.strictEqual(m.status, 2, `${malo}: ${m.stdout}`);
+    assert.match(m.stderr, /--number lleva un número como 1\.4/, malo);
+  }
+  const elegida = write(d, '--number', '1.3');
+  assert.strictEqual(elegida.status, 0, elegida.stderr);
+  assert.strictEqual(elegida.json.story, '1.3');
+  // un número que ya tiene una historia no se pisa, aunque lo pida la persona
+  const tomada = write(d, '--number', '1.3');
+  assert.strictEqual(tomada.status, 2, tomada.stdout);
+  assert.match(tomada.stderr, /la 1\.3 ya está tomada/);
+  // una rama que nombra un número sin historia también es duda, y mode la dice
+  git(d, 'update-ref', 'refs/remotes/origin/story/1.9-borrador', 'HEAD');
+  assert.ok(ver(d).json.doubts.some((x) => x.includes('1.9')), JSON.stringify(ver(d).json));
 });

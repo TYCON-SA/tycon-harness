@@ -4079,6 +4079,12 @@
       "requiere": []
     },
     {
+      "__nota": "el candado del arnés que deja un proceso cortado a propósito (disownCutLock de scripts/tests/lib/dead-process.js): queda a nombre de un número que no existe sólo si es del que se cortó y ése murió, también cuando el sistema ya le dio su número a otro programa; con el cortado vivo o el candado de otro, falla y no lo toca. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dead-process.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/harness-copy.test.js",
@@ -5932,6 +5938,12 @@
       "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime (scripts/tools/card-intake.js).",
       "raiz": "arnes",
       "ruta": "tests/card-intake.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 12.1: leer una tarjeta entera por la capa de plataforma (título, texto en markdown, enlace, asignados y proyecto) en las cuatro herramientas: igual que su fila de lo asignado, con el HTML pasado a markdown, un conector viejo que no trae los campos nuevos, el texto sólo si se pide, y el borrador de card-intake.js con el conector de verdad. Sin red: fake-gh.js, fake-glab.js, fake-az.sh y fake-clickup.js.",
+      "raiz": "arnes",
+      "ruta": "tests/platform-cards.test.js",
       "requiere": []
     },
     {

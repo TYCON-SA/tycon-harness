@@ -584,6 +584,8 @@ elif corre T13; then
   bash "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap-fallback.sh" >/dev/null 2>&1
   [ ! -e "$T/harness" ] && [ -d "$T/incoming/2026.10.07.9" ] && [ -e "$T/swap.json" ] && ok "el respaldo en shell tampoco" || mal "el respaldo en shell reparó con el candado tomado: $(ls "$T")"
   kill "$DORMIDO" 2>/dev/null; wait "$DORMIDO" 2>/dev/null
+  # muerto de verdad, y a nombre de un número que no existe: el suyo lo puede heredar otro programa (lib/dead-process.js)
+  SIN_DUENO="$(node "$RAIZ/scripts/tests/lib/dead-process.js" disown "$LOCKD" "$VIVO" token-lab 2>&1)" || mal "candado del arnés: $SIN_DUENO"
   node "$LAB_HOME/.claude/.tycon-pipeline/harness/bootstrap.js" startup >/dev/null 2>&1
   [ -d "$T/harness" ] && [ ! -e "$T/swap.json" ] && ok "con el dueño del candado muerto, el arranque siguiente lo pisa y repara" || mal "no reparó con el candado huérfano: $(ls "$T")"
   # sin node en el PATH el respaldo no sabe si harness.js arranca: no vuelve a nada, y lo dice. «Sin node» de verdad: los

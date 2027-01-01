@@ -38,10 +38,11 @@ function pruebasDelCarril(a, base, repos, medida) {
 // ── --adhoc: los revisores y el pase del camino rápido ──
 // Sin corrida, con el carril firmado de la sesión. `advisors` arma los archivos con los del carril y el diff de cada
 // repo contra su base, mide contra el primer repo del carril (o `--repo`), y guarda el `expected` y la hora en el
-// registro del carril. `check-count` cuenta los revisores lanzados por la sesión desde esa hora y, completo, escribe la
-// constancia de revisores con la huella del carril. `deep-review-gate` decide el pase con el criterio de siempre; un
-// pase que no corre por el portón deja su constancia de salteo. No corren las guardas de vuelta ni la marca de inicio
-// del paso de revisores, que son de una corrida.
+// registro del carril; si lo que ya miraron los revisores sigue valiendo, lo dice y no pide ninguno (`still-reviewed`).
+// `check-count` cuenta los revisores lanzados por la sesión desde esa hora y, completo, escribe la constancia de revisores
+// con la huella del carril. `deep-review-gate` decide el pase con el criterio de siempre; un pase que no corre por el portón
+// deja su constancia de salteo. No corren las guardas de vuelta ni la marca de inicio del paso de revisores, que son de una
+// corrida.
 // `advisors --adhoc --conflict` es la vuelta de choque (T-883): cuando lo único que vence las constancias es un choque
 // con main resuelto a mano (adhoc-base.js `estadoDeLaConstancia`), pide sólo los revisores de esos archivos, con los
 // renglones de lo resuelto en la nota, como la vuelta de main de la corrida. Su `check-count` renueva las dos
@@ -134,8 +135,20 @@ function cmdRevisoresDelCarril(cmd, args) {
     // Volver a pedir la lista para mirarla no reinicia la cuenta: con lo mismo pedido (la misma lista, el mismo repo, sin
     // vuelta de choque, la huella igual a la de ahora y el sello igual: la huella sólo cuenta código y riesgo, el sello ve
     // también una guía o un dato) queda el pedido de antes y su hora. Cualquier cambio, o un sello que falta, la reinicia
-    const previo = leerCarril().revisoresEsperados;
-    const ahora = base.constanciaDelCarril(leerCarril());
+    const carril = leerCarril();
+    const previo = carril.revisoresEsperados;
+    const ahora = base.constanciaDelCarril(carril);
+    // lo revisado sigue valiendo: miraron todos los que pide, y la constancia alcanza a lo de ahora con la regla del freno
+    // de guardar. No hay a quién lanzar: no se pide otra vuelta, y una que quedó pedida por un cambio que se deshizo se
+    // suelta, que nadie la va a cerrar. La de una vuelta de choque no alcanza: ésos miraron sólo los renglones del choque
+    const rev = carril.revisores;
+    if (rev && !rev.vueltaDeChoque && Array.isArray(rev.ran) && set.all.length && set.all.every((x) => rev.ran.includes(x))
+      && base.constanciaVigente(rev, carril, medida, { huella: ahora.huella })) {
+      if (previo && !(Date.parse(rev.at) >= Date.parse(previo.desde))) escribir({ revisoresEsperados: undefined });
+      salidaGrande(JSON.stringify({ ...set, all: [], reviewed: set.all, mode: 'still-reviewed',
+        nota: `lo revisado sigue valiendo: los ${set.all.length} revisores ya miraron este camino corto (${rev.at || 'sin hora anotada'}), y desde entonces no cambió nada que pida otra vuelta. No lances ninguno ni corras check-count: por los revisores no falta nada para guardar.` }, null, 2) + '\n', 0);
+      return;
+    }
     const mismo = previo && !previo.choque && previo.repo === repo && base.huellaCompleta(ahora.huella) && previo.huella === ahora.huella
       && previo.sello && ahora.sello && JSON.stringify(previo.sello) === JSON.stringify(ahora.sello)
       && Array.isArray(previo.expected) && previo.expected.length === set.all.length && set.all.every((x) => previo.expected.includes(x));

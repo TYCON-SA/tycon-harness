@@ -63,7 +63,6 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
@@ -451,12 +450,13 @@ function hostOf(repo, deps = {}) {
 }
 
 /** El archivo donde va el cuerpo del pedido (y el del commit de merge): en la carpeta temporal de la MÁQUINA —la que ven
- *  igual bash y Node, también en Windows—, uno por repo y por rama, con barras hacia adelante. */
+ *  igual bash y Node, también en Windows—, en la de este usuario, uno por repo y por rama, con barras hacia adelante. */
 function bodyFiles(repo, source) {
   let real = repo;
   try { real = fs.realpathSync(repo); } catch (_) { /* una carpeta que no está: vale su ruta */ }
   const print = crypto.createHash('sha256').update(`${real}\n${source}`).digest('hex').slice(0, 12);
-  const at = (suffix) => path.join(os.tmpdir(), `tycon-merge-pr-${print}${suffix}.md`).split(path.sep).join('/');
+  const dir = require(path.join(TREE, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'isolated-run.js')).ownTmpDir('tycon-merge-pr');
+  const at = (suffix) => path.join(dir, `tycon-merge-pr-${print}${suffix}.md`).split(path.sep).join('/');
   return { bodyFile: at(''), mergeBodyFile: at('-merge') };
 }
 

@@ -5637,3 +5637,164 @@ test('T-1380 Relaunch_FolderGone_DoesNotLaunch: si su carpeta ya no está, no la
   fs.writeFileSync(ficha3, JSON.stringify({ ...JSON.parse(fs.readFileSync(ficha3, 'utf8')), createdAt: new Date(Date.now() + 60000).toISOString() }));
   assert.strictEqual(C.relaunch({ ...t3.closeOpts, id: ID, launcher: relauncher(t3, { cwd: t3.repo }) }).ok, true);
 });
+
+// ── La cuenta de la consola y la de la aplicación (T-2735) ──
+
+const APP_MAIL = 'nueva@ejemplo.test';
+const EN_LA_APP = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_USER_EMAIL: APP_MAIL };
+// Un lanzador de juguete que contesta `auth status` según `como` y le pasa todo lo demás al lanzador `real`. Deja en
+// `cuenta.log` un renglón por consulta.
+function accountLauncher(t, como, real) {
+  const script = path.join(t.root, 'cuenta.js');
+  fs.writeFileSync(script, `
+const fs = require('fs');
+const args = process.argv.slice(2);
+if (args[0] !== 'auth') { process.argv.splice(1, 1, ${JSON.stringify(real.prefix[0])}); require(${JSON.stringify(real.prefix[0])}); return; }
+fs.appendFileSync(${JSON.stringify(path.join(t.root, 'cuenta.log'))}, args.join(' ') + '\\n');
+const como = ${JSON.stringify(como)};
+if (como.falla) { process.stderr.write('boom ${APP_MAIL}\\n'); process.exit(1); }
+if (como.tarda) { process.on('SIGTERM', () => {}); setTimeout(() => {}, 10000); return; }
+process.stdout.write(como.texto || JSON.stringify({ loggedIn: true, email: como.heredada ? process.env.CLAUDE_CODE_USER_EMAIL : como.email }));
+`);
+  return { bin: process.execPath, prefix: [script] };
+}
+const consultas = (t) => { try { return fs.readFileSync(path.join(t.root, 'cuenta.log'), 'utf8').trim().split('\n'); } catch { return []; } };
+const openInApp = (t, como, { env = EN_LA_APP, ...extra } = {}) => C.open({
+  ...t.opts, env: { ...caller(t).env, ...env }, cwd: t.root, name: 'n1', task: 'algo', launcher: accountLauncher(t, como, launcher(t)), ...extra,
+});
+const DISTINTA = /la cuenta de Claude de la consola no es la de la aplicación/;
+const SIN_MEDIR = /cuenta de la consola: no medido/;
+
+test('CuentaDistinta_OpenAvisaYAbreIgual @T-2735: dice el paso a seguir y no muestra ningún correo', () => {
+  // 🔴 mutación: no comparar los correos, frenar la apertura, o escribir un correo en el mensaje
+  const t = toy();
+  const r = openInApp(t, { email: 'vieja@ejemplo.test' });
+  assert.strictEqual(r.ok, true, r.message);
+  assert.ok(launched(t).argv.includes('--bg'), 'avisa, no frena: la sesión se abre');
+  assert.match(r.message, DISTINTA);
+  assert.match(r.message, /claude auth login/);
+  assert.match(r.message, /con el sí de la persona/);
+  assert.doesNotMatch(r.message, /@/, 'ningún correo en el mensaje');
+  assert.strictEqual(r.message.split('\n').length, 1);
+  assert.deepStrictEqual(consultas(t), ['auth status']);
+});
+
+test('CuentaIgual_OpenNoDiceNada @T-2735: tampoco si difieren sólo en mayúsculas o espacios', () => {
+  for (const email of [APP_MAIL, ' Nueva@Ejemplo.TEST ']) {
+    const t = toy();
+    const r = openInApp(t, { email });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.doesNotMatch(r.message, /cuenta/);
+    assert.deepStrictEqual(consultas(t), ['auth status'], 'la miró');
+  }
+});
+
+test('CuentaSinMedir_OpenLoDiceUnaVez @T-2735: sin uno de los correos, con el comando que falla, que tarda o que no se entiende', () => {
+  // 🔴 mutación: tomar lo no medido como cuentas distintas o como iguales, esperar sin tope, o repetirlo en cada apertura
+  const casos = [
+    [{ email: APP_MAIL }, { env: { ...EN_LA_APP, CLAUDE_CODE_USER_EMAIL: '' } }, /la aplicación no dice la suya/],
+    [{ texto: '{"loggedIn":false}' }, {}, /la consola no dice/],
+    [{ texto: 'Logged in as vieja@ejemplo.test' }, {}, /la consola no dice/],
+    [{ falla: true }, {}, /falló/],
+    [{ tarda: true }, { accountTimeoutMs: 400 }, /no contestó/],
+  ];
+  for (const [como, extra, porque] of casos) {
+    const t = toy();
+    const antes = performance.now();
+    const r = openInApp(t, como, extra);
+    if (como.tarda) assert.ok(performance.now() - antes < 8000, 'el tope corta también a uno que no hace caso al pedido de terminar');
+    assert.strictEqual(r.ok, true, r.message);
+    assert.match(r.message, SIN_MEDIR);
+    assert.match(r.message, porque);
+    assert.doesNotMatch(r.message, DISTINTA);
+    assert.doesNotMatch(r.message, /@/, 'ni el correo ni lo que dijo el comando');
+    assert.doesNotMatch(fs.readFileSync(path.join(t.state, 'coordination', 'account-unmeasured.json'), 'utf8'), /@/, 'tampoco en la marca');
+    const otra = openInApp(t, como, { ...extra, name: 'n2', now: NOW + 1000 });
+    assert.strictEqual(otra.ok, true, otra.message);
+    assert.doesNotMatch(otra.message, /cuenta/, 'una vez por coordinadora');
+  }
+});
+
+test('CuentaSinMedir_LaMarcaEsDeCadaSesion @T-2735: otra sesión lo vuelve a ver, y sin poder escribir la marca se repite', () => {
+  // 🔴 mutación: mirar sólo si la marca existe, o que una marca que no se puede escribir tire o calle el aviso
+  const t = toy();
+  const otra = { ...EN_LA_APP, CLAUDE_CODE_SESSION_ID: 'otra-sid' };
+  callerTranscript(t, ['bypassPermissions'], { sid: 'otra-sid' });
+  assert.match(openInApp(t, { falla: true }).message, SIN_MEDIR);
+  assert.match(openInApp(t, { falla: true }, { env: otra, name: 'n2' }).message, SIN_MEDIR, 'la marca es de la primera');
+  // la primera, después de la otra, y la otra de nuevo: ninguna pisó a la otra. Con dos horas en el medio, por el tope
+  for (const [env, name, horas] of [[EN_LA_APP, 'n3', 2], [otra, 'n4', 4]]) {
+    const r = openInApp(t, { falla: true }, { env, name, now: NOW + horas * 3600000 });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.doesNotMatch(r.message, /cuenta/, name);
+  }
+  const u = toy();
+  fs.mkdirSync(path.join(u.state, 'coordination', 'account-unmeasured.json'), { recursive: true });
+  for (const name of ['n1', 'n2']) {
+    const r = openInApp(u, { falla: true }, { name });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.match(r.message, SIN_MEDIR, name);
+  }
+});
+
+test('CuentaDeLaAplicacion_NoLlegaALaConsulta @T-2735: una consola sin cuenta anotada no contesta con la de la aplicación', () => {
+  // 🔴 mutación: consultar con el ambiente entero. Claude Code sin su cuenta anotada repite la de la variable, y el aviso
+  // compararía la aplicación consigo misma
+  const antes = process.env.CLAUDE_CODE_USER_EMAIL;
+  process.env.CLAUDE_CODE_USER_EMAIL = APP_MAIL;
+  try {
+    const t = toy();
+    const r = openInApp(t, { heredada: true });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.match(r.message, SIN_MEDIR);
+  } finally { if (antes === undefined) delete process.env.CLAUDE_CODE_USER_EMAIL; else process.env.CLAUDE_CODE_USER_EMAIL = antes; }
+});
+
+test('CuentaSinLanzamiento_NoSeMira @T-2735: una apertura rechazada antes de elegir Claude Code, o sin uno que sirva, queda como estaba', () => {
+  // 🔴 mutación: mirar la cuenta sin un lanzador (el rechazo se volvería una excepción)
+  const t = toy();
+  for (const extra of [{ task: '' }, { launcher: { error: 'ningún Claude Code sirve: no abrí la sesión.' } }]) {
+    const r = openInApp(t, { email: 'vieja@ejemplo.test' }, extra);
+    assert.strictEqual(r.ok, false, r.message);
+    assert.match(r.message, /no (la abrí|abrí la sesión)\.$/);
+    assert.deepStrictEqual(consultas(t), []);
+  }
+});
+
+test('CuentaSinClaudeCode_DiceLaFallaYNoMedido @T-2735: sin el programa, la apertura falla como siempre y la cuenta queda sin medir', () => {
+  // 🔴 mutación: tomar un programa que no se pudo lanzar como una cuenta medida, o tirar
+  const t = toy();
+  const r = openInApp(t, {}, { launcher: { bin: path.join(t.root, 'no-esta'), prefix: [] } });
+  assert.strictEqual(r.ok, false, r.message);
+  assert.match(r.message, /no está instalado/);
+  assert.match(r.message, /cuenta de la consola: no medido \(no pude lanzar Claude Code \(ENOENT\)\)/);
+});
+
+test('CuentaDistinta_SeDiceEnCadaApertura @T-2735: lo medido se repite, aunque antes no se haya podido medir', () => {
+  const t = toy();
+  assert.match(openInApp(t, { falla: true }).message, SIN_MEDIR);
+  for (const name of ['n2', 'n3']) assert.match(openInApp(t, { email: 'vieja@ejemplo.test' }, { name }).message, DISTINTA, name);
+});
+
+test('CuentaSinLaAplicacion_NoSeMira @T-2735: desde una terminal, open no pregunta ni dice nada', () => {
+  for (const env of [{}, { CLAUDE_CODE_ENTRYPOINT: 'cli' }, { CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_USER_EMAIL: APP_MAIL }]) {
+    const t = toy();
+    const r = openInApp(t, { email: 'vieja@ejemplo.test' }, { env });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.doesNotMatch(r.message, /cuenta/);
+    assert.deepStrictEqual(consultas(t), []);
+  }
+});
+
+test('CuentaDistinta_RelaunchAvisaYRelanzaIgual @T-2735: y con la misma cuenta no dice nada', () => {
+  const pedir = (email) => {
+    const t = closeLab();
+    const env = { ...t.closeOpts.env, ...EN_LA_APP };
+    const r = C.relaunch({ ...t.closeOpts, env, id: ID, launcher: accountLauncher(t, { email }, relauncher(t, { cwd: t.repo })) });
+    assert.strictEqual(r.ok, true, r.message);
+    assert.deepStrictEqual(closed(t), [`respawn ${ID}`], 'avisa, no frena');
+    return r.message;
+  };
+  assert.match(pedir('vieja@ejemplo.test'), DISTINTA);
+  assert.doesNotMatch(pedir(APP_MAIL), /cuenta de/);
+});
