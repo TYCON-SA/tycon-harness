@@ -253,6 +253,25 @@ Si la maqueta cambia después (un arreglo de legibilidad cambió un texto), se l
 `marker.js approve-mockup --approved "<cita>"`. Es el mismo comando si la story ganó una pantalla después de aprobar el
 plan: «Preparar el pull request» lo frena hasta que esté.
 
+## Si el plan o la maqueta cambian después de aprobados
+
+La aprobación vale para el plan y la maqueta que se aprobaron, por una persona o por la revisión automática. Si cualquiera
+de los dos cambia, el freno de código no deja programar y `pipeline.js next` vuelve a «Aprobar el plan» y dice qué cambió:
+
+- **Cambió el plan**: el paso queda pendiente otra vez, al cerrar de nuevo «Armar el plan» o al consultar `next`. Se
+  aprueba con el mismo `complete-step approve-plan`. Si el cambio sobra, se vuelve al texto aprobado antes de correr
+  cualquiera de los dos.
+- **Cambió sólo la maqueta**: alcanza con `marker.js approve-mockup --approved "<cita>"`. La aprobación del plan queda.
+- **No se pudo leer uno de los dos** (otra rama, un archivo borrado): no se borra ninguna aprobación. Cuando el archivo
+  vuelve igual, se sigue sin pedir nada. La excepción es cambiar de sesión con el plan ilegible: ahí se aprueba de nuevo.
+
+Se compara el texto entero del plan: una nota de avance agregada al plan también pide otra aprobación. **Las notas de
+avance van en la historia**, no en el plan. Cerrar «Armar el plan» otra vez sin cambios, o traer main, no pide nada.
+
+Un plan aprobado con una versión del arnés que no guardaba con qué compararlo sigue valiendo, y `next` lo dice. «Aprobar el
+plan» marcado como hecho sin ninguna aprobación anotada (una ejecución retomada a mano, con los pasos declarados) no vale:
+frena igual y se aprueba.
+
 ## Superficie visual del plan (opt-in — `visual_plan`)
 
 Es una superficie HTML offline (single-file, 0-deps, sin red) que renderiza el plan como

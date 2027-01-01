@@ -503,7 +503,8 @@ test('T19 PipelineNext_PasoNDeM @story-9.7 @ac-9', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
   assert.equal(E.arrancar('s-t19').status, 0);
-  const m = E.leer('s-t19');
+  // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+  const m = { ...E.leer('s-t19'), planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' } };
   E.escribir('s-t19', { ...m, stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
   const { j } = E.siguiente('s-t19');
   assert.equal(j.next_step, 'implement');
