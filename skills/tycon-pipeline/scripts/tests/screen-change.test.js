@@ -116,6 +116,8 @@ test('T8 el texto de algo que se toca no cambia de palabras, esté como esté ar
     (t) => `<button type="submit"><span><b>${t}</b></span></button>`,
     (t) => `<a href="/x">${t}</a>`,
     (t) => `<div onClick={a}><p>${t}</p></div>`,
+    ...['onKeyDown', 'onPointerDown', 'onTouchStart', 'onMouseDown', 'onDoubleClick', 'onPress', 'onSelect'].map((on) => (t) => `<div ${on}={a}><p>${t}</p></div>`),
+    (t) => `<p to="/x">${t}</p>`,
     (t) => `<p {...props}>${t}</p>`,
     (t) => `<li role="button">${t}</li>`,
     (t) => `<Tarjeta><span>${t}</span></Tarjeta>`,
@@ -153,6 +155,7 @@ test('T10 el texto de una etiqueta que es un dato, o que no conoce, no se perdon
 test('T11 un estilo que puede quedar tapado por otro, o que tapa a otro, pide', () => {
   const css = (a, b) => Boolean(changeOf('a.css', a, b).problem);
   assert.ok(css('.a { font: 0/0 a; font-size: 16px; }', '.a { font: 0/0 a; }'), 'sacar el tamaño deja la letra en cero');
+  assert.ok(css('.a { all: unset; color: #333; }', '.a { all: unset; color: #444; }'), 'al lado de «all» no se sabe qué queda');
   assert.ok(css('.a { color: #333; }', '.a { color: transparent !important; color: #333; }'));
   assert.ok(css('.a { color: #333; }', '.a { color: var(--nada); }'), 'una variable no se sabe qué vale');
   assert.ok(css('.a { margin: 8px; }', '.a { margin: 900px; }'), 'un espacio enorme');
@@ -225,6 +228,10 @@ test('T14 con el renglón del plan, «Aprobar el plan» no pide la maqueta y lo 
   assert.strictEqual(m.mockupDecision.screen, true);
   assert.strictEqual(m.mockupDecision.textAndStyle, 'el título dice «Libros»');
   assert.strictEqual(m.mockupApproval, undefined, 'nadie aprobó una maqueta, y no se dice que sí');
+  const conMaqueta = run(LINE);
+  r = conMaqueta.marker('complete-step', '3', '--approved', 'dale', '--mockup-approved', 'dale');
+  assert.strictEqual(r.status, 1, 'quien dice que aprobó una maqueta tiene que tenerla, aunque el plan traiga el renglón');
+  assert.match(r.stderr, /falta su maqueta/);
   const sin = run('Sólo cambia un texto.');
   r = sin.marker('complete-step', '3', '--approved', 'dale');
   assert.strictEqual(r.status, 1, r.stderr);
@@ -286,6 +293,23 @@ test('T18 lo guardado antes en la misma rama también cuenta, y una pantalla que
   put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('<p>{aviso}</p>', ''));
   git(x.d, 'commit', '-qam', 'saca el aviso');
   assert.match(mockupStep8(m, x.s).block, /Catalogo\.tsx/, 'ya guardado, también se ve');
+});
+
+// 🔴 Falla con: una pantalla que cambia de verdad en el segundo repo de la historia, y nadie la mira.
+test('T26 con la historia en un repo y el código en otro se miran los dos, y el que no se puede medir la pide', () => {
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  const m = x.read();
+  const otro = repo();
+  const s = story(otro);
+  put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('Catálogo de la librería', 'Libros'));
+  put(otro, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-900', 'text-slate-700'));
+  assert.match(mockupStep8(m, s).note || 'la pide', /1 de texto, 1 de estilo/, 'suma lo de los dos');
+  put(otro, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('<p>{aviso}</p>', ''));
+  assert.match(mockupStep8(m, s).block || 'no la pide', /Catalogo\.tsx, renglón/, 'el cambio de verdad está en el otro');
+  put(otro, 'src/pantallas/Catalogo.tsx', BASE.tsx);
+  git(otro, 'branch', '-D', '-q', 'main');
+  assert.match(mockupStep8(m, s).block || 'no la pide', /no pude medir qué cambió/);
 });
 
 // 🔴 Falla con: un texto cambiado en la pantalla que tapa un cambio de verdad en otro archivo del mismo trabajo.
@@ -359,6 +383,9 @@ test('T24 la aprobación guardada mientras faltan acciones extra vale también s
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /el plan ya lo aprobó una persona y no cambió/);
   assert.strictEqual(x.read().mockupDecision.textAndStyle, 'el título dice «Libros»', 'sigue anotado, para comprobarlo al final');
+  // con una maqueta ya aprobada manda ella: si no es la que se firmó, o no está, se firma de nuevo
+  fs.writeFileSync(x.file, JSON.stringify({ ...abierta, mockupApproval: { ...m.planApproval, file: 'x-mockup.html', sha256: 'a'.repeat(64) } }));
+  assert.strictEqual(x.marker('complete-step', '3').status, 1);
   fs.writeFileSync(x.file, JSON.stringify(abierta));
   fs.appendFileSync(x.planFile, '\nY otra cosa.\n');
   r = x.marker('complete-step', '3');
