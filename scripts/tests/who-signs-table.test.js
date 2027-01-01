@@ -554,9 +554,9 @@ const EN_MAIN = Object.freeze({
 });
 // lo único que cambia la decisión 98: en el arnés, lo de riesgo alto pasa a la coordinadora donde ya delegaba lo demás.
 // Sin confirmar, la persona; pasar el tope con el perfil de fábrica (que no lo nombra), la persona. En un producto, nada.
-// De 6 a 8 archivos de programa en el arnés («seis») sigue siendo del dueño: si decide lo contrario, se cambia
-// `tope-delegado` en adhoc-list.js y esta fila suma 'al arnes seis': 'DCDCCC'
+// De 6 a 8 archivos de programa en el arnés («seis»), también la coordinadora, salvo lo que toca producción o datos (T32)
 const CON_LA_98 = Object.freeze({
+  'al arnes seis': 'DCDCCC',
   'al arnes produccion': 'DCDCCC', 'al arnes quien-firma': 'DCDCCC', 'al arnes sensible': 'DCDCCC',
   'sc arnes produccion': 'DCDCCD', 'sc arnes quien-firma': 'DCDCCD', 'sc arnes sensible': 'DCDCCD',
 });
@@ -613,8 +613,9 @@ test('T29b ReposDelArnes_ConDosCopiasDeTrabajo_ConYSinLaExtension', () => {
 });
 
 /** La tabla que contesta este árbol, con el freno entero: el trámite y su cupo, y después la delegación con quién firma.
- *  Con `dosCopias`, cada repo de juguete suma una segunda copia de trabajo, como los repos reales de una máquina. */
-function tablaDeQuienFirma({ dosCopias = false } = {}) {
+ *  Con `dosCopias`, cada repo de juguete suma una segunda copia de trabajo, como los repos reales de una máquina.
+ *  `listas` cambia las listas de la tabla; con ellas, cada una se pide con la firma que le toca por su tamaño. */
+function tablaDeQuienFirma({ dosCopias = false, listas = null, modos = MODOS_DE_LA_TABLA } = {}) {
   const os = require('os');
   const { execFileSync } = require('child_process');
   const OW = require(path.join(LIB, 'owner-window.js'));
@@ -632,7 +633,7 @@ function tablaDeQuienFirma({ dosCopias = false } = {}) {
   fs.writeFileSync(path.join(arnesDir, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
     operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
   const REPOS = { arnes: conOrigen('tycon-harness'), producto: conOrigen('juguete-producto') };
-  const LISTAS = {
+  const LISTAS = listas || {
     pruebas: ['scripts/tests/x.test.js'], codigo: ['src/f0.js', 'src/f1.js'], produccion: ['src/f0.js', 'scripts/production/install-guard.sh'],
     'quien-firma': ['src/f0.js', 'scripts/lib/signatures.js'], sensible: ['src/f0.js', 'team-repos.json'], seis: Array.from({ length: 6 }, (_, i) => `src/f${i}.js`),
   };
@@ -646,9 +647,10 @@ function tablaDeQuienFirma({ dosCopias = false } = {}) {
   for (const firma of ['adhoc-lane', cat.SOBRE_CUPO]) {
     for (const [rk, repo] of Object.entries(REPOS)) {
       for (const [lk, lista] of Object.entries(LISTAS)) {
+        if (listas && firma !== (lista.length > 8 ? cat.SOBRE_CUPO : 'adhoc-lane')) continue;
         const k = `${firma === 'adhoc-lane' ? 'al' : 'sc'} ${rk} ${lk}`;
-        out[k] = MODOS_DE_LA_TABLA.map((modo) => {
-          const payload = { reason: 'T-1: arreglo de juguete', datos: 'sin-cambio', allowedFiles: lista, ...(firma === cat.SOBRE_CUPO ? { maxFiles: 10 } : {}) };
+        out[k] = modos.map((modo) => {
+          const payload = { reason: 'T-1: arreglo de juguete', datos: 'sin-cambio', allowedFiles: lista, ...(firma === cat.SOBRE_CUPO ? { maxFiles: 10 } : listas ? { maxFiles: Math.max(lista.length, 5) } : {}) };
           const palabras = ['marker.js', 'adhoc', 'set', JSON.stringify(payload), '--repo', repo, '--for-session', M.OBRERA];
           const topes = { maximo: 8, delegado: 5 };
           const p = M.pedido(ESC, modo === 'factory-default' ? 'delegated-confirmed' : modo, firma, { repo, perfil: perfilCon(modo), arnes: arnesDir, contexto: { carril: { palabras, cwd: repo, topes } } });
@@ -667,9 +669,9 @@ function tablaDeQuienFirma({ dosCopias = false } = {}) {
 }
 
 // T30 LaTabla_MainContraElPedido — decisión 98, T-2195
-// 🔴 Falla con: una celda de un producto que cambia, una del arnés que cambia fuera de lo de riesgo alto, una de riesgo
-//    alto en el arnés que sigue en el dueño con la coordinadora confirmada, o la coordinadora sin confirmar que firma.
-test('T30 LaTabla_MainContraElPedido — decisión 98: en un producto nada cambia; en el arnés, sólo lo de riesgo alto', () => {
+// 🔴 Falla con: una celda de un producto que cambia, una del arnés que cambia fuera de lo de riesgo alto y del tamaño, una
+//    de ésas que sigue en el dueño con la coordinadora confirmada, o la coordinadora sin confirmar que firma.
+test('T30 LaTabla_MainContraElPedido — decisión 98: en un producto nada cambia; en el arnés, lo de riesgo alto y el tamaño', () => {
   const hoy = tablaDeQuienFirma();
   const esperada = { ...EN_MAIN, ...CON_LA_98 };
   const distintas = Object.keys(esperada).filter((k) => hoy[k] !== esperada[k]).map((k) => `${k}: se esperaba ${esperada[k]} y da ${hoy[k]}`);
@@ -687,6 +689,83 @@ test('T31 LaTabla_ConDosCopiasDeTrabajo_EsLaMisma — los repos reales tienen m�
   const esperada = { ...EN_MAIN, ...CON_LA_98 };
   const distintas = Object.keys(esperada).filter((k) => hoy[k] !== esperada[k]).map((k) => `${k}: se esperaba ${esperada[k]} y da ${hoy[k]}`);
   assert.deepStrictEqual(distintas, []);
+});
+
+// T32 LaTabla_PorTamano — decisión 98: el permiso para empezar, de 5 a 9 archivos de programa
+// 🔴 Falla con: 6, 7 u 8 archivos en el arnés que le siguen llegando al dueño; 5 o 9 que cambian de firmante; un producto en
+//    el que cambia algo; o la coordinadora que pasa a dar, con 6 a 8 archivos, lo que toca producción o datos.
+test('T32 LaTabla_PorTamano — en el arnés, de 6 a 8 archivos abre la coordinadora, salvo producción y datos', () => {
+  // un archivo que decide el tipo, sumado a los comunes. El freno de producción no es de riesgo alto en un repo sin el
+  // inventario de los controles: igual lo sigue dando una persona
+  const tipos = { comun: null, control: 'scripts/lib/signatures.js', produccion: 'scripts/production/install-guard.sh',
+    'freno-de-produccion': 'scripts/hooks/prod-access-guard.js', migracion: 'db/001.sql', permisos: 'src/auth/login.js' };
+  // con la coordinadora confirmada; los demás modos, en la fila «seis» de T30
+  const modos = ['delegated-confirmed'];
+  const listas = {};
+  const esperada = {};
+  for (const n of [5, 6, 7, 8, 9]) {
+    for (const [tipo, uno] of Object.entries(tipos)) {
+      listas[`${n} ${tipo}`] = [...Array.from({ length: uno ? n - 1 : n }, (_, i) => `src/f${i}.js`), ...(uno ? [uno] : [])];
+      const firma = n > 8 ? 'sc' : 'al';
+      const sigueDelDueno = n >= 6 && n <= 8 && !['comun', 'control'].includes(tipo);
+      const deTramite = n === 5 && ['comun', 'freno-de-produccion'].includes(tipo);
+      esperada[`${firma} arnes ${n} ${tipo}`] = sigueDelDueno ? 'D' : deTramite ? 'T' : 'C';
+      esperada[`${firma} producto ${n} ${tipo}`] = deTramite ? 'T' : 'D';
+    }
+  }
+  const hoy = tablaDeQuienFirma({ listas, modos });
+  const distintas = Object.keys(esperada).filter((k) => hoy[k] !== esperada[k]).map((k) => `${k}: se esperaba ${esperada[k]} y da ${hoy[k]}`);
+  assert.deepStrictEqual(distintas, []);
+  assert.deepStrictEqual(Object.keys(hoy).sort(), Object.keys(esperada).sort());
+});
+
+// T32b LoQueLaCopiaYaCambio — decisión 98
+// 🔴 Falla con: el freno que le ofrece a la coordinadora 6 archivos comunes cuando la copia ya cambió algo de producción: el
+//    guion mide lo que la copia cambió y se lo niega, y el pedido no le llega a nadie.
+test('T32b LoQueLaCopiaYaCambio — con producción ya cambiada en la copia, 6 archivos comunes los abre una persona', () => {
+  const { execFileSync } = require('child_process');
+  const repo = M.repoDeJuguete('tycon-harness');
+  execFileSync('git', ['-C', repo, 'remote', 'set-url', 'origin', 'https://github.com/acme/tycon-harness.git'], { windowsHide: true });
+  const arnes = fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-copia-'));
+  const ref = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  fs.writeFileSync(path.join(arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const seis = Array.from({ length: 6 }, (_, i) => `src/f${i}.js`);
+  const palabras = ['marker.js', 'adhoc', 'set', JSON.stringify({ reason: 'T-1: arreglo de juguete', datos: 'sin-cambio', allowedFiles: seis })];
+  const niega = () => require(path.join(LIB, 'owner-window.js')).pasaDelCupoDelegado(palabras, 5, repo, { porDelegacion: true, arnes });
+  assert.strictEqual(niega(), null, 'sin nada cambiado, la coordinadora');
+  fs.mkdirSync(path.join(repo, 'scripts', 'production'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'production', 'x.js'), '// x\n');
+  execFileSync('git', ['-C', repo, 'add', '.'], { windowsHide: true });
+  assert.match(String(niega()), /sin una persona se abren hasta 5/);
+});
+
+// T33 EmpezarNoEsEntrar — decisión 98. Un candado: hoy ninguna de las dos mira la lista del pedido, y así tienen que seguir
+// 🔴 Falla con: la coordinadora que, por abrir más en el arnés, firma también la entrada a main de un control, o deja pasar
+//    un cambio de datos o de permisos sin la suspensión (con ella ya lo firmaba: table.json).
+test('T33 EmpezarNoEsEntrar — en el arnés, la entrada a main de un control y el cambio de datos siguen del dueño', () => {
+  const repo = M.repoDeJuguete('tycon-harness');
+  require('child_process').execFileSync('git', ['-C', repo, 'remote', 'set-url', 'origin', 'https://github.com/acme/tycon-harness.git'], { windowsHide: true });
+  const arnes = fs.mkdtempSync(path.join(require('os').tmpdir(), 'who-signs-entrar-'));
+  const ref = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  fs.writeFileSync(path.join(arnes, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const seis = Array.from({ length: 6 }, (_, i) => `src/f${i}.js`);
+  const palabras = ['marker.js', 'adhoc', 'set', JSON.stringify({ reason: 'T-1: arreglo de juguete', datos: 'sin-cambio', allowedFiles: seis }), '--repo', repo, '--for-session', M.OBRERA];
+  const quien = (modo, firma) => {
+    // un perfil que nombra las dos que nunca se delegan; el camino corto, de fábrica (nombrado, sale primero como trámite)
+    const perfil = () => ({ ...M.perfilDelModo(modo), delegated_signing: [...M.DELEGADAS, 'control-change', 'adhoc-lane:datos'] });
+    return QF(M.pedido(ESC, modo, firma, { repo, arnes, perfil, contexto: { carril: { palabras, cwd: repo, topes: { maximo: 8, delegado: 5 } } } }));
+  };
+  // el mismo pedido, en el mismo repo: empezar lo da la coordinadora
+  const empezar = quien('delegated-confirmed', 'adhoc-lane');
+  assert.strictEqual(empezar.quien, 'coordinadora', JSON.stringify(empezar));
+  for (const modo of M.MODOS) {
+    for (const firma of ['control-change', ...(modo.startsWith('suspended') ? [] : ['adhoc-lane:datos'])]) {
+      const r = quien(modo, firma);
+      assert.strictEqual(r.quien, 'dueno', `${firma} × ${modo}: ${JSON.stringify(r)}`);
+    }
+  }
 });
 
 module.exports = { validarTabla };

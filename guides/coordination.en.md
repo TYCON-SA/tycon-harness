@@ -1171,7 +1171,8 @@ lane does not name is still judged by the run. The four pieces read the same rul
   `adhoc-lane` (it is in no group: it has to be named), the machine is on the list and the owner confirmed the
   designation; otherwise the window opens in the designated session's tab. Through this path it has three limits, and
   the script and the edit guard check them: the quota is at most 5 files by default, and each organization sets it
-  (`short_path` in the team profile; asking for more is denied, and the guard gives the question box for the owner); the fix never touches anything sensitive
+  (`short_path` in the team profile; asking for more is denied, and the guard gives the question box for the owner; in the
+  harness repos you open 6 to 8 too, if the list touches neither production nor data: `guides/owner-signatures.md`); the fix never touches anything sensitive
   (the list in `scripts/lib/signatures.js`: signatures, guards, notices, permissions, the profile), which goes with the
   owner's signature; and before it opens, one line reaches the owner through the notice channels, with the
   session, the reason and the quota: with no delivery, there is no fix. In the harness repos named in

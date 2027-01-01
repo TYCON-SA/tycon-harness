@@ -2592,7 +2592,8 @@ function carpetaYMotivoDelPedido({ palabras, cwd, casa, sesion }) {
 /**
  * ¿La negativa `clave` del camino corto se levanta porque el pedido es de los repos del arnés (decisión 98, T-2195)?
  * Sólo cuando lo abre o pasa el tope la coordinadora, la clave lo dice (`enElArnes: 'coordinadora'` en
- * NEGATIVAS_DELEGADAS) y la lista normalizada es entera del arnés (adhoc-list.js `listaDelArnes`). En duda, false.
+ * NEGATIVAS_DELEGADAS) y la lista normalizada es entera del arnés, medida para esa clave (adhoc-list.js `listaDelArnes`).
+ * La que no se levanta con producción en la lista se mide con lo que la copia ya cambió, como en el guion. En duda, false.
  */
 function pedidoDelArnes({ clave, riesgo = null, porLaCoordinadora, cwd, allowedFiles, arnes = null }) {
   const L = require(path.join(LIB, 'adhoc-list.js'));
@@ -2600,7 +2601,7 @@ function pedidoDelArnes({ clave, riesgo = null, porLaCoordinadora, cwd, allowedF
   if (!porLaCoordinadora || !cwd || !n || n.enElArnes !== 'coordinadora' || !Array.isArray(allowedFiles)) return false;
   try {
     const nn = L.normalizar(allowedFiles, { cwd });
-    return Boolean(nn && nn.lista) && L.listaDelArnes(nn.lista, { arnes, riesgo });
+    return Boolean(nn && nn.lista) && L.listaDelArnes(n.salvoProduccion ? L.riesgoConLaRama(nn.lista).lista : nn.lista, { arnes, riesgo, clave });
   } catch (_) { return false; }
 }
 
