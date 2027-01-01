@@ -22,7 +22,7 @@ const SCRIPTS = path.join(__dirname, '..');
 const { conVentana } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'tests', 'lib', 'window-passed.js'));
 const { casaDePrueba } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'lab-home.js'));
 const { changeOf, screenChange } = require(path.join(SCRIPTS, 'lib', 'screen-change.js'));
-const { mockupStep8, textAndStyleInPlan } = require(path.join(SCRIPTS, 'mockup.js'));
+const { mockupStep8, textAndStyleInPlan, screenStory } = require(path.join(SCRIPTS, 'mockup.js'));
 const CASES = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'screen-change', 'cases.json'), 'utf8'));
 
 const BASE = { tsx: CASES.base.tsx.join('\n'), css: CASES.base.css.join('\n') };
@@ -211,8 +211,9 @@ function run(plan, opts) {
   const file = path.join(home, '.claude', '.tycon-pipeline', 'active', 'ses-textos.json');
   const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   const runDir = require(path.join(SCRIPTS, 'pipeline.js')).resolveRunDir(d, '1.1', true, s, { marker: read() });
-  fs.writeFileSync(path.join(runDir, 'step-02-bmad-plan.md'), `# Plan\n\n## Qué hace\n\nCambia el título.\n\n${plan}\n`);
-  return { home, d, s, marker, read, file };
+  const planFile = path.join(runDir, 'step-02-bmad-plan.md');
+  fs.writeFileSync(planFile, `# Plan\n\n## Qué hace\n\nCambia el título.\n\n${plan}\n`);
+  return { home, d, s, marker, read, file, planFile };
 }
 
 test('T14 con el renglón del plan, «Aprobar el plan» no pide la maqueta y lo deja anotado; sin él, la pide y dice cómo se declara', () => {
@@ -238,6 +239,11 @@ test('T15 una historia que crea una pantalla no puede decir que sólo cambian te
   assert.strictEqual(r.status, 1, r.stderr);
   assert.match(r.stderr, /la story crea una pantalla/);
   assert.strictEqual(x.read().planApproval, undefined);
+  const d = repo();
+  const dice = (creates) => textAndStyleInPlan(put(d, 'plan.md', `${LINE}\n`), put(d, 'specs/story-1-3-x.md', `---\nstory: "1.3"\nfiles_to_create:\n${creates}files_to_modify:\n  - src/pantallas/Catalogo.tsx\n---\n`)).problem;
+  assert.strictEqual(dice('  - src/pantallas/Catalogo.test.tsx\n'), null, 'crear la prueba de la pantalla no es crear una pantalla');
+  assert.strictEqual(dice('  - e2e/catalogo.spec.tsx\n  - cypress/e2e/catalogo.cy.tsx\n'), null, 'tampoco su prueba de navegador');
+  assert.match(dice('  - src/pantallas/Catalogo.test.tsx\n  - src/pantallas/Ficha.tsx\n'), /crea una pantalla/);
 });
 
 test('T16 el renglón del plan se lee con guion, en una lista o entre comillas invertidas, y pide un motivo', () => {
@@ -288,10 +294,14 @@ test('T21 lo que cambia lo que se ve también se mide, esté donde esté; lo que
   assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
   const m = x.read();
   put(x.d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('Catálogo de la librería', 'Libros'));
-  for (const [rel, text] of [['docs/guia.md', '# hola\n'], ['src/pantallas/Catalogo.test.tsx', 'x\n'], ['.tycon/x.json', '{}\n'], ['specs/qa/x.json', '{}\n'], ['Api/Precio.cs', 'x\n']]) put(x.d, rel, text);
+  for (const [rel, text] of [['docs/guia.md', '# hola\n'], ['src/pantallas/Catalogo.test.tsx', 'x\n'], ['.tycon/x.json', '{}\n'], ['specs/qa/x.json', '{}\n'], ['Api/Precio.cs', 'x\n'], ['azure-pipelines.yml', 'a: b\n'], ['.github/x.yml', 'a: b\n'],
+    ['docs/assets/captura.png', 'x\n'], ['docs/guia.html', '<p>x</p>\n'], ['packages/uno/docs/ejemplo.json', '{}\n'],
+    ['qa/1-1-guia-qa.html', '<p>x</p>\n'], ['Producto/specs/qa/1-mockup.html', '<p>x</p>\n'], ['historias/qa/1-mockup-review.json', '{}\n']]) put(x.d, rel, text);
   assert.strictEqual(mockupStep8(m, x.s).block, null, 'documentos, pruebas, historias, el arnés y un servidor no son la pantalla');
   for (const [rel, text] of [['estilos/global.css', '.a { display: none; }\n'], ['src/páginas/ficha.css', '.a { display: none; }\n'], ['estilos/tema.scss', '$a: 1;\n'], ['src/textos.ts', 'export const a = 1;\n'],
-    ['src/Vieja.js', 'export const a = 1;\n'], ['public/idiomas/es.json', '{"a":"b"}\n'], ['index.html', '<p>hola</p>\n'],['src/imagenes/logo.png', 'x\n']]) {
+    ['src/Vieja.js', 'export const a = 1;\n'], ['public/idiomas/es.json', '{"a":"b"}\n'], ['index.html', '<p>hola</p>\n'], ['src/imagenes/logo.png', 'x\n'],
+    ['locales/es.yml', 'guardar: Borrar\n'], ['src/i18n/es.po', 'x\n'], ['app/Textos.es.resx', '<a/>\n'], ['src/app/ayuda/page.mdx', '# hola\n'], ['pages/nosotros.mdx', '# hola\n'], ['.env.production', 'VITE_VER_PRECIOS=no\n'],
+    ['app/docs/tema.css', '.a { display: none; }\n'], ['app/docs/cuenta.ts', 'export const a = 1;\n'], ['src/specs/datos.json', '{}\n'], ['docs/src/tema.css', '.a { display: none; }\n'], ['src/qa/datos.json', '{}\n'], ['locales/docs/es.json', '{}\n'], ['features/docs/datos.json', '{}\n'], ['config/qa/.env', 'A=1\n'], ['src/tema.pcss', '.a { display: none; }\n'], ['src/tema.styl', 'a\n']]) {
     const f = put(x.d, rel, text);
     assert.match(mockupStep8(m, x.s).block || 'no la pide', new RegExp(`En ${rel.includes('á') ? 'src/' : rel}`), rel);
     fs.rmSync(f);
@@ -314,4 +324,62 @@ test('T20 el comando suelto contesta lo mismo: 0 si no pide maqueta, 1 si la pid
   put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-900', 'hidden'));
   r = ver();
   assert.deepStrictEqual([r.status, /pide maqueta — src\/pantallas\/Catalogo\.tsx, renglón 15/.test(r.stdout)], [1, true], r.stdout + r.stderr);
+});
+
+// 🔴 Falla con: una historia que sólo arregla la prueba de una pantalla y no avanza sin una maqueta.
+test('T23 una prueba en las listas de la historia no pide la maqueta; una pantalla al lado, o una prueba de navegador que se crea, sí', () => {
+  const d = repo();
+  const { storyTouchesUi } = require(path.join(SCRIPTS, 'lib', 'ui-signal.js'));
+  const pide = (modify, create = []) => {
+    const list = (key, files) => (files.length ? [`${key}:`, ...files.map((f) => `  - ${f}`)] : []);
+    const f = put(d, 'specs/story-1-2-x.md', ['---', 'story: "1.2"', 'title: "La cuenta del precio en el frontend"', 'status: in-progress', ...list('files_to_create', create), ...list('files_to_modify', modify), '---', '# S', ''].join('\n'));
+    return { maqueta: screenStory(f).screen, otros: storyTouchesUi(fs.readFileSync(f, 'utf8'), d) };
+  };
+  for (const prueba of ['src/precios.test.jsx', '"src/precios.test.tsx (caso del redondeo)"', '(Producto/FrontEnd) src/precios.test.ts', 'src/__tests__/precios.jsx', 'src/app/(ventas)/precios.spec.tsx', 'tests/precios.vue']) {
+    assert.deepStrictEqual(pide([prueba, 'Api/Precio.cs']), { maqueta: false, otros: true }, `${prueba}: sólo deja de pedirse la maqueta`);
+    assert.strictEqual(pide([prueba, 'src/precios.jsx']).maqueta, true, `${prueba}, con una pantalla al lado`);
+    assert.strictEqual(pide([`${prueba} y src/precios.jsx`]).maqueta, true, `${prueba}, con una pantalla en el mismo renglón`);
+  }
+  for (const pegadas of ['src/Login.tsx;src/Login.test.tsx', 'src/Login.tsx|src/Login.test.tsx', 'src/Login.tsx->src/Login.test.tsx', 'src/Login.tsx→src/Login.test.tsx', 'src/Login.tsx+src/Login.test.tsx', 'src/Login.tsx/Login.test.tsx']) {
+    assert.strictEqual(pide([pegadas]).maqueta, true, `una pantalla y su prueba, pegadas: ${pegadas}`);
+  }
+  assert.strictEqual(pide(['src/app/tests/page.tsx']).maqueta, true, 'una carpeta con ese nombre adentro de la aplicación es una pantalla');
+  assert.strictEqual(pide(['Api/Precio.cs'], ['e2e/precios.spec.ts']).maqueta, true, 'una prueba de navegador que se crea es un recorrido de la pantalla');
+});
+
+// 🔴 Falla con: una persona que aprueba una y otra vez el mismo plan, porque la firma guardada busca una maqueta que no hay.
+test('T24 la aprobación guardada mientras faltan acciones extra vale también sin maqueta, y con otro plan no', () => {
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  const m = x.read();
+  // como lo deja el click cuando alrededor del paso hay acciones extra por correr: firmado y todavía abierto
+  const abierta = { ...m, stepsCompleted: [0, 1, 2], stepsPending: [3, 4, 5, 6, 7, 8], planApproval: { ...m.planApproval, stepOpen: `${m.storyId} ${m.startedAt}` } };
+  fs.writeFileSync(x.file, JSON.stringify(abierta));
+  let r = x.marker('complete-step', '3');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /el plan ya lo aprobó una persona y no cambió/);
+  assert.strictEqual(x.read().mockupDecision.textAndStyle, 'el título dice «Libros»', 'sigue anotado, para comprobarlo al final');
+  fs.writeFileSync(x.file, JSON.stringify(abierta));
+  fs.appendFileSync(x.planFile, '\nY otra cosa.\n');
+  r = x.marker('complete-step', '3');
+  assert.strictEqual(r.status, 1, r.stderr);
+});
+
+// 🔴 Falla con: una organización que pide menos pruebas de navegador y deja de ver una pantalla de Vue o de Svelte que cambió.
+test('T25 la regla de la organización sobre qué pantallas llevan prueba de navegador no achica lo que se compara', () => {
+  const stack = require(path.join(SCRIPTS, 'lib', 'stack-config.js'));
+  const deFabrica = stack.orgRules;
+  const x = run(LINE);
+  assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
+  const m = x.read();
+  try {
+    for (const regla of ['ui', 'react', 'off']) {
+      stack.orgRules = (...args) => { const r = deFabrica(...args); return { ...r, rules: { ...r.rules, screen_test: { ...r.rules.screen_test, value: regla } } }; };
+      for (const rel of ['src/Inicio.vue', 'src/Inicio.svelte', 'src/docs/Nueva.tsx']) {
+        const f = put(x.d, rel, '<p>hola</p>\n');
+        assert.match(mockupStep8(m, x.s).block || 'no la pide', new RegExp(`En ${rel}`), `${regla}: ${rel}`);
+        fs.rmSync(f);
+      }
+    }
+  } finally { stack.orgRules = deFabrica; }
 });

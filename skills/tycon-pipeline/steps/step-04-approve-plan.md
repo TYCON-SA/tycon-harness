@@ -194,8 +194,8 @@ los textos reales de la pantalla. Se aprueba junto con el plan, y la revisión d
 compara lo construido contra ella.
 
 1. **¿Corre?** `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js status --story <spec> --json`. Con
-   `screen: false` este apartado no corre. Usa la misma detección que la revisión de la pantalla; si no puede leer la
-   story, sale 2 (no es «sin pantalla»).
+   `screen: false` este apartado no corre. Usa la misma detección que la revisión de la pantalla, sin contar las pruebas
+   de sus listas de archivos (una prueba no es una pantalla); si no puede leer la story, sale 2 (no es «sin pantalla»).
    **Tampoco corre si en la pantalla sólo cambian textos, colores o estilos.** Se dice en el plan, con un renglón que lee
    quien lo aprueba: `screen-change: text-and-style — <qué cambia>`. Con él, «Aprobar el plan» cierra sin maqueta, y
    «Preparar el pull request» lo comprueba contra `main`: si no es cierto, frena, dice el archivo y el renglón, y pide la

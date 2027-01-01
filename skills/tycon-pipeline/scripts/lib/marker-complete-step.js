@@ -560,6 +560,8 @@ function valeLaGuardada(marker) {
     const sc = mk.screenStory(resolveStoryPath(marker.storyPath, marker) || marker.storyPath);
     if (!sc.screen) return true;
     const mq = marker.mockupApproval;
+    // sin maqueta: lo dice el mismo plan que se firmó, y se comprueba al preparar el pull request
+    if (!mq && marker.mockupDecision && marker.mockupDecision.textAndStyle) return true;
     const ahora = mk.mockupHash(fs.readFileSync(mk.mockupPaths(sc.story).mockup, 'utf8'));
     return Boolean(mq && mq.sha256 && aprobadaPorPersona(mq, ahora, 'sha256', ap));
   } catch (_) { return false; }

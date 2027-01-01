@@ -168,10 +168,14 @@ function fechaDelCambio(abs) {
 const esPrueba = (rel) => /\.(test|spec|cy|stories)\.[^./]+$/i.test(rel) || /(^|\/)(__tests__|__mocks__|__fixtures__)\//i.test(rel)
   || /^((apps|packages)\/[^/]+\/)?(tests?|specs?|fixtures|e2e|cypress|playwright)\//i.test(rel);
 
-// Lo que no es una pantalla y puede cambiar lo que se ve en una: un estilo, código, textos en un .json o una imagen, fuera de
-// las carpetas del arnés, las historias y los documentos. También se compara, para saber si la maqueta no hace falta.
-const influyeEnLaPantalla = (rel) => /\.(css|scss|sass|less|[cm]?[jt]sx?|json|svg|html?)$|(^|\/)(src|app|public|assets|static)\/.+\.(png|jpe?g|gif|webp|avif|ico)$/i.test(rel)
-  && !/(^|\/)(\.[^/]+|specs|docs)\//.test(rel) && !esPrueba(rel);
+// Lo que se compara para saber si la maqueta no hace falta: lo que puede cambiar lo que se ve, sea o no una pantalla. El
+// código y los estilos, en cualquier lugar y con cualquier regla de la organización; los textos en un .json, las
+// traducciones, las imágenes y la configuración, salvo en una carpeta de documentos, de historias o de la guía del tester
+// (`qa/`, qa-dir.js) fuera de la aplicación. Una carpeta del arnés o de una herramienta (empieza con punto) y una prueba, no.
+const CODIGO_O_ESTILO = /\.(css|scss|sass|less|p(ost)?css|styl(us)?|[cm]?[jt]sx?|vue|svelte)$/i;
+const CONTENIDO = /\.(json|svg|html?|mdx)$|(^|\/)\.env[^/]*$|(^|\/)(src|app|public|assets|static|locales?|i18n|lang|messages|translations)\/.+\.(png|jpe?g|gif|webp|avif|ico|ya?ml|po|properties|resx)$/i;
+const EN_DOCUMENTOS = /^(?:(?!(?:src|app|pages|components|features|lib|config|public|assets|static|locales?|i18n|lang|messages|translations)\/)[^/]+\/)*(?:docs|specs|qa)\//i;
+const seCompara = (rel) => (CODIGO_O_ESTILO.test(rel) || (CONTENIDO.test(rel) && !EN_DOCUMENTOS.test(rel))) && !/(^|\/)\.[^/]+\//.test(rel) && !esPrueba(rel);
 
 const TANDA_DE_PANTALLAS = 50;
 const MAS_NOMBRADOS = 5;
@@ -271,7 +275,7 @@ function revisar(adhoc, repos = [], medida) {
       const esPantalla = esDePantalla(rel, repo);
       // un worktree dentro de otro repo del carril muestra la misma pantalla en los dos
       if (esPantalla && !rutasDePantallas.includes(abs)) { pantallas.push(enUnRenglon(abs)); rutasDePantallas.push(abs); }
-      if (esPantalla || influyeEnLaPantalla(rel)) contraSuBase.push({ repo, rel, base: m.porRepo[repo].base.sha });
+      if (esPantalla || seCompara(rel)) contraSuBase.push({ repo, rel, base: m.porRepo[repo].base.sha });
       if (!esPantalla && !isCodeFile(rel)) continue;
       ultimaEdicion = Math.max(ultimaEdicion, fechaDelCambio(abs));
     }
@@ -312,8 +316,8 @@ function pantallasDeLaLista(lista, { loQueInfluye = false } = {}) {
     if (!repo) return false;
     const rel = path.relative(repo, abs).split(path.sep).join('/');
     if (!nombres.has(repo)) nombres.set(repo, nombreDelRepo(repo));
-    return !esPrueba(rel) && (fileTouchesUi(rel, repo, regla, nombres.get(repo)) || (loQueInfluye && influyeEnLaPantalla(rel)));
+    return !esPrueba(rel) && (fileTouchesUi(rel, repo, regla, nombres.get(repo)) || (loQueInfluye && seCompara(rel)));
   });
 }
 
-module.exports = { revisar, pantallasDeLaLista, problemaDeLaMaqueta, problemaDeLaCaptura, enUnRenglon, pedidoPorBanderas, motivoSeCita };
+module.exports = { revisar, pantallasDeLaLista, esPrueba, problemaDeLaMaqueta, problemaDeLaCaptura, enUnRenglon, pedidoPorBanderas, motivoSeCita };

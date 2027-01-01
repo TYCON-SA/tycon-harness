@@ -586,15 +586,28 @@ function mockupLayers(html) {
 }
 
 /**
- * ¿La story tiene pantalla? Con la MISMA detección que la guía de QA (`qa-guide.js#isUiStory` con la raíz del
- * repo de la STORY), no la de `markerStoryIsUi` (raíz del repo del código). Una story ilegible TIRA: «no pude mirar»
- * nunca es «no hay pantalla».
+ * El encabezado de la story con sus pruebas como documentos: una prueba no es una pantalla (`esPrueba`, el criterio del
+ * camino corto). Con `keepBrowser`, una de navegador (`e2e/`) queda: la que la story crea es un recorrido de la pantalla. Y
+ * queda siempre una palabra que no es una sola ruta (`Login.tsx;Login.test.tsx`): la otra puede ser la pantalla.
+ */
+function withoutTests(fm, { keepBrowser = false } = {}) {
+  const { esPrueba } = require('./lib/adhoc-screen.js');
+  const onePath = (word) => /^[\p{L}\p{N}_.\/\\@()$~-]+$/u.test(word) && (word.match(/\.(?:[cm]?[jt]sx?|vue|svelte)(?![\w.])/gi) || []).length < 2;
+  return fm.replace(/(?:[^\s"'`,()[\]{}]|\([^\s()/]+\)(?=\/))+/g, (word) => (onePath(word) && esPrueba(word) && !(keepBrowser && /(^|\/)e2e\//i.test(word)) ? 'prueba.md' : word));
+}
+
+/**
+ * ¿La story tiene una pantalla que pida maqueta? Con la MISMA detección que la guía de QA (`qa-guide.js#isUiStory` con la
+ * raíz del repo de la STORY), no la de `markerStoryIsUi` (raíz del repo del código), y sin contar las pruebas de sus
+ * listas. Una story ilegible TIRA: «no pude mirar» nunca es «no hay pantalla».
  */
 function screenStory(storyPath) {
   if (!storyPath) throw new Error('sin ruta de la story');
   const abs = path.resolve(storyPath);
-  const content = fs.readFileSync(abs, 'utf8');
-  const fm = (content.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
+  const raw = fs.readFileSync(abs, 'utf8');
+  const header = (raw.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
+  const fm = withoutTests(header, { keepBrowser: true });
+  const content = raw.replace(header, () => fm);
   const repoRoot = require(path.join(__dirname, 'lib', 'evidence-config.js')).discoverRepoRoot(abs);
   const detail = require(path.join(__dirname, 'lib', 'ui-signal.js')).uiSignalDetail(content, repoRoot);
   const screen = require(path.join(__dirname, 'qa-guide.js')).isUiStory(content, fm, repoRoot);
@@ -742,7 +755,7 @@ function screenChangeOf(repos) {
 function textAndStyleInPlan(planFile, storyPath) {
   let said = null;
   try { said = /^[ \t]*(?:[-*>][ \t]*)?`?screen-change:[ \t]*text-and-style`?[ \t]*[—–-]+[ \t]*(\S.*?)`?[ \t\r]*$/m.exec(fs.readFileSync(planFile, 'utf8')); } catch { /* sin plan legible no hay renglón */ }
-  const creates = said && /^files_to_create:.*\n(?:[ \t-].*\n)*/m.exec(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, ''));
+  const creates = said && /^files_to_create:.*\n(?:[ \t-].*\n)*/m.exec(withoutTests(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, '')));
   const problem = creates && /\.(?:tsx|jsx|vue|svelte)\b/i.test(creates[0]) ? 'el plan dice que en la pantalla sólo cambian textos, colores o estilos, y la story crea una pantalla: sacá ese renglón (`screen-change:`) del plan y armá la maqueta.' : null;
   return said ? { what: said[1], problem } : null;
 }
