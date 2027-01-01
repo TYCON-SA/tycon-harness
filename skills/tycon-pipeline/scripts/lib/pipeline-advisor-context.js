@@ -857,7 +857,8 @@ function fotoAlLanzar(iter, horaDelSello) {
 }
 
 // ¿Cambió algo desde la última vuelta sellada de esta sesión que «Preparar» contaría? `{ vacio: true }` si nada, o
-// `{ vacio: false, motivo }` (lo cambiado, o por qué no se pudo mirar: ante la duda, no está vacío).
+// `{ vacio: false, motivo }` (lo cambiado, o por qué no se pudo mirar: ante la duda, no está vacío). Con algo cambiado,
+// `distintos` son sus rutas absolutas; `fallo` dice que había una copia de la vuelta y no se pudo comparar.
 function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sellosVistos = null }) {
   try {
     const ft = require('./frozen-tree.js');
@@ -869,7 +870,7 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
     const v = etiqueta ? ft.vueltaSelladaDelMarcador(stateDirOf(os.homedir()), delMarcador, sid, etiqueta)
       : ft.ultimaVueltaDelMarcador(stateDirOf(os.homedir()), delMarcador, sid, 'revisores');
     if (!v || !(v.repos || []).length) return { vacio: false, sinMedir: true, motivo: 'no hay una vuelta sellada con qué comparar' };
-    if (v.story !== undefined && v.story !== null && String(v.story) !== String(storyId)) return { vacio: false, sinMedir: true, motivo: 'la última vuelta sellada es de otra historia' };
+    if (v.story !== undefined && v.story !== null && String(v.story) !== String(storyId)) return { vacio: false, sinMedir: true, fallo: true, motivo: 'la última vuelta sellada es de otra historia' };
     // con `sellosVistos` (los de la foto al lanzar), la vuelta sellada tiene que ser la que leyeron los revisores
     if (sellosVistos && !(v.repos || []).every((r) => sellosVistos[r.repo] === r.tree)) return { vacio: false, sinMedir: true, motivo: 'el sello de la vuelta no es el que leyeron sus revisores' };
     const { marcador } = readSessionMarkerStrict();
@@ -878,19 +879,20 @@ function cambiosDesdeLoRevisado({ storyId, repoAbs, args, etiqueta = null, sello
     const storyAbs = storyArg ? (path.isAbsolute(storyArg) ? storyArg : path.join(repoAbs, storyArg)) : null;
     const { STEPS_TABLE } = require('./pipeline-shared.js');
     const c = require('./reviewed-diff.js').comparar({ marker, v, storyAbs, stateDir: stateDirOf(os.homedir()), cierre: STEPS_TABLE.reviewersClose(marker) });
-    if (c.error) return { vacio: false, sinMedir: true, motivo: c.error };
+    if (c.error) return { vacio: false, sinMedir: true, fallo: true, motivo: c.error };
     if (!c.distintos.length) return { vacio: true };
     const lista = c.distintos.map((d) => d.f);
+    const distintos = c.distintos.map((d) => path.join(d.repo, d.f));
     // todo lo distinto es lo revisado más una mezcla limpia de main: la vuelta de main (topeDeVueltas)
     // o un choque con main resuelto a mano sin nada propio fuera del choque (T-872): la vuelta de main revisa lo resuelto
     const choques = c.choqueResuelto || [];
     const mezcla = [...(c.mezclaLimpia || []), ...choques];
     if (mezcla.length === c.distintos.length && !c.adentro.length) {
-      return { vacio: false, soloMezcla: true, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f, ...(d.renglones ? { renglones: d.renglones } : {}) })),
+      return { vacio: false, soloMezcla: true, distintos, archivos: mezcla.map((d) => ({ repo: d.repo, f: d.f, ...(d.renglones ? { renglones: d.renglones } : {}) })),
         motivo: `lo que trajo ${choques.length ? 'una mezcla de main (con un choque resuelto a mano)' : 'una mezcla limpia de main'} en ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
     }
-    return { vacio: false, motivo: `cambió después de la última vuelta revisada ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
-  } catch (e) { return { vacio: false, sinMedir: true, motivo: `no pude comparar con lo revisado (${(e && e.message) || e})` }; }
+    return { vacio: false, distintos, motivo: `cambió después de la última vuelta revisada ${lista.slice(0, 5).join(', ')}${lista.length > 5 ? '…' : ''}` };
+  } catch (e) { return { vacio: false, sinMedir: true, fallo: true, motivo: `no pude comparar con lo revisado (${(e && e.message) || e})` }; }
 }
 
 // El freno de la carpeta sin trabajo: antes de una vuelta de revisores, si la carpeta de la story no tiene ningún cambio

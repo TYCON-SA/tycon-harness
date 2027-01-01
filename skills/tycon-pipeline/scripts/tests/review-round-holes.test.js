@@ -15,6 +15,8 @@
 //   T-782  en «Preparar», lo suelto de otra sesión que estaba en el sello y se fue no cuenta como cambio
 //   T-842  al tope, con lo abierto sólo como deuda y un cambio después de la última vuelta, smart-reloop da la vuelta
 //          extra, como «Preparar»
+//   T-2657 el código que entra ya guardado, por un merge de otra historia, vuelve a los revisores aunque ninguna edición
+//          anotada lo diga; lo que trajo main en archivos ajenos a la rama, no
 //
 // Todo corre con una HOME de laboratorio y repos temporales; nada toca la casa real. Las horas salen del reloj de los
 // archivos y del sello, nunca de leer el reloj en la prueba.
@@ -164,11 +166,11 @@ function ganchoQueFrena(C) {
     '#!/bin/sh\nif git diff --cached --name-only | grep -q prohibido; then echo "control del commit: prohibido.txt" >&2; exit 1; fi\nexit 0\n', { mode: 0o755 });
 }
 
-// Las vueltas 1 (lanzada entera, con foto) y, si `hasta` es 2, la 2 (extra firmada, lanzada entera, con foto), con tope 1.
-// `sinFoto2`: la foto automática de la vuelta 2 no se guardó (el gancho que la toma al lanzar el último revisor no pudo);
-// queda la foto que pipeline.js toma al sellarla
-function vueltasHechas(sid, hasta, { sinFoto2 = false } = {}) {
-  const C = corrida(sid, { tope: 1 });
+// Las vueltas 1 (lanzada entera, con foto) y, si `hasta` es 2, la 2 (extra firmada, lanzada entera, con foto), con tope 1
+// si no se dice otro. `sinFoto2`: la foto automática de la vuelta 2 no se guardó (el gancho que la toma al lanzar el
+// último revisor no pudo); queda la foto que pipeline.js toma al sellarla
+function vueltasHechas(sid, hasta, { sinFoto2 = false, tope = 1 } = {}) {
+  const C = corrida(sid, { tope });
   const a = path.join(C.codigo.repo, 'src', 'a.js');
   assert.strictEqual(C.correr('marker.js', ['append-file', a]).status, 0);
   fs.writeFileSync(a, CINCO.replace('const uno = 1;', 'const uno = 10;'));
@@ -490,4 +492,94 @@ test('T9b DeudaTope_SinCambios_SigueSinOtraVuelta (T-842)', () => {
   assert.strictEqual(v2.r.status, 3, salida(v2.r));
   assert.match(salida(v2.r), /sigue sin otra vuelta/, salida(v2.r));
   assert.doesNotMatch(salida(v2.r), /--extra-round/, salida(v2.r));
+});
+
+// Dentro del tope, con la vuelta 1 vista entera: otro clon guarda `trae` (dos archivos que esta rama no toca), y acá se
+// juntan con `git merge`. Se hace en otro clon porque cambiar de rama en esta copia le cambia la hora a lo propio. `deMain`:
+// la otra rama es main, y la main de acá queda al día; si no, es otra historia. Después, lo propio: una prueba.
+function conLoDeOtroClon(sid, { deMain = false, propio = true, trae = { 'src/b.js': 'module.exports = 20;\n', 'src/c.js': 'module.exports = 30;\n' } } = {}) {
+  const C = vueltasHechas(sid, 1, { tope: 3 });
+  const g = C.codigo.git;
+  const otro = path.join(tmp('rrh-otro-'), 'otro');
+  g('clone', '-q', '-b', 'main', C.codigo.repo, otro);
+  for (const [f, txt] of Object.entries(trae)) {
+    fs.mkdirSync(path.dirname(path.join(otro, f)), { recursive: true });
+    if (txt.enlaceA) fs.symlinkSync(txt.enlaceA, path.join(otro, f));
+    else fs.writeFileSync(path.join(otro, f), txt);
+  }
+  const go = (...a) => g('-C', otro, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a);
+  go('add', '.');
+  go('commit', '-qm', 'lo del otro clon');
+  g('fetch', '-q', otro, deMain ? 'main:main' : 'main');
+  g('merge', '-q', '--no-edit', deMain ? 'main' : 'FETCH_HEAD');
+  if (propio) {
+    editar(C, 'test/a.test.js', "require('../src/a.js');\n// otro caso\n");
+    g('commit', '-qam', 'la prueba');
+  }
+  return C;
+}
+const delDelta = (v) => (v.json.delta_files || []).map((f) => path.basename(f)).sort();
+
+// 🔴 Falla con: después de la vuelta 1 se juntó lo ya guardado de otra historia. La vuelta 2 decía «el cambio no trae
+// código», se cerraba con cero revisores, y «Preparar» daba por revisados dos archivos que nadie leyó (T-2657)
+test('T10 CodigoDeOtraHistoria_PorUnMerge_VaALosRevisores (T-2657)', () => {
+  const C = conLoDeOtroClon('s-rrh-2657');
+  const v2 = C.vuelta(2);
+  assert.strictEqual(v2.r.status, 0, salida(v2.r));
+  assert.deepStrictEqual(delDelta(v2), ['a.test.js', 'b.js', 'c.js'], salida(v2.r));
+  assert.notStrictEqual(v2.json.no_code_delta, true);
+  assert.ok((v2.json.rerun || []).includes('tycon-plugin-security-basics'), 'el revisor de código vuelve');
+  assert.match(v2.r.stderr, /2 archivo\(s\) cambiaron desde la copia que leyeron los revisores de la vuelta 1.*: b\.js, c\.js/);
+  // sin nada propio después, igual: no es un delta vacío; y una ruta con acentos se reconoce
+  const solo = conLoDeOtroClon('s-rrh-2657b', { propio: false, trae: { 'src/añó/ñandú.js': 'module.exports = 1;\n' } }).vuelta(2);
+  assert.deepStrictEqual(delDelta(solo), ['ñandú.js'], salida(solo.r));
+  assert.ok(!solo.json.suspect_empty_delta);
+  // un enlace que entró no es el archivo propio al que apunta: van los dos
+  const E = conLoDeOtroClon('s-rrh-2657i', { propio: false, trae: { 'src/enlace.js': { enlaceA: 'a.js' } } });
+  editar(E, 'src/a.js', CINCO.replace('const uno = 1;', 'const uno = 12;'));
+  const enlace = E.vuelta(2);
+  assert.deepStrictEqual(delDelta(enlace), ['a.js', 'enlace.js'], salida(enlace.r));
+  // una instrucción para un agente no es código, y cuenta siempre: la vuelta no se cierra sola
+  const instruccion = conLoDeOtroClon('s-rrh-2657j', { trae: { 'skills/x/SKILL.md': 'hacé esto\n' } }).vuelta(2);
+  assert.deepStrictEqual(delDelta(instruccion), ['SKILL.md', 'a.test.js'], salida(instruccion.r));
+  assert.notStrictEqual(instruccion.json.no_code_delta, true);
+  assert.ok((instruccion.json.rerun || []).length > 0, 'alguien la mira');
+});
+
+// 🔴 Falla con: mandar a revisar lo que no es de la rama o no es código: lo que trajo main en archivos que la rama no toca,
+// y un texto o una prueba de otra historia
+test('T10b LoQueNoPideRevisores_NoVuelve (T-2657) — lo de main en archivos ajenos, un texto y una prueba', () => {
+  const deMain = conLoDeOtroClon('s-rrh-2657c', { deMain: true }).vuelta(2);
+  const textoYPrueba = conLoDeOtroClon('s-rrh-2657e', { trae: { 'docs/nota.md': 'una nota\n', 'test/b.test.js': "require('../src/b.js');\n" } }).vuelta(2);
+  for (const v2 of [deMain, textoYPrueba]) {
+    assert.strictEqual(v2.r.status, 0, salida(v2.r));
+    assert.deepStrictEqual(delDelta(v2), ['a.test.js'], salida(v2.r));
+    assert.strictEqual(v2.json.no_code_delta, true);
+    assert.deepStrictEqual(v2.json.rerun, []);
+  }
+  // traer main sin nada propio después tampoco suma lo de main
+  assert.deepStrictEqual(delDelta(conLoDeOtroClon('s-rrh-2657f', { deMain: true, propio: false }).vuelta(2)), []);
+});
+
+// 🔴 Falla con: una copia que no se puede comparar, o que es de otra historia, leída como «no cambió nada», y la vuelta
+// cerrada sin revisores; o una vuelta sin copia que no lo dice
+test('T10c SinPoderComparar_VaElSetCompleto_SinCopia_LoAvisa (T-2657)', () => {
+  const conLaCopia = (sid, cambiar) => {
+    const C = conLoDeOtroClon(sid);
+    const f = path.join(C.estado(), 'frozen', C.sid, 'vueltas.jsonl');
+    const vueltas = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    fs.writeFileSync(f, vueltas.map(cambiar).filter(Boolean).map((v) => `${JSON.stringify(v)}\n`).join(''));
+    const v2 = C.vuelta(2);
+    assert.strictEqual(v2.r.status, 0, salida(v2.r));
+    return v2;
+  };
+  const rota = conLaCopia('s-rrh-2657d', (v) => ({ ...v, repos: v.repos.map((r) => ({ ...r, tree: 'f'.repeat(40) })) }));
+  const deOtra = conLaCopia('s-rrh-2657g', (v) => ({ ...v, story: '1.1' }));
+  for (const [v2, motivo] of [[rota, /no pude comparar/], [deOtra, /de otra historia/]]) {
+    assert.strictEqual(v2.json.mode, 'force-full-reloop', salida(v2.r));
+    assert.match(v2.json.ledger_blind_reason, motivo);
+    assert.ok(v2.json.rerun.includes('tycon-plugin-security-basics'), 'el revisor de código vuelve');
+  }
+  const sinCopia = conLaCopia('s-rrh-2657h', () => null);
+  assert.match(sinCopia.r.stderr, /no pude comparar el contenido con lo que leyeron los revisores de la vuelta 1 .*--force-full-reloop/);
 });

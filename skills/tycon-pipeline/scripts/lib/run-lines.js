@@ -342,7 +342,7 @@ function renglonDe(c, s, actual) {
         return { mark: '●', motive: abierto || enCurso(c, s.id) };
       }
       if (abierto) return { mark: '✗', motive: abierto };
-      return { mark: '✓', motive: pase ? `${pase.confirmados} hallazgos confirmados` : SIN_MOTIVO };
+      return { mark: '✓', motive: pase ? `${pase.confirmados} hallazgos confirmados${pase.sin_probar ? `; ${pase.sin_probar}` : ''}` : SIN_MOTIVO };
     }
     case 'live-check': {
       const f = matriz(c);

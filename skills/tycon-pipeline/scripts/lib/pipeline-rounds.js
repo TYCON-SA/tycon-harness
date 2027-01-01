@@ -13,6 +13,12 @@ const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos } = require('./p
 const honesty = require('./ledger-honesty.js');
 const { isInside } = require('./path-resolver.js');
 
+// Una ruta como la ve el disco: en macOS `os.tmpdir()` y `/tmp` son enlaces a `/private/...`, y el mismo archivo llega con
+// las dos formas
+const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+// El lugar de un archivo: la carpeta resuelta y el nombre como vino. Un enlace no es su destino, y un borrado también lo tiene
+const lugar = (p) => path.join(real(path.dirname(p)), path.basename(p));
+
 /**
  * Los críticos que findings.json da por arreglados (o abiertos) y que no reportó ningún revisor de la corrida: salieron
  * de mech-check, van directo al reporte y el cruce de «Hallazgos» no los mira, porque sólo mira el registro. Los vuelve a
@@ -26,7 +32,6 @@ function criticosMecanicos(args) {
   if (leido.estado === 'ilegible') return { ...vacio, error: `el marcador de la sesión (${leido.motivo})` };
   const marker = leido.marcador;
   if (!marker || !marker.storyPath) return vacio;
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const suya = path.isAbsolute(marker.storyPath) ? marker.storyPath : path.resolve(marker.repoPath || process.cwd(), marker.storyPath);
   if (real(suya) !== real(args.story)) return vacio;
   const rc = require('./reported-criticals.js');
@@ -99,14 +104,32 @@ function gitArchivosDelWorkingTree(repo) {
     ...correr(['diff', '--name-only', 'HEAD']),
     ...correr(['ls-files', '--others', '--exclude-standard']),
   ];
-  // realpath en las DOS puntas: en macOS `os.tmpdir()` y `/tmp` son symlinks a `/private/...`, y
-  // `git rev-parse --show-toplevel` devuelve el path YA resuelto. Comparar uno resuelto contra uno
-  // sin resolver descartaría TODOS los archivos y dejaría la 4ta fuente inerte.
-  const real = (x) => { try { return fs.realpathSync(x); } catch { return path.resolve(x); } };
+  // `real` en las DOS puntas: `git rev-parse --show-toplevel` devuelve el path YA resuelto. Comparar uno resuelto contra
+  // uno sin resolver descartaría TODOS los archivos y dejaría la 4ta fuente inerte.
   const dentro = real(repo);
   return [...new Set(rel)]
     .map((f) => real(path.resolve(raizGit, f)))
     .filter((abs) => isInside(abs, dentro));
+}
+
+/**
+ * Lo que cambió, por su contenido, desde la copia que leyeron los revisores de la vuelta `n`: la misma comparación que usa
+ * «Preparar» (`cambiosDesdeLoRevisado`). Ve lo que ni las horas ni las ediciones anotadas muestran: lo que entró ya
+ * guardado, por un merge (T-2657). Sólo lo que pide una vuelta (lib/reloop-code.js): el código y lo que cuenta siempre.
+ * `{ files }`, con rutas absolutas; con `error`, había una copia y no se pudo comparar. Sin copia de esa vuelta, ninguno, y
+ * se avisa: lo que haya entrado ya guardado no se ve.
+ */
+function cambiadoDesdeLaCopia({ repo, story, marker, n }) {
+  const repoAbs = path.resolve(repo || '.');
+  const storyId = story ? deriveStoryId(path.resolve(repoAbs, story)) : at(marker, 'storyId');
+  const c = cambiosDesdeLoRevisado({ storyId, repoAbs, args: { story }, etiqueta: `rev-iter${n}` });
+  if (c.sinMedir && !c.fallo) {
+    process.stderr.write(`⚠️  no pude comparar el contenido con lo que leyeron los revisores de la vuelta ${n} (${c.motivo}): si entró código ya guardado, ` +
+      'por un merge por ejemplo, esta vuelta no lo ve. Con --force-full-reloop vuelven todos.\n');
+  }
+  const { pideOtraVuelta, cuentaSiempre } = require('./reloop-code.js');
+  const files = honesty.sinRuido(c.distintos || []).filter((f) => pideOtraVuelta(f, { storyPath: story, repoPath: repo }) || cuentaSiempre(f));
+  return { files, error: c.fallo ? c.motivo : null };
 }
 
 /**
@@ -212,6 +235,8 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
   const [delPropio = [], ...deLosOtros] = reposDelDelta.map((r) => {
     try { return gitArchivosDelWorkingTree(r); } catch (e) { sinMirar = e.message; return []; }
   });
+  const copia = cambiadoDesdeLaCopia({ repo, story, marker, n: prev });
+  sinMirar = sinMirar || copia.error;
   const workingTreeDeTodos = honesty.sinRuido([...delPropio, ...deLosOtros.flat()]);
   const { inRunRepos } = require('./reloop-code.js');
   const delRepo = (files) => files.filter((f) => raicesDelDelta.some((r) => honesty.esDelRepo(f, r)) || inRunRepos(f, { storyPath: story, repoPath: repo }));
@@ -313,10 +338,22 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
     if (Number.isFinite(primerRevisorMs) && primerRevisorMs < prevTsMs) sources.push('corte en el primer revisor de la vuelta (lo editado mientras corría no se da por visto)');
     else if (fotoTardia) sources.push('corte movido al último revisor (la foto se fechó después)');
   }
+  // 5ta fuente: el contenido, contra la copia que leyeron los revisores. Lo que entró ya guardado por un merge no deja ni
+  // edición anotada ni cambio sin guardar: ninguna de las otras lo ve
+  const porHoras = [...new Set([...deltaByName, ...deltaByEvents, ...deltaByMtime, ...deltaByGit])];
+  const noLeidos = new Set(copia.files.map(lugar));
+  const conHora = new Set(porHoras.map(lugar));
+  const soloPorContenido = copia.files.filter((f) => !conHora.has(lugar(f)));
+  if (soloPorContenido.length) {
+    sources.push(`contenido contra la copia de la vuelta ${prev}`);
+    process.stderr.write(`⚠️  ${soloPorContenido.length} archivo(s) cambiaron desde la copia que leyeron los revisores de la vuelta ${prev}, sin una edición ` +
+      `anotada (entraron ya guardados, por un merge por ejemplo): ${soloPorContenido.slice(0, 10).map((f) => path.basename(f)).join(', ')}` +
+      `${soloPorContenido.length > 10 ? ` y ${soloPorContenido.length - 10} más` : ''}. ESTA vuelta los incluye.\n`);
+  }
   const deltaSource = prevTs
     ? `unión(${sources.join(' ∪ ')})`
     : 'names-only (sin ts de snapshot previo — el delta puede PERDER re-ediciones → usá --force-full-reloop si hubo fixes sobre archivos existentes)';
-  const delta = [...new Set([...deltaByName, ...deltaByEvents, ...deltaByMtime, ...deltaByGit])];
+  const delta = [...porHoras, ...soloPorContenido];
 
   // ── ¿El registro ve lo que ve git? ──
   // Antes de devolver un delta "chico", la pregunta honesta: ¿el registro de ediciones aportó
@@ -345,7 +382,7 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
       skipped: [],
       delta_files: [],
       note: 'set COMPLETO por registro ciego, no por elección — ver ledger_blind_reason. ' +
-            `El delta que se habría devuelto NO medía nada: ${sinMirar ? 'git no contestó' : 'los archivos del repo no estaban en el registro'}.`,
+            `El delta que se habría devuelto NO medía nada: ${sinMirar ? 'no se pudo mirar lo que cambió' : 'los archivos del repo no estaban en el registro'}.`,
     };
     const hintsCiego = reloopHintsFor(fullSet.all, iter, costTier);
     if (hintsCiego) {
@@ -515,7 +552,7 @@ function computeSmartReloopBase({ repo, story, files, iter, forceFullReloop, cos
     // después de la última edición de un archivo ya vio esa versión, y ese archivo no lo repite
     const lanzadoAdv = vista.medible ? vista.lanzamientos.get(adv) : undefined;
     if (affected && lanzadoAdv !== undefined) {
-      const sinVer = delta.filter((f) => { const t = ultimaEdicion.get(f); return !(Number.isFinite(t) && t <= lanzadoAdv); });
+      const sinVer = delta.filter((f) => { const t = ultimaEdicion.get(f); return noLeidos.has(lugar(f)) || !(Number.isFinite(t) && t <= lanzadoAdv); });
       if (!advisorAffectedByDelta(adv, sinVer).affected) {
         affected = false;
         reason = `ya vio lo que cambió: se lanzó en la vuelta ${prev} (${new Date(lanzadoAdv).toISOString()}) después de la última edición de su alcance`;

@@ -470,6 +470,9 @@ test('RG7 AdversarialLine_FirstFindingNotClosed @story-8.293 @ac-1 @ac-2', () =>
   // todo cerrado: cuenta el pase del pipeline, no la revisión a mano posterior
   fs.writeFileSync(path.join(j.runDir, 'findings.json'), JSON.stringify([hallazgo('skills/x/lib/a.js', 'fixed'), hallazgo('skills/x/lib/b.js', 'fixed')]));
   assert.strictEqual(linea(m).text, '✓ Revisión a fondo — 2 hallazgos confirmados');
+  // lo que no se probó va en el mismo renglón, el que lleva el pedido (T-2570)
+  assert.strictEqual(linea({ ...m, adversarialPasses: [{ tipo: '5b', confirmados: 2, sin_probar: 'sin probar 1 de 3 puntos pedidos (2)' }] }).text,
+    '✓ Revisión a fondo — 2 hallazgos confirmados; sin probar 1 de 3 puntos pedidos (2)');
   // un pase que no se pudo medir lo dice
   assert.strictEqual(linea({ ...m, deepReviewDone: false, adversarialPasses: [{ tipo: '5b', confirmados: 0, veredicto: 'no-medido', motivo_no_medido: 'faltó una lente' }], stepTimings: { 'adversarial-pass': { startedAt: at(60) } } }).text, '● Revisión a fondo — no medido: faltó una lente');
 });
