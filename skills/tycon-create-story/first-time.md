@@ -84,6 +84,8 @@ Forma del JSON:
   abiertas, o `Ninguna.` sin `questions`) y devolvió las dos rutas (`path` e `intent`).
 - **Sale 2**: dice en llano qué falta o qué sobra y no escribió nada. Arreglá el JSON (o preguntale a la persona lo que
   falta) y volvé a correrlo. Nunca escribas la historia a mano: la marca de primera vez sólo vale si la escribe el guion.
+- **Sale 2 porque no está seguro del número**: otra sesión pudo haberlo tomado. Mostrale a la persona qué dudas dijo y
+  cuál saldría, y con el número que elija repetí el mismo comando con `--number <número>`. No lo elijas vos.
 
 No escribas el archivo de la historia con tus herramientas de edición, ni lo copies a otro lado: lo único que cambiás
 a mano es el estado, en el paso que sigue.
