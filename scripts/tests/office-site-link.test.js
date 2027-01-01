@@ -1084,7 +1084,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   await site.stop();
 });
 
-// 🔴 Falla con: contar los arranques a los 300 ms de ver el candado. En Windows, con la máquina cargada, T8 contó 0.
+// 🔴 Falla con: contar los arranques a los 300 ms de ver el candado. En un ensayo de Windows, T8 contó 0.
 test('T8b Arranques_SeCuentanCuandoYaNoPuedeHaberOtro: uno que se anota tarde cuenta, un segundo que llega tarde también, y uno que no se decide se dice', async () => {
   const site = await toySite();
   const late = withSite(toy(), site.url);
