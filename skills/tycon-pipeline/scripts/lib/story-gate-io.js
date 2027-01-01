@@ -1749,6 +1749,16 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
       if (require('./run-facts.js').isPending(marker, 'implement')) extraActionStop = require('./extra-actions.js').pendingStop({ marker, paso: 'implement', momento: 'before' });
     } catch (e) { extraActionStop = { ref: null, nombre: '(no pude leerla)', motivo: `no pude leer las acciones extra (${String(e.message).split('\n')[0]})` }; }
   }
+  // lo aprobado en «Aprobar el plan» contra el plan y la maqueta de ahora (plan-review.js), con lo que cambió en palabras.
+  // No poder compararlo no es que esté igual: frena con el motivo
+  let planNotice = null;
+  if (conHistoria && marker.planApproval) {
+    try {
+      const PR = require('./plan-review.js');
+      const change = PR.approvedPlanChange(marker);
+      if (change) planNotice = PR.approvedPlanNotice(change);
+    } catch (e) { planNotice = [`No pude comparar el plan con el que se aprobó (${String((e && e.message) || e).split('\n')[0]}).`]; }
+  }
   // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)
   const controlGrave = !adhoc && !(marker && marker.storyId) ? controlGraveSinCarril(abs) : null;
   // el camino corto en un modo que trae plan: el código espera su aprobación (lib/storyless-plan.js). Sólo con código,
@@ -1758,7 +1768,7 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   const hipotetico = (isHarness) => gate.computeStoryGate({
     filePath: abs, stateDir, homeDir: os.homedir(), repoRoot: '/__unknown__', repoHasTycon: true, repoHasStories: true,
     marker, adhoc, isHarness, realFilePath, installedRoots: roots, realStateDir, adhocRepoRoot, riesgoAlto, listGateEnabled, batchList, grupo,
-    extraActionStop, controlGrave, storylessPlan, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
+    extraActionStop, controlGrave, storylessPlan, planNotice, ...(delArnes ? { sensitiveCheck: () => false } : suspendido ? { sensitiveCheck: (rel) => require('./adhoc-list.js').sensibleFueraDeLaSuspension(rel, adhocRepoRoot) } : {}),
   });
   let pre = hipotetico(false);
   let esDelArnes = false;

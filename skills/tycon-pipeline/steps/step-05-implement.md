@@ -201,6 +201,10 @@ ese caso: `step-06-run-tests.md`.
 La implementación la hace el orquestador en esta misma sesión, con Claude Code y con Codex: no se invoca ninguna skill.
 Ejecuta el plan aprobado sobre la historia, con estas reglas.
 
+**El plan aprobado no se edita.** El avance y las notas van en la historia. Si hay que cambiar lo que se hace, se cambia el
+plan y se aprueba de nuevo antes de seguir: con el plan o la maqueta cambiados, el freno de código no deja programar
+(`step-04-approve-plan.md`, «Si el plan o la maqueta cambian después de aprobados»).
+
 **Antes de escribir.** Lee la historia entera y, si el repo lo tiene, `project-context.md`.
 
 **El estado.** Vive en el encabezado de la historia y lo escribe el pipeline. `sprint-status.yaml` es un índice aparte, y

@@ -343,7 +343,7 @@ function computeStoryGate({
   filePath, stateDir, homeDir, repoRoot, repoHasTycon, repoHasStories, gateEnabled = true, marker, adhoc,
   isHarness, realFilePath = null, installedRoots = [], realStateDir = null, sensitiveCheck = null,
   adhocRepoRoot = null, riesgoAlto = null, listGateEnabled = true, batchList = null, grupo = null, extraActionStop = null,
-  controlGrave = null, storylessPlan = null,
+  controlGrave = null, storylessPlan = null, planNotice = null,
 }) {
   if (!filePath) return { action: 'pass', reason: 'sin file_path' };
   // la ruta real (por los enlaces) la resuelve el borde; sin ella, la escrita
@@ -537,6 +537,10 @@ function computeStoryGate({
         kind: 'plan',
         reason: `«Aprobar el plan» sigue pendiente en el marker de la story ${marker.storyId}`,
       };
+    }
+    // el plan o la maqueta que se aprobaron ya no son los de ahora, aunque el paso figure hecho (lo mide el borde)
+    if (planNotice && inStoryRepo) {
+      return { action: 'block', kind: 'plan', notice: planNotice, reason: `el plan o la maqueta de la story ${marker.storyId} no son los que se aprobaron` };
     }
     // una acción extra «frena si falla» de antes de Programar que no salió bien (lib/extra-actions.js; la mide el borde,
     // sin git): el código espera a que salga bien
@@ -987,6 +991,18 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '   1. Si el repo es un hermano: declararlo en `repo_group` de `.tycon/advisors.yaml` en los DOS repos, commiteado y',
       '      subido a su rama principal (el grupo se lee de la rama principal del remoto).',
       '   2. Si no lo es: trabajar ese cambio con su propio carril en ese repo (una historia o un camino corto allá).',
+    ].join('\n');
+  }
+  if (r.kind === 'plan' && r.notice) {
+    return [
+      `⛔ tycon-pipeline — LO APROBADO CAMBIÓ (story ${marker?.storyId || '?'})`,
+      viaLine + '',
+      `  Ibas a editar código (${f}), y lo que se aprobó en «Aprobar el plan» no es lo de ahora.`,
+      '',
+      ...r.notice.map((l) => `  ${l}`),
+      '',
+      '  Cómo seguir: corré `pipeline.js next`. Vuelve a «Aprobar el plan» y te dice cómo se aprueba de nuevo.',
+      '  Si el cambio sobra, o el archivo se perdió, volvé a lo aprobado antes de correrlo: sin cambios, la aprobación vale.',
     ].join('\n');
   }
   if (r.kind === 'plan') {
