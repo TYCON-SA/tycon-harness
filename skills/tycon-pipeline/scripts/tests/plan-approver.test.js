@@ -17,6 +17,7 @@ const { spawnSync } = require('child_process');
 // la casa de prueba, antes de cargar el arnés: el estado (gates.log) se escribe ahí y nunca en la casa real
 const LAB = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('plan-approver');
 const { fakeHomeEnv } = require('./lib/fake-home.js');
+const { PLACE_NAME, LEGACY_PLACE_NAME } = require('../lib/harness-path.js');
 for (const k of Object.keys(process.env)) if (!(k in LAB.env)) delete process.env[k];
 Object.assign(process.env, LAB.env);
 for (const v of ['TYCON_PRODUCTION_AUTOINSTALL', 'TYCON_GUARD_AUTO_UPDATE', 'TYCON_WORKTREE_SWEEP', 'TYCON_STUCK_PR_NOTICE', 'TYCON_OFFICE_LINK']) process.env[v] = '0';
@@ -297,7 +298,7 @@ function arnesQueCorre(org) {
  */
 function quienAprueba(casos) {
   const corren = new Map();
-  const pedidos = casos.map(({ caso, corre, instalado, nombre = 'tycon-harness', variables = {} }) => {
+  const pedidos = casos.map(({ caso, corre, instalado, nombre = PLACE_NAME, variables = {} }) => {
     const clave = JSON.stringify(corre);
     if (!corren.has(clave)) corren.set(clave, arnesQueCorre(corre));
     const casa = tmp('pa-casa-');
@@ -337,7 +338,7 @@ test('T48 ApproverOf_LaOrganizacionPideUnaPersona_LoDiceElQueCorreOElInstalado',
     { caso: 'el que corre pide, y el instalado no', corre: PERSONA, instalado: arnesDeJuguete(REVISION) },
     { caso: 'el que corre pide, sin instalado', corre: PERSONA, instalado: null },
     { caso: 'el instalado pide con el nombre viejo de la llave', corre: null, instalado: arnesDeJuguete({ coordinator_approves: false }) },
-    { caso: 'el instalado está en el nombre viejo del lugar', corre: null, instalado: arnesDeJuguete(PERSONA), nombre: 'tycon-claude-guides' },
+    { caso: 'el instalado está en el nombre viejo del lugar', corre: null, instalado: arnesDeJuguete(PERSONA), nombre: LEGACY_PLACE_NAME },
   ]));
   assert.deepEqual(piden.filter((r) => r.sin !== 'persona' || r.con !== 'persona' || r.fuentes.some((f) => f !== 'organizacion')), []);
   // nadie pide una persona: la revisión, como siempre
@@ -368,7 +369,7 @@ test('T49 ApproverOf_NoSeSabeQuePideLaOrganizacion_UnaPersona', () => {
     { caso: 'el que corre no se lee', corre: '{ roto', instalado: arnesDeJuguete(REVISION) },
     { caso: 'el instalado trae un valor malo', corre: null, instalado: arnesDeJuguete({ routine_approval: 'quizas' }) },
     { caso: 'el instalado apunta a algo que no está', corre: null, instalado: path.join(tmp('pa-colgado-'), 'no-existe') },
-    { caso: 'el nombre viejo del lugar apunta a algo que no está', corre: REVISION, instalado: path.join(tmp('pa-colgado-'), 'no-existe'), nombre: 'tycon-claude-guides' },
+    { caso: 'el nombre viejo del lugar apunta a algo que no está', corre: REVISION, instalado: path.join(tmp('pa-colgado-'), 'no-existe'), nombre: LEGACY_PLACE_NAME },
     { caso: 'el instalado tiene la configuración y no el instalador', corre: null, instalado: conOrganizacion(tmp('pa-sin-instalador-'), PERSONA) },
   ]));
   // con modo, una persona; sin modo el plan espera por el problema, que mira antesDeAprobar
