@@ -94,16 +94,6 @@ function ownProcesses() {
   };
 }
 
-/**
- * Cuándo arrancó un proceso: `{ at, why }`, con `at` en milisegundos, o null si no está o el sistema no lo dice (`why`, lo
- * que contestó). Nunca es más tarde que la hora real, salvo centésimas.
- *   · Linux: de /proc, en centésimas de segundo. Su `ps` no sirve: le saca la fracción a la hora en que arrancó la máquina
- *     y a la del proceso, y contesta hasta 2 s antes de la real;
- *   · Mac: `ps` la da en segundos enteros, hasta 1 s antes de la real;
- *   · Windows: con fracciones. Los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a
- *     28 s en la CI (scripts/lib/owner-window.js, FIXED_MODULES).
- */
-const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
 function startOfLinux(pid) {
   try {
     // el nombre del programa va entre paréntesis y puede traer espacios: se cuenta desde el último. El campo 22 son las
@@ -121,6 +111,17 @@ function startOfLinux(pid) {
     return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid}: ${e.message}` };
   }
 }
+
+/**
+ * Cuándo arrancó un proceso: `{ at, why }`, con `at` en milisegundos, o null si no está o el sistema no lo dice (`why`, lo
+ * que contestó). Nunca es más tarde que la hora real, salvo centésimas.
+ *   · Linux: de /proc, en centésimas de segundo. Su `ps` no sirve: le saca la fracción a la hora en que arrancó la máquina
+ *     y a la del proceso, y contesta hasta 2 s antes de la real;
+ *   · Mac: `ps` la da en segundos enteros, hasta 1 s antes de la real;
+ *   · Windows: con fracciones. Los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a
+ *     28 s en la CI (scripts/lib/owner-window.js, FIXED_MODULES).
+ */
+const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
 function startOf(pid) {
   if (process.platform === 'linux') return startOfLinux(pid);
   const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1','${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
@@ -143,7 +144,7 @@ function nameOf(pid) {
   return String(r.stdout || '').trim().slice(0, 120) || 'programa sin nombre';
 }
 
-// lock.js se carga recién acá:este archivo también se usa copiado en una carpeta donde el arnés no está
+// lock.js se carga recién acá: este archivo también se usa copiado en una carpeta donde el arnés no está
 const readOwner = (lockDir) => require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js')).readOwner(lockDir);
 
 /**
@@ -172,11 +173,6 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
     looks += 1;
     if (looks % 200 !== 20) return false;
     born = startOf(pid);
-    // MEDICIÓN (T-2854): sale en el commit siguiente
-    if (process.env.DEAD_PROCESS_TRACE) {
-      const ps = Date.parse(String(spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout || '').trim());
-      fs.appendFileSync(process.env.DEAD_PROCESS_TRACE, `${JSON.stringify({ quien: nameOf(pid), real: Math.round(born.at - takenAt), ps: Math.round(ps - takenAt) })}\n`);
-    }
     return born.at !== null && born.at > takenAt;
   };
   try { esperarHastaSync(died, { que: 'la muerte del proceso cortado', tope: waitMs }); } catch (e) {

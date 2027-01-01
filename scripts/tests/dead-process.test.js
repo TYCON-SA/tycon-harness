@@ -136,24 +136,3 @@ L.acquire(process.argv[2], { lockDir: process.argv[3], env: {} }); process.exit(
   const none = cli('owner', path.join(BASE, 'no-hay'));
   assert.deepStrictEqual([none.status, none.stdout], [0, '']);
 });
-
-// MEDICIÓN (T-2854): sale en el commit siguiente. Da rojo a propósito en Linux, para que la CI muestre lo medido: en el
-// caso T15 de verdad, cuánto después del candado arranca el programa ajeno, y cuánto después dice `ps`
-test('T99 MEDICIÓN de T15 en Linux', { skip: process.platform !== 'linux' }, async () => {
-  const out = [];
-  const arranque = Date.now() / 1000 - Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
-  out.push(`arranque de la máquina: ${arranque.toFixed(2)} (ps le saca la fracción)`);
-  let k = 0;
-  const t15 = () => new Promise((resolve) => {
-    k += 1;
-    const trace = path.join(BASE, `traza-${k}`);
-    const c = started.child(spawn('bash', [path.join(__dirname, 'harness-failures.test.sh'), '--only', 'T15'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEAD_PROCESS_TRACE: trace } }));
-    let text = '';
-    c.stdout.on('data', (d) => { text += d; });
-    c.stderr.on('data', (d) => { text += d; });
-    c.on('close', (code) => resolve(`sale ${code} · ${fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8').trim().split('\n').join(' ') : 'sin traza'} ${(text.split('\n').find((l) => /MAL/.test(l)) || '').slice(0, 300)}`));
-  });
-  for (let i = 0; i < 6; i++) out.push(`de a uno: ${await t15()}`);
-  for (let vuelta = 1; vuelta <= 3; vuelta++) for (const r of await Promise.all([t15(), t15(), t15(), t15()])) out.push(`de a cuatro: ${r}`);
-  assert.fail(`\n${out.join('\n')}`);
-});
