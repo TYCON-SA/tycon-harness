@@ -23,6 +23,8 @@
 #   T11 · SuccessfulOps_CloseOlderOnlyWhenRewroteAll: sólo la operación que reescribió todo cierra la copia de un corte.
 #   T12 · FixedCopy_RefreshedAfterHealthyUpdate: la copia fija trae el código nuevo y su `rollback` cierra la copia.
 #   T13 · ReleaseMachine_Cut_StartupNamesOpenCopy: en una máquina con versión bajada, el arranque también avisa.
+#   T15 · CutProcess_NumberReused_NextOperationRuns: aunque el sistema le dé el número del cortado a otro programa, la
+#         operación que sigue al corte corre.
 #
 # Los cortes se eligen desde AFUERA, con testigos en el PATH del laboratorio o con el aplicador de juguete dormido:
 # nunca un gancho de prueba en el aplicador. El `kill -9` va al grupo de procesos entero (con `set -m`; macOS no trae
@@ -89,6 +91,16 @@ corta() {
   esac
   kill -9 -- "-$1" 2>/dev/null
   local n=0; while kill -0 -- "-$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+  [ -z "$REUSO" ] || reusa_numero
+}
+# reusa_numero (T15): el número del cortado pasa a ser de un programa vivo, que arranca recién ahora (AJENO). El candado
+# ya se había tomado: lo que tenga ese número no puede ser su dueño
+REUSO=""; AJENO=""
+reusa_numero() {
+  sleep 300 & AJENO=$!
+  sleep 0.5   # en Windows el número cambia cuando la copia de bash pasa a ser `sleep`
+  local numero="$AJENO"; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) numero="$(cat "/proc/$AJENO/winpid" 2>/dev/null)" ;; esac
+  sed "1s/.*/$numero/" "$(LOCK)/pid" > "$BASE/pid.reusado" && cat "$BASE/pid.reusado" > "$(LOCK)/pid"
 }
 # un laboratorio con el arnés instalado y sano (el aplicador de juguete)
 instalado() { harness_lab_create "$1" >/dev/null; harness install --yes >/dev/null 2>&1; }
@@ -798,6 +810,21 @@ if suite_part 4 && corre T14; then
   else mal "T14 (armado) install --version salió $RC: $(printf '%s' "$SALIDA" | tail -5)"; fi
   [ -n "${LAB_RELEASE_PROCESS:-}" ] && kill "$LAB_RELEASE_PROCESS" 2>/dev/null
   unset TYCON_RELEASE_API TYCON_RELEASE_GIT TYCON_RELEASE_RAW TYCON_RELEASE_ARCHIVE   # el servidor ya no está
+fi
+
+# ═══ T15 · CutProcess_NumberReused_NextOperationRuns ════════════════════════════════════════════════════════════════
+if suite_part 4 && corre T15; then
+  # Windows le da enseguida a otro programa el número del proceso que se cortó, y el candado del muerto se ve de un vivo:
+  # la operación siguiente salía 3 «otra sesión está actualizando» sin que nada estuviera roto. Acá el número reusado no
+  # es azar: el candado queda a nombre de un programa vivo que arrancó después de que se tomó
+  instalado "$BASE/t15"
+  REUSO=1; corte_apply t15; REUSO=""
+  if [ -n "$CORTADA" ]; then
+    kill -0 "$AJENO" 2>/dev/null && ok "T15 (armado) el programa que tiene el número del cortado está vivo" || mal "T15 (armado) el programa ajeno no está vivo"
+    SALIDA="$(LAB_APPLIER_FAIL=1 harness apply 2>&1)"; RC=$?
+    [ "$RC" = 1 ] && ok "T15 la operación que sigue al corte corre (sale 1 por su aplicador en error), no 3" || mal "T15 la operación que sigue al corte: rc $RC: $(printf '%s' "$SALIDA" | tail -2)"
+  else mal "T15 el corte no dejó ninguna copia abierta"; fi
+  kill "$AJENO" 2>/dev/null; wait "$AJENO" 2>/dev/null
 fi
 
 suite_parts_end
