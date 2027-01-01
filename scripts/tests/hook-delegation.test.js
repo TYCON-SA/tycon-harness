@@ -147,6 +147,20 @@ test('PublicHook_EveryControlHasItsFilter', { skip: SIN_GANCHO_PUBLICO }, () => 
   assert.deepStrictEqual(sinFiltro, [], 'un control sin su filtro correría aunque la copia pidiera otros');
 });
 
+test('PublicHook_ChecksOnly_TrWithoutAnswer_NeverPassesSilently', { skip: SIN_GANCHO_PUBLICO }, () => {
+  const arnes = tmpdir('delegacion-arnes-');
+  put(arnes, 'scripts/ci/tool-names.js', marca('tool-names-arnes', 1));
+  const r = repo();
+  const m = path.join(tmpdir('delegacion-marcas-'), 'marcas');
+  // `tr` lee todo y no entrega nada: una función que bash carga al arrancar, igual en los tres sistemas
+  const sinTr = path.join(tmpdir('delegacion-sin-tr-'), 'sin-tr.sh');
+  fs.writeFileSync(sinTr, 'tr() { cat > /dev/null; return 1; }\n');
+  const res = correHook(r, HOOK, { TEST_MARKS: m, TYCON_CHECKS_CODE_ROOT: arnes, TYCON_CHECKS_ONLY: 'scripts/ci/tool-names.js', BASH_ENV: sinTr.replace(/\\/g, '/') });
+  // el pedido llega entero; lo que no se puede leer es qué controles conoce el gancho, y eso frena diciéndolo
+  assert.strictEqual(res.status, 1, `no pasa callado\n${res.out}`);
+  assert.match(res.out, /pidió scripts\/ci\/tool-names\.js y este gancho no tiene un control con ese guion: no corrió/);
+});
+
 test('PublicHook_OwnRepo_IgnoresChecksOnly', { skip: SIN_GANCHO_PUBLICO }, () => {
   const otro = tmpdir('delegacion-otro-');
   put(otro, 'scripts/ci/tool-names.js', marca('tool-names-otro'));
