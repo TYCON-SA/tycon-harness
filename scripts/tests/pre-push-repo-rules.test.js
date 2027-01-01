@@ -477,7 +477,10 @@ const TODO_EL_ARBOL = ['scripts/tests/harness-place.test.js', 'scripts/tests/git
 
 // las reglas que más rojos daban en la CI y recorren archivos o el diff, sin armar procesos (unos 9 s entre las siete),
 // y el censo de las comparaciones de rutas de los frenos
-const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js', 'scripts/tests/brakes-path-shape.test.js'];
+const DE_LA_CI = ['scripts/tests/nightly-sources.test.js', 'scripts/tests/hidden-window.test.js', 'scripts/tests/human-words.test.js', 'scripts/tests/repo-papers.test.js', 'skills/tycon-pipeline/scripts/tests/steps-scheme.test.js', 'scripts/tests/home-command.test.js', 'scripts/tests/platform-texts.test.js', 'scripts/tests/brakes-path-shape.test.js',
+  // las ocho que cuentan en todo el árbol y ninguna prueba de lo tocado elegía (T-2397)
+  'scripts/tests/quality-on-touch.test.js', 'scripts/tests/growth-census.test.js', 'scripts/tests/slow-suites-goal.test.js', 'scripts/tests/team-log-citations.test.js',
+  'scripts/tests/pieces-cards.test.js', 'scripts/tests/script-output.test.js', 'scripts/tests/escape-expiry.test.js', 'skills/tycon-pipeline/scripts/tests/topics.test.js'];
 
 // la copia propia del freno de producción (T-1023): un cambio a una compartida la dejaba vieja y lo veía recién la CI
 const GUARD_LIBS = 'scripts/production/guard-libs-check.js';
@@ -618,5 +621,61 @@ test('T28 PrePushRules_CiRedsRunBeforePush_RedStops — las reglas de la CI que 
     assert.ok(rojo.err.includes(`la regla ${suite} salió en rojo`), rojo.err);
   }
   // sólo su caso: los demás casos de la suite no son la regla
-  for (const suite of DE_LA_CI.filter((s) => s !== 'scripts/tests/repo-papers.test.js')) assert.ok(CASES[suite] && CASES[suite].length, `${suite} corre entera`);
+  for (const suite of DE_LA_CI.filter((s) => !/\/(repo-papers|pieces-cards)\.test\.js$/.test(s))) assert.ok(CASES[suite] && CASES[suite].length, `${suite} corre entera`);
+});
+
+// 🔴 Falla con: un clon recortado, que no tiene el commit viejo contra el que compara T19 de slow-suites-goal, sin poder
+//    empujar; o un caso salteado por cualquier otro motivo que pasa por verde.
+test('T29 PrePushRules_ShallowClone_SaysUnmeasured — sin el commit de antes lo dice y no frena; otro salteo sigue frenando (T-2397)', (t) => {
+  const suite = 'scripts/tests/slow-suites-goal.test.js';
+  const salteado = (motivo) => `require('node:test')('${CASES[suite][0]}Juguete', (t) => t.skip('${motivo}'));\n`;
+  const recortado = laboratorioEnCasa(t, { [suite]: salteado('NO MEDIDO: clon recortado, sin el commit de antes (abc). No es un verde.') });
+  assert.strictEqual(recortado.code, 0, recortado.err);
+  assert.ok(recortado.err.includes(`${suite}: no se midió`) && recortado.err.includes('0 de 0 en verde'), recortado.err);
+  const otro = laboratorioEnCasa(t, { [suite]: salteado('hoy no') });
+  assert.notStrictEqual(otro.code, 0, `un caso salteado pasó por verde\n${otro.err}`);
+  assert.ok(otro.err.includes(`sin correr su caso «${CASES[suite][0].trim()}»`), otro.err);
+});
+
+// 🔴 Falla con: un empuje cortado por una señal (un `timeout` delante, un Ctrl-C) que dice que la regla salió en rojo: al
+//    recibirla, `node --test` cancela la prueba que corría y sale 1, igual que con un rojo (T-2731). O con un corte que
+//    deja salir el empuje, o con un rojo de verdad que se lee como un corte.
+test('T31 PrePushRules_CutBySignal_SaysCutNotRed — un corte con una prueba corriendo frena y dice que se cortó, no que salió en rojo', { skip: process.platform === 'win32' ? 'Windows no manda señales a un grupo de procesos' : false }, async (t) => {
+  const { spawn } = require('child_process');
+  const { esperarHasta } = require('./lib/time-budget.js');
+  // la suite avisa que está corriendo y no termina sola
+  const avisa = "require('fs').writeFileSync(require('path').join(process.env.HOME, 'corriendo'), '');";
+  const conCasos = 'scripts/tests/env-switches.test.js';
+  const primero = "test('T28 Juguete', () => { ";
+  const casos = casosDeJuguete(CASES[conCasos]);
+  assert.ok(casos.includes(primero), casos);
+  const cortar = async (suite, contenido) => {
+    const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [suite]: contenido } });
+    // en su propio grupo de procesos: la señal le llega al guion y a la prueba que lanzó, como la manda `timeout`
+    const hijo = spawn(process.execPath, [GUION, 'origin', lab.remoto], {
+      cwd: lab.repo, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: envGit({ HOME: lab.casa, TMPDIR: lab.tmp, TMP: lab.tmp, TEMP: lab.tmp }),
+    });
+    t.after(() => { try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { /* ya terminó */ } });
+    let err = '';
+    for (const s of [hijo.stdout, hijo.stderr]) { s.setEncoding('utf8'); s.on('data', (d) => { err += d; }); }
+    const fin = new Promise((ok) => { hijo.on('close', (code) => ok(code)); });
+    hijo.stdin.end(`refs/heads/main ${lab.head()} refs/heads/main ${CEROS}\n`);
+    await esperarHasta(() => fs.existsSync(path.join(lab.casa, 'corriendo')), { que: `que ${suite} empiece a correr`, tope: 60000 });
+    process.kill(-hijo.pid, 'SIGTERM');
+    return { code: await fin, err, tmp: lab.tmp };
+  };
+  for (const [suite, contenido] of [
+    [conCasos, casos.replace(primero, `${primero}${avisa} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); `)],
+    ['scripts/tests/node-floor.test.js', `${avisa}\n${CUELGA}`],
+  ]) {
+    const r = await cortar(suite, contenido);
+    assert.strictEqual(r.code, 1, `${suite}: un corte no es verde\n${r.err}`);
+    assert.ok(r.err.includes(`EMPUJE FRENADO — el empuje se cortó con ${suite} corriendo.`), r.err);
+    assert.doesNotMatch(r.err, /salió en rojo/);
+    assert.deepStrictEqual(fs.readdirSync(r.tmp).filter((n) => n.startsWith('tycon-reglas-')), [], 'quedó la copia temporal');
+  }
+  // un rojo que sólo nombra ese renglón adentro de otro texto sigue siendo un rojo
+  const nombra = correr(laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/node-floor.test.js': 'console.log("esperaba «Interrupted while running:» y no vino");\nprocess.exit(1);\n' } }));
+  assert.strictEqual(nombra.code, 1, nombra.err);
+  assert.match(nombra.err, /la regla scripts\/tests\/node-floor\.test\.js salió en rojo/);
 });

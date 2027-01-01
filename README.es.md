@@ -22,7 +22,7 @@ El arnés lleva a cada agente por un proceso definido, paso por paso, y ningún 
 
 Las aprobaciones no pesan todas igual. Lo que se puede deshacer puede aprobarlo un agente coordinador, si la organización lo habilita. Lo delicado lo aprueba siempre una persona: lo que el arnés reconoce como producción, datos o seguridad, y cualquier cambio que afloje un control.
 
-Para un cambio chico, el proceso prevé un camino corto, con menos pasos. Para controlar el gasto, cada organización elige el modelo de IA de cada tarea y puede fijar el más caro que pueden usar los revisores. El sitio muestra cuánto consumió cada ejecución.
+Ése es el recorrido completo, y no todo trabajo lo necesita. Al encargarlo, el desarrollador elige un modo de trabajo, que dice qué pasos lleva: todos para algo nuevo, menos para un arreglo chico. Lo que el modo no trae queda escrito en el pedido de cambio, y si el cambio toca algo delicado, los revisores vuelven aunque el modo no los traiga. Para controlar el gasto, cada organización elige el modelo de IA de cada tarea y puede fijar el más caro que pueden usar los revisores. El sitio muestra cuánto consumió cada ejecución.
 
 Una vez terminado, el trabajo sigue por el pipeline de integración y despliegue continuo. El arnés trae pipelines listos para algunas plataformas; para las demás, se suma al que ya tiene la organización. Ahí se construye, se vuelven a correr las pruebas y se despliega en un entorno de prueba. En los pipelines que trae el arnés, a producción se pasa sólo con la aprobación de una persona.
 
@@ -30,7 +30,7 @@ El arnés trabaja con GitHub, Azure DevOps y GitLab (el público o una instalaci
 
 Y nada de esto depende de que el modelo no se olvide o de que el desarrollador se lo recuerde: los controles viven afuera del modelo. Por ejemplo, si un agente intenta cerrar una historia sin la evidencia de sus pruebas, el arnés lo frena en la máquina. Antes de que el trabajo se sume al código, el pipeline de integración continua verifica que la historia traiga la evidencia de sus pruebas y la constancia de quién la revisó. Si hace falta saltear un control, queda registrado y el responsable lo ve. Aflojar un control lo aprueba siempre una persona. Y cada noche, los controles del arnés se ponen a prueba con ejemplos armados para eso: lo que cada uno tiene que frenar y lo que tiene que dejar pasar.
 
-Así, cada trabajo que pasa por el proceso queda con su historia, sus pruebas, qué revisores corrieron y quién aprobó lo delicado. Y lo que entra por el camino corto, o directamente por fuera del arnés, no se pierde: el sitio cuenta cuántos cambios entraron sin historia. Cuando un cliente pregunta cómo se trabaja con IA en su producto, todo queda registrado y se puede mostrar. Las historias, la evidencia de las pruebas y la constancia de los revisores quedan guardadas en los repositorios del propio proyecto.
+Así, cada trabajo que pasa por el proceso queda con el modo en que se hizo, su historia si la tuvo, sus pruebas, qué revisores corrieron y quién aprobó lo delicado. Y lo que entra sin historia, o directamente por fuera del arnés, no se pierde: el sitio cuenta cuántos cambios entraron así. Cuando un cliente pregunta cómo se trabaja con IA en su producto, todo queda registrado y se puede mostrar. Las historias, la evidencia de las pruebas y la constancia de los revisores quedan guardadas en los repositorios del propio proyecto.
 
 Cada organización lo ajusta a su medida: sus reglas, sus revisores y quién aprueba qué.
 
@@ -62,81 +62,79 @@ las palabras que usa.
 ## Cómo funciona
 
 **La medida justa.** Al arrancar un producto se especifica entero, una vez —documento de producto, arquitectura,
-épicos e historias—; después, historia por historia.
+épicos e historias—; después, trabajo por trabajo.
 
-- **El tamaño decide: historia o camino corto.** La pregunta: ¿es algo chico? Un arreglo o una función nueva: lo pedís en
-  una frase, y al terminar sabés si quedó bien sin revisar una lista.
-  - **Es chico** si lo pedís en una frase, para saber que quedó bien alcanza con mirar el resultado y correr las pruebas,
-    y es un solo tema, en una sesión, sin esperar a nadie de afuera. Ejemplos: «el combo de provincia muestra el nombre completo en vez de la sigla» o «un botón que exporta esta tabla a Excel». Va por **camino corto**.
-  - **No es chico** si para saber que quedó completo hace falta una lista de criterios, si lleva más de una sesión o si
-    espera a alguien de afuera. Ejemplo: «el combo trae las opciones de la base y recuerda la última elección». Va por
-    **historia**.
-  - **Si junta varios temas**, no es chico: son varios caminos cortos, o una historia.
+**Elegís un modo de trabajo.** Un modo es la receta de pasos de un trabajo. Al arrancar, el arnés te muestra un cuadro
+con los modos y elegís uno con un click. Primero va el que sugiere, con su porqué: «Sugerido: un solo archivo de prueba,
+sin programa». Donde los modos no están prendidos, el cuadro no sale y una historia lleva todos los pasos
+([desde cuándo](guides/work-modes.md)). Vienen cuatro:
+
+| Modo | Para qué conviene | Qué trae |
+|---|---|---|
+| **Funcionalidad nueva** | Algo nuevo que va a usar alguien | Todos los pasos. Es el que corre si no hay nadie para elegir |
+| **Mejora** | Mejorar algo que ya existe y ya se usa | El plan y los revisores; no trae la revisión del plan, la revisión a fondo ni la prueba en vivo |
+| **Cambio chico** | Un arreglo chico que no necesita historia | Implementar, las pruebas y el pull request |
+| **Urgencia** | Algo roto que no puede esperar | Lo mismo que «Cambio chico»; con una sesión coordinadora, pasa primero en la fila |
+
+- **El modo lo elegís vos, nunca el agente.** Podés elegir uno distinto del sugerido. Si trabajás con una sesión
+  coordinadora, ella te propone uno para cada tarea. Cada organización puede cambiar estos modos o sumar los suyos.
+- **¿Hace falta una historia?** El cuadro ofrece los mismos modos con historia o sin ella; sin historia, lo que la
+  necesita no corre, y queda dicho.
+  - **No hace falta** si lo pedís en una frase, para saber que quedó bien alcanza con mirar el resultado y correr las pruebas,
+    y es un solo tema, en una sesión, sin esperar a nadie de afuera. Ejemplos: «el combo de provincia muestra el nombre completo en vez de la sigla» o «un botón que exporta esta tabla a Excel».
+  - **Conviene** si para saber que quedó completo hace falta una lista de criterios, si lleva más de una sesión o si
+    espera a alguien de afuera. Ejemplo: «el combo trae las opciones de la base y recuerda la última elección».
+  - **Si junta varios temas**, son varios arreglos, o una historia.
   - **El riesgo es otra cosa.** Una función chica de riesgo alto también va por camino corto, y la aprueba la persona.
   - **Salvo los datos.** Un cambio que cambia de dónde sale un dato o quién lo puede ver va por historia, aunque sea
     chico (permisos, roles, la seguridad de un proceso), salvo que el dueño lo deje pasar con un click; ante la duda,
     historia.
-
-  **Quién decide y quién controla.** El tamaño lo juzga quien abre el trabajo, pero si trabajás con una sesión
-  coordinadora, no lo decidís solo: el camino corto lo aprueba la sesión coordinadora o vos. Lo hace cumplir el arnés:
-  - Sin un camino corto abierto o una historia, el arnés **no deja escribir código**.
-  - El camino corto tiene un **tope de archivos**: uno si lo aprobó la sesión coordinadora, otro si lo aprobaste vos. Los topes los configura cada organización; por defecto, 5 y 8. Al pasarlo,
-    el arnés **lo cierra** y recomienda una historia. Para seguir por camino corto, lo pedís vos con un click aparte, que queda anotado; la sesión coordinadora no puede.
+- **Lo que ningún modo apaga.**
+  - Sin una historia o un arreglo abierto, el arnés **no deja escribir código**.
+  - Si el cambio toca algo delicado, se suman los revisores y la revisión a fondo, aunque el modo no los traiga.
+  - Un arreglo sin historia va por el **camino corto**, con su lista de archivos y un **tope**: uno si lo abrió la sesión
+    coordinadora, otro si lo abriste vos. Los topes los configura cada organización; por defecto, 5 y 8. Al pasarlo,
+    el arnés **lo cierra** y recomienda una historia. Para seguir igual, lo pedís vos con un click aparte, que queda anotado; la sesión coordinadora no puede.
 - **El riesgo decide quién aprueba.**
   - **Riesgo alto** es cuando el cambio toca algo sensible del repo, como producción, una migración o seguridad.
     También cuando trae una decisión tuya o de tu organización: alcance, seguridad, una dependencia nueva, plata,
     clientes u otras personas. Ante la duda, riesgo alto.
   - **La sesión coordinadora** es una sesión de agente que tu equipo puede usar para aprobar lo de rutina; no es una
     persona.
-  - **Quién aprueba qué:** lo delicado lo aprobás siempre vos, el dev que trabaja. Lo demás va como muestra el diagrama, y la sesión
-    coordinadora te avisa cuando abre un camino corto. Sin ella, lo suyo lo aprobás vos.
+  - **Quién aprueba qué:** lo delicado lo aprobás siempre vos, el dev que trabaja. El plan de rutina lo aprueba quien diga
+    el modo: vos, o la revisión automática si dio «aprobado»; tu organización puede pedir que sea siempre una persona. Sin historia, el plan lo aprobás siempre vos. Lo demás va
+    como muestra el diagrama, y la sesión coordinadora te avisa cuando abre un camino corto.
 - **Abrir el pull request es un click o un «Aprobado» escrito.** El agente commitea y empuja su rama solo;
   la persona aprueba el pull request, y cada empuje a una rama compartida, con la evidencia de la ejecución adelante. Si
   tu pestaña pide permisos, el sí va en la ventana de permiso. No hay firma ni comando.
 
 Los frenos, los controles y las firmas de control del arnés son de quien lo mantiene. El detalle:
-[La medida justa](guides/what-the-harness-does.md#la-medida-justa-cuánto-papel-lleva-cada-cambio).
+[Los modos de trabajo](guides/work-modes.md).
 
 ```mermaid
 flowchart TB
-  pedir(["<b>Pedir</b><br/>👤 Vos"]) --> chico{"<b>¿Es algo chico?</b>"}
-  chico -- "Sí · Camino corto" --> r1
-  chico -- "No · Historia" --> h1
-  subgraph corto [" "]
-    direction TB
-    r1["<b>Abrir el carril</b><br/>🤖 la sesión coordinadora: riesgo normal, hasta su tope<br/>👤 Vos: riesgo alto, hasta el tope del camino corto<br/>más del tope: el arnés recomienda una historia, o un click aparte tuyo"] --> r0m["<b>Armar la maqueta</b><br/>si tiene pantalla · la arma el agente"]
-    r0m --> r1m["<b>Aprobar la maqueta</b><br/>si tiene pantalla · antes de construir<br/>👤 Vos"]
-    r1m --> r2["<b>Programar con la prueba primero</b><br/>al guardar, el arnés avisa si fue al revés"]
-    r2 --> r3["<b>Correr sus pruebas</b>"]
-    r3 --> r3c["<b>Validar contra la maqueta</b><br/>si tiene pantalla · el arnés compara los textos"]
-    r3c --> r4["<b>Revisores y revisión a fondo</b><br/>sólo con riesgo alto"]
-  end
-  subgraph historia [" "]
-    direction TB
-    h1["<b>Validar la historia</b>"] --> h2["<b>Armar el plan</b>"]
-    h2 --> h2m["<b>Armar la maqueta</b><br/>si tiene pantalla · la arma el agente, con el plan"]
-    h2m --> h3["<b>Aprobar el plan</b><br/>🤖 la sesión coordinadora: riesgo normal, si la revisión automática dio «aprobado»<br/>👤 Vos: riesgo alto"]
-    h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla · junto con el plan<br/>🤖 o 👤 Vos: quien aprueba el plan"]
-    h3m --> h4["<b>Programar con las pruebas primero</b>"]
-    h4 --> h5["<b>Correr las pruebas</b>"]
-    h5 --> h6["<b>Revisores</b><br/>elegidos según el cambio"]
-    h6 --> h7["<b>Revisión a fondo</b><br/>no en una historia chica de riesgo bajo ni en sólo documentos o pruebas"]
-    h7 --> h8["<b>Probar en vivo, criterio por criterio</b><br/>👤 Vos firmás lo que no se pudo probar en vivo"]
-    h8 --> hq["<b>Armar la guía de QA</b><br/>si se puede operar a mano · la arma el agente"]
-    hq --> h9["<b>Validar contra la maqueta</b><br/>si tiene pantalla · el arnés compara los textos"]
-  end
-  r4 --> g1["<b>Guardar</b><br/>👤 Vos: un click en el cuadro, o un «Aprobado» escrito<br/>con pantalla, mirás las capturas contra la maqueta"]
-  h9 --> g1
-  g1 --> g2["<b>Pull request</b><br/>la CI"]
-  g2 -- "Historia" --> g3["<b>Pasar la historia a «done»</b><br/>👤 Vos o QA, con la prueba de la guía"]
-  hq -.-> g3
+  pedir(["<b>Pedir</b><br/>👤 Vos"]) --> modo["<b>Elegir el modo de trabajo</b><br/>👤 Vos, con un click"]
+  modo --> hay{"<b>¿Tiene historia?</b>"}
+  hay -- "Sí" --> h1["<b>Validar la historia</b><br/>en Funcionalidad nueva y Mejora"]
+  hay -- "No" --> r1["<b>Abrir el arreglo</b>, con su lista de archivos<br/>🤖 la sesión coordinadora: riesgo normal, hasta su tope<br/>👤 Vos: riesgo alto, hasta el tope del camino corto"]
+  h1 --> h3["<b>Armar y aprobar el plan</b><br/>en Funcionalidad nueva y Mejora<br/>🤖 la revisión automática: lo de rutina, si el modo lo permite<br/>👤 Vos: lo delicado, lo que el modo te deja a vos y todo plan sin historia"]
+  r1 --> h3
+  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla, antes de construir<br/>sin historia, en todos los modos · con historia, si el modo trae «Aprobar el plan»"]
+  h3m --> h4["<b>Implementar</b><br/>en todos los modos<br/>las pruebas primero: lo exige con historia, en Funcionalidad nueva y Mejora"]
+  h4 --> h5["<b>Correr las pruebas</b><br/>en todos los modos"]
+  h5 --> h6["<b>Revisores</b><br/>en Funcionalidad nueva y Mejora<br/>y en cualquier modo, si toca algo delicado"]
+  h6 --> h7["<b>Revisión a fondo</b><br/>en Funcionalidad nueva; si es chico y de rutina, te pregunta<br/>y en cualquier modo, si toca algo delicado"]
+  h7 --> h8["<b>Probar en vivo</b><br/>en Funcionalidad nueva<br/>👤 Vos firmás lo que no se pudo probar en vivo"]
+  h8 --> g1["<b>Preparar el pull request</b><br/>en todos los modos<br/>👤 Vos: un click en el cuadro, o un «Aprobado» escrito<br/>con pantalla, mirás las capturas contra la maqueta"]
+  g1 --> g2["<b>Pull request</b><br/>dice el modo y lo que no corrió · la CI"]
+  g2 -- "Con historia" --> g3["<b>Pasar la historia a «done»</b><br/>👤 Vos o QA"]
   classDef decide fill:#2f6fde,stroke:#1f4fa8,color:#ffffff
   classDef control fill:#F15A24,stroke:#b8410f,color:#ffffff
-  class pedir,r1,r1m,h3,h3m,g1,g3 decide
-  class r3c,r4,h4,h5,h6,h7,h8,h9,g2 control
+  class pedir,modo,r1,h3,h3m,g1,g3 decide
+  class h1,h4,h5,h6,h7,h8,g2 control
 ```
 
-<sub>🟦 Decide alguien: 👤 **Vos** · 🤖 la sesión coordinadora · 🟧 Control que no se saltea</sub>
+<sub>🟦 Decide alguien: 👤 **Vos** · 🤖 el arnés o la sesión coordinadora · 🟧 Control · Lo que el modo no trae se saltea y queda dicho</sub>
 
 Los controles son una parte del ciclo: cuidan cada paso. Se arranca de dos maneras: [solo, en tu
 máquina](#empezá-solo), o [para tu equipo](#para-equipos).

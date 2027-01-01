@@ -47,20 +47,33 @@ function pedidosDeModelos(marker) {
 function decirModelos(out, org, warnings) {
   if (org && org.problem) out.models_problem = org.problem;
   if (!warnings || !warnings.length) return;
-  const marker = readSessionMarker();
-  const ya = new Set((marker && Array.isArray(marker.modelsWarned)) ? marker.modelsWarned : []);
-  const vistos = new Set();
-  const nuevos = warnings.filter((w) => !ya.has(w.key) && !vistos.has(w.key) && vistos.add(w.key));
-  if (!nuevos.length) return;
-  out.models_warnings = nuevos.map((w) => w.message);
-  if (marker) anotarModelosAvisados(nuevos.map((w) => w.key));
+  const nuevos = avisosSinDecir(readSessionMarker(), warnings);
+  if (nuevos.length) out.models_warnings = nuevos.map((w) => w.message);
 }
 
-/** Anota en el marcador de esta sesión las claves ya avisadas (`modelsWarned`). Nunca tira. */
-function anotarModelosAvisados(keys) {
+/**
+ * De `warnings` (`{ key, message }`), los que la corrida de `marker` todavía no dijo, uno por clave; los deja anotados
+ * como dichos en `modelsWarned`. Sin marcador, todos los distintos.
+ */
+function avisosSinDecir(marker, warnings) {
+  const vistos = new Set((marker && Array.isArray(marker.modelsWarned)) ? marker.modelsWarned : []);
+  const nuevos = warnings.filter((w) => !vistos.has(w.key) && vistos.add(w.key));
+  if (marker && nuevos.length) {
+    marker.modelsWarned = [...vistos];
+    anotarModelosAvisados(marker, nuevos.map((w) => w.key));
+  }
+  return nuevos;
+}
+
+/**
+ * Anota las claves ya avisadas (`modelsWarned`) en el marcador de esta sesión, sólo si su corrida es la de `marker`: el
+ * camino corto no lleva esta cuenta, y la revisión del plan de otra sesión no escribe en ningún marcador. Nunca tira.
+ */
+function anotarModelosAvisados(marker, keys) {
   try {
     const markerPath = path.join(stateDirOf(os.homedir()), 'active', `${sessionIdFileKey()}.json`);
     const m = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+    if (marker.deCarril || m.storyId !== marker.storyId || m.startedAt !== marker.startedAt) return;
     m.modelsWarned = [...new Set([...(Array.isArray(m.modelsWarned) ? m.modelsWarned : []), ...keys])];
     const tmp = `${markerPath}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(m, null, 2));
@@ -160,9 +173,7 @@ function modoDeLaCorrida(marker = readSessionMarker(), opts = {}) {
 /** Un aviso de la corrida por la salida de error, una sola vez por corrida (la clave queda en `modelsWarned`). Nunca tira. */
 function avisarUnaVez(marker, key, texto) {
   try {
-    if (Array.isArray(marker && marker.modelsWarned) && marker.modelsWarned.includes(key)) return;
-    process.stderr.write(`⚠️  ${texto}\n`);
-    if (marker) { marker.modelsWarned = [...(marker.modelsWarned || []), key]; if (!marker.deCarril) anotarModelosAvisados([key]); }
+    for (const w of avisosSinDecir(marker, [{ key, message: texto }])) process.stderr.write(`⚠️  ${w.message}\n`);
   } catch (_) { /* un aviso que no sale no frena la corrida */ }
 }
 
@@ -338,4 +349,4 @@ function equivalenciasDeModelos() {
   catch (_) { return {}; }
 }
 
-module.exports = { orgModels, orgDeepReview, revisionDeLaOrganizacion, computeModelHint, pedidosDeModelos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, marcadorDelCarril, anotarLanzamientos };
+module.exports = { orgModels, orgDeepReview, revisionDeLaOrganizacion, computeModelHint, pedidosDeModelos, conModelosDeLaCorrida, decirModelos, avisosSinDecir, modoDeLaCorrida, marcadorDelCarril, anotarLanzamientos };

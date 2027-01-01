@@ -20,11 +20,15 @@ antes que tasks nuevas**).
 node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js followups-status --story <story_path>
 ```
 
-- **exit 0 / `has_section: false` o `open: 0`** → no hay deuda de review; seguir normal.
-- **exit 3 / `open > 0`** → ANUNCIAR al user: *"Esta story tiene {open} review follow-up(s) de
-  advisors sin resolver de una corrida previa: {items}. Los priorizamos antes de re-implementar
+- **exit 0** → nada frena; seguir normal. Con `noted > 0`, decirlo en una línea («la historia trae {noted} aviso(s)
+  anotado(s) de una vuelta anterior») y seguir: no se pregunta por ellos ni se arreglan ahora.
+- **exit 3 / `blocking > 0`** → ANUNCIAR al user los que traen `blocks: true`, y sólo ésos: *"Esta story tiene {blocking}
+  review follow-up(s) de advisors sin resolver de una corrida previa: {items}. Los priorizamos antes de re-implementar
   (regla de bmad-dev-story: los follow-ups de revisión van antes que las tareas nuevas)."* El dev decide: resolverlos primero (marcar `[x]` al arreglar
   cada uno en el código) o waivearlos explícitamente. NO arrancar coding nuevo ignorándolos.
+
+Frenan un crítico sin tildar (también eximido) y un aviso de seguridad, de quién ve qué dato o de producción; ante la
+duda (un aviso anotado sin su marca), también. Lo decide el comando, no quien lo lee.
 
 ## Acción
 

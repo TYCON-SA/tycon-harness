@@ -103,7 +103,7 @@ function measureWalk(paths, timeoutMs) {
   let total = 0;
   const stack = paths.slice();
   while (stack.length) {
-    if (Date.now() >= deadline) return Promise.resolve(null);
+    if (Date.now() >= deadline) return null;
     const cur = stack.pop();
     let st;
     try { st = fs.lstatSync(cur); } catch (_) { continue; }
@@ -111,7 +111,7 @@ function measureWalk(paths, timeoutMs) {
     if (!st.isDirectory()) { total += st.size; continue; }
     try { for (const k of fs.readdirSync(cur)) stack.push(path.join(cur, k)); } catch (_) { /* no se deja leer: queda afuera */ }
   }
-  return Promise.resolve(total);
+  return total;
 }
 
 function defaultMeasure(platform) {
@@ -165,6 +165,12 @@ function noticeLine({ disk, threshold, items, measuredAt }) {
 
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; } }
 
+/** Las carpetas de las sesiones de fondo: tienen demasiados archivos para medirlas acá, y las mide la pasada de fondo de temp-sweep.js. */
+function sessionsItem(stateDir) {
+  const last = readJson(path.join(stateDir, 'temp-sweep-jobs.json'));
+  return last ? [{ id: 'background-sessions', name: 'las carpetas de las sesiones de fondo', bytes: last.bytes, clean: 'el arnés saca solo lo que ya está en un servidor de las terminadas hace más de dos días; lo demás se va con claude rm <id>, que borra la sesión' }] : [];
+}
+
 /**
  * El aviso de un arranque: `{ line, measured }`. `line` null con el disco por encima del umbral. Mide las cosas de la
  * lista sólo si hoy no se midieron (`stateFile` guarda la medición del día), salvo con `force`.
@@ -173,7 +179,7 @@ async function run({ home, env = process.env, now = Date.now(), platform = proce
   if (!disk || !(disk.total > 0) || (disk.free / disk.total) * 100 >= threshold) return { line: null, measured: false };
   const prev = force ? null : readJson(stateFile);
   if (prev && prev.day === dayOf(now) && Array.isArray(prev.items)) {
-    return { line: noticeLine({ disk, threshold, items: prev.items, measuredAt: Date.parse(prev.at) || now }), measured: false };
+    return { line: noticeLine({ disk, threshold, items: [...prev.items, ...sessionsItem(path.dirname(stateFile))], measuredAt: Date.parse(prev.at) || now }), measured: false };
   }
   const present = hogsFor(platform, hogs)
     .map((h) => ({ ...h, found: h.paths.flatMap((p) => expand(p, { home, env, reposRoot })) }))
@@ -183,7 +189,7 @@ async function run({ home, env = process.env, now = Date.now(), platform = proce
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
     fs.writeFileSync(stateFile, JSON.stringify({ day: dayOf(now), at: new Date(now).toISOString(), items }) + '\n');
   } catch (_) { /* sin dónde guardar: mañana se mide igual, y hoy cada arranque mide de nuevo */ }
-  return { line: noticeLine({ disk, threshold, items, measuredAt: now }), measured: true };
+  return { line: noticeLine({ disk, threshold, items: [...items, ...sessionsItem(path.dirname(stateFile))], measuredAt: now }), measured: true };
 }
 
 /** El disco de la carpeta del usuario: `{ free, total }` en bytes, o null si no se pudo saber. */
@@ -236,4 +242,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { loadHogs, hogsFor, expand, measureAll, measureDu, measureWalk, noticeLine, run, diskOf, MEASURE_TIMEOUT_MS };
+module.exports = { loadHogs, hogsFor, expand, measureAll, measureDu, measureWalk, noticeLine, run, diskOf, size, MEASURE_TIMEOUT_MS };

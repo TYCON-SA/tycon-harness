@@ -224,6 +224,18 @@ is a clone inside with uncommitted changes, unpushed commits or a branch with no
 it cannot read the sessions, it deletes none. See what it would do: `node <harness>/scripts/hooks/temp-sweep.js --force
 --dry-run`.
 
+**The copies a background session left behind.** A background session also has its own `tmp` folder in
+`~/.claude/jobs/<id>/`, on Mac, Linux and Windows, and Claude Code does not empty it until the session is removed. The
+copies of the repository it builds there weigh more than 100 MB each. Two days after the session ended, the same sweep
+removes from them the files that are already stored on a server: it compares them one by one with the history of the main
+branch that the clones on the machine have downloaded. What is not on any server stays in place, and so do notes, patches
+and a `.git` with unpushed commits, and the startup notice names it. A `.tar` is deleted only if everything inside it is
+on a server.
+
+- See what it would remove, without deleting anything: `node <harness>/scripts/hooks/temp-sweep.js --copies`.
+- Rebuild a trimmed copy: the commands are in its note, `COPIA-RECORTADA.md`.
+- A fix left in a copy is not lost, but nobody sees it there: commit it on your branch before you finish.
+
 ---
 
 ## 8. Fixed slots: the `--slot` option

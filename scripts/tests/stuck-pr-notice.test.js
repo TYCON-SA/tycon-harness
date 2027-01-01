@@ -21,8 +21,11 @@ const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
 // en Windows Node no lanza un guion sin extensión: cada doble lleva su .exe (lib/fake-tool.js); reescribir el guion después
 // no lo pide de nuevo, el .exe lee el guion cada vez
 const { windowsShim } = require('./lib/fake-tool.js');
+const { slowClockEnv } = require('./lib/slow-clock.js');
 const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 const { labHouse } = require(path.join(ROOT, 'scripts', 'lib', 'lab-home.js'));
+// las lecturas en proceso miran el interruptor del aviso en este ambiente: una casa de prueba lo trae en 0
+delete process.env.TYCON_STUCK_PR_NOTICE;
 const HARNESS_URL = 'https://dev.azure.com/acme/Harness/_git/harness';
 const HACE_61 = () => new Date(Date.now() - 61 * 60000).toISOString();
 
@@ -102,16 +105,25 @@ function escribirEstado(w, estado) { fs.mkdirSync(stateDir(w.home), { recursive:
 const clave = (n, repo = 'harness-maintainers') => `acme/Harness/${repo}#${n}`;
 const llamadas = (w) => { try { return fs.readFileSync(path.join(w.fix, 'llamadas.log'), 'utf8').split('\n').filter((l) => /pullRequests/.test(l)).length; } catch { return 0; } };
 
+// El aviso lee los pedidos con un tope de 5 s. En una máquina cargada el az de mentira tarda más en contestar, y el aviso
+// dice «no medido» en vez de lo que cada prueba mira. Por eso corre con el reloj 12 veces más lento (lib/slow-clock.js):
+// su tope sigue siendo de 5 s, que duran un minuto. HANG_MS corta un aviso que no termina, y la prueba sale roja.
+const SLOWER = 12;
+const HANG_MS = 120000;
+// las pruebas del tope, con un az que no contesta, van con el reloj de verdad: ahí no hay nada que esperar
+const REAL_CLOCK = { TEST_SLOW_CLOCK: '1' };
+const slowNotice = (home) => { const env = comoLaCuenta(home); return { ...env, ...slowClockEnv(SLOWER, env.NODE_OPTIONS) }; };
+
 const entorno = (w, extra = {}) => ({
   PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
   TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
-  TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...comoLaCuenta(w.home), ...extra,
+  TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...slowNotice(w.home), ...extra,
 });
 
 function correr(w, extra = {}, cwd = w.cwd) {
   const env = entorno(w, extra);
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ source: 'startup', cwd, session_id: 't' }), env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ source: 'startup', cwd, session_id: 't' }), env, encoding: 'utf8', timeout: HANG_MS });
   return { rc: r.status, out: String(r.stdout || '').trim(), err: String(r.stderr || ''), ms: Date.now() - t0 };
 }
 
@@ -153,9 +165,8 @@ test('Notice_QuietCases_Silent @story-8.131 @ac-10', () => {
     [clave(1)]: { estado: 'clean+borrador', punta: '1'.padStart(40, 'a'), vistoDesde: HACE_61() },
     [clave(2)]: { estado: 'conflict', punta: '2'.padStart(40, 'a'), vistoDesde: HACE_61() },
   });
-  // Este caso mira qué calla, no cuánto tarda la lectura: los pedidos los lee la lectura de fondo, que acá tiene 30 s
-  // (la guarda de refrescar), seis veces el tope del arranque, y el arranque usa su foto. Leídos por el arranque, con su
-  // tope de 5 s, una máquina cargada dice «no medido» en vez de callar (el tope lo prueban los casos Notice_Timeout_*).
+  // Este caso mira qué calla, no cuánto tarda la lectura: los pedidos los lee la lectura de fondo, y el arranque usa su
+  // foto (el tope del arranque lo prueban los casos Notice_Timeout_*).
   // De lo que deja la lectura de fondo vale sólo la foto de los pedidos: lo demás (las reglas de la rama, lo de afuera,
   // las alertas, los pedidos propios) vuelve a como lo dejó mundo(). Son otros avisos, con sus casos, y en Windows lo de
   // afuera no se lee con el gh de mentira, que es un .js y ahí no se ejecuta solo.
@@ -244,15 +255,15 @@ test('Notice_PlatformNoMedido_SaysSo @story-8.131 @ac-12', () => {
 // EL TOPE SIN RELOJ: ninguna prueba mide cuánto tarda el arranque. Ese tiempo suma lo que el tope no cubre (el arranque
 // de node y el git que dice si el repo es del arnés, que con la máquina cargada pasa su plazo de 3 s y reintenta hasta 7)
 // y depende de la carga. El tope se prueba en tres partes que no dependen de la máquina: el arranque termina solo con un
-// az que no contesta mientras la prueba espera (si esperara al az, la guarda de 30 s de `correr` lo cortaría y no saldría
+// az que no contesta mientras la prueba espera (si esperara al az, la guarda de `correr`, HANG_MS, lo cortaría y no saldría
 // con 0), la lectura recibe una sola hora límite de 5 s para todos los repos, y el conector de Azure no le da al az más
 // tiempo que el que queda hasta esa hora (las dos pruebas que siguen).
 test('Notice_Timeout_NotMeasured @story-8.131 @ac-12', () => {
   const w = mundo([pr(1)]);
   // `exec`: el corte del tope mata al mismo proceso que duerme, y no queda un `sleep` suelto después de la prueba
-  fs.writeFileSync(w.az, '#!/bin/sh\nexec sleep 120\n');
+  fs.writeFileSync(w.az, '#!/bin/sh\nexec sleep 300\n');
   fs.chmodSync(w.az, 0o755);
-  const r = correr(w);
+  const r = correr(w, REAL_CLOCK);
   assert.strictEqual(r.rc, 0, `el arranque no terminó solo: esperó al az que no contesta (salida ${r.rc}) ${r.err}`);
   assert.match(r.out, /^pedidos trabados: no medido \(.*tope/);
   // los tres repos cortados por el tope dicen lo mismo: un tramo, con «sigue midiendo de fondo» una vez (T-665)
@@ -297,7 +308,9 @@ test('Notice_Timeout_AzureReadCutAtTheDeadline @story-8.131 @ac-12', async () =>
     return { status: 0, signal: null, stdout: JSON.stringify({ count: 0, value: [] }), stderr: '', output: [] };
   };
   const t0 = Date.now();
-  const deadlineMs = t0 + 5000;
+  // un minuto, y no los 5 s del aviso: cargar la capa en una máquina lenta puede pasarlos, y el az saldría sin tiempo. Sin
+  // hora límite el conector le da dos
+  const deadlineMs = t0 + 60000;
   let r;
   try {
     r = await require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'))
@@ -529,7 +542,7 @@ test('Notice_SlowRead_FinishesInBackground_NextStartUsesIt', async () => {
   fs.chmodSync(conPuerta, 0o755);
   windowsShim(conPuerta);
   const extra = { TYCON_ADO_CMD: conPuerta, TYCON_STUCK_PR_REFRESH_MS: '30000' };
-  const r = correr(w, extra);
+  const r = correr(w, { ...extra, ...REAL_CLOCK });
   const fotoConLaPuertaCerrada = fs.existsSync(fotoArchivo(w));
   // la puerta se abre y la lectura de fondo termina antes de cualquier comprobación: si una falla, no queda una lectura
   // suelta que escriba en la casa cuando el archivo ya borró su carpeta. Desde acá cada llamada al az contesta enseguida.
@@ -565,7 +578,7 @@ test('Notice_SlowRead_UsesOldPhotoWithItsAge', () => {
     'acme/Harness/harness-maintainers': { ok: true, value: [prOk] },
   } }));
   escribirEstado(w, { [clave(4)]: { estado: 'conflict', punta: 'c4', vistoDesde: HACE_61() } });
-  const r = correr(w, { TYCON_STUCK_PR_REFRESH_MS: '2000' });
+  const r = correr(w, { TYCON_STUCK_PR_REFRESH_MS: '2000', ...REAL_CLOCK });
   assert.strictEqual(r.rc, 0, r.err);
   assert.match(r.out, /pedido 4 \(harness-maintainers\) en choque hace 1 h/, r.out);
   assert.match(r.out, /con la foto de hace 2 h \(la lectura de ahora no llegó a tiempo y sigue de fondo\)/, r.out);
@@ -587,7 +600,7 @@ test('Notice_Registered_BothTools @story-8.131 @ac-8', () => {
 const SPN = () => require(HOOK);
 const ghRepo = { platform: 'github', org: 'acme', repo: 'harness' };
 // la constancia del dueño, medida en la punta de cada uno: no cambia ningún control
-const verde = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: `c${n}`, sourceBranch: `fix/${n}`, createdAt: '2026-10-25T10:00:00Z',
+const verde = (n, o = {}) => ({ number: n, title: `pedido ${n}`, draft: false, autoComplete: false, inQueue: false, lastQueueDrop: null, mergeState: 'clean', author: 'quien', sourceCommit: `c${n}`, sourceBranch: `fix/${n}`, createdAt: '2026-10-25T10:00:00Z',
   constancia: { estado: 'no-hace-falta', punta: o.sourceCommit || `c${n}`, archivos: [], exige: true }, ...o });
 
 test('GreenIdle_TenMinutes_SaysHowToQueue — un pedido listo sin auto-merge fuera de la cola avisa a los 10 min, con el comando para encolarlo', () => {
@@ -935,6 +948,12 @@ const leidasDe = (...prs) => ({ 'acme/harness': { ok: true, value: prs } });
 const EN_CERO = { 'acme/harness': { ok: true, value: [] }, 'acme/otro': { ok: true, value: [] } };
 const reenc = (repos, leidas, intentos, ahora = Date.now()) => SPN().paraReencolar(repos, leidas, intentos, ahora, { equipo: { cuentas: ['quien'] }, calidad: EN_CERO });
 const PUNTA = (n) => String(n).padStart(40, 'c');
+// justo antes de encolar, la lectura de fondo le pregunta a GitHub el título de ese momento: esa consulta la contesta esto,
+// y lo demás va a `run`. `titulo`: lo que dice ahora, o una función que da la respuesta entera
+const conTitulo = (run, titulo = 'un arreglo') => (file, args, o) => {
+  if (!args.some((a) => /PullRequest\{title\}/.test(a))) return run(file, args, o);
+  return typeof titulo === 'function' ? titulo(args) : { status: 0, stdout: JSON.stringify({ data: { node: { title: titulo } } }) };
+};
 
 test('Requeue_DroppedThenPushed_OncePerHead — se cayó, se empujó y quedó listo: se re-encola una vez por punta', () => {
   const r = reenc([ghRepo], leidasDe(listo(1039)), {});
@@ -997,13 +1016,13 @@ test('Requeue_RunsTheMutationOnceAndRecords — encola con enqueuePullRequest y 
   const llamadas = [];
   const bien = (file, args) => { llamadas.push([file, ...args]); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
   const item = { clave: 'acme/harness#1039', repo: ghRepo, number: 1039, nodeId: 'PR_kw1039', punta: PUNTA(1039) };
-  const ok = SPN().reencolar([item], { run: bien, env: {}, ahora: Date.parse('2026-11-06T15:10:00Z') });
+  const ok = SPN().reencolar([item], { run: conTitulo(bien), env: {}, ahora: Date.parse('2026-11-06T15:10:00Z') });
   assert.deepStrictEqual(ok['acme/harness#1039'], { punta: PUNTA(1039), nodeId: 'PR_kw1039', at: '2026-11-06T15:10:00.000Z', ok: true, detalle: 'QUEUED' });
   assert.strictEqual(llamadas.length, 1);
   assert.ok(llamadas[0].some((a) => /enqueuePullRequest/.test(a)), llamadas[0].join(' '));
   assert.ok(llamadas[0].includes('id=PR_kw1039'), llamadas[0].join(' '));
   const mal = () => ({ status: 1, stdout: '', stderr: 'gh: Pull request is not mergeable' });
-  const fallo = SPN().reencolar([item], { run: mal, env: {}, ahora: Date.parse('2026-11-06T15:10:00Z') });
+  const fallo = SPN().reencolar([item], { run: conTitulo(mal), env: {}, ahora: Date.parse('2026-11-06T15:10:00Z') });
   assert.strictEqual(fallo['acme/harness#1039'].ok, false);
   assert.match(fallo['acme/harness#1039'].detalle, /not mergeable/);
 });
@@ -1127,7 +1146,7 @@ function clon() {
 function refrescarYa(w, { cuenta = true } = {}) {
   const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, TYCON_TREE: w.tree, TYCON_ADO_CMD: w.az, FIXAZ: w.fix, TYCON_PROFILE: '0',
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', TYCON_REPOS_ROOT: clon().repos, ...(cuenta ? comoLaCuenta(w.home) : {}) };
-  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: HANG_MS });
   sinFondo(w);
   assert.strictEqual(r.status, 0, r.stderr);
 }
@@ -1224,7 +1243,7 @@ test('Requeue_FailsClosedOnItsRecord — con los intentos ilegibles no re-encola
   const dir = tmp('spn-req-');
   const leidas = leidasDe(listo(1039, { sourceCommit: PUNTA(1039) }));
   let llamadas = 0;
-  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const run = conTitulo(() => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; });
   // ilegible: nada
   fs.writeFileSync(path.join(dir, 'requeued-prs.json'), '{roto');
   SPN().reencolarLosListos(dir, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] }, calidad: EN_CERO, ...LA_CUENTA });
@@ -1250,7 +1269,7 @@ test('Requeue_TeamProfileThatDoesNotHold — un perfil del equipo que no vale co
   const leidas = leidasDe(listo(1040, { sourceCommit: PUNTA(1040), fromFork: false }));
   const ahora = Date.parse('2026-11-06T15:10:00Z');
   let llamadas = 0;
-  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const run = conTitulo(() => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; });
   const medidas = [];
   const con = (dir, perfil) => SPN().reencolarLosListos(dir, [ghRepo], leidas, ahora, { run, env: {}, equipo: { cuentas: ['quien'] }, calidad: EN_CERO, ...LA_CUENTA, perfil });
   const noVale = (r, p) => { medidas.push([r.repo, p.sourceCommit, p.fromFork]); return { estado: 'no-vale', motivo: 'scripts/lib/renames.json nombra --type, que ya no se lee' }; };
@@ -1436,7 +1455,7 @@ function refrescarAhora(w, extra = {}) {
     TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState,
     TYCON_HARNESS_IDENTITIES: HARNESS_URL, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', ...comoLaCuenta(w.home), ...extra,
   };
-  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env, encoding: 'utf8', timeout: HANG_MS });
   sinFondo(w);
   return r;
 }
@@ -1562,7 +1581,7 @@ function ponerAlertas(w, alertas, fail) {
   fs.writeFileSync(w.ghState, JSON.stringify(st));
 }
 function refrescar(w) {
-  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env: entorno(w), encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [HOOK, '--refresh', w.tree], { env: entorno(w), encoding: 'utf8', timeout: HANG_MS });
   sinFondo(w);
   assert.strictEqual(r.status, 0, r.stderr);
 }
@@ -1763,7 +1782,7 @@ test('Requeue_UnknownTeam_FailsClosed @T-529 — sin saber quién es del equipo 
 
 test('Requeue_PinsTheHeadItChecked @T-529 — encola con expectedHeadOid igual a la punta revisada; sin punta válida no llama', () => {
   const llamadas = [];
-  const run = (file, args) => { llamadas.push(args); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const run = conTitulo((file, args) => { llamadas.push(args); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; });
   const r = SPN().reencolar([{ clave: 'acme/harness#45', repo: ghRepo, number: 45, nodeId: 'PR_kw45', punta: OID(45) }], { run, env: {}, plataforma: 'linux' });
   assert.strictEqual(r['acme/harness#45'].ok, true);
   assert.match(llamadas[0].join(' '), /expectedHeadOid:\$oid/, 'la mutación fija la punta');
@@ -1790,7 +1809,7 @@ test('Requeue_CasaDePrueba_NoReencola — con una HOME que no es la de la cuenta
   // en proceso: la casa que se le da no es la de la cuenta
   const dir = tmp('spn-casa-');
   let llamadas = 0;
-  const run = () => { llamadas += 1; return { status: 0, stdout: QUEUED }; };
+  const run = conTitulo(() => { llamadas += 1; return { status: 0, stdout: QUEUED }; });
   SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo, home: dir, accountHome: tmp('spn-cuenta-otra-'), calidad: EN_CERO });
   assert.strictEqual(llamadas, 0);
   assert.ok(!fs.existsSync(path.join(dir, 'requeued-prs.json')));
@@ -1804,7 +1823,7 @@ test('Requeue_CasaDeLaCuenta_Reencola — con la HOME de la cuenta, o sin poder 
   for (const cuenta of ['misma', null]) {
     const dir = tmp('spn-cuenta-');
     let llamadas = 0;
-    const run = () => { llamadas += 1; return { status: 0, stdout: QUEUED }; };
+    const run = conTitulo(() => { llamadas += 1; return { status: 0, stdout: QUEUED }; });
     SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo, home: dir, accountHome: cuenta === 'misma' ? dir : null, calidad: EN_CERO });
     assert.strictEqual(llamadas, 1, String(cuenta));
   }
@@ -1813,7 +1832,7 @@ test('Requeue_CasaDeLaCuenta_Reencola — con la HOME de la cuenta, o sin poder 
 test('Requeue_Background_SkipsOutsideAuthor @T-529 — la lectura de fondo no llama a GitHub por un pedido de afuera', () => {
   const dir = tmp('spn-529-');
   let llamadas = 0;
-  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const run = conTitulo(() => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; });
   SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(47, { author: 'externo', sourceCommit: OID(47) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo, calidad: EN_CERO, ...LA_CUENTA });
   assert.strictEqual(llamadas, 0);
   SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo, calidad: EN_CERO, ...LA_CUENTA });
@@ -1872,7 +1891,7 @@ function conPrioridad(home, rama, respuesta = 'Urgencia', ahora = Date.now(), ur
 const otroRepo = { platform: 'github', org: 'acme', repo: 'otro' };
 // el pedido con prioridad: listo (aprobado, limpio, en verde), nunca pidió entrar y no está en la cola
 const conPrio = (o = {}) => verde(900, { sourceBranch: 'fix/900', nodeId: 'PR_kw900', reviewDecision: null, mergeStatus: 'CLEAN', ciState: 'SUCCESS', sourceCommit: OID(900), ...o });
-const llamadasDe = () => { const calls = []; const run = (_f, args) => { calls.push(args.join(' ')); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; }; return { calls, run }; };
+const llamadasDe = () => { const calls = []; const run = (_f, args) => { calls.push(args.join(' ')); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; }; return { calls, run: conTitulo(run) }; };
 
 test('T18 StuckPr_ConPrioridad_SinEsperarDiezMin @story-9.12 @ac-18', () => {
   const w = mundo([]);
@@ -1942,10 +1961,12 @@ test('R9 StuckPr_ConPrioridad_RepoQueNoSeReencola_NoRetiene @story-9.12 @ac-19',
 
 test('T25 StuckPr_ConPrioridad_RetencionTermina @story-9.12 @ac-19', () => {
   const ahora = Date.now();
-  const casos = [['pasa a borrador', conPrio({ draft: true })], ['queda en rojo', conPrio({ mergeState: 'blocked', mergeStatus: 'BLOCKED', ciState: 'FAILURE' })]];
+  const casos = [['pasa a borrador', conPrio({ draft: true })], ['queda en rojo', conPrio({ mergeState: 'blocked', mergeStatus: 'BLOCKED', ciState: 'FAILURE' })],
+    ['lo retiene su título (T-2749)', conPrio({ title: 'No encolar: espera la medición' })]];
   for (const [que, prio] of casos) {
     const w = mundo([]);
-    conPrioridad(w.home, 'fix/900');
+    // la ficha es de antes de la lectura: una de después no cuenta, y el caso pasaría sin mirar nada
+    conPrioridad(w.home, 'fix/900', 'Urgencia', ahora - 60000);
     const dir = stateDir(w.home);
     fs.mkdirSync(dir, { recursive: true });
     const a = llamadasDe();
@@ -2160,7 +2181,7 @@ test('Requeue_Background_QualityChecked @T-1002 — la lectura de fondo no llama
   const casa = labHouse('t1002');
   const ahora = Date.parse('2026-12-12T15:00:00Z');
   let llamadas = 0;
-  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const run = conTitulo(() => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; });
   const leidas = (n) => leidasDe(listo(n, { sourceCommit: OID(n) }));
   const opciones = (o) => ({ run, env: {}, equipo, home: casa, accountHome: casa, ...o });
   const dirDe = (nombre) => { const d = path.join(casa, nombre); fs.mkdirSync(d); return d; };
@@ -2210,4 +2231,103 @@ test('Requeue_BackgroundRead_QualityOfTheSameRound @T-1002 — con un hallazgo a
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'con main en cero, sí');
   const despues = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: Date.now() }).lines;
   assert.ok(!despues.some((l) => /no lo re-encolo porque main de harness/.test(l)), despues.join('\n'));
+});
+
+// ── T-2749: un pedido cuyo título empieza con «No encolar» ────────────────────────────────────────────────────────────────
+// El 31/12 un pedido decía «No encolar: …» desde hacía 26 minutos; le empujaron una punta nueva y la lectura de fondo lo
+// volvió a meter en la cola, porque ya había pedido entrar. El mismo día el turno de la coordinadora pedía encolar otro que
+// también lo decía. 🔴 Falla con: encolarlo, dar el comando para encolarlo, o callar su choque o su rojo.
+const RETENIDO = 'No encolar: espera la medición de las fechas';
+const PIDE_ENCOLAR = /gh pr merge|enqueuePullRequest|encolalo|auto-completar/;
+
+test('HeldByTitle_DroppedThenPushed_NotRequeued @T-2749 — el caso real: caído, empujado, en verde y con «No encolar» en el título no vuelve a la cola', () => {
+  assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(70, { title: RETENIDO })), {}), { encolar: [], esperan: [] }, 'ni se encola ni se nombra: no le falta nada');
+  // también el de afuera del equipo, que diría «lo encola la persona»
+  assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(70, { title: RETENIDO, author: 'externo' })), {}), { encolar: [], esperan: [] });
+  // de punta a punta, con la lectura de fondo de verdad y GitHub de mentira
+  const w = mundo([]);
+  ponerGh(w, [{ ...caidoYEmpujado(), title: RETENIDO }], { user: 'quien' });
+  refrescarYa(w);
+  assert.strictEqual(ghEstado(w).enqueue_calls, undefined, 'la lectura de fondo no lo encola');
+  assert.doesNotMatch(SPN().coordinatorLines({ home: w.home, tree: w.tree, now: Date.now() }).lines.join('\n'), /pedido 1039/);
+  // al soltarlo, con la misma punta, entra: el título era lo único que lo retenía
+  ponerGh(w, [caidoYEmpujado()], { user: 'quien' });
+  refrescarYa(w);
+  assert.strictEqual(ghEstado(w).enqueue_calls, 1);
+});
+
+test('HeldByTitle_ConflictOrRed_StillSaid @T-2749 — su choque y su rojo se dicen igual que los de cualquiera', () => {
+  for (const o of [{ mergeState: 'conflict', mergeStatus: 'DIRTY' }, { ciState: 'FAILURE' }, { codeScanning: { estado: 'rojo', motivo: 'una alerta' } }]) {
+    const de = (title) => reenc([ghRepo], leidasDe(listo(71, { ...o, title })), {}, Date.parse('2026-11-06T16:00:00Z')).esperan.map((e) => e.linea);
+    assert.strictEqual(de('un arreglo').length, 1, JSON.stringify(o));
+    assert.deepStrictEqual(de(RETENIDO), de('un arreglo'), JSON.stringify(o));
+  }
+  // en verde pero con el análisis en rojo, y sin haber pedido entrar: también
+  const previo = { 'acme/harness#72': { estado: 'verde-sin-auto', punta: 'c72', vistoDesde: '2026-11-06T14:00:00Z' } };
+  const rojo = SPN().verdesSinEntrar([ghRepo], leidasDe(verde(72, { title: RETENIDO, codeScanning: { estado: 'rojo', motivo: 'una alerta' } })), previo, Date.parse('2026-11-06T16:00:00Z'), 10).trabados;
+  assert.match(rojo[0].linea, /pedido 72 .*no está listo: una alerta/);
+});
+
+test('HeldByTitle_TitleReadRightBeforeQueuing @T-2749 — se mira el título de ese momento: si lo retuvieron después de la lista, o no se pudo leer, no se encola', () => {
+  const ahora = Date.parse('2026-11-06T15:10:00Z');
+  const casa = labHouse('t2749');
+  const leidas = leidasDe(listo(73, { sourceCommit: OID(73) }));
+  const encoladas = [];
+  const con = (titulo) => SPN().reencolarLosListos(casa, [ghRepo], leidas, ahora, { equipo, calidad: EN_CERO, env: {}, home: casa, accountHome: casa, perfil: () => null,
+    run: conTitulo((_f, args) => { encoladas.push(args.join(' ')); return { status: 0, stdout: QUEUED }; }, titulo) });
+  const anotados = () => JSON.parse(fs.readFileSync(path.join(casa, 'requeued-prs.json'), 'utf8'));
+  con('NO ENCOLAR, espera a otro');
+  assert.deepStrictEqual(encoladas, [], 'el título de ahora dice que no, aunque el de la lista no');
+  assert.deepStrictEqual(anotados(), {}, 'no queda como intentado: al soltarlo, entra');
+  // sin poder leerlo: no se encola, se dice, y la lectura siguiente vuelve a intentar
+  const ilegibles = [() => ({ status: 1, stdout: '', stderr: 'gh: HTTP 502' }), () => ({ status: 0, stdout: '{"data":{"node":null}}' }), () => ({ status: 0, stdout: '' }), () => ({ status: null, error: new Error('se colgó') }), ''];
+  for (const t of ilegibles) {
+    con(t);
+    assert.deepStrictEqual(encoladas, [], String(t));
+    assert.deepStrictEqual([anotados()['acme/harness#73'].ok, anotados()['acme/harness#73'].sinTitulo], [false, true], String(t));
+  }
+  con(ilegibles[0]);
+  const w = mundo([]);
+  const dir = fotoDeLaCoordinadora(w, leidas, 1, ahora);
+  fs.copyFileSync(path.join(casa, 'requeued-prs.json'), path.join(dir, 'requeued-prs.json'));
+  const linea = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora }).lines.find((l) => /pedido 73 /.test(l)) || '';
+  assert.match(linea, /no lo re-encolo: no pude leer su título \(gh: HTTP 502\)/);
+  assert.doesNotMatch(linea, PIDE_ENCOLAR);
+  con('un arreglo');
+  assert.strictEqual(encoladas.length, 1, 'con el título leído, entra');
+  assert.strictEqual(anotados()['acme/harness#73'].ok, true);
+});
+
+test('HeldByTitle_ReadyAndIdle_NotProposed @T-2749 — listo y fuera de la cola, ni en GitHub ni en Azure se pide encolarlo; sin poder leer el título, se dice por qué no', () => {
+  const ahora = Date.parse('2026-11-06T16:00:00Z');
+  const az = azRepo('harness-maintainers');
+  for (const [repo, base] of [[ghRepo, 'acme/harness'], [az, 'acme/Harness/harness-maintainers']]) {
+    const previo = { [`${base}#74`]: { estado: 'verde-sin-auto', punta: 'c74', vistoDesde: '2026-11-06T14:00:00Z' } };
+    const de = (o) => SPN().verdesSinEntrar([repo], { [base]: { ok: true, value: [verde(74, { nodeId: 'PR_kw74', autoCompleteCommand: 'az repos pr update --id 74', ...o })] } }, previo, ahora, 10);
+    assert.match(de({}).trabados[0].linea, PIDE_ENCOLAR, `${base}: sin retener, sí`);
+    const r = de({ title: RETENIDO });
+    assert.deepStrictEqual(r.trabados, [], base);
+    assert.strictEqual(r.estado[`${base}#74`].vistoDesde, '2026-11-06T14:00:00Z', 'el reloj sigue: al soltarlo avisa ya');
+    const sin = de({ title: '' }).trabados;
+    assert.strictEqual(sin.length, 1, base);
+    assert.match(sin[0].linea, /pedido 74 .*no pude leer su título/);
+    assert.doesNotMatch(sin[0].linea, /gh pr merge|enqueuePullRequest|az repos/);
+  }
+});
+
+test('HeldByTitle_DropAndOldAttempt_SaidWithoutTheCommand @T-2749 — su caída de la cola se dice, sin el comando para encolarlo ni «con una punta nueva, sí»', () => {
+  const w = mundo([]);
+  const ahora = Date.now();
+  const hace = (min) => new Date(ahora - min * 60000).toISOString();
+  const caido = (n, commit) => listo(n, { title: RETENIDO, headCommittedAt: hace(90), lastQueueDrop: { cause: 'ci', reason: 'failed_checks', at: hace(30), ...(commit ? { commit } : {}) } });
+  // el 77 tiene un intento viejo que falló: ese renglón daba el comando para encolarlo a mano
+  const intentado = listo(77, { title: RETENIDO, headCommittedAt: hace(20), lastQueueDrop: { cause: 'ci', reason: 'failed_checks', at: hace(40), commit: 'vieja' } });
+  const dir = fotoDeLaCoordinadora(w, leidasDe(caido(75), caido(76, 'c76'), intentado), 1, ahora);
+  fs.writeFileSync(path.join(dir, 'requeued-prs.json'), JSON.stringify({ 'acme/harness#77': { punta: 'c77', nodeId: 'PR_kw77', at: hace(5), ok: false, detalle: 'gh: boom' } }));
+  const { lines } = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora });
+  for (const n of [75, 76]) {
+    assert.match(lines.find((l) => l.includes(`pedido ${n} `)) || '', /se cayó de la cola hace 30 min: la CI combinada salió en rojo\. No lo re-encolo: su título dice «No encolar» · fix\//, lines.join('\n'));
+  }
+  assert.ok(!lines.some((l) => l.includes('pedido 77 ')), lines.join('\n'));
+  assert.doesNotMatch(lines.join('\n'), PIDE_ENCOLAR);
 });

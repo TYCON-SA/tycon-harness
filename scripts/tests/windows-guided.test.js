@@ -806,7 +806,7 @@ test('GuidedTeam_Commands_AreTheOnesInTheTeamText', { skip: !fs.existsSync(path.
   const fromHarness = line.slice(line.indexOf('harness.js')).trim().replace(/(--team )\S+/, '$1<team-url>');
   assert.strictEqual(m.team.commands[1].text, fromHarness);
   assert.ok(doc.includes(m.team.commands[0].text), 'y el del permiso de Azure, sin eco y nunca por argumento');
-  assert.deepStrictEqual(GI.teamArgs(m.team.commands[1].text, { teamUrl: TL.TEAM_URL }), ['install', '--version', 'latest', '--team', TL.TEAM_URL, '--yes']);
+  assert.deepStrictEqual(GI.teamArgs(m.team.commands[1].text, { teamUrl: TL.TEAM_URL }), ['install', '--version', 'latest', '--team', TL.TEAM_URL, '--defaults', '--yes']);
   assert.deepStrictEqual(GI.teamArgs(m.team.commands[0].text, { teamUrl: TL.TEAM_URL }), ['config', 'set', 'azure.token']);
   assert.match(TL.TEAM_URL, /^https:\/\/dev\.azure\.com\/acme\//, 'la dirección del repo del equipo de juguete es la que ya usa no-clone');
 });
@@ -1392,7 +1392,7 @@ test('Secrets_AreSearchedInTheRawOutput', () => {
     };
     const clean = team(m, false);
     assert.strictEqual(fs.readFileSync(path.join(home, 'saved-permit'), 'utf8'), azure, 'el permiso llegó por la entrada estándar del comando que lo guarda');
-    assert.deepStrictEqual(fs.readFileSync(path.join(home, 'calls.log'), 'utf8').trim().split('\n'), ['config set azure.token', `install --version latest --team ${TL.TEAM_URL} --yes`], 'nunca por argumento');
+    assert.deepStrictEqual(fs.readFileSync(path.join(home, 'calls.log'), 'utf8').trim().split('\n'), ['config set azure.token', `install --version latest --team ${TL.TEAM_URL} --defaults --yes`], 'nunca por argumento');
     // T14 GuidedTeam_CleanRun_NoProfileOriginFinding @story-8.29 @ac-13 @ac-16 — con los paquetes saliendo del perfil
     // (el perfil del equipo gana sobre lo elegido al instalar) la capa sumada no deja ningún hallazgo…
     assert.deepStrictEqual(bySeverity(clean.findings), {}, 'la organización, las integraciones y los paquetes salen del perfil: nada que informar');

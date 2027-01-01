@@ -30,6 +30,7 @@ const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
 const oa = require(path.join(RAIZ, 'scripts', 'lib', 'owner-approvals.js'));
 const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
 const { sinGitDelPadre } = require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js'));
+const { llave } = require('./lib/mode-run.js');
 const STUB = path.join(__dirname, 'lib', 'account-home-stub.js');
 
 const AHORA = Date.now();
@@ -109,11 +110,11 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
 }
 let reloj = AHORA - 50 * 60000;
 /** El registro del modo de `nombre` en la rama, como lo deja la entrada con el cuadro prendido. */
-function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rmc' }) {
+function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rmc', historia = '9.9' }) {
   reloj += 60000;
   const ahora = reloj;
   const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
-  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia: '9.9', repo: dir };
+  const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia, repo: dir };
   const c = WMC.askFor(o);
   clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
   const r = WMC.record(o);
@@ -128,8 +129,10 @@ function marcador({ copia = null, extra = {} } = {}) {
   return m;
 }
 
+/** Con `modos: false`, los guiones corren con los modos de trabajo apagados, sea cual sea el día (modes-launch.js). */
 function entorno(opts = {}) {
   const casa = tmp('rmc-casa-');
+  const previas = opts.modos === undefined ? process.env.NODE_OPTIONS : llave({ dir: casa, prendida: opts.modos }).NODE_OPTIONS;
   fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'agent-skills'));
   fs.symlinkSync(RAIZ, path.join(casa, '.claude', 'tycon-harness'));
@@ -137,7 +140,7 @@ function entorno(opts = {}) {
   const env = (sid, extra = {}) => ({
     ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '',
     TYCON_TIME_TRACKING: 'none', TYCON_MUTATION_CHECK: 'off', TYCON_WAIT_NOTICE: '', TYCON_PROFILE: '0',
-    TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${STUB}`.trim(), ...extra,
+    TYCON_TEST_ACCOUNT_HOME: casa, NODE_OPTIONS: `${previas || ''} --require ${STUB}`.trim(), ...extra,
   });
   const correr = (script, args, sid, extra = {}) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { encoding: 'utf8', env: env(sid, extra), input: '', cwd: R.dir });
   const estado = () => require(path.join(SCRIPTS, 'lib', 'state-dir.js')).stateDir(casa);
@@ -146,7 +149,7 @@ function entorno(opts = {}) {
   const escribir = (sid, m) => fs.writeFileSync(activo(sid), JSON.stringify(m));
   const log = (f) => { try { return fs.readFileSync(path.join(estado(), f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
   const arrancar = (sid, extra = []) => correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous', ...extra], sid);
-  const elegirAca = (nombre) => elegir({ casa, dir: R.dir, nombre });
+  const elegirAca = (nombre, o = {}) => elegir({ casa, dir: R.dir, nombre, ...o });
   return { casa, ...R, env, correr, leer, escribir, log, arrancar, activo, estado, elegirAca };
 }
 /** El marcador listo para cerrar `paso`: los anteriores del modo hechos. */
@@ -490,7 +493,7 @@ test('T13 RevisionDeLaHistoria_SegunLaCasilla @story-9.8 @ac-11', () => {
 // --- sin registro, como hoy ---------------------------------------------------------------------------------------------
 
 test('T1 Casillas_SinRegistro_ComoHoy @story-9.8 @ac-1', () => {
-  const E = entorno({ pantalla: true });
+  const E = entorno({ pantalla: true, modos: false });
   assert.equal(E.arrancar('s-t1').status, 0);
   const m = E.leer('s-t1');
   assert.equal(m.workMode, undefined);
@@ -676,7 +679,7 @@ test('T16 Banderas_NoApaganLaCasilla @story-9.8 @ac-14', () => {
   const OW = require(path.join(RAIZ, 'scripts', 'lib', 'owner-window.js'));
   const cmd = `node ${shellPath(path.join(SCRIPTS, 'marker.js'))} complete-step run-tests --no-mutation --reason x`;
   assert.ok(!OW.firmasDelComando(cmd, null, { cwd: F.dir, casa: F.casa, sesion: 's-t16b' }).includes('escape:no-mutation'), 'casilla apagada: sin firma');
-  const H = entorno();
+  const H = entorno({ modos: false });
   assert.equal(H.arrancar('s-t16c').status, 0);
   assert.ok(OW.firmasDelComando(cmd, null, { cwd: H.dir, casa: H.casa, sesion: 's-t16c' }).includes('escape:no-mutation'), 'sin modo: la firma de hoy');
 });
@@ -733,17 +736,23 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   const chico = RM.checksOf(fabrica('small-change'));
   assert.deepEqual(chico.map((c) => c.id), orden, 'en el orden de MODE_CHECKS');
   for (const c of chico) assert.ok(c.nombre && c.paso, JSON.stringify(c));
-  // las miradas y «lo aprueba una persona» no necesitan historia: en un modo sin historia dicen «no», no «no aplica»
+  // las miradas, «lo aprueba una persona» y las integraciones no necesitan historia: en un modo sin historia dicen «no», no
+  // «no aplica»
+  const integraciones = ['time_tracking', 'card_active', 'close_notice', 'status_comment'];
   const sinHistoriaTambien = ['ac_sin_cubrir', 'suposicion_falsa', 'riesgo_sin_defensa', 'prueba_que_falta', 'demasiado_complicado', 'by_person',
-    'coverage_min', 'ci_fix', 'final_summary'];
+    'coverage_min', 'ci_fix', 'final_summary', ...integraciones];
   assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => !sinHistoriaTambien.includes(id)));
   assert.equal(chico.find((c) => c.id === 'coverage_min').estado, 'no');
   assert.equal(RM.checksOf(MODOS_ORG['chico-con-cobertura']).find((c) => c.id === 'coverage_min').estado, 'si');
+  // lo que no aplica sale de si hubo historia, no del modo
+  const deEstado = (copia, conHistoria) => RM.checksOf(copia, { conHistoria }).filter((c) => c.estado === 'no-aplica').map((c) => c.id);
+  assert.deepEqual(deEstado(fabrica('small-change'), true), []);
+  assert.deepEqual(deEstado(fabrica('improvement'), false), chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id));
   const mejora = RM.checksOf(fabrica('improvement'));
   assert.ok(!mejora.some((c) => c.estado === 'no-aplica'), 'un modo con historia no tiene no-aplica');
-  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary']);
+  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
   const E = entorno();
-  E.elegirAca('Cambio chico');
+  E.elegirAca('Cambio chico', { historia: null });
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
   const noAplican = lines.find((l) => l.startsWith('No aplican sin historia: '));
   assert.equal(noAplican, `No aplican sin historia: ${chico.filter((c) => c.estado === 'no-aplica').map((c) => c.nombre).join(', ')}`, lines.join('\n'));
@@ -830,7 +839,7 @@ test('LasSeis_CuentanEnElPedidoYLaSubida @story-9.10 @ac-16 @ac-25', () => {
   assert.deepEqual(prendidas(E.leer('s-pedido')), ['suposicion_falsa', 'demasiado_complicado'], 'la corrida las guarda');
   // el pedido dice qué miró la revisión, y no lista las miradas apagadas como controles que faltan
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;
-  assert.ok(lines.includes('Qué miró la revisión del plan: mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
+  assert.ok(lines.includes('Qué miró la revisión del plan: no medido en esta máquina; el modo pide mirada: suposición falsa, mirada: demasiado complicado'), lines.join('\n'));
   const faltan = lines.find((l) => l.startsWith('Controles que este modo no tiene')) || '';
   for (const c of DEL_PLAN.filter((x) => x.lens)) assert.ok(!faltan.includes(c.name), faltan);
   assert.ok(faltan.includes('lo aprueba una persona'), faltan);

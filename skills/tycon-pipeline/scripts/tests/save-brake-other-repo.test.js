@@ -24,6 +24,10 @@ const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 // la ruta de Windows dentro del comando va con /, como la escribe un agente
 const { sh, shellPath } = require('../../../../scripts/tests/lib/shell-path.js');
 
+// el freno busca el arnés para saber qué paquetes hay: por esta variable o, si falta, en la casa de quien corre la prueba. En
+// una máquina sin el arnés instalado no lo encuentra y frena los commits que tiene que medir. Se usa el de este árbol
+process.env.TYCON_GUIDES_DIR = process.env.TYCON_GUIDES_DIR || path.join(SCRIPTS, '..', '..', '..');
+
 const ENV_GIT = { ...process.env, GIT_AUTHOR_DATE: '2026-12-15T12:00:00Z', GIT_COMMITTER_DATE: '2026-12-15T12:00:00Z' };
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: ENV_GIT, windowsHide: true }).trim();

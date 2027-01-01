@@ -370,7 +370,7 @@ _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
 
 **Por qué existe:** Cada sesión decidía a mano, y un pedido entraba con un rojo que nadie había mirado. No saber nunca es «sí»: sale 3, «no medido». En un pedido al arnés también juzga la capa del perfil del equipo contra la punta: si no vale, es «no»; si no se puede medir, lo dice y no frena.
 
-**Quién la usa:** Quien va a encolar, a mano; y la lectura de fondo del aviso de arranque, que re-encola sólo con el sí. Antes de re-encolar sola, también mide el perfil, una vez por punta y con tope.
+**Quién la usa:** Quien va a encolar, a mano; y la lectura de fondo del aviso de arranque, que re-encola sólo con el sí. Antes de re-encolar sola, mide el perfil y relee el título: el que empieza con «No encolar» está retenido.
 
 **Dónde se prueba:** `scripts/tests/ready-to-queue.test.js`
 

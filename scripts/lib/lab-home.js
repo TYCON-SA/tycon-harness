@@ -168,8 +168,10 @@ const credencialDeClaude = (k) => /^ANTHROPIC_/.test(k) || /^CLAUDE_CODE_USE_/.t
  * es `env` sin la máquina: HOME y USERPROFILE en `home`, sin las casas mudadas, la carpeta de repos vacía, la
  * configuración global de git propia y ninguna del sistema, ni de las variables, ni del repo padre, ni la identidad de
  * git de quien corre, y sin sus credenciales de Claude Code. Los tokens de las plataformas sí llegan: el núcleo no las
- * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. Tira si no se puede
- * armar (la carpeta temporal adentro de la casa de la cuenta): nunca cae en la casa real.
+ * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. La casa de la cuenta es siempre una propia,
+ * donde la persona no está: la que venga de una suite de afuera queda fuera de esta carpeta temporal, y ahí el cambio de
+ * casa no la toma. Tira si no se puede armar (la carpeta temporal adentro de la casa de la cuenta, o sin su cuenta de
+ * prueba): nunca cae en la casa real.
  */
 function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const dir = labHouse(nombre, { env, userInfo });
@@ -185,7 +187,7 @@ function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const base = { ...env };
   for (const k of require('./clean-git-env.js').DEL_PADRE) delete base[k];
   for (const k of Object.keys(base)) if (GIT_DE_AFUERA(k) || credencialDeClaude(k)) delete base[k];
-  const out = Object.assign(entornoDeSuite(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
+  const out = Object.assign(suiteEnvWithOwnAccount(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
   return { dir, home, repos, tmp, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -208,8 +210,8 @@ const MARCAS_DE_LA_SESION = Object.freeze([
     'CODEX_THREAD_ID'].map((nombre) => ({ nombre, de: 'identidad' })),
   ...['CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR', 'CLAUDE_CODE_EMIT_STARTUP_TIMING', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
     'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_CHROME',
-    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS',
-    'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
+    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_REMOTE',
+    'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS', 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
   ...['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO', 'TYCON_TEST_GATE_CROSS_REPO',
     'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS', 'TYCON_GATE_ALL_SUITES',
     'TYCON_TEST_GATE_RUN', 'TYCON_TEST_GATE_PART', 'TYCON_TEST_GATE_OUT_FILE'].map((nombre) => ({ nombre, de: 'corrida' })),
@@ -252,7 +254,7 @@ function mktempDeMac(dir) {
  * que queda gana al leerlas. En Mac, además, el `mktemp` que mira TMPDIR va primero en el PATH. La caché de compilación
  * de Node va apagada: `npm` la prende y la deja en la carpeta temporal, cientos de archivos que no son de la suite.
  * En Windows, además, cada Node de la suite carga la pieza que hace que USERPROFILE siga a HOME (`seguirLaCasa`). Y la
- * suite que no trae su casa de la cuenta de prueba recibe una vacía (`cuentaDeLaSuite`).
+ * suite que no trae su casa de la cuenta de prueba recibe una donde la persona no está (`cuentaDeLaSuite`).
  */
 function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
   const out = { ...env };
@@ -277,11 +279,14 @@ function entornoDeSuite(env, dir, { plataforma = process.platform } = {}) {
 // La casa de la cuenta de una suite, adentro de su carpeta temporal: el cambio de casa sólo la acepta ahí.
 const CUENTA_DE_LA_SUITE = '.casa-de-la-cuenta';
 /**
- * Si la suite no trae su casa de la cuenta de prueba (`TYCON_TEST_ACCOUNT_HOME`), le suma a `env` una vacía en la carpeta
- * de la suite y la carga del cambio de casa de las pruebas (account-home-stub.js). Sin esto, el registro del modo de
- * trabajo de una prueba que abre una ejecución lee la marca de ausente y escribe en el estado de la cuenta de quien la
- * corre. La que trae la suite no se pisa. Sin el cambio de casa al lado, o sin la regla de rutas (una copia de este
- * archivo sola), no se pide.
+ * Si la suite no trae su casa de la cuenta de prueba (`TYCON_TEST_ACCOUNT_HOME`), le suma a `env` una en la carpeta de la
+ * suite y la carga del cambio de casa de las pruebas (account-home-stub.js). Sin esto, el registro del modo de trabajo de
+ * una prueba que abre una ejecución lee la marca de ausente y escribe en el estado de la cuenta de quien la corre.
+ *
+ * En esa casa hay una sola cosa: la marca de que la persona no está (owner-away.js). Con los modos de trabajo prendidos,
+ * el trabajo que abre la prueba registra solo el predeterminado, sin esperar un click. La prueba que mira qué pasa con la
+ * persona presente trae su casa, sin la marca: la que trae la suite no se pisa. Sin el cambio de casa al lado, o sin la
+ * regla de rutas (una copia de este archivo sola), no se pide.
  */
 function cuentaDeLaSuite(env, dir) {
   if (env.TYCON_TEST_ACCOUNT_HOME) return;
@@ -289,7 +294,11 @@ function cuentaDeLaSuite(env, dir) {
   const reglaDeRutas = path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'path-resolver.js');
   if (!fs.existsSync(stub) || !fs.existsSync(reglaDeRutas)) return;
   const casa = path.join(dir, CUENTA_DE_LA_SUITE);
-  try { fs.mkdirSync(casa, { recursive: true }); } catch (e) {
+  try {
+    const estado = require(path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js')).stateDir(casa);
+    fs.mkdirSync(estado, { recursive: true });
+    fs.writeFileSync(path.join(estado, 'owner-away.json'), JSON.stringify({ setAt: new Date().toISOString(), quien: 'la casa de prueba', frase: 'me voy' }));
+  } catch (e) {
     // sin la casa, la suite corre como antes de esta pieza: se dice, para que una suite que mira la casa real no se lea
     // como aislada
     process.stderr.write(`lab-home: no pude armar la casa de la cuenta de la suite en ${casa} (${(e && e.message) || e}): la suite corre sin ella\n`);
@@ -300,6 +309,20 @@ function cuentaDeLaSuite(env, dir) {
   const previas = String(env.NODE_OPTIONS || '').trim();
   if (!previas.includes(pedido)) env.NODE_OPTIONS = `${previas} ${pedido}`.trim();
   env.TYCON_TEST_ACCOUNT_HOME = casa;
+}
+
+/**
+ * `entornoDeSuite` para quien arma una casa aparte (`casaDePrueba`, o quien lanza una suite desde afuera): la cuenta es
+ * siempre una nueva. La que ya venga en `env` es de otra corrida, no de esta suite. Tira si no quedó armada: esa suite no
+ * corre con la cuenta de la máquina. También con una carpeta relativa, que el cambio de casa no acepta y no lo dice.
+ */
+function suiteEnvWithOwnAccount(env, dir, o) {
+  if (!path.isAbsolute(dir)) throw new Error(`la carpeta de la suite no es una ruta entera: ${dir}`);
+  const clean = { ...env };
+  delete clean.TYCON_TEST_ACCOUNT_HOME;
+  const out = entornoDeSuite(clean, dir, o);
+  if (!out.TYCON_TEST_ACCOUNT_HOME) throw new Error('no dio la cuenta de prueba');
+  return out;
 }
 
 // Lo que anota la pieza va al lado de la carpeta de la suite: adentro, la suite saldría roja por dejar algo.
@@ -378,9 +401,23 @@ async function leerProcesos(plataforma) {
 }
 const PS_ARGS = ['-Eww', '-x', '-o', 'pid=,command='];
 const PS_MAX = 256 * 1024 * 1024;
+/**
+ * Lo único que se guarda de un proceso, que va al registro y al resumen de la corrida: el nombre del programa y el del guion
+ * que corre, sin sus carpetas. Nunca sus argumentos ni su ambiente, que pueden traer una clave. El guion es el primer
+ * archivo de código antes de la primera palabra con forma `KEY=valor`: en Mac, desde ahí puede ser el ambiente. Se parte
+ * siempre por espacios: un programa que reescribe su título (npm) deja su línea entera en una sola pieza, con argumentos.
+ */
+const GUION = /[^/\\\s=]+\.(?:[cm]?[jt]s|sh|py|ps1)$/;
+function programaYGuion(linea) {
+  const palabras = String(linea).split('\0').join(' ').split(/\s+/).filter(Boolean);
+  const corte = palabras.findIndex((p) => p.includes('='));
+  const [programa, ...resto] = corte < 0 ? palabras : palabras.slice(0, corte);
+  const guion = resto.map((p) => GUION.exec(p)).find(Boolean);
+  return [programa ? path.basename(programa) : '?', ...(guion ? [guion[0]] : [])].join(' ');
+}
 // `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
 const deLaSalidaDePs = (texto) => texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-  .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
+  .map((m) => ({ pid: Number(m[1]), cmd: programaYGuion(m[2]), env: m[2].split(/\s+/) }));
 /** Lo mismo, sin esperar: para el corredor que lanza sus suites con spawnSync. */
 function leerProcesosSync(plataforma) {
   if (plataforma === 'darwin') {
@@ -394,7 +431,7 @@ function leerProcesosSync(plataforma) {
       let env;
       try { env = fs.readFileSync(`/proc/${d}/environ`, 'utf8').split('\0'); } catch { continue; } // de otro usuario, o ya terminó
       let cmd = '';
-      try { cmd = fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0').join(' ').trim(); } catch { /* terminó recién */ }
+      try { cmd = programaYGuion(fs.readFileSync(`/proc/${d}/cmdline`, 'utf8')); } catch { /* terminó recién */ }
       out.push({ pid: Number(d), cmd, env });
     }
     return out;
@@ -559,9 +596,9 @@ function leerBaseDeLoQueQueda(archivo) {
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
-  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, suiteEnvWithOwnAccount, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
-  procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
+  programaYGuion, procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };
 
 if (require.main === module) {

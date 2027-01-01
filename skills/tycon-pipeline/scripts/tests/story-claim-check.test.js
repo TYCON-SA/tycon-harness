@@ -262,3 +262,45 @@ test('T17 Cierre_CreadaSinConstancia_Frena: «creada y verificada» con el archi
   // el control de antes (#456) la dejaba pasar: el archivo existe
   assert.strictEqual(claimWithoutStory(ev, { hasMark: true }), null);
 });
+
+/** El cierre sobre un borrador con ese nombre y ese número: ¿insiste?, y lo que el freno anotó que no pudo mirar. */
+function cierreDe(t, nombre, id, advisors = null) {
+  const sid = 's-plantilla';
+  const lab = laboratorio(sid, [[nombre, 'draft']]);
+  t.after(() => { for (const d of [lab.home, lab.repo]) fs.rmSync(d, { recursive: true, force: true }); });
+  if (advisors) fs.writeFileSync(path.join(lab.repo, '.tycon', 'advisors.yaml'), advisors);
+  fs.writeFileSync(lab.rutas[0], STORY.replace('"6.6"', `"${id}"`));
+  const r = cierre(lab, conversacionDeCierre(lab, sid, [user('armá el programa'), ...escribe('w1', lab.rutas[0])]));
+  let anotado = '';
+  try { anotado = fs.readFileSync(path.join(lab.st, 'gates.log'), 'utf8'); } catch { /* no anotó nada */ }
+  return { insiste: !!(r && r.block), anotado };
+}
+
+test('T18 Cierre_Plantilla_NoInsiste: con nombre de plantilla y número de relleno no es una historia; con una sola de las dos, sí', (t) => {
+  // un programa trae adentro la plantilla de sus historias: el cierre pedía validarla en cada sesión que la escribía
+  for (const [nombre, id] of [['plantilla-de-historia.md', '1.N'], ['_template-gold.md', '{N.NN}'], ['template.md', '{{epic_num}}.{{story_num}}']]) {
+    const r = cierreDe(t, nombre, id);
+    assert.strictEqual(r.insiste, false, `${nombre} · ${id}: es una plantilla`);
+    assert.strictEqual(r.anotado, '', `${nombre}: pasa porque es una plantilla, no porque el freno falló`);
+  }
+  for (const [nombre, id, advisors] of [
+    ['plantilla-de-aviso.md', '6.6'], // el nombre solo no la saca
+    ['story-1.N-cbu.md', '1.N'], // el número solo tampoco
+    ['story-g-1-cbu.md', 'G-1'],
+    ['plantilla-de-aviso.md', 'AS-2', "stories:\n  id_pattern: '^AS-\\d+$'\n"], // la numeración que declara el repo
+  ]) assert.strictEqual(cierreDe(t, nombre, id, advisors).insiste, true, `${nombre} · ${id}: es una historia`);
+});
+
+test('T19 Cierre_PlantillaSinPoderMirar_Insiste: sin poder leer la regla del número insiste, y queda anotado', (t) => {
+  const discovery = require('../lib/story-discovery.js');
+  t.mock.method(discovery, 'isWorkStoryId', () => { throw new Error('no se pudo leer'); });
+  const r = cierreDe(t, 'plantilla-de-historia.md', '1.N');
+  assert.strictEqual(r.insiste, true);
+  assert.match(r.anotado, /unknown-template/);
+});
+
+test('T20 Cierre_ReglaDelNombre_IgualALaDelEncabezado: la copia no se separa de la del control del encabezado', () => {
+  const { TEMPLATE_NAME } = require('../lib/story-claim-check.js');
+  const { NOT_A_STORY_NAME } = require('../../../../scripts/lib/lint-story-frontmatter.js');
+  assert.strictEqual(String(TEMPLATE_NAME), String(NOT_A_STORY_NAME));
+});

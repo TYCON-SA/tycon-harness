@@ -49,11 +49,15 @@ function entorno() {
   git('commit', '-qm', 'inicio');
   const env = (sid, extra = {}) => {
     const e = { ...process.env };
-    for (const k of Object.keys(e)) if (/^TYCON_|^CODEX_SESSION_ID$|^CLAUDE_CODE_SESSION_ID$/.test(k)) delete e[k];
+    // la casa de la cuenta que le arma el corredor a la suite (lab-home.js) se queda: sin ella, los guiones leerían la de
+    // quien corre la prueba. Con los modos de trabajo prendidos, de ahí sale también el modo de la corrida
+    for (const k of Object.keys(e)) if (/^TYCON_(?!TEST_ACCOUNT_HOME$)|^CODEX_SESSION_ID$|^CLAUDE_CODE_SESSION_ID$/.test(k)) delete e[k];
     Object.assign(e, { HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_TIME_TRACKING: 'none',
       TYCON_MUTATION_CHECK: 'off', TYCON_GUIDES_DIR: ROOT });
     if (sid) e.CLAUDE_CODE_SESSION_ID = sid;
-    return Object.assign(e, extra);
+    // lo que carga el caso se suma a lo que carga la suite, que es lo que hace valer esa casa
+    const cargas = [process.env.NODE_OPTIONS, extra.NODE_OPTIONS].filter(Boolean).join(' ');
+    return Object.assign(e, extra, cargas ? { NODE_OPTIONS: cargas } : {});
   };
   const correr = (script, args, sid, extra) => spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], {
     encoding: 'utf8', env: env(sid, extra), input: '', cwd: repo,

@@ -90,8 +90,8 @@ const listPath = (tool, env) => path.join(stateDir(env), `startup-notices.${tool
 // reintenta, como las otras escrituras del arnés. Lo que igual falla tira, y quien llama decide.
 const RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const pause = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (_) { /* sin pausa */ } };
-function writeAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+function writeAtomic(file, text, { create = true } = {}) {
+  if (create) fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, text);
   for (let i = 0; ; i++) {
@@ -101,6 +101,11 @@ function writeAtomic(file, text) {
     }
   }
 }
+/**
+ * Un archivo de una corrida que ya empezó. No crea la carpeta: si no está, la corrida se entregó y se borró, y crearla de
+ * nuevo dejaría un resto con ese archivo solo. Tira, y quien llama decide.
+ */
+const writeInRun = (file, text) => writeAtomic(file, text, { create: false });
 /** Borra una corrida: primero `run.json` (una carpeta sin él ya es resto), así un borrado a medias no se lee como corrida. */
 function removeRun(dir) {
   // los reintentos de rmSync no esperan entre intento e intento con menos de 1 s: el bucle propio sí
@@ -119,13 +124,20 @@ function removeRun(dir) {
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; } };
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (_) { return ''; } };
 
-function logFailure(name, msg, env) {
+function logLine(text, env) {
   try {
     const file = path.join(stateDir(env), 'hook-errors.log');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `[${new Date().toISOString()}] handler "${name}" FAILED OPEN (gancho de arranque startup-notices.js): ${String(msg).split('\n')[0].slice(0, 300)}\n`);
+    fs.appendFileSync(file, `[${new Date().toISOString()}] ${text}\n`);
   } catch (_) { /* el aviso igual sale en la respuesta */ }
 }
+const logFailure = (name, msg, env) => logLine(`handler "${name}" FAILED OPEN (gancho de arranque startup-notices.js): ${String(msg).split('\n')[0].slice(0, 300)}`, env);
+/**
+ * Un aviso que terminó cuando un mensaje ya había dado su corrida por cortada, dicho que no terminó y borrado la carpeta:
+ * lo que decía no sale. Queda anotado para quien lo busque, como LENTO, que el aviso de fallas no cuenta: la persona ya lo
+ * leyó.
+ */
+const logLate = (name, env) => logLine(`startup-notices LENTO: el aviso «${name}» terminó cuando su ejecución ya estaba dada por cortada y borrada; lo que decía no salió`, env);
 
 // ── La lista ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -566,20 +578,26 @@ async function runner(dir, { topeMs = TOPE_MS, env = process.env } = {}) {
       topeMs,
       onDone: (name, meta) => {
         if (meta.timedOut || meta.notStarted) timedOut = true;
-        try { writeAtomic(path.join(dir, 'done', `${name}.json`), JSON.stringify(meta)); } catch (e) {
-          logFailure(name.replace(/\.js$/, ''), `terminó, pero no pude anotar su resultado (${e.message})`, env);
+        const label = name.replace(/\.js$/, '');
+        // `run.json` es lo primero que borra la entrega: sin él, este aviso llegó tarde
+        const late = () => !fs.existsSync(path.join(dir, 'run.json'));
+        if (late()) { logLate(label, env); return; }
+        try { writeInRun(path.join(dir, 'done', `${name}.json`), JSON.stringify(meta)); } catch (e) {
+          if (late()) logLate(label, env);
+          else logFailure(label, `terminó, pero no pude anotar su resultado (${e.message})`, env);
         }
       },
     });
   } catch (e) {
     for (const n of notices) {
       if (!fs.existsSync(path.join(dir, 'done', `${n.name}.json`))) {
-        try { writeAtomic(path.join(dir, 'done', `${n.name}.json`), JSON.stringify({ code: 1, ms: 0, error: `el corredor falló: ${e && e.message}` })); } catch (_) {}
+        try { writeInRun(path.join(dir, 'done', `${n.name}.json`), JSON.stringify({ code: 1, ms: 0, error: `el corredor falló: ${e && e.message}` })); } catch (_) {}
       }
     }
   }
   clearInterval(beating);
-  try { writeAtomic(path.join(dir, 'runner.done'), new Date().toISOString()); } catch (_) {}
+  // con todo ya entregado la carpeta puede no estar: no hay a quién decirle que terminó
+  try { writeInRun(path.join(dir, 'runner.done'), new Date().toISOString()); } catch (_) {}
   void env;
   // los hilos cortados salen en cuanto mueren sus hijos con plazo; uno que no sale en 3 s está trabado en otra cosa
   // (una lectura que no vuelve): con él, `process.exit` no termina nunca
@@ -625,7 +643,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     const dir = argv[1];
     // el tope del corredor, aunque algo se trabe: nunca queda un proceso colgado
     // process.exit espera a un hilo trabado en un hijo síncrono (spawnSync sin plazo): al vencer, la salida es a la fuerza
-    const killer = setTimeout(() => { try { writeAtomic(path.join(dir, 'runner.done'), 'tope'); } catch (_) {} hardKill(); }, TOPE_MS + 5000);
+    const killer = setTimeout(() => { try { writeInRun(path.join(dir, 'runner.done'), 'tope'); } catch (_) {} hardKill(); }, TOPE_MS + 5000);
     killer.unref();
     const r = await runner(dir, { env });
     if (r.stuck) hardKill();   // un hilo trabado: process.exit lo esperaría para siempre

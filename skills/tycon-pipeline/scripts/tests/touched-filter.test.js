@@ -108,6 +108,46 @@ test('@ficha-T-1199 TouchedFilter_PerRunner_ArgsAndFullCases', () => {
   assert.equal(TF.filterFor('dotnet', ['App/Raro-Nombre.cs']).mode, 'full', 'un nombre que no es de clase, entero');
 });
 
+test('TouchedFilter_DotnetPartialClass_FiltersByClass', () => {
+  const clases = (...archivos) => {
+    const r = TF.filterFor('dotnet', archivos);
+    assert.equal(r.mode, 'filtered', `${archivos}: ${r.reason}`);
+    assert.deepStrictEqual(r.args, ['--filter', r.classes.map((c) => `FullyQualifiedName~${c}`).join('|')]);
+    return r.classes;
+  };
+  // una clase partida en varios archivos: las pruebas de la clase y las de la parte
+  assert.deepStrictEqual(clases('App/Pedido.Alta.cs'), ['PedidoAltaTests', 'PedidoTests']);
+  assert.deepStrictEqual(clases('App/Pedido.Alta.Interna.cs'), ['PedidoAltaInternaTests', 'PedidoAltaTests', 'PedidoTests']);
+  // una clase de pruebas partida corre entera, por el nombre de la clase
+  assert.deepStrictEqual(clases('App.Tests/PedidoTests.Alta.cs'), ['PedidoTests']);
+  // una interfaz: las suyas y las de la clase que la implementa; una palabra que empieza con I no es una interfaz
+  assert.deepStrictEqual(clases('App/IPedido.cs'), ['IPedidoTests', 'PedidoTests']);
+  assert.deepStrictEqual(clases('App/Informe.cs'), ['InformeTests']);
+  // un archivo partido entre otros ya no hace correr todo
+  assert.deepStrictEqual(clases('App/Cliente.cs', 'App/Pedido.cs', 'App/Pedido.Alta.cs'), ['ClienteTests', 'PedidoAltaTests', 'PedidoTests']);
+  assert.deepStrictEqual(clases('App/IPedido.Alta.cs'), ['IPedidoAltaTests', 'IPedidoTests', 'PedidoAltaTests', 'PedidoTests']);
+  // lo generado, lo que acompaña a una página, un tramo que no es un nombre y una prueba con el nombre en el segundo
+  // tramo: entero, y el motivo nombra el archivo
+  for (const f of ['App/Pedido.g.cs', 'App/Pedido.g.i.cs', 'App/Pedido.Designer.cs', 'App/Pedido.designer.cs', 'App/Pedido.generated.cs',
+    'App/Pedido.Alta.g.cs', 'App/Index.cshtml.cs', 'App/2024.Alta.cs', 'App/Pedido.Alta-2.cs', 'App/Pedido..cs', 'App.Tests/Pedido.AltaTests.cs',
+    'App.Tests/PedidoTests.AltaTests.cs', 'App.Tests/Pedido.Spec.cs', 'App.UnitTests/Pedido.Spec.cs', 'AppTests/Alta/Pedido.Spec.cs',
+    'tests/App/Pedido.Spec.cs', 'App.Specs/Pedido.Alta.cs', 'App.Tests.Unit/Pedido.Spec.cs']) {
+    const r = TF.filterFor('dotnet', ['App/Cliente.cs', f]);
+    assert.equal(r.mode, 'full', `${f}: ${r.args}`);
+    assert.ok(r.reason.startsWith(`${f} `), r.reason);
+  }
+  // el portón parado adentro del proyecto de pruebas: la ruta llega sin la carpeta, y vale el nombre de la que corre
+  const d = repo({ 'App.UnitTests/Pedido.Spec.cs': 'x\n', 'App.Latest/Pedido.Spec.cs': 'x\n' });
+  const t = path.join(tmp('tf-t-'), 'touched.json');
+  fs.writeFileSync(t, JSON.stringify({ known: true, files: ['App.UnitTests/Pedido.Spec.cs', 'App.Latest/Pedido.Spec.cs'] }));
+  assert.equal(TF.decide('dotnet', path.join(d.dir, 'App.UnitTests'), t).mode, 'full');
+  assert.equal(TF.decide('dotnet', path.join(d.dir, 'App.Latest'), t).mode, 'filtered', 'una carpeta que sólo termina parecido');
+  // el tope cuenta las clases que pide el filtro, no los archivos: 101 archivos partidos piden 202
+  const muchos = Array.from({ length: 101 }, (_, i) => `App/Pedido${i}.Alta.cs`);
+  assert.equal(TF.filterFor('dotnet', muchos.slice(1)).mode, 'filtered');
+  assert.match(TF.filterFor('dotnet', muchos).reason, /el filtro pide 202 clases/);
+});
+
 test('@ficha-T-1199 TouchedFilter_UnknownTouched_RunsFull', () => {
   const t = path.join(tmp('tf-t-'), 'touched.json');
   fs.writeFileSync(t, JSON.stringify({ known: false, reason: 'sin base' }));
@@ -164,6 +204,26 @@ test('@ficha-T-1199 TestGate_Touched_Dotnet_FilterByClass', () => {
   assert.equal(c.status, 0, c.out);
   assert.match(c.args, /^test --filter FullyQualifiedName~PedidoTests --collect:XPlat Code Coverage /m, c.args);
   assert.deepStrictEqual(c.art.filtered_run.classes, ['PedidoTests']);
+});
+
+test('TestGate_Touched_DotnetPartialClass_FilteredRun', () => {
+  const bin = herramientas(2);
+  const r = repo({ 'App.sln': '', 'App/App.csproj': '<Project />', 'App/Pedido.Alta.cs': 'partial class Pedido {}\n' }, ['App/Pedido.Alta.cs']);
+  const c = correr(r, { bin });
+  assert.equal(c.status, 0, c.out);
+  assert.match(c.args, /^test --filter FullyQualifiedName~PedidoAltaTests\|FullyQualifiedName~PedidoTests --collect:/m, c.args);
+  assert.deepStrictEqual(c.art.filtered_run.classes, ['PedidoAltaTests', 'PedidoTests']);
+});
+
+test('TestGate_Touched_DotnetNoneMatched_FullSuiteStillPending', () => {
+  const bin = herramientas(0);
+  const r = repo({ 'App.sln': '', 'App/App.csproj': '<Project />', 'App/Pedido.Alta.cs': 'partial class Pedido {}\n' }, ['App/Pedido.Alta.cs']);
+  const c = correr(r, { bin });
+  assert.equal(c.status, 0, c.out);
+  // el filtro no encontró ninguna: la constancia lo dice y no vale por la suite completa
+  assert.equal(c.art.filtered_run.none_matched, true);
+  assert.equal(c.art.filtered_run.full_suite_pending, true);
+  assert.equal(FRESH.checkFreshness(r.dir).status, 'stale');
 });
 
 test('@ficha-T-1199 PartKeep_FilteredGreen_NotKept', () => {

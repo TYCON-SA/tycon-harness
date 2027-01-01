@@ -159,13 +159,13 @@ Each artifact **is committed to the repo**, next to the code: versioned, with hi
 each review point an adversarial pass can be launched that checks the agreement between the
 three levels — that a change in a story does not break the architecture or the PRD, and the other way round.
 
-Not everything goes through the full ceremony: for something small there is the **fast path** (below). Size
-decides the paperwork; risk decides who approves.
+Not everything goes through the full ceremony: which steps a piece of work takes is set by its **work mode**, which you
+pick (below). Size tells you whether a story is worth it; risk, who approves.
 
 ### The right measure: how much paperwork each change carries
 
-**Size and risk define the flow:** size decides whether it goes as a story or as a fast path; risk decides
-who approves.
+**Mode, size and risk define the flow:** the mode says which steps run; size, whether a story is worth it or the fast
+path is enough; risk, who approves.
 
 What you read above is SDD: the spec before the code. Our opinion, after using it, is that it is needed
 **exactly when the result cannot be judged by looking at it**: when you need a list of criteria to
@@ -179,14 +179,31 @@ That is why we do it in **two stages**. **First, once, when a product starts, it
 the product document, the architecture, the epics and the stories. There it is a complete specification. **Then,
 story by story, with the right measure**: each story is its own specification; what changes along the way
 is written in the story, and the product document and the architecture are not touched again unless a story
-really changes them. They are **two questions**, independent, answered **before touching code**:
+really changes them. They are **three questions**, answered **before touching code**:
 
-**1. Story or fast path? Size decides.** The question is whether it is something small, a fix or a new function: you ask for it in one sentence and,
+**1. Which work mode? You pick it.** A mode is the recipe of steps for a piece of work. The harness shows a box with the
+modes, the one it suggests first, with its reason. You pick one with a click; the agent cannot pick for you. Four come
+ready to use, with their names in Spanish:
+
+| Mode | What it is for | What it brings |
+|---|---|---|
+| **Funcionalidad nueva** (new feature) | something new that someone will use | every step; it is the one that runs if nobody is there to pick |
+| **Mejora** (improvement) | improving something that already exists and is already used | it leaves out the plan review, the deep review and the live check |
+| **Cambio chico** (small change) | a small fix that does not need a story | implement, run the tests and prepare the pull request |
+| **Urgencia** (urgent) | something broken that cannot wait | the same as «Cambio chico», and it goes first in the coordinator's queue |
+
+The box offers the same modes with a story or without one; what needs a story does not run if there is none, and that is
+stated. A coordinator session proposes a mode with its reason, and you pick. Each organization can change the modes or
+add its own. **No mode turns the brakes off**, and if the change touches something delicate the reviewers and the deep
+review are added even if the mode does not bring them. Where work modes are not on, the box does not show up and a story
+takes every step. The detail, and since when: [Work modes](work-modes.en.md).
+
+**2. Story or fast path? Size tells you.** The question is whether it is something small, a fix or a new function: you ask for it in one sentence and,
 when it is finished, you see that it came out right just by looking at the result and its tests, without a list of criteria.
 
 - **Yes: fast path.** The paperwork is the reason in one line and the list of files. A reason with several topics is not
   a fast path: it is several, or it is a story.
-- **No: story.** It carries criteria, named tests, the plan approved before programming and the review at the close.
+- **No: story.** It carries criteria, named tests and the steps brought by the mode you picked.
   What needs several sessions or waits for someone from outside also goes as a story.
 - **If the fast path grows**, the lane is closed, the code stays on its branch and the story that
   picks it up is written.
@@ -197,7 +214,7 @@ when it is finished, you see that it came out right just by looking at the resul
   Only the owner's click unlocks it, in a box «Sí, aprobar» (yes, approve: let it through) or «No» (a story, or discard). When in
   doubt, a story.
 
-**2. Who approves? Risk decides.**
+**3. Who approves? Risk decides.**
 
 - **High risk** is when the change touches something sensitive in the repo, such as production, a migration or security. Also
   when it carries a decision of yours or of your organization: scope, security, a new dependency, money, clients or other
@@ -209,33 +226,35 @@ when it is finished, you see that it came out right just by looking at the resul
 | | Normal risk | High risk |
 |---|---|---|
 | **Fast path** | The coordinator session opens it, with the list of files, and lets you know. Up to 5 files by default; each organization configures it | You open it. If it touches the serious things, the reviewers that apply and the deep review run. Up to 8 files by default; each organization configures it |
-| **Story** | The coordinator session approves the plan, only if the automatic plan review said «aprobado» (approved) | You approve the plan |
+| **The plan** (if the mode brings it) | The mode says. In «Funcionalidad nueva» it is enough for the automatic plan review to say «aprobado» (approved); if there is a coordinator session, it signs. In «Mejora», and whenever there is no story, you approve it. Your organization can ask for a person to always approve it, with any mode | You approve it |
 
-Without a coordinator session, because you work alone or your team does not use it, what the coordinator session does is approved by you. The plan
-is never approved by itself.
+Without a coordinator session, because you work alone or your team does not use it, you open the fast path. A plan the
+review did not approve, or that nobody reviewed, waits for a person.
 
-**3. Opening the pull request.** It is a click in the option box or a written «Aprobado» (approved), on both paths. The
+**4. Opening the pull request.** It is a click in the option box or a written «Aprobado» (approved), on both paths. The
 agent commits and pushes its branch by itself; the person approves the pull request, and each push to a shared branch, with the
 evidence of the run in front of them (the tests, the reviewers, the deep review and the findings). If your tab asks for permissions, the
 yes goes in the permission window. There is no signature or command. The pull request does not go out without being prepared, nor with code that changed
 after preparing it.
 
-**4. The review.** In a story, the reviewers a script picks according to what the change touches run, and the deep
-review. The deep review also runs on the small parts of a big story. It does not run on a small low-risk story
-of up to 6 files, nor on a change that is only documentation or tests. On a fast path there are also
+**5. The review.** If the mode brings them, the reviewers a script picks according to what the change touches run, and the
+deep review. The deep review also runs on the small parts of a big story. On a small low-risk story of up to 6 files, it
+asks you first; on a change that is only documentation or tests it does not run. On a fast path there are also
 tests: the test is written before the code and they run before saving, because to know whether it came out right
-looking at the result and its tests is enough. There are no reviewers or deep review, except for the serious things: production (its
+looking at the result and its tests is enough. With a mode that brings no reviewers or deep review, they still run on the
+serious things: production (its
 brake, its configuration, a migration, a pipeline with a production step), the secret and permission
 paths, and the owner's signatures (the list of signatures, their window, the delegated approvals, the owner's record
 and the hooks that ask for them, among them the safety guard and what decides what skips the queue or the CI), the CI
 gate and the installer. What follows applies only to the development of the harness: touching another brake or control
 (the other command brakes, the save brake), the coordination or the notices does not ask for them: it still asks for Fable's review, the whole CI and the owner's record when a control changes. The story does not change: there any
 control is high risk. Tests go before the code: in a story, the harness stops the first
-code file if no test was touched before; on a fast path, it warns on saving if it went the other way round.
+code file if no test was touched before, with «Funcionalidad nueva» and «Mejora»; on a fast path, it warns on saving if it went the other way round.
 
-**5. If the change has a screen.** On both paths a mockup is approved before building: a file with the
+**6. If the change has a screen.** On both paths a mockup is approved before building: a file with the
 screen's real texts and where each thing goes. In a story whoever approves the plan approves it; on a fast path it is
-noted when the lane opens. On both, what was built is validated against the mockup.
+noted when the lane opens. On both, what was built is validated against the mockup. A story in a mode without «Aprobar el
+plan» (approve the plan), such as «Cambio chico», does not ask for a mockup: if it changes a screen, pick a mode that has it.
 
 The harness's brakes, controls and control signatures belong to whoever maintains it.
 
@@ -346,8 +365,9 @@ nothing, everything is fine."*
 Two things happen. The first: you are billed for the previous turn — the two meters filed how long I
 ran and how long I left you waiting, and they hand it over now *(`turn-meter.js`)*.
 
-The second is the one that governs the rest of the day: the **path** is decided. There are two, and they change everything
-that follows:
+The second is the one that governs the rest of the day: it is decided whether the work has a **story** or goes by the
+**fast path**, and you pick the **work mode** with a click. The mode says which steps run later; the story, what it is
+verified against:
 
 - **Story** — this is the work of a story with a spec. The **marker** opens (a state
   file that says *"there is a story in progress, it is this one"*), the timer starts, and from then on the
@@ -366,7 +386,7 @@ and its report answers the question that decides the piece's future — *if it i
 model is unnecessary and it is removed*.
 
 **How it is told**: *"before I write a line, the harness already knows whether this is a story or a
-touch-up, and treats me differently depending on which."*
+touch-up, and I have already picked the mode it goes in."*
 
 ---
 
@@ -375,14 +395,17 @@ touch-up, and treats me differently depending on which."*
 The story already exists: it came out of the SDD chain above, with its acceptance criteria and its
 tests table. **That is what makes everything that follows verifiable.**
 
-Eleven steps and a separate close, with you deciding at three points (the step names are the harness's own, in Spanish):
+Eleven steps and a separate close, with you deciding at three points. It is the route of «Funcionalidad nueva» (new
+feature), the mode that brings everything; the other modes bring less, and what does not run is stated in the pull
+request. Arranque, Implementar, Correr las pruebas and Preparar el pull request are in all of them (the step names are
+the harness's own, in Spanish):
 
 ```
 Arranque               → ¿sesión fresca? ¿repo limpio? ¿qué esfuerzo pide esta story?
                          arranca el reloj y la tarea pasa a Activa en Azure DevOps
 Validar la historia    → ¿está bien escrita? ¿los ACs son verificables?
 Armar el plan          → la sesión escribe el plan de la implementación
-⏸ Aprobar el plan      → vos, o la sesión coordinadora con riesgo normal
+⏸ Aprobar el plan      → vos siempre en lo delicado; lo de rutina, quien diga el modo
 Implementar            → con portón de build
 Correr las pruebas
 Revisores              → en paralelo; el set se computa mecánicamente según qué tocó el diff
@@ -398,7 +421,7 @@ Cierre en ADO          → cierra el work item (aparte, después del merge)
 In English, step by step: **Arranque** (start) — fresh session? clean repo? what effort does this story ask for? It starts
 the clock and the task goes to Active on the platform · **Validar la historia** (validate the story) — is it well written?
 are the ACs verifiable? · **Armar el plan** (build the plan) — the session writes the implementation plan · **⏸ Aprobar el
-plan** (approve the plan) — you, or the coordinator session at normal risk · **Implementar** (implement) — with a build
+plan** (approve the plan) — always you for the delicate; routine work, whoever the mode says · **Implementar** (implement) — with a build
 gate · **Correr las pruebas** (run the tests) · **Revisores** (reviewers) — in parallel; the set is computed mechanically
 from what the diff touched (if there were fixes, they run again: «Revisores, otra vuelta», reviewers, another round) ·
 **Revisión a fondo** (deep review) — a second group tries to break what the first approved; the test it broke it with
@@ -417,7 +440,7 @@ later lets you answer *"and how do you know they really ran?"*.
 the thing works —a real call against the backend, a matrix for each acceptance criterion— and
 checks **which backend it ran against** and whether that commit is on the server.
 
-**And there is a fourth mode, opt-in**: `--autonomous`. It does not change who approves (the plan, according to risk; saving,
+**And there is an add-on, opt-in**: `--autonomous`. It is not a work mode and does not change who approves (the plan, according to risk and the mode; saving,
 always your yes; production, a person): it adds a gate that **does not let the turn end** while "done" is red,
 forcing it to iterate test→fix→test again. With three brakes so it is not an infinite loop: a cap on
 iterations, no-progress detection (the same failures N times → escalates to a human) and a panic
@@ -427,7 +450,7 @@ button. It only acts if you asked for it explicitly.
 skip the other three **silently**. If the canonical list lives in a file, it does not always read it
 whole, and nothing warns. That is why a script computes the set and a hook counts the real invocations.
 
-**How it is told**: *"I ask for a story, someone approves the plan before programming, and with my yes it is saved. Everything in between
+**How it is told**: *"I ask for a story, I pick the mode, the plan is approved before programming, and with my yes it is saved. Everything in between
 it does by itself, and there are specialized reviewers who look at the code before I do — and the
 model does not pick them, a script does."*
 
@@ -719,7 +742,7 @@ And if the listener is from the business side and not from technology, the talk 
 
 ## What the harness does NOT do — the question that always follows
 
-- **It does not decide for you.** You approve the plan, or the coordinator session at normal risk; saving asks for your yes; and the rules
+- **It does not decide for you.** You pick the work mode; you approve the plan of the delicate, and whoever the mode says approves a routine one; saving asks for your yes; and the rules
   the mining proposes are approved one at a time.
 - **It does not guarantee the code is right.** It guarantees that what we learned the hard way is not
   forgotten again, and that when something goes wrong there is a trail of where it went.
@@ -764,7 +787,8 @@ sentence.
 | **drift** | when the code and the spec get out of sync |
 | **SDD** | *spec-driven development*: the spec before the code, and the code serves it |
 | **BMAD** | the agent framework that produces and maintains the specs |
-| **coordinator session** | an agent session, not a person, that your team can use to approve routine work: at normal risk it opens the fast path (up to 5 files by default, and it lets you know) and approves the plan if the automatic review said «aprobado» (approved); without it, you approve it. The delicate things are always approved by you |
+| **coordinator session** | an agent session, not a person, that your team can use to approve routine work: at normal risk it opens the fast path (up to 5 files by default, and it lets you know) and signs the plan if the mode allows it and the automatic review said «aprobado» (approved). It also proposes the mode of each piece of work. The delicate things are always approved by you |
+| **work mode** | the recipe of steps for a piece of work, which you pick with a click: Funcionalidad nueva (new feature), Mejora (improvement), Cambio chico (small change) or Urgencia (urgent), or one of your organization's |
 | **fast path** | something small, without a story: the reason in one line and the list of files |
 | **ADO** | Azure DevOps, where the work items live |
 | **test bench** | the cases that fire the real controls to check that they block what they say |

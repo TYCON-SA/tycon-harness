@@ -131,6 +131,19 @@ test('T13 8.164-NoCorreNada @story-8.164 @ac-13 — el gancho muestra los comand
   assert.strictEqual(apagado.stdout, '');
 });
 
+// 🔴 Falla con: lo que llenó el disco (las carpetas de las sesiones de fondo, con cientos de miles de archivos) no entra en
+// los 2 segundos del arranque, y el aviso nombra todo menos la causa
+test('T13b las carpetas de las sesiones de fondo, que mide la pasada de fondo del barrido, se nombran con las demás', async () => {
+  const L = lugar();
+  const { hogs, measure } = juguete(L.home, { a: 6 });
+  const arranque = () => run({ home: L.home, now: DIA, platform: process.platform, disk: disco(5), threshold: 15, hogs, measure, stateFile: L.state });
+  assert.doesNotMatch((await arranque()).line, /sesiones de fondo/, 'sin medir todavía, no se nombran');
+  fs.writeFileSync(path.join(L.base, 'temp-sweep-jobs.json'), JSON.stringify({ bytes: 25 * GB }));
+  assert.match((await arranque()).line, /conocido: las carpetas de las sesiones de fondo 25 GB \(.*claude rm <id>.*\) · la cosa a 6,0 GB/, 'la más grande va primero, también con la medición del día de las demás');
+  fs.writeFileSync(path.join(L.base, 'temp-sweep-jobs.json'), JSON.stringify({ bytes: null }));
+  assert.match((await arranque()).line, /las carpetas de las sesiones de fondo no medido/);
+});
+
 test('T14 8.164-ClavesDesdeElSitio @story-8.164 @ac-14 — las tres claves se proponen desde el sitio: dentro de rango quedan en el perfil y la máquina las pisa; fuera, no se guardan', () => {
   const ORG = require(path.join(REPO, 'scripts', 'lib', 'org-config.js'));
   const TC = require(path.join(REPO, 'scripts', 'lib', 'tycon-config.js'));

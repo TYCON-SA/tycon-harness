@@ -38,7 +38,7 @@
  *
  * Uso:
  *   node scripts/tools/command-replay.js --old <freno> --new <freno> [--corpus <archivo>]... [--show N|all] [--limit N]
- *                                        [--jobs N] [--timeout S] [--json]
+ *                                        [--jobs N] [--timeout S] [--open-run] [--json]
  *     --corpus  el corpus (por omisión, el que deja command-corpus.js en la carpeta del estado). Repetido, repite cada
  *               conjunto en la misma ejecución, con un solo turno, y da un informe por conjunto (con --json, `{ sets }`):
  *               los conjuntos repetidos de a uno volvían a la fila del turno entre uno y otro
@@ -47,6 +47,10 @@
  *     --jobs    cuántos frenos a la vez: el tope es la mitad de los núcleos (mínimo 1), como el de las pruebas, y esta
  *               opción sólo lo baja (un número más alto queda en el tope, y se dice)
  *     --timeout cuántos segundos espera la respuesta de un freno a un comando (20 por omisión); vencido, «sin decidir»
+ *     --open-run  pregunta con una ejecución del pipeline abierta en el repo de cada comando. Sin ella se pregunta como en
+ *               una sesión sin ejecución, y lo que un freno sólo mira durante una (borrar o deshacer código, tocar un
+ *               manifiesto, escribir a una ruta armada) da «pasa» de los dos lados: un cambio que lo rompe no se ve. Un
+ *               cambio en el freno de escrituras se repite de las dos formas. No va con module:, que no ve esa ejecución
  * Un freno que se rompe (sale con otro código que 0 o 2 sin decidir) o que no contesta a tiempo va a «sin decidir»: una
  * comparación que no comparó no sale verde. El freno de publicación, en hook:, mira los remotos reales de cada empuje
  * del corpus (no empuja nada): es lento.
@@ -70,7 +74,10 @@ const CORPUS = require(path.join(ROOT, 'scripts', 'tools', 'command-corpus.js'))
 const WHY = require(path.join(ROOT, 'scripts', 'tools', 'why-blocked.js'));
 const KS = require(path.join(ROOT, 'scripts', 'lib', 'known-secrets.js'));
 const { redactShapes } = require(path.join(ROOT, 'scripts', 'lib', 'provider-secret-shapes.js'));
+const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
 
+// la sesión con la que se le pregunta a cada freno
+const SESSION = 'command-replay';
 const DECIDE_TIMEOUT_MS = 20000;
 const OUTPUT_MAX = 256 * 1024;
 const DEFAULT_SHOW = 20;
@@ -85,7 +92,7 @@ const SAID_MAX = 300;
 
 function usage(msg) {
   if (msg) process.stderr.write(`command-replay.js: ${msg}\n`);
-  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion|deciders:raíz|group:raíz> --new <…> [--corpus <archivo>]... [--show N|all] [--limit N] [--jobs N] [--timeout S] [--json]\n');
+  process.stderr.write('uso: command-replay.js --old <module:archivo.js|hook:guion|deciders:raíz|group:raíz> --new <…> [--corpus <archivo>]... [--show N|all] [--limit N] [--jobs N] [--timeout S] [--open-run] [--json]\n');
   return 2;
 }
 
@@ -100,6 +107,7 @@ function parseArgs(argv) {
       if (a === '--corpus') (o.corpora = o.corpora || []).push(argv[++i]);
       else o[a.slice(2)] = argv[++i];
     } else if (a === '--json') o.json = true;
+    else if (a === '--open-run') o.openRun = true;
     else if (a === '--help' || a === '-h') o.help = true;
     else return { error: `no entiendo «${a}»` };
   }
@@ -232,16 +240,64 @@ function withTimeout(promise, timeoutMs) {
 }
 
 /**
+ * Una casa de juguete que sabe dónde está instalado el arnés, como la de why-blocked.js check: sin eso, un freno corrido
+ * desde una copia frena los guiones del arnés instalado (`pending.js take`, `marker.js doing`), que el instalado no lee
+ * porque son suyos, y la comparación «instalado contra mi copia» muestra frenados nuevos que no vienen del cambio.
+ */
+function toyHome(home) {
+  const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
+  try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
+  return toy;
+}
+const dropToy = (toy) => { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } };
+
+/** Abre en la casa de juguete una ejecución del pipeline, con la sesión de la pregunta y el repo de `folder`. */
+function openRunIn(toy, folder) {
+  const repo = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js')).findRepoRoot(folder);
+  const dir = path.join(TH.stateDir(toy), 'active');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${SESSION}.json`), JSON.stringify({
+    storyId: SESSION, repoPath: repo || folder, sessionId: SESSION, stepsCompleted: ['start', 'approve-plan'], stepsPending: ['implement'],
+  }));
+}
+
+/**
+ * Quien le pregunta a los guiones de los frenos: `{ ask(file, entry, args), close() }`. Todas las preguntas comparten una
+ * casa de juguete, salvo con `openRun`: ahí cada una tiene la suya, porque un freno mira también las ejecuciones de las
+ * otras sesiones, y en una casa compartida su respuesta dependería de qué otro comando se pregunta a la vez.
+ */
+function hookAsker({ env, home, timeoutMs, openRun }) {
+  const shared = openRun ? null : toyHome(home);
+  return {
+    async ask(file, entry, args) {
+      if (shared) return askHook(file, entry, shared, WHY.toyEnv(shared, env), timeoutMs, args);
+      let toy = null;
+      try {
+        toy = toyHome(home);
+        openRunIn(toy, entry.cwd || toy);
+        return await askHook(file, entry, toy, WHY.toyEnv(toy, env), timeoutMs, args);
+      } catch (e) {
+        // sin la ejecución abierta la respuesta sería la de otra pregunta: queda sin decidir, no «pasa»
+        return { verdict: 'no-pude', rule: null, problem: `no pude preguntarle con una ejecución abierta (${String(e.code || e.message).slice(0, 120)})` };
+      } finally { if (toy) dropToy(toy); }
+    },
+    close() { if (shared) dropToy(shared); },
+  };
+}
+
+/**
  * Un freno de la línea de comandos: `{ name, decide(entry) → Promise<{ verdict, rule, problem? }>, close() }`.
  * Tira con un motivo en castellano si no se puede usar.
  */
-function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs = DECIDE_TIMEOUT_MS } = {}) {
+function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs = DECIDE_TIMEOUT_MS, openRun = false } = {}) {
   const m = /^(module|hook|deciders|group):(.+)$/.exec(String(spec || ''));
   if (!m) throw new Error(`«${spec}» no es un freno: va module:<archivo.js>, hook:<guion>, deciders:<raíz> o group:<raíz>`);
   const file = path.resolve(m[2]);
   if (!fs.existsSync(file)) throw new Error(`no existe ${file}`);
-  if (m[1] === 'deciders' || m[1] === 'group') return loadSet(m[1], file, env, home, timeoutMs);
+  const how = { env, home, timeoutMs, openRun };
+  if (m[1] === 'deciders' || m[1] === 'group') return loadSet(m[1], file, how);
   if (m[1] === 'module') {
+    if (openRun) throw new Error(`--open-run no va con un freno module: (${file}): decide por su cuenta y no ve la ejecución abierta`);
     let mod;
     try { mod = require(file); } catch (e) { throw new Error(`no pude cargar ${file} (${e.code || e.message})`); }
     if (!mod || typeof mod.decide !== 'function') throw new Error(`${file} no exporta decide(command, { cwd })`);
@@ -259,17 +315,8 @@ function loadDecider(spec, { env = process.env, home = os.homedir(), timeoutMs =
   if (!WHY.DECIDERS[base]) {
     throw new Error(`${base} no es un freno que sólo decide (${Object.keys(WHY.DECIDERS).join(', ')}): repetirlo podría ejecutar trabajo. Para otro freno, escribí un module: con su decide`);
   }
-  const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
-  // la casa de juguete sabe dónde está instalado el arnés, como la de why-blocked.js check: sin eso, un freno corrido
-  // desde una copia frenaba los guiones del arnés instalado (`pending.js take`, `marker.js doing`), que el instalado no
-  // lee porque son suyos, y la comparación «instalado contra mi copia» mostraba frenados nuevos que no venían del cambio
-  try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
-  const toyRun = WHY.toyEnv(toy, env);
-  return {
-    name: `${WHY.DECIDERS[base]} (${file})`,
-    decide: (entry) => askHook(file, entry, toy, toyRun, timeoutMs),
-    close() { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } },
-  };
+  const asker = hookAsker(how);
+  return { name: `${WHY.DECIDERS[base]} (${file})`, decide: (entry) => asker.ask(file, entry), close: asker.close };
 }
 
 /** Le pregunta al guion de un freno por un comando del corpus, con el evento que la herramienta le pasa antes de correrlo. */
@@ -278,7 +325,7 @@ async function askHook(file, entry, toy, toyRun, timeoutMs, args = []) {
   const cwd = entry.cwd || toy;
   if (entry.cwd && !isDir(entry.cwd)) return { verdict: 'no-pude', rule: null, problem: 'su carpeta ya no existe' };
   const payload = JSON.stringify({
-    session_id: 'command-replay', transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
+    session_id: SESSION, transcript_path: '', cwd, hook_event_name: 'PreToolUse', permission_mode: 'default',
     tool_name: 'Bash', tool_input: { command: entry.command, description: 'repetición de command-replay.js: no se corre' },
   });
   return hookVerdict(await runHook(file, payload, cwd, toyRun, timeoutMs, args));
@@ -308,29 +355,25 @@ function decidersIn(root) {
  * deciders: los frenos que sólo deciden, cada uno suelto (el más fuerte gana, como al juntar la herramienta sus
  * respuestas); group: la entrada única de los frenos de consola con esos mismos, como la escribe el instalador.
  */
-function loadSet(kind, root, env, home, timeoutMs) {
+function loadSet(kind, root, how) {
   const members = decidersIn(root);
   const group = path.join(root, 'scripts', 'hooks', 'pre-bash.js');
   if (kind === 'group' && !fs.existsSync(group)) throw new Error(`no existe ${group}: ese clon no trae la entrada única`);
-  const toy = fs.mkdtempSync(path.join(os.tmpdir(), 'command-replay-'));
-  const toyRun = WHY.toyEnv(toy, env);
-  // la misma casa de juguete que la de un freno suelto: sabe dónde está instalado el arnés
-  try { WHY.mirrorMachine(home, toy); } catch { /* sin espejo: la comparación sigue, con menos parecido */ }
-  const close = () => { try { fs.rmSync(toy, { recursive: true, force: true }); } catch { /* temporal */ } };
+  const asker = hookAsker(how);
   if (kind === 'group') {
     const args = members.flatMap((d) => ['--member', d.file, d.matcher]);
-    return { name: `la entrada única con los ${members.length} frenos que sólo deciden (${group})`, decide: (entry) => askHook(group, entry, toy, toyRun, timeoutMs, args), close };
+    return { name: `la entrada única con los ${members.length} frenos que sólo deciden (${group})`, decide: (entry) => asker.ask(group, entry, args), close: asker.close };
   }
   return {
     name: `los ${members.length} frenos que sólo deciden, sueltos (${root})`,
     async decide(entry) {
       const each = [];
-      for (const d of members) each.push(await askHook(d.file, entry, toy, toyRun, timeoutMs));
+      for (const d of members) each.push(await asker.ask(d.file, entry));
       const lost = each.findIndex((v) => v.verdict === 'no-pude');
       if (lost >= 0) return { ...each[lost], problem: `${members[lost].base}: ${each[lost].problem}` };
       return each.reduce((top, v) => (RANK[v.verdict] > RANK[top.verdict] ? v : top));
     },
-    close,
+    close: asker.close,
   };
 }
 
@@ -461,11 +504,11 @@ async function replay(all, oldDecider, newDecider, { jobs = jobsCap(), onDone = 
 const side = (d, known) => ({ verdict: d.verdict, rule: d.rule || null, ...(d.said ? { said: saidShown(d.said, known) } : {}),
   ...(d.problem ? { problem: maskSecrets(d.problem, known) } : {}) });
 
-function report(groups, { corpus, oldName, newName, total, requests, show, known }) {
+function report(groups, { corpus, oldName, newName, openRun, total, requests, show, known }) {
   const item = (r) => ({ command: shown(r.entry.command, known), cwd: maskSecrets(r.entry.cwd, known), count: r.entry.count, old: side(r.before, known), new: side(r.after, known),
     ...(r.again ? { again: { old: side(r.again.before, known), new: side(r.again.after, known) } } : {}) });
   return {
-    corpus, old: oldName, new: newName, commands: total, requests,
+    corpus, old: oldName, new: newName, openRun, commands: total, requests,
     stricter: groups.stricter.map(item), looser: groups.looser.map(item), same: groups.same, failed: groups.failed.map(item),
     unstable: (groups.unstable || []).map(item),
     unmeasured: (groups.unmeasured || []).map((r) => ({ command: shown(r.entry.command, known), cwd: maskSecrets(r.entry.cwd, known), count: r.entry.count })),
@@ -476,7 +519,7 @@ function report(groups, { corpus, oldName, newName, total, requests, show, known
 
 function text(r) {
   const L = [`Repetición de ${r.commands} comando(s) distinto(s) del corpus (${r.requests} pedido(s) en total). No se ejecutó ninguno.`,
-    `Freno de hoy: ${r.old}`, `Freno nuevo: ${r.new}`, '',
+    `Freno de hoy: ${r.old}`, `Freno nuevo: ${r.new}`, ...(r.openRun ? ['Preguntado con una ejecución abierta en el repo de cada comando.'] : []), '',
     `· El nuevo frena donde el de hoy no: ${r.stricter.length}`,
     `· El nuevo deja pasar donde el de hoy frenaba: ${r.looser.length}`,
     `· Los dos igual: ${r.same}`];
@@ -554,6 +597,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   }
   const timeoutMs = o.timeout === undefined ? DECIDE_TIMEOUT_MS : Number(o.timeout) * 1000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return usage('--timeout va con un número de segundos mayor que 0');
+  const openRun = Boolean(o.openRun);
   // todos los conjuntos se leen antes de pedir el turno: uno que falta o está vacío no deja repetir los otros a medias
   const sets = [];
   for (const one of o.corpora || [CORPUS.defaultOut(home)]) {
@@ -574,7 +618,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   const total = sets.reduce((s, x) => s + x.entries.length, 0);
   const deciders = [];
   try {
-    for (const spec of [o.old, o.new]) deciders.push(loadDecider(spec, { env, home, timeoutMs }));
+    for (const spec of [o.old, o.new]) deciders.push(loadDecider(spec, { env, home, timeoutMs, openRun }));
   } catch (e) {
     for (const d of deciders) d.close();
     process.stderr.write(`command-replay.js: ${e.message}\n`);
@@ -599,7 +643,7 @@ async function main(argv, { env = process.env, home = os.homedir(), out = proces
   }
   let known = [];
   try { known = KS.readKnownSecrets({ home, env }).secrets; } catch { /* sin los de la máquina: quedan las formas */ }
-  const reports = done.map((x) => report(x.groups, { corpus: x.corpus, oldName: deciders[0].name, newName: deciders[1].name, total: x.entries.length, requests: x.entries.reduce((s, e) => s + e.count, 0), show, known }));
+  const reports = done.map((x) => report(x.groups, { corpus: x.corpus, oldName: deciders[0].name, newName: deciders[1].name, openRun, total: x.entries.length, requests: x.entries.reduce((s, e) => s + e.count, 0), show, known }));
   const json = (r) => ({ ...r, show: undefined });
   if (o.json) out.write(`${JSON.stringify(reports.length > 1 ? { sets: reports.map(json) } : json(reports[0]), null, 2)}\n`);
   else out.write(reports.length > 1 ? reports.map((r, i) => `=== Conjunto ${i + 1} de ${reports.length}: ${r.corpus}\n${text(r)}`).join('\n') : text(reports[0]));
