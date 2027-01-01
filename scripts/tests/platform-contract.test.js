@@ -367,9 +367,9 @@ test('Manifest_SameDate_ReadAgain: dos escrituras con la misma fecha se distingu
   // los ganchos la llaman en cada comando: cuánto tarda con los conectores de verdad
   const dir = path.join(ROOT, 'integrations');
   INT.listManifests({ dir });
-  const desde = process.hrtime.bigint();
-  for (let i = 0; i < 200; i++) INT.listManifests({ dir });
-  t.diagnostic(`leer los conectores ya leídos: ${(Number(process.hrtime.bigint() - desde) / 200e6).toFixed(3)} ms por vez`);
+  const porVez = (f) => { const desde = process.hrtime.bigint(); for (let i = 0; i < 200; i++) f(); return (Number(process.hrtime.bigint() - desde) / 200e6).toFixed(3); };
+  const soloFechas = () => fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => fs.statSync(path.join(dir, e.name, 'integration.json'), { throwIfNoEntry: false }));
+  t.diagnostic(`los conectores ya leídos: ${porVez(() => INT.listManifests({ dir }))} ms por vez (mirar sólo sus fechas: ${porVez(soloFechas)})`);
 });
 
 test('Manifest_HardSignals_ValidatedByReader @story-8.85 @ac-25', () => {
