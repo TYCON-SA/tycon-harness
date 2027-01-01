@@ -159,8 +159,9 @@ const launchesOf = (m) => path.join(m.home, 'launches.log');
 /**
  * Los arranques anotados, cuando ya no puede aparecer otro. El proceso escribe su candado y anota su arranque después, así
  * que ver el candado no alcanza; y el segundo de dos puede llegar más tarde que el primero. Se espera a que cada proceso
- * lanzado (TEST_LAUNCHES) haya anotado su arranque o se haya ido, y a que haya al menos `atLeast`. Se llama con los ganchos ya terminados: cada uno anota lo
- * que lanzó antes de terminar. Si en `ms` alguno no hizo ninguna de las dos cosas, falla y dice cuál.
+ * lanzado (TEST_LAUNCHES) haya anotado su arranque o se haya ido, y a que haya al menos `atLeast`. Se llama con los ganchos
+ * ya terminados: cada uno anota lo que lanzó antes de terminar. Si en `ms` no pasa, falla y dice qué proceso faltó, si vive
+ * y lo último que dejó en su registro: un candado de un proceso que se cayó al arrancar se ve ahí.
  */
 async function settledStarts(m, { atLeast = 1, ms = UNTIL_MS } = {}) {
   let text = '';
@@ -171,7 +172,12 @@ async function settledStarts(m, { atLeast = 1, ms = UNTIL_MS } = {}) {
     return pids('lanzado').filter((pid) => !done.has(pid) && alive(Number(pid)));
   };
   const ok = await until(() => undecided().length === 0 && startsOf(m).length >= atLeast, ms);
-  assert.ok(ok, `en ${ms} ms no se supo cuántos arrancaron: lanzados ${pids('lanzado').join(', ') || 'ninguno'}; sin arrancar ni irse ${undecided().join(', ') || 'ninguno'}; arrancados ${startsOf(m).join(', ') || 'ninguno'}; candado ${JSON.stringify(readLock(m))}`);
+  if (!ok) {
+    const list = (pidList) => pidList.map((pid) => `${pid}${alive(Number(pid)) ? '' : ' (ya no vive)'}`).join(', ') || 'ninguno';
+    let said = '';
+    try { said = fs.readFileSync(path.join(m.sdir, 'office', 'server.log'), 'utf8').trim().split('\n').pop(); } catch { /* sin registro */ }
+    assert.fail(`en ${ms} ms no se supo cuántos arrancaron: lanzados ${list(pids('lanzado'))}; sin arrancar ni irse ${list(undecided())}; arrancados ${list(startsOf(m))}; candado de ${(readLock(m) || {}).pid || 'nadie'}; su registro: ${said || 'vacío'}`);
+  }
   return startsOf(m);
 }
 const logOf = (m) => { try { return fs.readFileSync(path.join(m.sdir, 'office', 'site-link.log'), 'utf8'); } catch { return ''; } };
@@ -1990,7 +1996,8 @@ test('Regresion_AckSeguidoDeCierre_LaEsperaSigueCreciendo: sólo el primer pong 
 test('Regresion_BorrarElMarcadorYLaNota_AvisanALaOficina: con la vigilancia apagada, cada cambio llega por el aviso', async () => {
   const m = toy();
   fs.writeFileSync(path.join(m.sessions, 's2.json'), JSON.stringify({ pid: process.pid, sessionId: 's2', name: 'Beta', nameSource: 'user', status: 'busy', statusUpdatedAt: 1000 }));
-  assert.strictEqual((await openLocal(m, { TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
+  // también sin la foto de cada 30 s ni el repaso de las sesiones: dentro del tope de la espera traerían el cambio sin aviso
+  assert.strictEqual((await openLocal(m, { TYCON_OFFICE_NO_WATCH: '1', TYCON_WAIT_TIMES: 'office.machine_photo_ms=600000,office.session_check_ms=600000' })).status, 0);
   const page = pageOf(readLock(m));
   assert.ok(await until(() => page.fotos.length >= 1));
   const lastSays = (text) => { const f = page.fotos[page.fotos.length - 1]; return Boolean(f) && JSON.stringify(f.data).includes(text); };
