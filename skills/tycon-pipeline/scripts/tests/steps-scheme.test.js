@@ -104,14 +104,16 @@ const next = (E, sid, extra) => {
   return JSON.parse(r.stdout);
 };
 const NOMBRES = TABLA.map((t) => t[1]);
+// una ejecución con «Aprobar el plan» hecho trae su aprobación anotada
+const PLAN_APROBADO = { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' };
 // un marcador nuevo con los pasos hasta `hasta` (incluido) cerrados
 const nuevo = (base, hasta, extra) => {
   const i = NOMBRES.indexOf(hasta);
-  return { ...base, stepScheme: 2, stepsCompleted: NOMBRES.slice(0, i + 1), stepsPending: NOMBRES.slice(i + 1), ...(extra || {}) };
+  return { ...base, ...(i >= NOMBRES.indexOf('approve-plan') ? { planApproval: PLAN_APROBADO } : {}), stepScheme: 2, stepsCompleted: NOMBRES.slice(0, i + 1), stepsPending: NOMBRES.slice(i + 1), ...(extra || {}) };
 };
 const viejo = (base, hechos, extra) => {
   const todos = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-  const m = { ...base, stepsCompleted: hechos, stepsPending: todos.filter((n) => !hechos.includes(n)), ...(extra || {}) };
+  const m = { ...base, ...(hechos.includes(3) ? { planApproval: PLAN_APROBADO } : {}), stepsCompleted: hechos, stepsPending: todos.filter((n) => !hechos.includes(n)), ...(extra || {}) };
   delete m.stepScheme;
   return m;
 };
@@ -583,7 +585,7 @@ test('T23 EjecucionTerminada_ListaVacia @story-7.23 @ac-5 — una ejecución nue
   const E = entorno();
   const base = arrancar(E, 's-t23');
   const sinBandera = NOMBRES.filter((x) => x !== 'adversarial-pass' && x !== 'live-check');
-  const fin = { ...base, stepsCompleted: sinBandera, stepsPending: [], deepReviewDone: true, dodRuntimeChecked: true };
+  const fin = { ...base, planApproval: PLAN_APROBADO, stepsCompleted: sinBandera, stepsPending: [], deepReviewDone: true, dodRuntimeChecked: true };
   assert.deepStrictEqual(S().pendingSteps(fin), []);
   assert.strictEqual(require(path.join(SCRIPTS, 'lib', 'ledger-visible.js')).pipelineAbierto(fin), false);
   // y cerrando el último paso con complete-step, la lista queda vacía de verdad

@@ -352,6 +352,139 @@ function planDe(marker) {
   return { file, texto, runDir, error };
 }
 
+/** Los renglones que salieron (`- …`) y entraron (`+ …`) del plan desde la copia aprobada, hasta seis; null sin esa copia. */
+function changedPlanLines({ runDir, texto, planSha }) {
+  let before;
+  try { before = fs.readFileSync(path.join(runDir, require('./approvals.js').PLAN_APROBADO), 'utf8'); } catch (_) { return null; }
+  // la copia es la de otra aprobación: mostrar sus diferencias sería decir un cambio que no es
+  if (sha(before) !== planSha) return null;
+  const linesOf = (t) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const missingIn = (from, other) => {
+    const left = new Map();
+    for (const l of other) left.set(l, (left.get(l) || 0) + 1);
+    return from.filter((l) => { const n = left.get(l) || 0; if (n) left.set(l, n - 1); return !n; });
+  };
+  const a = linesOf(before);
+  const b = linesOf(texto);
+  const all = [...missingIn(a, b).map((l) => `- ${l}`), ...missingIn(b, a).map((l) => `+ ${l}`)];
+  if (!all.length) return ['(cambió el orden de los renglones o los espacios)'];
+  return [...all.slice(0, 6).map((l) => (l.length > 160 ? `${l.slice(0, 159)}…` : l)), ...(all.length > 6 ? [`(y ${all.length - 6} renglones más)`] : [])];
+}
+
+/** La maqueta que hoy le toca a la historia (una historia renombrada se la lleva con ella), o null si no está ahí. */
+function currentMockupFile(marker) {
+  try {
+    const { qaDir, qk } = require('./qa-dir.js').qaPlace(storyDe(marker));
+    const file = path.join(qaDir, `${qk}-mockup.html`);
+    return fs.existsSync(file) ? file : null;
+  } catch (_) { return null; }
+}
+
+/** ¿Falta la carpeta que anotó la ejecución? Sin ella se leería el plan de otra ejecución de la misma historia. */
+function runDirIsGone(marker) {
+  const { runDir } = require('./run-dir.js').rutasDeLaCorrida(marker);
+  return Boolean(runDir) && path.isAbsolute(runDir) && !fs.existsSync(runDir);
+}
+
+/**
+ * ¿El plan y la maqueta de ahora son los que se aprobaron? Null si lo son, o si todavía no hay nada que comparar; si no,
+ * `{ plan, mockup, detail, lines, mockupFile, noPrint, otherRun }`: `plan` es `changed`, `unreadable`, `not-written` (se aprobó sin un
+ * plan escrito), `not-recorded` (el paso figura hecho y no hay ninguna aprobación anotada, o la que hay es de otra ejecución) o null, `mockup` es `changed`,
+ * `unreadable` o null, y `noPrint` dice que un `plan` en null no es «igual»: la aprobación no tiene con qué compararse. Es la
+ * única comparación: la usan el cierre de «Armar el plan», `next`, el freno de código, `set-batch`, `adopt-session` y
+ * `restore`.
+ *
+ * Se compara el texto entero: dejar afuera una parte abriría un lugar para sumar trabajo que nadie aprobó. Una aprobación
+ * sin huella ni `planNotWritten` es de una versión que no la guardaba: no hay con qué compararla y no da cambio (ver
+ * `approvalWithoutPrint`). La maqueta no se mira si la historia ya no cambia una pantalla: no hay nada que aprobar. No mira un
+ * «Aprobar el plan» pendiente ni un modo que no lo tenga; con `always`, la aprobación que haya.
+ */
+function approvedPlanChange(marker, { always = false } = {}) {
+  const ap = (marker && marker.planApproval) || {};
+  // la aprobación de otra ejecución (`run`, cuándo empezó) no es de ésta: `set` a otra historia se lleva la que había
+  const otherRun = Boolean(ap.run && marker.startedAt && ap.run !== marker.startedAt);
+  const recorded = !otherRun && Boolean(ap.planSha || ap.planNotWritten || ap.mode);
+  if (!marker || (always && !recorded && !otherRun)) return null;
+  if (!always) {
+    const pasos = marker.workMode && Array.isArray(marker.workMode.pasos) ? marker.workMode.pasos : null;
+    // pendiente, y no «sin hacer»: un marcador que perdió el paso de sus dos listas no apaga la comparación
+    if ((pasos && !pasos.includes('approve-plan')) || require('./run-facts.js').isPending(marker, 'approve-plan')) return null;
+    // sin aprobación anotada: toda ejecución que trae «Corrió con» (`ranWith`) nació con un arnés que la anota al aprobar. Una
+    // de antes no lo trae, y ahí no tenerla no dice nada
+    if (!recorded && !otherRun && (!marker.ranWith || !require('./run-facts.js').isDone(marker, 'approve-plan'))) return null;
+  }
+  const out = { plan: null, mockup: null, detail: null, lines: null, mockupFile: null, noPrint: !ap.planSha && !ap.planNotWritten, otherRun };
+  if (!recorded) out.plan = 'not-recorded';
+  else if (ap.planNotWritten) out.plan = 'not-written';
+  else if (ap.planSha) {
+    let now;
+    try { now = runDirIsGone(marker) ? { texto: null, error: 'no está la carpeta de la ejecución' } : planDe(marker); } catch (e) { now = { texto: null, error: String((e && e.message) || e).split('\n')[0] }; }
+    if (!now.texto || !now.texto.trim()) Object.assign(out, { plan: 'unreadable', detail: now.error || 'no hay plan escrito' });
+    else if (sha(now.texto) !== ap.planSha) Object.assign(out, { plan: 'changed', lines: changedPlanLines({ ...now, planSha: ap.planSha }) });
+  }
+  const mockup = marker.mockupApproval;
+  if (mockup && mockup.sha256) {
+    out.mockupFile = currentMockupFile(marker) || mockup.file || null;
+    // la misma cuenta que mockup.js `mockupHash`, sin cargar ese guion: esto corre en cada edición de código
+    try {
+      if (sha(fs.readFileSync(out.mockupFile, 'utf8').replace(/\r\n/g, '\n')) !== mockup.sha256) out.mockup = 'changed';
+    } catch (_) { out.mockup = 'unreadable'; }
+    if (out.mockup && !always && pantallaDe(marker).screen === false) out.mockup = null;
+  }
+  return out.plan || out.mockup ? out : null;
+}
+
+/** ¿El plan se aprobó con una versión que no guardaba la huella? Sigue valiendo, y `next` lo dice. */
+const approvalWithoutPrint = (marker) => Boolean(marker && marker.planApproval && marker.planApproval.mode && !marker.planApproval.planSha && !marker.planApproval.planNotWritten
+  && require('./run-facts.js').isDone(marker, 'approve-plan'));
+
+/** Lo que cambió desde la aprobación, en renglones para una persona. */
+function approvedPlanNotice(change) {
+  const out = [];
+  if (change.plan === 'changed') {
+    out.push('El plan cambió desde que se aprobó, y por eso la aprobación de antes ya no vale.');
+    if (change.lines) out.push('Lo que cambió:', ...change.lines.map((l) => `  ${l}`));
+    else out.push('No tengo la copia del plan aprobado para mostrar qué renglones cambiaron.');
+    out.push('Las notas de avance van en la historia, no en el plan.');
+  } else if (change.plan === 'not-written') out.push('El plan se aprobó sin estar escrito, y no hay con qué comprobar qué se aprobó. Escribilo y que se apruebe.');
+  else if (change.plan === 'not-recorded' && change.otherRun) out.push('La aprobación del plan que hay anotada es de otra ejecución, y no vale para ésta. «Aprobar el plan» se aprueba ahora.');
+  else if (change.plan === 'not-recorded') out.push('«Aprobar el plan» figura hecho, pero no hay ninguna aprobación anotada: no se sabe quién aprobó ni qué. Se aprueba ahora.');
+  else if (change.plan === 'unreadable') out.push(`No pude leer el plan aprobado (${change.detail}), y sin él no sé si es el mismo.`);
+  else if (change.plan === 'no-print') out.push('El plan se aprobó con una versión del arnés que no guardaba con qué compararlo, y la ejecución cambió de sesión: se aprueba de nuevo.');
+  const where = change.mockupFile ? ` (${change.mockupFile})` : '';
+  if (change.mockup === 'changed') out.push(`La maqueta cambió desde que se aprobó${where}, y por eso su aprobación de antes ya no vale.`);
+  else if (change.mockup === 'unreadable') out.push(`No pude leer la maqueta aprobada${where}, y sin ella no sé si es la misma.`);
+  if (change.mockup === 'changed' && !change.plan) {
+    out.push(`${change.noPrint ? 'No puedo decir si el plan cambió, porque se aprobó con una versión del arnés que no guardaba con qué compararlo. Su aprobación sigue valiendo' : 'El plan es el mismo'}: alcanza con aprobar la maqueta, con \`marker.js approve-mockup --approved "<quién la aprobó y por qué vía>"\`.`);
+  }
+  return out;
+}
+
+/**
+ * ¿El cambio borra la aprobación del plan? Sólo si el plan es otro, o si no hay una aprobación que valga. Lo que no se pudo leer puede volver igual (otra rama, el
+ * archivo a medio escribir), y con sólo la maqueta cambiada la del plan sigue siendo buena: ahí `next` y el freno de código
+ * lo dicen y esperan, sin borrar lo que aprobó una persona.
+ */
+const voidsPlanApproval = (change) => Boolean(change && ['changed', 'not-written', 'not-recorded'].includes(change.plan));
+
+/**
+ * Deja «Aprobar el plan» pendiente otra vez, en los dos esquemas de pasos, y borra la aprobación del plan. La de la maqueta
+ * se borra sólo si la maqueta cambió: sin cambios, lo que aprobó una persona sigue protegido de una firma sin persona. Lo que
+ * cambió queda en `planReopened`, con la corrida, para que `next` lo diga hasta que se apruebe. Muta el marcador.
+ */
+function reopenPlanApproval(marker, change) {
+  require('./batch-scope.js').volverAlPlan(marker);
+  // en el esquema viejo de pasos `volverAlPlan` no toca nada: el paso del plan es el 3
+  if (require('./run-facts.js').schemeOf(marker) === 1) {
+    marker.stepsCompleted = (marker.stepsCompleted || []).filter((s) => String(s) !== '3');
+    if (!(marker.stepsPending || []).map(String).includes('3')) marker.stepsPending = ['3', ...(marker.stepsPending || [])];
+  }
+  delete marker.planApproval;
+  if (!change) return;
+  if (change.mockup === 'changed') delete marker.mockupApproval;
+  marker.planReopened = { at: new Date().toISOString(), run: marker.startedAt || null, notice: approvedPlanNotice(change) };
+}
+
 /**
  * La parte de la corrida (la tanda que anotó `set-batch`), como la ve la revisión del plan: `{ nombre, valida, files,
  * huella }`, o null sin parte. Se vuelve a calcular con la historia de ahora: la del marcador no se usa para medir.
@@ -2074,6 +2207,7 @@ module.exports = {
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
   approverOf, aprobadorDe, delicadaPorSuRevision, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA, PLATFORM: process.platform,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
+  approvedPlanChange, approvalWithoutPrint, approvedPlanNotice, voidsPlanApproval, reopenPlanApproval,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)
