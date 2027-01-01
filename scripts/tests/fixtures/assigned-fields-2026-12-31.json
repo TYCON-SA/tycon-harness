@@ -1,0 +1,23 @@
+{
+  "__doc": "La lista de campos de lo asignado (ASIGNADOS, scripts/tools/office/fields.js) como la tiene un sitio del 31/12/2026, antes de `otras`. La usa scripts/tests/site-assigned-live.test.js para probar que ese sitio recibe sin cortarse lo que manda una máquina nueva. Es una muestra: no se actualiza.",
+  "form": "object",
+  "fields": {
+    "v": { "form": "count" },
+    "estado": { "form": "state", "values": ["medido", "no_medido"] },
+    "motivo": { "form": "state", "values": ["sin_plataforma", "sin_credencial", "no_soportado", "no_encontrado", "rechazado", "red", "no_medido"] },
+    "plataforma": { "form": "text" },
+    "medido_en": { "form": "text" },
+    "recortado": { "form": "flag" },
+    "pedidos": {
+      "form": "list",
+      "of": {
+        "form": "object",
+        "fields": {
+          "id": { "form": "text" }, "proyecto": { "form": "text" }, "tipo": { "form": "text" }, "estado": { "form": "text" },
+          "asignado": { "form": "account" }, "dias_en_estado": { "form": "count" }, "enlace": { "form": "link" },
+          "dependencias": { "form": "flag" }, "titulo": { "form": "text" }
+        }
+      }
+    }
+  }
+}

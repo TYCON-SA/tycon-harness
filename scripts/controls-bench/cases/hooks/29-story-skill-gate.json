@@ -1083,6 +1083,67 @@
        "^$"
       ]
      }
+    },
+    {
+     "id": "cierre-no-insiste-con-una-plantilla",
+     "type": "must-not-block",
+     "tools": [
+      "claude"
+     ],
+     "asymmetry": "El cierre lee la conversación de Claude Code; Codex no la deja leer.",
+     "__doc": "La sesión escribió la plantilla de historias de un programa: nombre de plantilla y número de relleno (1.N). No es una historia de nadie: el cierre pasa callado.",
+     "setup": [
+      "git init -q -b main .",
+      "mkdir -p .tycon template",
+      "printf -- '---\\nstory: \"1.N\"\\nepic: \"1\"\\nstatus: draft\\n---\\n# Story 1.N\\n' > template/plantilla-de-historia.md",
+      "node \"$TCG/scripts/controls-bench/conversation-fixture.js\" --who person --text \"armá el programa\" --session bench-ssg",
+      "node \"$TCG/scripts/controls-bench/conversation-fixture.js\" --who write --text \"$PWD/template/plantilla-de-historia.md\" --session bench-ssg",
+      "node \"$TCG/scripts/controls-bench/conversation-fixture.js\" --who agent --text \"Listo.\" --session bench-ssg"
+     ],
+     "stdin": {
+      "session_id": "bench-ssg",
+      "transcript_path": "${SANDBOX_HOME}/.claude/projects/-bench/bench-ssg.jsonl",
+      "cwd": "${FIXTURE}",
+      "hook_event_name": "Stop",
+      "stop_hook_active": false
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_re": [
+       "^$"
+      ]
+     }
+    },
+    {
+     "id": "cierre-insiste-con-nombre-de-plantilla-y-numero-de-historia",
+     "type": "must-block",
+     "tools": [
+      "claude"
+     ],
+     "asymmetry": "Par del caso anterior (tools:['claude']).",
+     "__doc": "El mismo nombre de plantilla con un número de historia (9.9): es una historia, y cambiarle el nombre no calla el cierre.",
+     "setup": [
+      "git init -q -b main .",
+      "mkdir -p .tycon template",
+      "printf -- '---\\nstory: \"9.9\"\\nepic: \"9\"\\nstatus: draft\\n---\\n# Story 9.9\\n' > template/plantilla-de-historia.md",
+      "node \"$TCG/scripts/controls-bench/conversation-fixture.js\" --who person --text \"armá el programa\" --session bench-ssg",
+      "node \"$TCG/scripts/controls-bench/conversation-fixture.js\" --who write --text \"$PWD/template/plantilla-de-historia.md\" --session bench-ssg",
+      "node \"$TCG/scripts/controls-bench/conversation-fixture.js\" --who agent --text \"Listo.\" --session bench-ssg"
+     ],
+     "stdin": {
+      "session_id": "bench-ssg",
+      "transcript_path": "${SANDBOX_HOME}/.claude/projects/-bench/bench-ssg.jsonl",
+      "cwd": "${FIXTURE}",
+      "hook_event_name": "Stop",
+      "stop_hook_active": false
+     },
+     "expect": {
+      "exit": 0,
+      "stdout_re": [
+       "\"decision\"\\s*:\\s*\"block\"",
+       "falta validar"
+      ]
+     }
     }
    ]
   }

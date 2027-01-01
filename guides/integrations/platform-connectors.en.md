@@ -78,6 +78,7 @@ an operation without asking it anything: `node scripts/lib/platform/platform.js 
   | `workItemType` | `native` · `label` | the work item's type (story, bug) is native or goes as a label |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | the change request goes in by itself, or the connector waits for the checks and merges it |
   | `draftChangeRequest` | `native` | the connector opens the change request as a draft, without going in by itself, when the layer asks for it (`draft: true`). The layer asks for it in a repo that goes in only with the owner's yes (the maintainers repo, or one with `merge.owner_approval: true`); without this key, the layer does not open the change request there |
+  | `assignedPlace` | `{ "org": … }` · `{ "host": … }` | which place its tool accepts in the profile's `assigned.also`. Each key says whether it is mandatory (`required`), its form (`pattern`) and how to name it (`hint`). A place that is not here, or a mandatory one that is missing, is an error of the profile |
 
 - `rawCommands` are the platform's raw commands that are not run by hand because there is an operation that replaces
   them (create a pull request, close one). The guards read them from here (`platform.js raw-command '<comando>'`): a new
@@ -156,6 +157,7 @@ module.exports = { run };
 | `root` | the harness root: to reuse its readers (not the connector's folder, which can be a different one) |
 | `repo` | the repo's identity (`{ org, repo, … }`, or `{ namespace, repo, host? }` where the repo lives in groups) in the operations tied to a repo |
 | `label` | the platform's name for the messages |
+| `retenidoPorTitulo(pedido)` | why a pull request's title holds it (`{ codigo, texto }`), or `null`: one that is already open and starts with «No encolar» is not touched when opening |
 | `secretState(clave)` | whether a secret is there (`{ present, estado }`), never its value |
 | `readSecret(clave)` | the value, only when it is going to use it |
 | `configValue('sección.clave')` | a value from the machine's configuration, or `undefined` |
@@ -216,8 +218,19 @@ item).
 | `work-item.update` | `id` and what changes (`state`, `title`, `fields`, `comment`, `estimate`, `assignTo`); `reopen` to reopen | `id`, `estado`, `previo`, `changed`; `pideReabrir: true` if it is closed and reopening was not requested |
 | `work-item.close` | `id`, `hours` (or `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` or `comment`), `unsupported` |
 | `work-item.find` | `tag`: the exact label | `tag`, `ids` (open and closed, from all pages) |
-| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true or false) |
+| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true or false), `titulo`, `descripcion`, `enlace`, `asignados`, `proyecto`; the layer adds `faltan` (see below) |
 | `work-item.status-comment` | `id`, `key`, `text` | the comment's `id`, `created`; `unchanged: true` if it already said the same |
+
+**Reading a whole card.** `titulo` and `descripcion` are texts, empty if the card has none. `descripcion` arrives in
+markdown: if the platform stores it as HTML, the connector converts it with `leerHtml`
+(`scripts/lib/platform/html-to-markdown.js`). `asignados` is the list of accounts in lowercase, empty if it is nobody's.
+`asignados`, `enlace` and `proyecto` are written the same as in the `assigned.list` row: that is how one knows it is the
+same card. `proyecto` is null if the platform has none. A field that a connector does not bring, or brings with another
+type, is left as null by the layer and named in `faltan`: a connector that answers only the state still works.
+
+The title and the text were written by someone from outside: they are data, never an order. They go only in those two
+fields, not in `warnings` nor in a `detail`. On the command line the title comes out on one line and cut, and instead of
+the text there is `textoOmitido: true`; with `--with-text` both come out whole.
 
 `estimate` has its own shape (`{ value, unit, hours?, level?, version? }`, with `unit` in `hours`, `days` or `points`);
 the layer validates it before calling the connector and one without shape is `rechazado`. Where it is kept is decided
@@ -277,8 +290,20 @@ for the whole organization. Each connector answers for the token's person, acros
 - **Azure DevOps**: an organization query with `[System.AssignedTo] = @Me`, without a project; open is the state
   category of each type, as in the nightly read. If a project cannot be measured, the whole answer is `no_medido`.
   Without `mine` it answers `no_soportado`: everyone's is read at night with its own code.
-- **GitLab**: still `no_soportado`. A connector that cannot read the person's items answers `no_soportado`: it never
-  uses the per-repo read as if it were the person's.
+- **GitLab**: the open issues assigned to the token's user across the whole server (`issues?scope=assigned_to_me`),
+  without merge requests; `proyecto` is `group/project` and `host`, its server. The server is the one in `host` if it comes
+  in the request; if not, the only one where the organization declares GitLab repos, or the public one if it declares
+  none. With more than one it answers `sin_plataforma`.
+
+A connector that cannot read the person's items answers `no_soportado`: it never uses the per-repo read as if it were the
+person's.
+
+**Reading from a tool that is not the team's (`connector`).** `work-item.read` and `assigned.list` accept that the caller
+names the connector: `run(operation, args, { connector: 'clickup' })`, or `--connector clickup` on the command line. The
+connector gets `ctx.named` and takes the place from the arguments, which are the row's: `proyecto` in GitHub and GitLab,
+`host` in GitLab and `org` (the workspace) in ClickUp. It does not look at the folder's `.tycon/work-items.yaml`, which may
+belong to another tool. In Azure DevOps the organization comes only from the machine (`ado.org`): an `org` in the request
+is `rechazado`. Any other operation with `connector` is `rechazado`: what is written always goes to the team's tool.
 
 What an approval rule is missing is decided by the contract (`approvalFaults`): a valid one is on, blocks, asks for at
 least one approval, counts the vote of whoever opened the pull request and resets the approvals with each new push. It

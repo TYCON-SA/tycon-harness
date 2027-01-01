@@ -17,6 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { azConsoleCall, internos: { orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness } } = require('./work-items.js');
 
 const LOTE = 200;
 const ABIERTAS = new Set(['Proposed', 'InProgress']);
@@ -37,11 +38,21 @@ function motivoDe(texto) {
  * La llamada a az con el mismo contrato que `crearAz` del aviso de dependencias (`(args, { valida }) → { ok, valor,
  * motivo }`), pero con el entorno del conector y su comando: `crearAz` lanza con el del proceso.
  */
-function azDe(ctx, org) {
+function azDe(ctx, org, platform = process.platform) {
   const env = ctx.env || process.env;
   const cmd = env.TYCON_ADO_CMD || 'az';
   return function az(args, { valida = null } = {}) {
-    const r = spawnSync(cmd, [...args, '--org', org, '-o', 'json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000, env, windowsHide: true });
+    const timeout = timeLeft(ctx);
+    if (timeout <= 0) return { ok: false, motivo: 'tope: se acabó el tiempo antes de preguntar' };
+    // como la lectura: en Windows `az` es un az.cmd, que lanzado directo no se encuentra
+    const call = azConsoleCall(cmd, [...args, '--org', org, '-o', 'json'], platform);
+    if (call.problem) return { ok: false, motivo: call.problem };
+    let r;
+    try {
+      r = spawnSync(call.file, call.args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, env, shell: call.shell, windowsHide: true });
+    } finally { call.cleanup(); }
+    // cortada por la hora límite de quien llama: es una lectura que no se hizo, no la red
+    if (r.error && r.error.code === 'ETIMEDOUT' && Number.isFinite(ctx.deadlineMs)) return { ok: false, motivo: `tope: ${path.basename(cmd)} tardó más de lo que había` };
     if (r.error) return { ok: false, motivo: `${path.basename(cmd)} no se pudo ejecutar (${r.error.code || r.error.message})` };
     if (r.status !== 0) return { ok: false, motivo: `az salió ${r.status}: ${recortar(r.stderr || r.stdout)}` };
     let valor;
@@ -53,11 +64,13 @@ function azDe(ctx, org) {
 
 function leerMios(args, ctx) {
   if (!args || args.mine !== true) return no('no_soportado', 'Azure DevOps atiende lo asignado sólo para la persona de esta máquina (mine); lo de todos lo lee la noche');
-  const rota = ctx.configProblem('ado');
-  if (rota) return no('no_medido', `no pude leer la configuración de esta máquina: ${rota}`);
-  const org = ctx.configValue('ado.org');
-  if (!org) return no('sin_credencial', 'falta la organización de Azure DevOps de esta máquina: harness.js config set ado.org <organización>');
-  const { fila } = require(path.join(ctx.root, 'scripts', 'nightly', 'assigned', 'assigned-items.js'));
+  const m = orgDeLaMaquina(args, ctx);
+  if (m.problem) return m.problem;
+  // az pide la dirección de la organización: un nombre suelto se la da. Un valor que no se reconoce va como está escrito
+  const o = orgDe(m.org);
+  const org = o.problem ? m.org : o.org;
+  const enlazada = linkOrg(ctx, org);
+  const { fila } = fromHarness(ctx, 'nightly', 'assigned', 'assigned-items.js');
   const { cacheDeCategorias } = require('./dependency-notices.js');
   const az = azDe(ctx, org);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'asignados-mios-'));
@@ -79,7 +92,7 @@ function leerMios(args, ctx) {
       if (!l.ok) return no(motivoDe(l.motivo), `los campos de lo asignado: ${l.motivo}`);
       for (const w of l.valor.value) {
         const f = (w && w.fields) || {};
-        const p = fila(w, { hoy, org });
+        const p = fila(w, { hoy, org: enlazada });
         if (!Number.isInteger(p.id) || !p.asignado || !p.proyecto) continue;
         // el tipo y el estado ENTEROS para juzgar: la fila los guarda recortados
         const c = categoriasDe(f['System.TeamProject'], f['System.WorkItemType']);
@@ -94,3 +107,5 @@ function leerMios(args, ctx) {
 }
 
 module.exports = { 'assigned.list': leerMios };
+// para las pruebas: cómo se lanza az en cada plataforma, fuera del mapa de operaciones
+Object.defineProperty(module.exports, 'azDe', { value: azDe, enumerable: false });

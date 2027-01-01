@@ -236,6 +236,11 @@ cuentan entre las trabadas, «no recibe mensajes», leyendo el último renglón 
 con `claude attach <nombre>`, eligiendo la cuenta; si nadie puede, hace falta una sesión nueva. También cuenta como
 cuadro lo que la ficha de fondo de Claude Code dice que necesita de la persona, si no es la espera que anotó la sesión.
 
+**La cuenta de la consola y la de la aplicación.** Las sesiones de fondo corren con la cuenta de la consola. Desde la
+aplicación de escritorio, `open` y `relaunch` avisan en su mensaje si no es la misma, y abren igual: con el sí de la
+persona, la coordinadora corre `claude auth login --claudeai` y ella sólo autoriza en el navegador. Las que ya corren con la
+cuenta anterior pueden dejar de recibir mensajes (el párrafo de arriba). Si no las pudo comparar dice «no medido» una vez.
+
 `open` pasa el encargo tal cual al lanzador, sin revisarlo: lo que diga no firma nada (ver «Las firmas del dueño»).
 
 Con Codex, las sesiones las abre el dueño: Codex no tiene un lanzador de sesiones de fondo con nombre.

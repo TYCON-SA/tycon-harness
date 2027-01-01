@@ -483,6 +483,25 @@ test('T47 Lab_EntornoSinCredenciales @story-8.193 @ac-31', () => {
   for (const k of ['GH_TOKEN', 'SYSTEM_ACCESSTOKEN', 'AZURE_DEVOPS_EXT_PAT']) assert.ok(!vistas.includes(k), `${k} llegó al comando`);
 });
 
+// 🔴 Falla con: el laboratorio no dice dónde están sus repos y el arnés los busca al lado de donde está instalado: un repo
+//    «DataBase» de la máquina hace que la carpeta `database/` de un caso se tome por ese repo, y el camino corto no abre.
+test('T66 Lab_ReposVecinosDeLaMaquina_NoLosMira @story-8.193 @ac-31', () => {
+  const { resolveReposRoot } = require('../lib/repos-root.js');
+  const { deOtroRepo } = require('../../skills/tycon-pipeline/scripts/lib/adhoc-list.js');
+  // una máquina de mentira: el arnés, un repo al lado y otro, un nivel más abajo, con el nombre de la carpeta del caso
+  const maquina = carpeta();
+  const clon = path.join(maquina, 'arnes');
+  for (const d of ['arnes/.git', 'arnes/scripts', 'Vecino/.git', 'Grupo/DataBase/.git']) fs.mkdirSync(path.join(maquina, d), { recursive: true });
+  const pedida = [{ entrada: 'database/migrations/0042-sucursal.sql', carpeta: 'database' }];
+  lab.conBase({ tmp: carpeta() }, ({ repos, entorno }) => {
+    const ajenos = (env) => resolveReposRoot(undefined, { env, home: env.HOME, tmp: env.TMPDIR, clon }).roots.flatMap((raiz) => deOtroRepo(pedida, { raiz }).map((x) => x.repo));
+    const env = entorno();
+    assert.deepStrictEqual(ajenos({ ...env, TYCON_REPOS_ROOT: '' }), [path.join(maquina, 'Grupo', 'DataBase')], 'el vecino de mentira no se ve: la prueba no mide nada');
+    assert.deepStrictEqual(ajenos(env), [], 'el laboratorio miró los repos de la máquina');
+    assert.strictEqual(env.TYCON_REPOS_ROOT, path.dirname(repos['Lab-Backend']));
+  });
+});
+
 test('T48 Lab_ConVariablesDeGit_NoTocaElRepoDelPadre @story-8.193 @ac-31', () => {
   const control = carpeta();
   const fecha = { GIT_AUTHOR_DATE: '1790000000 +0000', GIT_COMMITTER_DATE: '1790000000 +0000', GIT_CONFIG_GLOBAL: emptyGitConfig() };

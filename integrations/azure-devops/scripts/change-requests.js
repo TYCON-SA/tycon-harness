@@ -18,7 +18,9 @@
 // El update lleva las cuatro opciones juntas: el create de `az` no manda `completionOptions` si ninguna opción es
 // verdadera ni hay mensaje (medido con un pedido de prueba: `completionOptions: null` después del create), así que el
 // `--squash false` del create no viaja; el que lo fija es el update.
-// Con uno activo para el mismo par de ramas se actualiza, no se crea otro. El asunto es la primera línea sin el prefijo
+// Con uno activo para el mismo par de ramas se actualiza, no se crea otro. Uno retenido por su título («No encolar») no se
+// toca: es un «no» con su número; con `draft: true` vuelve a borrador y pierde el auto-completar igual, con su título y su
+// texto como estaban. El asunto es la primera línea sin el prefijo
 // `merge: <rama> -> <destino> — ` y sin marcadores de salteo de CI: un merge con uno deja a la destino sin construir.
 // Si `show` no ve el auto-completar puesto, el pedido quedaría abierto para siempre: es un «no» con su número.
 // En Windows `az` pasa por la consola: el título, el texto y el mensaje van como `@archivo`, y `show` sin `--query`.
@@ -286,6 +288,9 @@ function abrirPedido(args, ctx) {
     if (lista.problem) return lista.problem;
     if (!Array.isArray(lista.value)) return no('no_medido', 'az no devolvió la lista de pedidos abiertos');
     const previo = lista.value[0];
+    const retenido = previo && ctx.retenidoPorTitulo(previo);
+    // en un repo que entra sólo con el sí del dueño sigue: vuelve a borrador y sin auto-completar, sin tocarle título ni texto
+    if (retenido && !borrador) return no('rechazado', `pedido #${previo.pullRequestId}: ${retenido.texto}: no lo toqué, sigue abierto`);
     let id;
     let url = '';
     if (previo) {
@@ -305,7 +310,7 @@ function abrirPedido(args, ctx) {
     // el auto-completar va también en el update: uno abierto a mano, o con el auto-completar apagado, no lo tiene
     // en borrador, el update lo deja en borrador y le saca el auto-completar a uno que ya estaba abierto y publicado
     const u = correrAz(ctx, ['repos', 'pr', 'update', '--id', String(id),
-      ...(previo ? ['--title', t(titulo, 'titulo'), '--description', t(texto, 'descripcion')] : []),
+      ...(previo && !retenido ? ['--title', t(titulo, 'titulo'), '--description', t(texto, 'descripcion')] : []),
       '--merge-commit-message', t(mensaje, 'mensaje'), ...(borrador ? ['--draft', 'true', '--auto-complete', 'false'] : ['--auto-complete', 'true']),
       '--squash', 'false', '--delete-source-branch', borrar, '-o', 'json'], { cwd });
     const consulta = `{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage${borrador ? ', draft:isDraft' : ''}}`;

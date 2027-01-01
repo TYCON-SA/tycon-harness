@@ -293,6 +293,9 @@ async function stopGroup(pgid) {
   return true;
 }
 
+/** Si `file` es del usuario que corre. En Windows, sin número de usuario, no se sabe: false (ahí `stopGroup` no corta). */
+const isOwn = (file) => { try { return fs.lstatSync(file).uid === process.getuid(); } catch (_) { return false; } };
+
 /**
  * El candado del entorno en la máquina: uno por nombre, porque dos corridas del mismo entorno comparten lo que levanta
  * (un puerto fijo, una base). Una segunda corrida que preparara y desarmara le apagaría el servidor a la primera. Guarda
@@ -316,8 +319,9 @@ async function takeLock(name, { dir = os.tmpdir() } = {}) {
       let holder = null;
       try { holder = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { holder = null; }
       if (holder && holder.pid && pidAlive(holder.pid)) return { ok: false, holder };
-      // el dueño murió sin desarmar: lo que dejó andando su preparación se corta antes de volver a preparar
-      if (holder && holder.group && await stopGroup(holder.group)) {
+      // el dueño murió sin desarmar: lo que dejó andando su preparación se corta antes de volver a preparar. Sólo con un
+      // candado de este usuario: el de otro nombra procesos que no son de sus corridas
+      if (holder && holder.group && isOwn(file) && await stopGroup(holder.group)) {
         process.stderr.write(`[test-gate] corté lo que dejó andando una corrida anterior del entorno «${name}» que terminó sin desarmarlo\n`);
       }
       try { fs.unlinkSync(file); } catch (_) { /* otra corrida lo sacó */ }

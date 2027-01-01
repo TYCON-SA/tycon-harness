@@ -16,6 +16,8 @@ const { spawnSync } = require('child_process');
 
 // la casa de prueba, antes de cargar el arnés: el estado (gates.log) se escribe ahí y nunca en la casa real
 const LAB = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'lab-home.js')).casaDePrueba('plan-approver');
+const { fakeHomeEnv } = require('./lib/fake-home.js');
+const { PLACE_NAME, LEGACY_PLACE_NAME } = require('../lib/harness-path.js');
 for (const k of Object.keys(process.env)) if (!(k in LAB.env)) delete process.env[k];
 Object.assign(process.env, LAB.env);
 for (const v of ['TYCON_PRODUCTION_AUTOINSTALL', 'TYCON_GUARD_AUTO_UPDATE', 'TYCON_WORKTREE_SWEEP', 'TYCON_STUCK_PR_NOTICE', 'TYCON_OFFICE_LINK']) process.env[v] = '0';
@@ -263,6 +265,115 @@ test('T46 ApproverOf_ConModo_LaConfiguracionDeLaOrganizacionRota_UnaPersona @sto
   const tira = PR.approverOf(base(modo, { evaluar: sinReglas, config: { get plan_review() { throw new Error('la configuración no se deja leer'); } } }));
   assert.deepEqual([tira.quien, tira.fuente], ['persona', 'no-medido']);
   assert.match(tira.motivo, /no pude saber si la organización pide una persona \(la configuración no se deja leer\)/);
+});
+
+// ── la organización pide siempre una persona: lo dicen el arnés que corre y el instalado ───────────────────────────
+
+const PERSONA = { routine_approval: 'person' };
+const REVISION = { routine_approval: 'review' };
+/** `team-repos.json` en `d` con la sección plan_review `org`; un texto va tal cual (roto) y null no escribe nada. */
+function conOrganizacion(d, org) {
+  if (org === null) return d;
+  const repoDe = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  fs.writeFileSync(path.join(d, 'team-repos.json'), typeof org === 'string' ? org
+    : JSON.stringify({ version: 1, public: repoDe('harness'), profile: repoDe('team-profile'), operations: repoDe('team-operations'), plan_review: org }));
+  return d;
+}
+/** Un arnés de juguete, con el instalador: sin él no cuenta como un arnés y la prueba no miraría nada. */
+function arnesDeJuguete(org) {
+  const d = tmp('pa-arnes-');
+  fs.mkdirSync(path.join(d, 'scripts'));
+  fs.writeFileSync(path.join(d, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  return conOrganizacion(d, org);
+}
+/** El arnés que corre: este mismo código, por enlaces, con su configuración o sin ella (una copia de trabajo). */
+function arnesQueCorre(org) {
+  const d = tmp('pa-corre-');
+  for (const c of ['scripts', 'skills']) fs.symlinkSync(path.join(RAIZ, c), path.join(d, c), 'junction');
+  return conOrganizacion(d, org);
+}
+/**
+ * Quién aprueba un plan de rutina en cada caso, sin modo y con uno que lo deja a la revisión, y uno delicado sin modo.
+ * Los mide un solo proceso, que carga el código desde el arnés que corre de cada caso y le cambia la casa y las variables.
+ */
+function quienAprueba(casos) {
+  const corren = new Map();
+  const pedidos = casos.map(({ caso, corre, instalado, nombre = PLACE_NAME, variables = {} }) => {
+    const clave = JSON.stringify(corre);
+    if (!corren.has(clave)) corren.set(clave, arnesQueCorre(corre));
+    const casa = tmp('pa-casa-');
+    fs.mkdirSync(path.join(casa, '.claude'));
+    if (instalado) fs.symlinkSync(instalado, path.join(casa, '.claude', nombre), 'junction');
+    return { caso, lib: path.join(corren.get(clave), 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'), env: { ...fakeHomeEnv(casa), ...variables } };
+  });
+  const guion = `const pedidos = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+    const nada = { hits: [], adds: [], noAplica: [], unmeasured: [], sombra: [] };
+    const out = pedidos.casos.map(({ caso, lib, env }) => {
+      for (const k of ['TYCON_GUIDES_DIR', 'TCG']) delete process.env[k];
+      Object.assign(process.env, env);
+      const PR = require(lib);
+      const sin = PR.approverOf({ marker: { storyId: '1.1' }, delicate: { value: false } });
+      const con = PR.approverOf({ marker: pedidos.conModo, storyFile: 'historia.md', planText: 'plan', evaluar: () => nada });
+      const delicada = PR.approverOf({ marker: { storyId: '1.1' }, storyFile: pedidos.historia, planText: 'plan', delicate: { value: true, reason: 'x' } });
+      return { caso, sin: sin.quien, con: con.quien, delicada: [delicada.quien, delicada.fuente], fuentes: [sin.fuente, con.fuente], problema: PR.problemaDelAprobador() };
+    });
+    process.stdout.write(JSON.stringify(out));`;
+  const conModo = conCasilla(marcador('new-feature'), 'by_person', false);
+  const r = spawnSync(process.execPath, ['--preserve-symlinks', '-e', guion], { encoding: 'utf8', env: LAB.env, input: JSON.stringify({ conModo, historia: __filename, casos: pedidos }), windowsHide: true, timeout: 120000 });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+/** Cada caso sin variable y con cada una de las dos que nombran un arnés que deja el plan a la revisión. */
+function conYSinVariable(casos) {
+  const otro = arnesDeJuguete(REVISION);
+  return [{}, { TYCON_GUIDES_DIR: otro }, { TCG: otro }].flatMap((variables) => casos.map((c) => ({ ...c, variables, caso: `${c.caso} · ${Object.keys(variables)[0] || 'sin variable'}` })));
+}
+
+// 🔴 mutaciones: leer sólo el arnés que corre (se pierde lo que pide el instalado), leer sólo el instalado, o dejar que
+// decida la carpeta que nombra una variable
+test('T48 ApproverOf_LaOrganizacionPideUnaPersona_LoDiceElQueCorreOElInstalado', () => {
+  const piden = quienAprueba(conYSinVariable([
+    { caso: 'una copia de trabajo sin configuración, y el instalado pide', corre: null, instalado: arnesDeJuguete(PERSONA) },
+    { caso: 'el que corre dice la revisión, y el instalado pide', corre: REVISION, instalado: arnesDeJuguete(PERSONA) },
+    { caso: 'el que corre pide, y el instalado no', corre: PERSONA, instalado: arnesDeJuguete(REVISION) },
+    { caso: 'el que corre pide, sin instalado', corre: PERSONA, instalado: null },
+    { caso: 'el instalado pide con el nombre viejo de la llave', corre: null, instalado: arnesDeJuguete({ coordinator_approves: false }) },
+    { caso: 'el instalado está en el nombre viejo del lugar', corre: null, instalado: arnesDeJuguete(PERSONA), nombre: LEGACY_PLACE_NAME },
+  ]));
+  assert.deepEqual(piden.filter((r) => r.sin !== 'persona' || r.con !== 'persona' || r.fuentes.some((f) => f !== 'organizacion')), []);
+  // nadie pide una persona: la revisión, como siempre
+  const revision = quienAprueba([...conYSinVariable([
+    { caso: 'sin instalado', corre: null, instalado: null },
+    { caso: 'el instalado sin configuración', corre: REVISION, instalado: arnesDeJuguete(null) },
+    { caso: 'los dos dicen la revisión', corre: REVISION, instalado: arnesDeJuguete(REVISION) },
+  // la carpeta de la variable tampoco cuenta para pedir: para apretar en una máquina está TYCON_PLAN_ROUTINE_APPROVAL
+  ]), { caso: 'sólo pide el de la variable', corre: null, instalado: arnesDeJuguete(REVISION), variables: { TYCON_GUIDES_DIR: arnesDeJuguete(PERSONA) } }]);
+  assert.deepEqual(revision.filter((r) => r.sin !== 'revision' || r.con !== 'revision' || r.problema), []);
+});
+
+// 🔴 mutación: con la clave de lo delicado, mirar sólo el arnés que corre
+test('T48b ApproverOf_LoDelicadoASuRevision_ElInstaladoPideUnaPersona', () => {
+  const deja = { ...REVISION, delicate_approval: 'review' };
+  const r = quienAprueba(conYSinVariable([
+    { caso: 'pide', corre: deja, instalado: arnesDeJuguete(PERSONA) },
+    { caso: 'no pide', corre: deja, instalado: arnesDeJuguete(REVISION) },
+  ]));
+  assert.equal(r.length, 6);
+  for (const x of r) assert.deepEqual(x.delicada, [x.caso.startsWith('pide') ? 'persona' : 'revision', 'organizacion'], x.caso);
+});
+
+// 🔴 mutación: tomar por «la revisión» una configuración que no se pudo leer
+test('T49 ApproverOf_NoSeSabeQuePideLaOrganizacion_UnaPersona', () => {
+  const r = quienAprueba(conYSinVariable([
+    { caso: 'el instalado no se lee', corre: REVISION, instalado: arnesDeJuguete('{ roto') },
+    { caso: 'el que corre no se lee', corre: '{ roto', instalado: arnesDeJuguete(REVISION) },
+    { caso: 'el instalado trae un valor malo', corre: null, instalado: arnesDeJuguete({ routine_approval: 'quizas' }) },
+    { caso: 'el instalado apunta a algo que no está', corre: null, instalado: path.join(tmp('pa-colgado-'), 'no-existe') },
+    { caso: 'el nombre viejo del lugar apunta a algo que no está', corre: REVISION, instalado: path.join(tmp('pa-colgado-'), 'no-existe'), nombre: LEGACY_PLACE_NAME },
+    { caso: 'el instalado tiene la configuración y no el instalador', corre: null, instalado: conOrganizacion(tmp('pa-sin-instalador-'), PERSONA) },
+  ]));
+  // con modo, una persona; sin modo el plan espera por el problema, que mira antesDeAprobar
+  assert.deepEqual(r.filter((x) => x.con !== 'persona' || !x.problema), []);
 });
 
 test('T47 AccionDelPlan_DiceSiLaRevisionCorrio @story-9.10 @ac-13', () => {
@@ -850,5 +961,279 @@ test('T42 ModoQueNadieEligio_QuienApruebaLeeElModoYElPedidoLoDice @story-9.10 @a
     assert.strictEqual(linea.status, 0, salida(linea));
     const pr = JSON.parse(linea.stdout);
     assert.match(pr.lines[0], new RegExp(`^Modo de trabajo: ${def.name} · predeterminado, sin persona presente \\(proceso\\) · `), pr.lines.join('\n'));
+  } finally { MR.limpiar(); }
+});
+
+// ── en la nube de Claude, lo delicado a la revisión también con un modo (T-2776) ─────────────────────────────────────
+
+const A_LA_REVISION = { plan_review: { delicate_approval: 'review', routine_approval: 'review' } };
+/** Corre `fn` como en la nube de Claude, o con otra plataforma u otro valor de su variable (null, sin ella). */
+function enLaNube(fn, { platform = 'linux', remote = 'true' } = {}) {
+  const antes = [PR.PLATFORM, process.env.CLAUDE_CODE_REMOTE];
+  const poner = (v) => { if (v == null) delete process.env.CLAUDE_CODE_REMOTE; else process.env.CLAUDE_CODE_REMOTE = v; };
+  PR.PLATFORM = platform;
+  poner(remote);
+  try { return fn(); } finally { PR.PLATFORM = antes[0]; poner(antes[1]); }
+}
+const SIN_MEDIR = { regla: null, nombre: 'no medido', archivo: null, por: 'no pude saber: git falló', adds: ['human-plan'] };
+const MEDIDAS = {
+  'sin reglas': sinReglas, rota: () => { throw new Error('no se mide'); }, 'sin medir': () => ({ ...sinReglas(), hits: [SIN_MEDIR] }),
+  ...Object.fromEntries([...PR.SIEMPRE_UNA_PERSONA.map((r) => [r, ['reviewers']]), ['propia', ['human-plan']]]
+    .map(([r, adds]) => [r, () => ({ ...sinReglas(), hits: [hit(r, adds, 'x.sql')] })])),
+};
+/** Quién aprueba con cada modo de fábrica y cada medida, para la historia de `R`. */
+function quienConModo(R, extra = {}) {
+  const out = {};
+  for (const id of WM.FACTORY_MODES.map((m) => m.id)) {
+    const m = marcador(id, { repoPath: R.dir, storyPath: R.story });
+    for (const [k, evaluar] of Object.entries(MEDIDAS)) out[`${id} · ${k}`] = PR.approverOf(base(m, { storyFile: R.story, config: A_LA_REVISION, evaluar, ...extra }));
+  }
+  return out;
+}
+
+// 🔴 Falla con: una Mac, Windows o un Linux cualquiera donde la revisión pasa a aprobar lo que hoy aprueba una persona.
+test('Nube_AfueraDeLaNube_ConLaOpcionPrendida_TodoIgualQueHoy', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const hoy = quienConModo(R, { config: { plan_review: { routine_approval: 'review' } } });
+  assert.equal(hoy['improvement · sin reglas'].quien, 'persona');
+  assert.equal(hoy['new-feature · permisos'].quien, 'persona');
+  const afuera = { 'una Mac con la variable': { platform: 'darwin' }, 'Windows con la variable': { platform: 'win32' }, 'Linux sin la variable': { remote: null },
+    'Linux con otro valor': { remote: '1' }, 'Linux con «false»': { remote: 'false' } };
+  const m = marcador('new-feature', { repoPath: R.dir, storyPath: R.story });
+  for (const [donde, o] of Object.entries(afuera)) {
+    enLaNube(() => {
+      assert.deepEqual(quienConModo(R), hoy, donde);
+      assert.equal(PR.delicadaPorSuRevision(m, { config: A_LA_REVISION }), false, donde);
+    }, o);
+  }
+  // la plataforma es la del proceso: ninguna variable la cambia
+  const r = spawnSync(process.execPath, ['-p', `require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'plan-review.js'))}).PLATFORM`],
+    { encoding: 'utf8', windowsHide: true, env: { ...process.env, PLATFORM: 'otra', CLAUDE_CODE_REMOTE: 'true' } });
+  assert.equal(r.stdout.trim(), process.platform, r.stderr);
+});
+
+test('Nube_ConLaOpcion_ApruebaLaRevision_YSeSumaSiElModoNoLaTrae', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  enLaNube(() => {
+    for (const [k, r] of Object.entries(quienConModo(R))) {
+      assert.deepEqual([r.quien, r.fuente], ['revision', 'cloud'], k);
+      // una persona siempre puede: queda dicho que la dejaba la organización, no el modo
+      for (const aprobo of ['revision', 'persona']) assert.deepEqual(PR.fuenteDeLoAprobado(r, aprobo), { fuente: 'cloud', por: null }, `${k} ${aprobo}`);
+      assert.match(r.motivo, /plan_review\.delicate_approval: review/, k);
+      // «Funcionalidad nueva» ya trae «Revisar el plan»; los otros tres no
+      assert.equal(Boolean(r.sumaRevision), !k.startsWith('new-feature'), k);
+    }
+    // el motivo dice si es delicado, y por qué
+    const motivo = (delicate) => PR.approverOf(base(marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), { storyFile: R.story, config: A_LA_REVISION, evaluar: sinReglas, delicate })).motivo;
+    assert.match(motivo({ value: true, reason: 'porton: db/1.sql' }), /^plan delicado \(porton: db\/1\.sql\): en la nube/);
+    assert.match(motivo({ value: false }), /^plan de una historia sin pantalla: en la nube/);
+    const prendida = conCasilla(marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), 'by_person', true);
+    assert.equal(PR.approverOf(base(prendida, { storyFile: R.story, config: A_LA_REVISION, evaluar: sinReglas })).quien, 'revision', 'también con la casilla prendida');
+  });
+});
+
+test('Nube_LoQueSigueSiendoDeUnaPersona', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const quien = (extra, id = 'new-feature') => PR.approverOf(base(marcador(id, { repoPath: R.dir, storyPath: R.story }),
+    { storyFile: R.story, config: A_LA_REVISION, evaluar: MEDIDAS.permisos, ...extra }));
+  const con = (plan_review) => ({ config: { plan_review } });
+  enLaNube(() => {
+    const casos = { 'sin la opción': con({ routine_approval: 'review' }), 'la opción en person': con({ delicate_approval: 'person' }),
+      'la organización pide siempre una persona': con({ delicate_approval: 'review', routine_approval: 'person' }),
+      'sin la historia': { storyFile: null }, 'una historia que no está': { storyFile: `${R.story}.no` }, 'sin el plan': { planText: null } };
+    for (const [k, o] of Object.entries(casos)) for (const id of ['new-feature', 'improvement']) assert.equal(quien(o, id).quien, 'persona', `${k} · ${id}`);
+    // una clave mal escrita la anula, y el motivo dice cuál: no «el modo pide una persona»
+    for (const id of ['new-feature', 'improvement']) {
+      const mala = quien(con({ delicate_approval: 'review', owner_away_minutes: 'veinte' }), id);
+      assert.equal(mala.quien, 'persona', id);
+      assert.match(mala.motivo, /plan_review\.delicate_approval no se usó: plan_review\.owner_away_minutes/, id);
+      // y no pierde la revisión que la regla le suma hoy a un modo que no la trae
+      assert.equal(Boolean(mala.sumaRevision), id === 'improvement', id);
+    }
+  });
+});
+
+// 🔴 Falla con: el arnés instalado que pide una persona, y la nube que mira sólo el que corre o el que nombra una variable.
+test('Nube_ElArnesInstaladoPideUnaPersona_Manda', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const deja = A_LA_REVISION.plan_review;
+  const casos = [deja, { ...deja, routine_approval: 'person' }, { routine_approval: 'quizas' }].map((instalado) => {
+    const casa = tmp('pa-casa-');
+    fs.mkdirSync(path.join(casa, '.claude'));
+    fs.symlinkSync(arnesDeJuguete(instalado), path.join(casa, '.claude', PLACE_NAME), 'junction');
+    // una variable que nombra otro arnés no cuenta
+    return { ...fakeHomeEnv(casa), CLAUDE_CODE_REMOTE: 'true', TYCON_GUIDES_DIR: arnesDeJuguete(deja) };
+  });
+  const guion = `const { lib, casos, pedido } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+    const PR = require(lib);
+    PR.PLATFORM = 'linux';
+    const evaluar = () => ({ hits: [], adds: [], noAplica: [], unmeasured: [], sombra: [] });
+    process.stdout.write(JSON.stringify(casos.map((env) => {
+      Object.assign(process.env, env);
+      const r = PR.approverOf({ ...pedido, evaluar });
+      return [r.quien, r.fuente];
+    })));`;
+  const input = JSON.stringify({ casos, lib: path.join(arnesQueCorre(deja), 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'),
+    pedido: { marker: marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), storyFile: R.story, planText: PLAN } });
+  const r = spawnSync(process.execPath, ['--preserve-symlinks', '-e', guion], { encoding: 'utf8', env: LAB.env, input, windowsHide: true, timeout: 120000 });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.deepEqual(JSON.parse(r.stdout), [['revision', 'cloud'], ['persona', 'organizacion'], ['persona', 'no-medido']]);
+});
+
+// 🔴 Falla con: una maqueta que en la nube queda aprobada sin una persona, o el cierre que deja de mirar esas historias.
+test('Nube_UnaHistoriaConPantalla_IgualQueHoyEnTodo', () => {
+  const R = repo({ declara: ['src/pages/Inicio.tsx'] });
+  // la misma respuesta que la detección con que se pide la maqueta, con pantalla y sin ella
+  for (const declara of [['src/pages/Inicio.tsx'], ['src/components/Boton.vue'], ['src/a.js'], ['README.md'], []]) {
+    const S1 = repo({ declara });
+    const { screen } = require(path.join(SCRIPTS, 'mockup.js')).screenStory(S1.story);
+    assert.equal(screen, /\.(tsx|vue)$/.test(String(declara)), String(declara));
+    const m1 = marcador('new-feature', { repoPath: S1.dir, storyPath: S1.story });
+    assert.equal(enLaNube(() => PR.delicadaPorSuRevision(m1, { config: A_LA_REVISION })), !screen, String(declara));
+  }
+  // con la pantalla sumada después de aprobar: sólo el plan delicado que ya aprobó su revisión sigue como estaba
+  const despues = (planApproval) => enLaNube(() => PR.delicadaPorSuRevision({ ...marcador('new-feature', { repoPath: R.dir, storyPath: R.story }), planApproval }, { config: A_LA_REVISION }));
+  for (const [mode, delicada, sigue] of [['revision', true, true], ['revision', false, false], ['approved', true, false], ['delegada', true, false]]) {
+    assert.equal(despues({ mode, delicada }), sigue, `${mode} ${delicada}`);
+  }
+  // también una pantalla que se reconoce sólo porque el repo la declara
+  const D = repo({ declara: ['mostrador/caja.ts'] });
+  const deD = () => enLaNube(() => PR.delicadaPorSuRevision(marcador('new-feature', { repoPath: D.dir, storyPath: D.story }), { config: A_LA_REVISION }));
+  assert.equal(deD(), true, 'sin declararla no es una pantalla');
+  fs.mkdirSync(path.join(D.dir, '.tycon'));
+  fs.writeFileSync(path.join(D.dir, '.tycon', 'advisors.yaml'), 'evidence:\n  fe_paths:\n    - mostrador\n');
+  assert.equal(require(path.join(SCRIPTS, 'mockup.js')).screenStory(D.story).screen, true);
+  assert.equal(deD(), false);
+  const hoy = quienConModo(R);
+  const m = marcador('new-feature', { repoPath: R.dir, storyPath: R.story });
+  enLaNube(() => {
+    assert.deepEqual(quienConModo(R), hoy);
+    assert.equal(PR.delicadaPorSuRevision(m, { config: A_LA_REVISION }), false, 'el cierre pregunta por acá');
+    // sin poder leer la historia no se sabe si tiene pantalla
+    for (const storyPath of [`${R.story}.no`, null]) assert.equal(PR.delicadaPorSuRevision({ ...m, storyPath }, { config: A_LA_REVISION }), false, String(storyPath));
+    // un encabezado que no se reconoce es no saber, no «sin pantalla», y el motivo lo dice
+    const texto = fs.readFileSync(R.story, 'utf8');
+    for (const [que, t] of Object.entries({ 'una marca invisible': `\ufeff${texto}`, 'un espacio': texto.replace('---\n', '--- \n'), 'sin encabezado': '# Story\n' })) {
+      fs.writeFileSync(R.story, t);
+      assert.equal(PR.delicadaPorSuRevision(m, { config: A_LA_REVISION }), false, que);
+      const r = PR.approverOf(base(marcador('improvement', { repoPath: R.dir, storyPath: R.story }), { storyFile: R.story, config: A_LA_REVISION, evaluar: sinReglas }));
+      assert.equal(r.quien, 'persona', que);
+      assert.match(r.motivo, /no pude saber si la historia cambia una pantalla \(no reconozco su encabezado\)/, que);
+      // y el texto del pedido queda como antes: la regla sola
+      const conRegla = PR.approverOf(base(m, { storyFile: R.story, config: A_LA_REVISION, evaluar: MEDIDAS.permisos }));
+      assert.deepEqual(PR.fuenteDeLoAprobado(conRegla, 'persona'), { fuente: 'regla:permisos', por: 'lo exige la regla permisos (x.sql)' }, que);
+    }
+  });
+});
+
+// La corrida entera, con los guiones de verdad. 🔴 Falla con: un pedido que se corta esperando a una persona, el cierre que
+// devuelve el plan, o la nota de qué tocó el cambio con partes que no tocó.
+test('Nube_LaCorridaDePuntaAPunta', () => {
+  const MR = require('./lib/mode-run.js');
+  const WMC = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
+  const PIPE = require(path.join(SCRIPTS, 'pipeline.js'));
+  const MIGRACION = 'database/migrations/001_agregar_columna.sql';
+  const lugar = (r) => ({ platform: 'github', org: 'acme', repo: r });
+  const EQUIPO = JSON.stringify({ version: 1, public: lugar('h'), profile: lugar('p'), operations: lugar('o'), ...A_LA_REVISION });
+  const salida = (r) => `[${r.status}] ${r.stdout}${r.stderr}`;
+  const corrida = ({ modo = 'improvement', declara = 'src/a.js', plataforma = 'linux', escribe = declara }) => {
+    const E = modo ? MR.entorno({ modos: { propio: MR.modo(modo, 'propio', 'Modo propio') }, nombre: 'Modo propio' }) : MR.entorno();
+    const sid = 's-nube';
+    // la configuración de la organización y la plataforma, sólo adentro de los guiones de este laboratorio: los datos, en un archivo al lado
+    const pre = path.join(E.casa, 'nube.js');
+    fs.writeFileSync(path.join(E.casa, 'nube.json'), JSON.stringify({ archivo: path.join(RAIZ, 'team-repos.json'), equipo: EQUIPO, lib: path.join(SCRIPTS, 'lib', 'plan-review.js'), plataforma }));
+    fs.writeFileSync(pre, [MR.datesCode(Boolean(modo)), "const fs = require('fs'); const path = require('path');",
+      "const D = JSON.parse(fs.readFileSync(path.join(__dirname, 'nube.json'), 'utf8'));",
+      "const suyo = (p) => typeof p === 'string' && path.resolve(p) === D.archivo;", 'const { readFileSync, existsSync } = fs;',
+      'fs.readFileSync = function (p, ...a) { return suyo(p) ? D.equipo : readFileSync.call(fs, p, ...a); };',
+      'fs.existsSync = (p) => suyo(p) || existsSync(p);', 'require(D.lib).PLATFORM = D.plataforma;', ''].join('\n'));
+    const env = { NODE_OPTIONS: `${E.env(sid).NODE_OPTIONS} --require ${pre}`, CLAUDE_CODE_REMOTE: 'true' };
+    const correr = (script, args) => E.correr(script, args, sid, { env });
+    fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', `  - ${declara}`));
+    const inicio = correr('pipeline.js', ['start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous']);
+    assert.strictEqual(inicio.status, 0, salida(inicio));
+    const m = E.leer(sid);
+    E.escribir(sid, { ...m, stepsCompleted: [...m.stepsCompleted, 'validate-story', 'plan'], stepsPending: m.stepsPending.filter((s) => !['validate-story', 'plan'].includes(s)) });
+    const plan = path.join(PIPE.resolveRunDir(E.dir, '9.9', true, E.story), 'step-02-bmad-plan.md');
+    fs.mkdirSync(path.dirname(plan), { recursive: true });
+    fs.writeFileSync(plan, `# Plan\n\n## Qué hace\n\nCambia ${declara}.\n\n## Archivos\n\n- ${declara}\n`);
+    const sinRevisar = correr('marker.js', ['complete-step', 'approve-plan']);
+    const preparada = correr('marker.js', ['plan-review']);
+    if (preparada.status === 0) {
+      const resultado = path.join(E.estado(), 'plan-review', sid, `${sid}.resultado.json`);
+      fs.writeFileSync(resultado, JSON.stringify({ modo: 'plan', medido: true, confirmed: [], hallazgos_sin_veredicto: 0, a_verificar_aparte: 0, lentes_sin_medir: [], pedido: JSON.parse(preparada.stdout).args.pedido }));
+      const anotada = correr('marker.js', ['plan-review', '--result', resultado, '--model', 'opus']);
+      assert.strictEqual(anotada.status, 0, salida(anotada));
+    }
+    const aprobar = correr('marker.js', ['complete-step', 'approve-plan']);
+    const guardar = () => {
+      fs.mkdirSync(path.dirname(path.join(E.dir, escribe)), { recursive: true });
+      fs.writeFileSync(path.join(E.dir, escribe), '-- cambio de la corrida\n');
+      const codigo = `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'batch-scope.js'))}).frenoDelCierre({ `
+        + `markerPath: ${JSON.stringify(E.activo(sid))}, estado: ${JSON.stringify(E.estado())}, sid: '${sid}' })));`;
+      const r = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', env: E.env(sid, { env }), cwd: E.dir, windowsHide: true, timeout: 120000 });
+      assert.strictEqual(r.status, 0, salida(r));
+      const notas = fs.readFileSync(path.join(E.estado(), 'gates.log'), 'utf8').split('\n').filter((l) => l.includes('"delicate-to-look-at"')).map((l) => JSON.parse(l));
+      return { freno: JSON.parse(r.stdout), nota: notas[notas.length - 1], notas: notas.length };
+    };
+    // lo que contesta una función de plan-review.js en un guion de este laboratorio
+    const preguntar = (que) => {
+      const r = spawnSync(process.execPath, ['-e', `const PR = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'plan-review.js'))}); process.stdout.write(JSON.stringify(${que}));`],
+        { encoding: 'utf8', env: E.env(sid, { env }), cwd: E.dir, windowsHide: true, timeout: 120000 });
+      assert.strictEqual(r.status, 0, salida(r));
+      return JSON.parse(r.stdout);
+    };
+    // ¿el plan puede ir a la coordinadora? null si sí
+    const delegar = () => preguntar(`PR.planParaDelegar({ estado: ${JSON.stringify(E.estado())}, destino: '${sid}' })`);
+    const quien = () => preguntar(`PR.aprobadorDe(${JSON.stringify(E.leer(sid))}).quien`);
+    return { story: E.story, sinRevisar, preparada, aprobar, guardar, delegar, quien, pedido: () => MR.withModes(() => WMC.prLine({ repo: E.dir, casa: E.casa }).lines) };
+  };
+  try {
+    // «Mejora» con una migración, en la nube: la revisión sola, y sin ella no
+    const N = corrida({ declara: MIGRACION });
+    assert.notStrictEqual(N.sinRevisar.status, 0, 'sin la revisión no se aprueba');
+    assert.strictEqual(N.preparada.status, 0, salida(N.preparada));
+    assert.doesNotMatch(N.preparada.stderr, /lo firma una persona|lo aprueba el dev/);
+    assert.strictEqual(N.aprobar.status, 0, salida(N.aprobar));
+    assert.match(N.aprobar.stderr, /aprobado por la revisión automática/);
+    const n = N.guardar();
+    assert.strictEqual(n.freno, null, 'el cierre no devuelve el plan');
+    // si la historia suma una pantalla después, o su encabezado deja de reconocerse, la nota sale igual
+    const historia = fs.readFileSync(N.story, 'utf8');
+    for (const [que, t] of Object.entries({ 'suma una pantalla': historia.replace(`  - ${MIGRACION}`, `  - ${MIGRACION}\n  - src/pages/Inicio.tsx`), 'una marca invisible': `\ufeff${historia}` })) {
+      fs.writeFileSync(N.story, t);
+      const d = N.guardar();
+      assert.deepStrictEqual([d.freno, d.notas, d.nota.toca], [null, n.notas + 1, n.nota.toca], que);
+      // y el plan ya no lo aprueba la revisión: con una pantalla, una persona
+      assert.strictEqual(N.quien(), 'persona', que);
+      fs.writeFileSync(N.story, historia);
+      n.notas = d.notas;
+    }
+    // la nota de qué tocó, la misma que sin modo
+    const sinModo = corrida({ modo: null, declara: MIGRACION });
+    assert.strictEqual(sinModo.aprobar.status, 0, salida(sinModo.aprobar));
+    const s = sinModo.guardar();
+    assert.ok(s.nota.toca.length > 0, JSON.stringify(s.nota));
+    assert.deepStrictEqual([n.nota.toca, n.nota.reason], [s.nota.toca, s.nota.reason]);
+    assert.ok(N.pedido().includes('Aprobó el plan: la revisión automática (aprobado) · en la nube, la organización lo deja a la revisión'), N.pedido().join('\n'));
+    assert.ok(N.pedido().includes('Se sumó: Revisar el plan — en la nube la suma la organización, y el modo no la trae'), N.pedido().join('\n'));
+    // lo mismo en una Mac: una persona, como hoy
+    const M = corrida({ declara: MIGRACION, plataforma: 'darwin' });
+    assert.notStrictEqual(M.aprobar.status, 0, salida(M.aprobar));
+    assert.match(M.aprobar.stderr, /lo exige la regla Base de datos/);
+    assert.match((M.delegar() || {}).motivo || '', /lo aprueba una persona/);
+    assert.strictEqual(N.delegar(), null, 'en la nube la coordinadora también lo puede firmar');
+    // un plan de rutina que aprueba el modo, y una migración que aparece en el cambio: en la Mac el cierre lo devuelve
+    const Z = corrida({ modo: 'new-feature', escribe: MIGRACION, plataforma: 'darwin' });
+    assert.strictEqual(Z.aprobar.status, 0, salida(Z.aprobar));
+    assert.match((Z.guardar().freno || {}).texto || '', /el diff entero sale delicado/);
+    // con pantalla, en la nube, una persona
+    const P = corrida({ modo: 'new-feature', declara: 'src/pages/Inicio.tsx' });
+    assert.notStrictEqual(P.aprobar.status, 0, salida(P.aprobar));
+    assert.match(P.aprobar.stderr, /la maqueta la aprueba una persona/);
+    // «Mejora» con pantalla: lo mismo que en la Mac, también para delegarla
+    const [enNube, enMac] = ['linux', 'darwin'].map((plataforma) => corrida({ declara: 'src/pages/Inicio.tsx', plataforma }));
+    assert.deepStrictEqual([enNube.aprobar.stderr, enNube.delegar()], [enMac.aprobar.stderr, enMac.delegar()]);
+    assert.match(enNube.delegar().motivo, /lo aprueba una persona/);
   } finally { MR.limpiar(); }
 });

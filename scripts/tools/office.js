@@ -3070,7 +3070,7 @@ async function main(argv) {
     return r.code;
   }
   if (opts.json) { process.stdout.write(`${JSON.stringify(data, null, 2)}\n`); return 0; }
-  const file = opts.out ? path.resolve(opts.out) : path.join(os.tmpdir(), 'tycon-office', 'office.html');
+  const file = opts.out ? path.resolve(opts.out) : path.join(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'isolated-run.js')).ownTmpDir('tycon-office'), 'office.html');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, page(data));
   process.stdout.write(`La oficina está en ${file}\n`);
