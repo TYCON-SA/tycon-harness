@@ -14,7 +14,8 @@
  * T21 Site_Asignados_GanaLoMasNuevo · T24 Config_Assigned_SeccionNueva · T25 SinLaPieza_ComoHoy ·
  * T26 SiteLink_Asignados_CuentaYEnlaceIntactos · T27 Site_Asignados_FallaSinPlataforma · T28 LiveHub_Asignados_FallaNoBorraLaBuena ·
  * 12.1-T15 Inicio_JuntaLasDos · 12.1-T16d Inicio_LaUltimaBuenaDeCadaUna · 12.1-T17 Versiones_Cruzadas · 12.1-T18 Perfil_PideLaVersion ·
- * 12.1-T20 Also_SoloLaOrganizacion
+ * 12.1-T20 Also_SoloLaOrganizacion · Inicio_CadaTareaDiceSuHerramienta · Inicio_UnaSolaHerramienta_ComoSiempre ·
+ * Inicio_HerramientaSinNombre
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -539,6 +540,63 @@ test('12.1-T16g Inicio_CambiaLaPrincipal @story-12.1 @ac-16: si la organización
     const html = views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: {}, asignadosEnVivo: guardadas(h, A), ahora: reloj.t, idioma: 'es', pestanas: [], sesion: { email: A } });
     assert.ok(html.includes('DE-AZURE') && html.includes('DE-CLICKUP'));
   } finally { await h.cerrar(); }
+});
+
+/** Los renglones de «Lo que tenés asignado» de la persona, enteros, con las listas en vivo y lo de la noche que se le den. */
+function renglones({ vivas = [], noche = [], idioma = 'es' }) {
+  const html = views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: { pedidos: { ...NOCHE, lista: noche } }, asignadosEnVivo: vivas, ahora: Date.now(), idioma, pestanas: [], sesion: { email: A } });
+  return html.split(`<h2>${t(idioma, 'inicio.loAsignado')}</h2>`)[1].split('</section>')[0].match(/<li>.*?<\/li>/g) || [];
+}
+const renglon = (url, numero, texto) => `<li><a href="${url}">#${numero}</a><span>${texto}</span></li>`;
+const enAzure = (n) => `https://dev.azure.com/acme/x/_workitems/edit/${n}`;
+const [NOCHE_AZURE, NOCHE_GITHUB] = NOCHE.lista;
+
+// 🔴 Falla con: dos tareas «#41» de dos herramientas en la misma lista, sin decir cuál es de cuál.
+test('Inicio_CadaTareaDiceSuHerramienta: con más de una herramienta, su nombre va al lado del número', () => {
+  const azure41 = vivo([fila(41, 'EXPORTAR')]);
+  const clickup = { ...otra([tarjeta('a41', 'TEXTOS')]), deMas: true };
+  const gitlab = { ...otra([tarjeta(41, 'PAGINAR', { estado: 'open' })], { plataforma: 'gitlab' }), deMas: true };
+  assert.deepStrictEqual(renglones({ vivas: [azure41, clickup, gitlab] }), [
+    renglon(enAzure(41), 41, '<b>Azure DevOps</b> · EXPORTAR · tarea · activo · 1 día'),
+    renglon('https://app.clickup.com/t/a41', 'a41', '<b>ClickUp</b> · TEXTOS · tarea · activo'),
+    renglon('https://app.clickup.com/t/41', 41, '<b>GitLab</b> · PAGINAR · tarea · activo'),
+  ]);
+  assert.match(renglones({ vivas: [azure41, clickup], idioma: 'en' })[0], /<b>Azure DevOps<\/b> · EXPORTAR · task · active · 1 day/, 'en inglés también');
+  // la otra no tiene tareas, o no se pudo leer: las líneas de abajo nombran a las dos, y la tarea dice de cuál es
+  const caida = { estado: 'no_medido', motivo: 'red', plataforma: 'clickup', medido_en: new Date().toISOString(), recortado: false, deMas: true };
+  for (const laOtra of [{ ...otra([]), deMas: true }, caida]) assert.match(renglones({ vivas: [azure41, laOtra] })[0], /<b>Azure DevOps<\/b> · EXPORTAR/);
+  // dos herramientas en lo de la noche, sin ninguna lista en vivo o con la de una sola
+  const deDos = [/<b>Azure DevOps<\/b> · DE-LA-NOCHE-AZURE/, /<b>GitHub<\/b> · DE-LA-NOCHE-GITHUB/];
+  renglones({ noche: NOCHE.lista }).forEach((r, i) => assert.match(r, deDos[i]));
+  assert.match(renglones({ vivas: [azure41], noche: NOCHE.lista }).join(''), /<b>GitHub<\/b> · DE-LA-NOCHE-GITHUB.*<b>Azure DevOps<\/b> · EXPORTAR/);
+  // sin enlace, el número va en el texto y la herramienta le sigue
+  assert.strictEqual(renglones({ vivas: [vivo([fila(41, 'EXPORTAR', { enlace: null })]), clickup] })[0], '<li><span class="li-marca"></span><span>#41 <b>Azure DevOps</b> · EXPORTAR · tarea · activo · 1 día</span></li>');
+});
+
+// 🔴 Falla con: el nombre de la herramienta en cada renglón de quien usa una sola.
+test('Inicio_UnaSolaHerramienta_ComoSiempre: con una sola herramienta el renglón es, letra por letra, el de antes', () => {
+  const deSiempre = renglon(enAzure(41), 41, 'EXPORTAR · tarea · activo · 1 día');
+  const deLaNoche = renglon(enAzure(101), 101, 'DE-LA-NOCHE-AZURE · tarea · activo · 2 días');
+  assert.deepStrictEqual(renglones({ vivas: [vivo([fila(41, 'EXPORTAR')])] }), [deSiempre], 'en vivo');
+  assert.deepStrictEqual(renglones({ noche: [NOCHE_AZURE] }), [deLaNoche], 'de la noche');
+  assert.deepStrictEqual(renglones({ vivas: [vivo([fila(41, 'EXPORTAR')], { recortado: true })], noche: [NOCHE_AZURE] }), [deLaNoche, deSiempre], 'de las dos lecturas');
+  // dos máquinas de la misma persona son una sola herramienta
+  assert.deepStrictEqual(renglones({ vivas: [vivo([fila(41, 'EXPORTAR')]), vivo([fila(9, 'VIEJA')], { medido_en: '2026-12-05T06:00:00.000Z' })] }), [deSiempre], 'de dos máquinas');
+});
+
+// 🔴 Falla con: un «null», un nombre vacío en negrita, un nombre supuesto, o un nombre ajeno que entra como código.
+test('Inicio_HerramientaSinNombre: un nombre que el sitio no conoce va como llegó; uno que falta no deja un hueco', () => {
+  const conNombre = (plataforma) => renglones({ vivas: [vivo([fila(41, 'EXPORTAR')]), { ...otra([fila(7, 'AJENA')], { plataforma }), deMas: true }] }).find((r) => r.includes('AJENA'));
+  assert.strictEqual(conNombre('tablero-nuevo'), renglon(enAzure(7), 7, '<b>tablero-nuevo</b> · AJENA · tarea · activo · 1 día'), 'uno que no se conoce');
+  assert.strictEqual(conNombre('<i>x</i>'), renglon(enAzure(7), 7, '<b>&lt;i&gt;x&lt;/i&gt;</b> · AJENA · tarea · activo · 1 día'), 'es un dato, no código');
+  assert.strictEqual(conNombre('  '), renglon(enAzure(7), 7, 'AJENA · tarea · activo · 1 día'), 'uno en blanco');
+  // de una foto de la noche vieja, que no dice de qué herramienta es cada fila
+  const sinNombre = [{ ...NOCHE_AZURE, plataforma: null }, { ...NOCHE_AZURE, plataforma: undefined }, NOCHE_GITHUB, { ...NOCHE_AZURE, plataforma: 'azure-devops' }];
+  const r = renglones({ noche: sinNombre });
+  for (const i of [0, 1]) assert.strictEqual(r[i], renglon(enAzure(101), 101, 'DE-LA-NOCHE-AZURE · tarea · activo · 2 días'));
+  assert.match(r[2], /<b>GitHub<\/b>/, 'las que sí lo dicen lo llevan');
+  assert.match(r[3], /<b>Azure DevOps<\/b>/);
+  assert.deepStrictEqual(renglones({ noche: sinNombre.slice(0, 3) }).filter((x) => x.includes('<b>')), [], 'con una sola conocida no se supone otra');
 });
 
 // 🔴 Falla con: un sitio que cierra la conexión por un campo que no conoce o por una lista mal formada, o que pierde la
