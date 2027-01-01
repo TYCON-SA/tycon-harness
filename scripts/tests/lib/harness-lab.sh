@@ -450,6 +450,17 @@ _harness_lab_machine() {
   printf '{\n  "hooks": {}\n}\n' > "$LAB_HOME/.claude/settings.json"
   : > "$LAB_HOME/.claude/CLAUDE.md"
   export REAL_HOME="${REAL_HOME:-$HOME}" HOME="$LAB_HOME" TMPDIR="$LAB_TMP"
+  # La cuenta de prueba de la suite (lab-home.js) va con la carpeta temporal, como en fake-home.sh: el cambio de casa de las
+  # pruebas sólo toma una que esté ahí. Cada laboratorio copia la de la suite, no la del laboratorio anterior.
+  if [ -n "${TYCON_TEST_ACCOUNT_HOME:-}" ]; then
+    [ "$TYCON_TEST_ACCOUNT_HOME" = "${LAB_ACCOUNT_HOME:-}" ] || export LAB_SUITE_ACCOUNT="$TYCON_TEST_ACCOUNT_HOME"
+    export LAB_ACCOUNT_HOME="$LAB_TMP/.casa-de-la-cuenta"
+    mkdir -p "$LAB_ACCOUNT_HOME" || return 1
+    if [ -d "$LAB_SUITE_ACCOUNT" ] && ! cp -R "$LAB_SUITE_ACCOUNT/." "$LAB_ACCOUNT_HOME/"; then
+      echo "harness-lab: no pude copiar la cuenta de prueba a «${LAB_ACCOUNT_HOME}»" >&2; return 1
+    fi
+    export TYCON_TEST_ACCOUNT_HOME="$LAB_ACCOUNT_HOME"
+  fi
   # el Python de Xcode guarda su caché en ~/Library/Caches/com.apple.python: sin esto, cualquier python3 cambia la HOME
   # del laboratorio y una prueba de «no escribió nada» da rojo en esa Mac
   export PYTHONDONTWRITEBYTECODE=1

@@ -19,8 +19,14 @@
  * la suite le pisaría la suya, y en un mismo proceso habría dos casas de la cuenta: la que lee real-home.js y la que
  * lee quien mira `os.userInfo`. Lo cambiado antes de esta pieza es la base de usuarios del sistema, y no cuenta.
  *
- * Sólo con una casa de prueba: la carpeta tiene que estar dentro de la carpeta temporal del sistema; si no, no cambia
- * nada. Ningún guion fuera de las carpetas de pruebas lo nombra.
+ * Sólo con una casa de prueba: la carpeta tiene que estar dentro de la carpeta temporal del proceso. Si recibe una que no
+ * lo está, el proceso que pregunta por la cuenta lo dice y termina con 98, antes de leer la de la máquina: pasa cuando una
+ * prueba cambia la carpeta temporal y no lleva la cuenta con ella. Termina, y no tira un error, porque varios lectores lo
+ * atrapan y siguen con otra casa. El que no pregunta sigue igual.
+ *
+ * El que no recibe ninguna lee una vacía, adentro de su carpeta temporal: muchas pruebas limpian las `TYCON_` de su
+ * ambiente, y con la pieza cargada la cuenta nunca es la de la máquina. Ningún guion fuera de las carpetas de pruebas lo
+ * nombra.
  */
 const fs = require('fs');
 const os = require('os');
@@ -29,21 +35,40 @@ const Module = require('module');
 
 const MARCA = Symbol.for('tycon.account-home-stub');
 const REAL_HOME = /[\\/]scripts[\\/]lib[\\/]real-home\.js$/;
-const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+/** La ruta real; de una que todavía no existe, la de la carpeta que sí, con lo que falta. */
+function real(p) {
+  try { return fs.realpathSync(p); } catch (_) { /* sube un tramo */ }
+  const parent = path.dirname(path.resolve(p));
+  return parent === path.resolve(p) ? parent : path.join(real(parent), path.basename(p));
+}
 const casa = process.env.TYCON_TEST_ACCOUNT_HOME;
 const temporal = real(os.tmpdir());
 // la base de usuarios como estaba al cargar esta pieza: si después es otra, la cambió la prueba
 const userInfoAlCargar = os.userInfo;
+// la que lee quien no recibe ninguna: no se crea, y va adentro de la de la suite, que no cuenta como algo que dejó
+const EMPTY_ACCOUNT = path.join(temporal, '.casa-de-la-cuenta', 'vacia');
+const accepted = Boolean(casa) && path.isAbsolute(casa) && real(casa).startsWith(temporal + path.sep);
+
+/**
+ * La cuenta de prueba; si la que llegó no se toma, lo dice y termina el proceso. La marca va sólo con una tomada: si otra
+ * pieza carga ésta de nuevo con una que sí vale (el reloj adelantado de grace-deadlines.js), gana esa.
+ */
+function testAccount() {
+  if (accepted) return casa;
+  if (!casa) return EMPTY_ACCOUNT;
+  fs.writeSync(2, `account-home-stub: no tomo la cuenta de prueba (TYCON_TEST_ACCOUNT_HOME=${casa}): no está adentro de la carpeta temporal de este proceso (${temporal}). Sin ella leería la cuenta de la máquina, así que termino acá. La prueba que cambia la carpeta temporal tiene que llevar la cuenta adentro.\n`);
+  return process.exit(98);
+}
 
 /** Cambia la respuesta de un real-home.js ya cargado; una vez por copia. */
 function envolver(e) {
   if (!e || typeof e.casaDeLaCuenta !== 'function' || e.casaDeLaCuenta[MARCA]) return;
   const verdadera = e.casaDeLaCuenta;
-  e.casaDeLaCuenta = function casaDeLaCuenta(o) { return (o && o.userInfo) || os.userInfo !== userInfoAlCargar ? verdadera(o) : casa; };
-  e.casaDeLaCuenta[MARCA] = true;
+  e.casaDeLaCuenta = function casaDeLaCuenta(o) { return (o && o.userInfo) || os.userInfo !== userInfoAlCargar ? verdadera(o) : testAccount(); };
+  e.casaDeLaCuenta[MARCA] = accepted;
 }
 
-if (casa && path.isAbsolute(casa) && real(casa).startsWith(temporal + path.sep) && !Module.prototype._compile[MARCA]) {
+if (!Module.prototype._compile[MARCA]) {
   // el que ya cargó otra pieza de NODE_OPTIONS antes que ésta (la ventana de las pruebas, window-passed.js), y los que
   // se carguen después
   for (const [archivo, m] of Object.entries(require.cache)) if (REAL_HOME.test(archivo)) envolver(m.exports);
@@ -53,7 +78,7 @@ if (casa && path.isAbsolute(casa) && real(casa).startsWith(temporal + path.sep) 
     if (REAL_HOME.test(archivo)) envolver(this.exports);
     return r;
   };
-  Module.prototype._compile[MARCA] = true;
+  Module.prototype._compile[MARCA] = accepted;
 }
 
 module.exports = { MARCA };
