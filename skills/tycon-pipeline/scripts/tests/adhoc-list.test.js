@@ -462,6 +462,70 @@ test('T36 Lista_FueraDeRepoHomeEvidencia — @story-8.174 @ac-34', () => {
   assert.equal(lista().fueraDeLaLista({ lista: lista1, filePath: path.join(h, '.zshrc'), real: path.join(h, '.zshrc'), repoRoot: null, home: h, delegado: false }), null);
 });
 
+// 🔴 Falla con: el camino corto delegado que niega escribir en la carpeta de trabajo de la propia sesión, que vive en la
+//    carpeta personal, o en una nota. Y con que, al soltarlas, se suelte algo más de la carpeta personal o un repo.
+test('T36b Delegado_LaTemporalYLasNotas_Pasan — la configuración, las claves y un repo siguen frenando — @ficha-T-2584', () => {
+  const raiz = tmp('t36b-');
+  const dir = repo(raiz, 'producto');
+  const h = tmp('home-');
+  const lista1 = [path.join(dir, 'src/a.js')];
+  const fuera = (rel) => lista().fueraDeLaLista({ lista: lista1, filePath: path.join(h, rel), real: path.join(h, rel), repoRoot: null, home: h, delegado: true });
+  // la tabla entera de rutas, con las de Windows, está en adhoc-list-windows.test.js (W9)
+  for (const rel of ['.claude/jobs/ab12/tmp/lab/x/y.log', 'Documents/borradores/historia.md', '.claude/projects/-x/memory/nota.md', '.Trash/viejo/a.js', '.Trash']) assert.equal(fuera(rel), null, rel);
+  for (const rel of ['.claude/settings.json', '.ssh/config', '.tycon/state/x.json', 'Documents/CLAUDE.local.md', 'Documents/PowerShell/profile.ps1',
+    '.claude/projects/-x/memory/.oculta/a.md', '.Trash/CLAUDE.md']) assert.deepEqual(fuera(rel), { archivo: path.join(h, rel), motivo: 'carpeta personal' }, rel);
+  // un repo es un repo donde esté, también sus notas y sus ganchos
+  for (const d of ['.claude/jobs/ab12/tmp', 'Documents']) {
+    fs.mkdirSync(path.join(h, d), { recursive: true });
+    repo(path.join(h, d), 'clon');
+    for (const rel of ['src/x.js', 'README.md', 'nueva/nota.md', '.git/hooks/pre-commit']) assert.ok(fuera(path.join(d, 'clon', rel)), `${d}/clon/${rel}`);
+  }
+  // la carpeta de trabajo de esta sesión, aunque viva en otro lugar de la personal: sólo su `tmp`
+  const antes = process.env.CLAUDE_JOB_DIR;
+  process.env.CLAUDE_JOB_DIR = path.join(h, 'trabajos', 'ab12');
+  try {
+    assert.equal(fuera('trabajos/ab12/tmp/medir.js'), null);
+    for (const rel of ['trabajos/ab12/state.json', 'trabajos/otra/tmp/medir.js']) assert.equal(fuera(rel).motivo, 'carpeta personal', rel);
+  } finally { if (antes === undefined) delete process.env.CLAUDE_JOB_DIR; else process.env.CLAUDE_JOB_DIR = antes; }
+  // una copia de trabajo que perdió su repo: git no la reconoce, y su `.git` está
+  fs.mkdirSync(path.join(h, 'Documents', 'rota'));
+  fs.writeFileSync(path.join(h, 'Documents', 'rota', '.git'), `gitdir: ${path.join(h, 'no-existe')}\n`);
+  assert.equal(fuera('Documents/rota/nota.md').motivo, 'carpeta personal', 'copia rota');
+  // un enlace que lleva a otro lado vale por adonde lleva, aunque eso todavía no exista: la ruta real la da realPath
+  if (process.platform !== 'win32') {
+    const { realPath } = require('../lib/installed-tree.js');
+    const porEnlace = (rel) => lista().fueraDeLaLista({ lista: lista1, filePath: path.join(h, rel), real: realPath(path.join(h, rel)), repoRoot: null, home: h, delegado: true });
+    fs.mkdirSync(path.join(h, '.ssh'));
+    for (const d of ['.claude/jobs/ab12/tmp', 'Documents', '.Trash', '.claude/projects/-x/memory']) {
+      fs.mkdirSync(path.join(h, d), { recursive: true });
+      fs.symlinkSync(path.join(h, '.ssh'), path.join(h, d, 'enlace'));
+      fs.symlinkSync(path.join(h, '.zshrc'), path.join(h, d, 'colgado.md'));
+      for (const rel of ['enlace/nota.md', 'colgado.md']) assert.equal((porEnlace(path.join(d, rel)) || {}).motivo, 'carpeta personal', `${d}/${rel}`);
+    }
+  }
+});
+
+// 🔴 Falla con: tomar por temporal la carpeta personal entera cuando la temporal es la misma (`HOME=/tmp` en un contenedor, o
+//    `TMPDIR=$HOME`) o la tiene adentro: pasarían las claves y la configuración
+test('T36c Delegado_LaTemporalEsLaPersonal_Frena — @ficha-T-2584', (t) => {
+  const lista1 = [path.join(tmp('t36c-'), 'a.js')];
+  const probar = (h, cuando) => {
+    const fuera = (rel) => lista().fueraDeLaLista({ lista: lista1, filePath: path.join(h, rel), real: path.join(h, rel), repoRoot: null, home: h, delegado: true });
+    for (const rel of ['.ssh/config', '.zshrc', '.claude/settings.json', 'bin/x', 'notas.md']) assert.equal((fuera(rel) || {}).motivo, 'carpeta personal', `${cuando}: ${rel}`);
+    for (const rel of ['.claude/jobs/ab12/tmp/x.js', 'Documents/nota.md']) assert.equal(fuera(rel), null, `${cuando}: ${rel}`);
+  };
+  probar(fs.realpathSync(os.tmpdir()), 'HOME es la temporal');
+  const h = tmp('home-');
+  const antes = ['TMPDIR', 'TMP', 'TEMP'].map((k) => [k, process.env[k]]);
+  t.after(() => { for (const [k, v] of antes) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  for (const [k] of antes) process.env[k] = h;
+  probar(h, 'la temporal es HOME');
+  // una temporal que vive adentro de la personal, como en Windows, sí cuenta
+  for (const [k] of antes) process.env[k] = path.join(h, 'AppData', 'Temp');
+  probar(h, 'la temporal está adentro');
+  assert.equal(lista().fueraDeLaLista({ lista: lista1, filePath: path.join(h, 'AppData/Temp/x.js'), real: path.join(h, 'AppData/Temp/x.js'), repoRoot: null, home: h, delegado: true }), null);
+});
+
 test('T37 Delegado_UnoPorRepo — @story-8.174 @ac-35', () => {
   const raiz = tmp('t37-');
   const dir = repo(raiz, 'producto');

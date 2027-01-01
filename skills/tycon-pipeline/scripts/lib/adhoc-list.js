@@ -1015,11 +1015,37 @@ function esLaboratorioDeCazador(abs) {
   return !raiz || unidadEnMayuscula(raiz) === unidadEnMayuscula(sinEnlaces(lab.repo));
 }
 
-/** ¿`abs` cae en la carpeta temporal de la máquina? Sólo cuenta fuera de un repo. */
-function esTemporal(abs) {
-  const carpetas = [os.tmpdir(), '/tmp', '/private/tmp', process.env.CLAUDE_JOB_DIR].filter(Boolean).map(sinEnlaces);
-  return carpetas.some((c) => abs === c || abs.startsWith(c.endsWith(path.sep) ? c : c + path.sep));
+// la carpeta de trabajo de una sesión de Claude Code es `jobs/<id>/tmp` en su carpeta, que vive en la carpeta personal
+const CARPETA_DE_TRABAJO = /^[^/]+\/tmp(?:\/|$)/;
+/** ¿`abs` cae en la carpeta de trabajo de una sesión: la de cualquiera, o la de ésta aunque la personal sea otra? */
+function deUnTrabajo(abs, casa) {
+  const propia = process.env.CLAUDE_JOB_DIR;
+  if (propia && R.isInside(abs, sinEnlaces(path.join(propia, 'tmp')))) return true;
+  return casa !== null && CARPETA_DE_TRABAJO.test(R.relativeInside(path.join(require('./state-dir.js').claudeDir(casa), 'jobs'), abs) || '');
 }
+
+/**
+ * ¿`abs` cae en la carpeta temporal de la máquina, o en la de trabajo de una sesión? No mira si es de un repo. Una carpeta
+ * temporal que es la personal (`HOME=/tmp` en un contenedor, `TMPDIR=$HOME`), o que la tiene adentro, no la vuelve temporal:
+ * de la personal cuenta sólo una temporal que esté adentro, como en Windows.
+ */
+function esTemporal(abs, casa = null) {
+  if (deUnTrabajo(abs, casa)) return true;
+  const enCasa = casa !== null && R.isInside(abs, casa);
+  return [os.tmpdir(), '/tmp', '/private/tmp'].map(sinEnlaces).some((c) => R.isInside(abs, c) && (!enCasa || Boolean(R.relativeInside(casa, c))));
+}
+
+// de la carpeta personal, lo que se reconoce como notas y no puede ser código ni configuración. En los documentos, por el tipo de
+// archivo: ahí vive también lo que otro programa corre solo, como el perfil de PowerShell. Ninguno oculto ni en una carpeta
+// oculta, ni un `.md` que puede ser de instrucciones para un agente, por cómo empieza su nombre
+const NOTA_EN_DOCUMENTOS = /^(?:OneDrive[^/]*\/)?(?:Documents|Documentos)\/(?:[^./][^/]*\/)*(?!(?:claude|agents|gemini|copilot)[^/]*\.md$|skill\.md$)[^./][^/]*\.(?:md|txt|patch|diff|csv|pdf|png|jpe?g|gif|webp)$/i;
+// la memoria de Claude Code y la papelera, por el lugar
+const MEMORIA_O_PAPELERA = /^(?:\.claude\/projects\/[^/]+\/memory|\.Trash|\.local\/share\/Trash)(?:\/|$)(.*)$/;
+const esNota = (enCasa) => {
+  if (NOTA_EN_DOCUMENTOS.test(enCasa)) return true;
+  const m = MEMORIA_O_PAPELERA.exec(enCasa);
+  return Boolean(m) && !/(?:^|\/)(?:\.|(?:claude|agents|gemini|copilot|skill)(?:\.[^/]*)?\.md$)/i.test(m[1]);
+};
 
 /**
  * Las raíces reales de los repos que nombra la lista tal como se guardó: de cada entrada se sube por sus carpetas sin
@@ -1046,8 +1072,9 @@ function reposEscritos(lista) {
 /**
  * ¿La ruta cae fuera de la lista? null (está, o está exenta) o `{ archivo, motivo }`. `filePath` y `real` (la ruta real,
  * por los enlaces) los da el borde, con la raíz real de su repo (`repoRoot`, null fuera de un repo). Fuera de un repo
- * frena salvo la carpeta temporal; la carpeta personal frena al carril delegado y no al de una persona. `estricta` (el
- * arreglo de un rojo de CI, que cuenta las pruebas en su tope): la prueba de un archivo de la lista no pasa por su nombre.
+ * frena salvo la carpeta temporal; la carpeta personal, salvo las notas, frena al carril delegado y no al de una persona.
+ * `estricta` (el arreglo de un rojo de CI, que cuenta las pruebas en su tope): la prueba de un archivo de la lista no pasa
+ * por su nombre.
  */
 function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), delegado = false, estricta = false, maqueta = null }) {
   if (!Array.isArray(lista)) return null;
@@ -1067,10 +1094,12 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   if (esLaboratorioDeCazador(abs)) return null;
   const raiz = repoRoot ? sinEnlaces(repoRoot) : raizDe(abs);
   if (!raiz) {
-    // la carpeta personal antes que la temporal: al delegado lo frena aunque la carpeta personal caiga en la temporal
     const casa = home ? sinEnlaces(home) : null;
-    if (casa && R.isInside(abs, casa)) return delegado ? { archivo: abs, motivo: 'carpeta personal' } : null;
-    if (esTemporal(abs)) return null;
+    // de la carpeta personal, al delegado lo frena todo menos lo temporal y las notas: la configuración, las claves, el estado
+    // del arnés y los ganchos de git de un repo, también de uno sin copia de trabajo (`espejo.git/hooks`)
+    const enCasa = casa ? R.relativeInside(casa, abs) : null;
+    if (enCasa !== null) return delegado && (/\.git(?:\/|$)/i.test(enCasa) || R.nearestGitFolder(abs, { real: false }) || !(esTemporal(abs, casa) || esNota(enCasa))) ? { archivo: abs, motivo: 'carpeta personal' } : null;
+    if (esTemporal(abs, casa)) return null;
     return { archivo: abs, motivo: 'fuera de un repo' };
   }
   const rel = norm(path.relative(raiz, abs));
@@ -1222,5 +1251,5 @@ module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };
