@@ -1688,7 +1688,8 @@ function corridaRevisada(sid, { cerrar = true, extra = {} } = {}) {
   const archivo = path.join(C.estado(), 'active', `${sid}.json`);
   const escribir = (cambios) => { const m = JSON.parse(fs.readFileSync(archivo, 'utf8')); fs.writeFileSync(archivo, JSON.stringify({ ...m, ...cambios(m) }, null, 2)); };
   if (cerrar) {
-    escribir((m) => ({ stepScheme: 2, stepsCompleted: [...new Set([...(m.stepsCompleted || []), ...HECHOS_8217])],
+    // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+    escribir((m) => ({ planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' }, stepScheme: 2, stepsCompleted: [...new Set([...(m.stepsCompleted || []), ...HECHOS_8217])],
       stepsPending: ['live-check', 'prepare-commit'], stepTimings: { ...(m.stepTimings || {}), reviewers: { completedAt: new Date(cierre).toISOString(), rounds: 1 } } }));
   }
   let n = 0;

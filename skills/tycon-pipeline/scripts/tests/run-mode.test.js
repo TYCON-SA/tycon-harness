@@ -101,15 +101,17 @@ function clickear(casa, sesion, pregunta, respuesta, ahora) {
   const evento = { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: sesion, tool_use_id: `toolu_${sha(pregunta + respuesta + ahora).slice(0, 6)}`, tool_response: { answers: { [pregunta]: respuesta } } };
   for (const r of registrosDe(evento, { ahora })) oa.anotar(casa, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
 }
+// avanza en cada elección y no puede pasar la hora de verdad: un click de ahora quedaría más viejo que el anterior
 let reloj = AHORA - 50 * 60000;
 /** El registro del modo de `nombre` en la rama, como lo deja la entrada con el cuadro prendido. */
 function elegir({ casa, dir, tree = perfil(), nombre, tanda = null, sesion = 'ses-rm', historia = '9.9' }) {
-  reloj += 60000;
+  reloj += 20000;
+  assert.ok(reloj < AHORA, 'el reloj de las elecciones pasó la hora de verdad: achicá su paso');
   const ahora = reloj;
   const cambio = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
   const o = { live: true, ahora, presencia: null, casa, tree, sesion, cambio, tanda, historia, repo: dir };
   const c = WMC.askFor(o);
-  clickear(casa, sesion, c.pregunta, nombre, ahora - 30000);
+  clickear(casa, sesion, c.pregunta, nombre, ahora - 10000);
   const r = WMC.record(o);
   assert.ok(r.ok, `registró ${nombre}: ${r.motivo}`);
   return r.registro;
@@ -503,7 +505,8 @@ test('T19 PipelineNext_PasoNDeM @story-9.7 @ac-9', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
   assert.equal(E.arrancar('s-t19').status, 0);
-  const m = E.leer('s-t19');
+  // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+  const m = { ...E.leer('s-t19'), planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' } };
   E.escribir('s-t19', { ...m, stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
   const { j } = E.siguiente('s-t19');
   assert.equal(j.next_step, 'implement');
@@ -1930,7 +1933,7 @@ test('T24 ProductLab_FuncionalidadNueva_IgualQueSinRegistro @story-9.7 @ac-2',{ 
     // en una organización sin `qa.manual_check`); y las dos de «Guardar el cambio», prendidas. Del plan, las dos miradas de
     // hoy, y sin pedir a una persona en lo de rutina. Las cuatro integraciones, prendidas: corren como sin modo
     assert.deepEqual(wm.checks, { story_review: true, ac_sin_cubrir: false, suposicion_falsa: true, riesgo_sin_defensa: false, prueba_que_falta: false,
-      demasiado_complicado: true, by_person: false, tests_first: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
+      demasiado_complicado: true, by_person: false, tests_first: true, screen_mockup: true, mutation: true, coverage_min: false, criteria_matrix: true, tester_guide: true, manual_check: false,
       ci_fix: true, final_summary: true, time_tracking: true, card_active: true, close_notice: true, status_comment: true });
   });
 });
@@ -2134,8 +2137,9 @@ function conCambioChico(sid, historia = '9.9') {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Cambio chico', historia });
   abrir(E, sid);
-  const sigue = () => { const { r } = seguirConModos(E, sid); const m = E.leer(sid); return [m.workMode && m.workMode.nombre, renglonesDeModo(r.stderr), m.stepsPending]; };
-  return { E, sigue, suyos: E.leer(sid).stepsPending };
+  let dijo = '';
+  const sigue = () => { const { r } = seguirConModos(E, sid); dijo = `${r.stderr}\n${r.stdout}`; const m = E.leer(sid); return [m.workMode && m.workMode.nombre, renglonesDeModo(r.stderr), m.stepsPending]; };
+  return { E, sigue, suyos: E.leer(sid).stepsPending, dijo: () => dijo };
 }
 
 // 🔴 Falla con: la rama cambia de nombre y la corrida pasa a pedir todos los pasos sin decir por qué.
@@ -2152,7 +2156,7 @@ test('ModoPerdido_LaRamaCambiaDeNombre_LoDice_YConElNombreDevueltoVuelve', () =>
 // 🔴 Falla con: la persona sigue el aviso, elige el mismo modo en la pregunta y la corrida queda sin él.
 for (const [caso, historia, vuelveSinElegir] of [['elegido para la historia', '9.9', true], ['elegido para un arreglo, sin historia', null, false]]) {
   test(`ModoPerdido_SiguiendoElAviso_SeRecupera: ${caso}`, () => {
-    const { E, sigue, suyos } = conCambioChico('s-uno', historia);
+    const { E, sigue, suyos, dijo } = conCambioChico('s-uno', historia);
     git(E.dir, 'branch', '-m', 'wt/otra');
     assert.equal(sigue()[1].length, 1);
     git(E.dir, 'branch', '-m', 'wt/a');
@@ -2160,7 +2164,8 @@ for (const [caso, historia, vuelveSinElegir] of [['elegido para la historia', '9
     assert.equal(Boolean(E.leer('s-uno').workMode), vuelveSinElegir);
     const [pregunta] = j.pending_action.cuadro.questions;
     clickear(E.casa, 's-uno', pregunta.question, 'Cambio chico', Date.now());
-    assert.deepEqual(sigue(), ['Cambio chico', [], suyos]);
+    const recuperada = sigue();
+    assert.deepEqual(recuperada, ['Cambio chico', [], suyos], dijo());
     assert.equal(seguirConModos(E, 's-uno').j.pending_action, undefined, 'y ya no lo pregunta');
   });
 }

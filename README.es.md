@@ -119,7 +119,7 @@ flowchart TB
   hay -- "No" --> r1["<b>Abrir el arreglo</b>, con su lista de archivos<br/>🤖 la sesión coordinadora: riesgo normal, hasta su tope<br/>👤 Vos: riesgo alto, hasta el tope del camino corto"]
   h1 --> h3["<b>Armar y aprobar el plan</b><br/>en Funcionalidad nueva y Mejora<br/>🤖 la revisión automática: lo de rutina, si el modo lo permite<br/>👤 Vos: lo delicado, lo que el modo te deja a vos y todo plan sin historia"]
   r1 --> h3
-  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla, antes de construir<br/>en todos los modos · con el plan, o sola si el modo no trae plan"]
+  h3 --> h3m["<b>Aprobar la maqueta</b><br/>si tiene pantalla, antes de construir<br/>en los cuatro modos, y se puede apagar · con el plan, o sola si el modo no trae plan"]
   h3m --> h4["<b>Implementar</b><br/>en todos los modos<br/>las pruebas primero: lo exige con historia, en Funcionalidad nueva y Mejora"]
   h4 --> h5["<b>Correr las pruebas</b><br/>en todos los modos"]
   h5 --> h6["<b>Revisores</b><br/>en Funcionalidad nueva y Mejora<br/>y en cualquier modo, si toca algo delicado"]

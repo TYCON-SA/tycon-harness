@@ -560,6 +560,9 @@ function valeLaGuardada(marker) {
     const sc = mk.screenStory(resolveStoryPath(marker.storyPath, marker) || marker.storyPath);
     if (!sc.screen) return true;
     const mq = marker.mockupApproval;
+    // sin maqueta: lo dice el mismo plan que se firmó, y se comprueba al preparar el pull request
+    if (!mq && marker.mockupDecision && marker.mockupDecision.textAndStyle) return true;
+    if (!mq && !mk.mockupAsked(marker)) return true;
     const ahora = mk.mockupHash(fs.readFileSync(mk.mockupPaths(sc.story).mockup, 'utf8'));
     return Boolean(mq && mq.sha256 && aprobadaPorPersona(mq, ahora, 'sha256', ap));
   } catch (_) { return false; }
@@ -638,7 +641,7 @@ function cierreAprobarElPlan(c) {
       if (!r.codigo) {
         let pantalla;
         try { pantalla = require('../mockup.js').screenStory(resolveStoryPath(marker.storyPath, marker) || marker.storyPath).screen; } catch (_e) { pantalla = true; }
-        if (pantalla) sinRevision = 'la historia tiene pantalla: la maqueta la aprueba una persona (--approved y --mockup-approved)';
+        if (pantalla) sinRevision = require('../mockup.js').mockupAsked(marker) ? 'la historia tiene pantalla: la maqueta la aprueba una persona (--approved y --mockup-approved)' : 'la historia tiene pantalla: el plan lo aprueba una persona (--approved)';
         else autoRevision = r.constancia;
       } else sinRevision = r.motivo;
     }
@@ -666,7 +669,14 @@ function cierreAprobarElPlan(c) {
       bloquear3(`no pude leer la story (${marker.storyPath}: ${e.code || e.message}): no pude saber si tiene pantalla, y con pantalla lleva maqueta.`);
     }
     let mockupPlan = null;
-    if (sc.screen) {
+    // con la casilla de la maqueta apagada en el modo, sólo la que se aprueba a pedido (--mockup-approved) y la que ya se
+    // había aprobado y cambió
+    const pideMaqueta = sc.screen && (Boolean(citaDe(optVal('--mockup-approved'))) || mk.mockupAsked(marker));
+    // sin maqueta si el plan dice que sólo cambian textos, colores o estilos: lo comprueba mockupStep8 al preparar el pedido
+    const textAndStyle = pideMaqueta && !citaDe(optVal('--mockup-approved')) ? mk.textAndStyleInPlan(planDeLaCorrida(marker).file, sc.story) : null;
+    if (textAndStyle && textAndStyle.problem) bloquear3(textAndStyle.problem);
+    if (textAndStyle) console.error(`ℹ️  sin maqueta: el plan dice que en la pantalla sólo cambian textos, colores o estilos (${textAndStyle.what}). Al preparar el pull request se comprueba.`);
+    if (pideMaqueta && !textAndStyle) {
       let p;
       try { p = mk.mockupPaths(sc.story); } catch (e) { bloquear3(`no pude calcular la clave de la story (${e.message}): no pude saber dónde va su maqueta.`); }
       let html = null;
@@ -674,6 +684,7 @@ function cierreAprobarElPlan(c) {
         bloquear3(`story con pantalla: falta su maqueta (${p.mockup}).`, [
           `Armala: node ${path.join(SCRIPTS_DIR, 'mockup.js')} render --data <modelo.json> --story ${sc.story}   (la forma: mockup.js schema)`,
           'Mostrásela a la persona que aprueba con el plan (la ruta y la lista de mockup.js texts) y cerrá con --mockup-approved "<cita>". Ver la guía del paso «Aprobar el plan».',
+          'Si en la pantalla sólo cambian textos, colores o estilos, no lleva maqueta: decilo en el plan con un renglón `screen-change: text-and-style — <qué cambia>`.',
         ]);
       }
       const v = mk.validateMockupHtml(html);
@@ -814,7 +825,8 @@ function cierreAprobarElPlan(c) {
       : rechazoVencido ? `rechazo vencido por decisión de la persona, con su click en el cuadro: la revisión del ${rechazoVencido.ts || 'sin fecha'}`
         + `${rechazoVencido.sesion ? ` (lanzada por la sesión ${rechazoVencido.sesion})` : ''} dijo ${rechazoVencido.veredicto}`
       : (approved || 'firmado en la terminal');
-    // la huella del plan aprobado: con ella, anotar la parte después no lo reabre si no cambió (set-batch)
+    // la huella del plan aprobado: con ella se ve después si el plan cambió (plan-review.js `approvedPlanChange`). Sin plan
+    // escrito queda `planNotWritten`: así no se confunde con una aprobación de una versión que no guardaba la huella
     const planSha = huellaDelPlan(marker).sha;
     // con modo, quién pedía approverOf se mide antes de anotar la aprobación: con ella anotada, el plan que volvió a una
     // persona al guardar ya no espera, y el pedido perdería por qué aprobó una persona
@@ -835,11 +847,12 @@ function cierreAprobarElPlan(c) {
         } catch (_e) { revisionCorrio = null; }
       }
     }
-    marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(planSha ? { planSha } : {}),
+    marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(marker.startedAt ? { run: marker.startedAt } : {}), ...(planSha ? { planSha } : { planNotWritten: true }),
       ...(porRevision ? { revision: { id: revision.id, veredicto: revision.veredicto, modelo: revision.modelo, lanzo: revision.lanzo } } : {}),
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
       ...(porRevision && revision.delicate && revision.delicate.value === true ? { delicada: true } : {}), ...firmaPlan.constancia,
       ...(reemplaza ? { reemplaza: reemplazada(planPrevia) } : {}) };
+    delete marker.planReopened;
     // con modo de trabajo, quién aprobó de verdad (la revisión, también firmada por la coordinadora, o una persona) y por
     // qué lo pedía approverOf: de acá sale el renglón del pedido (work-mode-choice.js prLine)
     let quienAprobo = {};
@@ -892,14 +905,14 @@ function cierreAprobarElPlan(c) {
         aprobacion: aprobacionPlan });
     }
     // La decisión se anota SIEMPRE, para que «Preparar el pull request» vea una pantalla que apareció después del plan.
-    marker.mockupDecision = { screen: sc.screen, signal: sc.signal || null, at: at3 };
+    marker.mockupDecision = { screen: sc.screen, signal: sc.signal || null, at: at3, ...(textAndStyle ? { textAndStyle: textAndStyle.what } : {}), ...(sc.screen && !pideMaqueta && !marker.mockupApproval ? { asked: false } : {}) };
     if (mockupPlan) {
       // `user` sólo con la vía de una persona (modoDeLaFirma); con la vía en la constancia
       marker.mockupApproval = { file: mockupPlan.p.mockup, sha256: mockupPlan.sha, mode: modoDeLaFirma(firmaPlan), text: mockupCita, at: at3, ...(firmaPlan.constancia || porDe(firmaPlan)),
         ...(reemplaza && maquetaPrevia ? { reemplaza: reemplazada(maquetaPrevia) } : {}) };
       appendLog('gates.log', { name: 'mockup-approval', status: 'ok', story: marker.storyId, sha256: mockupPlan.sha.slice(0, 12), reapproval: false });
     } else {
-      if (mockupCita) console.error('ℹ️  la story no tiene pantalla: no hay maqueta que aprobar (--mockup-approved no se usa).');
+      if (mockupCita && !sc.screen) console.error('ℹ️  la story no tiene pantalla: no hay maqueta que aprobar (--mockup-approved no se usa).');
       // La baja de pantalla por prosa (7.18), con la raíz del repo de la story: la misma detección que decidió acá.
       const linea = require(path.join(SCRIPTS_DIR, 'lib', 'ui-signal.js')).proseDropNotice(sc.detail);
       if (linea) console.error(linea);
@@ -1449,6 +1462,8 @@ function bloqueoDeLaMaqueta(c) {
     console.error('ℹ️  la story tenía maqueta aprobada y ya no se detecta pantalla: no se compara');
     appendLog('gates.log', { name: 'mockup-compare', status: 'skipped', motivo: 'sin-pantalla', story: marker.storyId || null, step: 8 });
   }
+  if (maqueta.note) console.error(`ℹ️  ${maqueta.note}`);
+  if (maqueta.note) appendLog('gates.log', { name: 'mockup-text-and-style', status: 'ok', motivo: maqueta.note, story: marker.storyId || null, step: 8 });
   return { maqueta, bloqueoMaqueta };
 }
 
@@ -1941,6 +1956,23 @@ function cierreAccionesDeDespues(c) {
   if (nuevo) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'after', 'no-ok', n);
 }
 
+/**
+ * «Armar el plan» cerrado de nuevo con el plan cambiado desde que se aprobó: «Aprobar el plan» vuelve a quedar pendiente, y
+ * se dice qué cambió. Con sólo la maqueta cambiada, o algo que no se pudo leer, se dice y la aprobación del plan no se borra.
+ * Sin cambios, la aprobación sigue.
+ */
+function reopenIfPlanChanged(marker, ids, nuevo) {
+  if (!ids.includes(nuevo ? 'plan' : '2')) return;
+  const PR = require('./plan-review.js');
+  const change = PR.approvedPlanChange(marker);
+  if (!change) return;
+  if (PR.voidsPlanApproval(change)) {
+    PR.reopenPlanApproval(marker, change);
+    appendLog('gates.log', { name: 'plan-reopened', status: 'ok', story: marker.storyId || null, via: 'complete-step plan', plan: change.plan, mockup: change.mockup });
+  }
+  for (const l of [...PR.approvedPlanNotice(change), 'Se vuelve a «Aprobar el plan»: hasta entonces no se escribe código.']) console.error(l);
+}
+
 /** El paso hecho: el marcador, las horas del paso, las acciones del que sigue y su renglón. */
 function anotarElPasoHecho(c) {
   const { marker, ids, nuevo, n, paso } = c;
@@ -1968,6 +2000,7 @@ function anotarElPasoHecho(c) {
     }
   }
   if (ids.includes('approve-plan') && marker.planApproval) delete marker.planApproval.stepOpen;
+  reopenIfPlanChanged(marker, ids, nuevo);
   anotarOtraVuelta(marker);
   marker.lastTouch = nowIso();
   writeMarker(conHoraDelPaso(marker));

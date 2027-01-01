@@ -1377,6 +1377,10 @@ const MODOS = () => ({
   'sin-plan': MR.modo('improvement', 'sin-plan', 'Sin plan', SIN_PLAN),
   // con plan y sin revisores: el orden de los pasos no exige el plan para preparar el pedido
   'plan-solo': MR.modo('small-change', 'plan-solo', 'Plan solo', { plan: { on: true }, 'approve-plan': { on: true, checks: { by_person: true } } }),
+  // la organización apaga la casilla de la maqueta, sin plan y con plan; y un modo propio que no la nombra
+  'sin-maqueta': MR.modo('small-change', 'sin-maqueta', 'Sin maqueta', { implement: { checks: { tests_first: false, screen_mockup: false } } }),
+  'plan-sin-maqueta': MR.modo('improvement', 'plan-sin-maqueta', 'Plan sin maqueta', { implement: { checks: { tests_first: true, screen_mockup: false } } }),
+  'sin-nombrarla': MR.modo('small-change', 'sin-nombrarla', 'Sin nombrarla', { implement: { checks: { tests_first: false } } }),
 });
 /** Una corrida abierta en el modo `nombre` (null: sin modo) sobre una historia con pantalla, o sin ella. */
 function corridaEnModo(nombre, { pantalla = true, sid = 's-mq' } = {}) {
@@ -1539,6 +1543,185 @@ test('T75 Maqueta_ModosApagados_IgualQueHoy; y con modo, la historia que no se l
   assert.match(r.stderr, /la maqueta se aprueba con el plan/);
   const C = corridaEnModo('Cambio chico');
   assert.match(mockupStep8(C.m(), path.join(C.dir, 'specs', 'no-existe.md')).block, /no pude leer la story .*no sé si cambia una pantalla/);
+});
+
+/** La corrida `C` con la casilla de la maqueta en `valor`, como la deja el registro de otro modo. */
+function conLaCasilla(C, valor) {
+  const m = C.m();
+  C.escribir(C.sid, { ...m, workMode: { ...m.workMode, checks: { ...m.workMode.checks, screen_mockup: valor } } });
+}
+
+// 🔴 Falla con: un modo de la organización que apagó la casilla y pide la maqueta igual, avisa o frena.
+test('T79 Maqueta_CasillaApagada_NoLaPideNiLaAvisa; en un modo propio que no la nombra, sí', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const nada = { block: null, skip: false, compare: false, screenNow: null };
+  const C = corridaEnModo('Sin maqueta');
+  assert.strictEqual(C.m().workMode.checks.screen_mockup, false);
+  assert.deepStrictEqual(mockupStep8(C.m(), C.story), nada);
+  assert.deepStrictEqual(mockupStep8(C.m(), path.join(C.dir, 'specs', 'no-existe.md')), nada, 'sin leer la historia tampoco hay nada que pedir');
+  const dice = (...args) => JSON.parse(C.correr('pipeline.js', args, C.sid).stdout).note;
+  hechos(C, ['start']);
+  assert.doesNotMatch(dice('next'), /maqueta/);
+  assert.doesNotMatch(dice('risk-class', '--story', C.story), /maqueta/);
+  listaParaPreparar(C);
+  assert.doesNotMatch(C.marker(['complete-step', 'prepare-commit']).stderr, /maqueta/);
+  const callado = corridaEnModo('Sin nombrarla');
+  assert.match(mockupStep8(callado.m(), callado.story).block, /falta su maqueta aprobada/);
+});
+
+test('T80 Maqueta_CasillaApagadaConPlan_ElPlanCierraSinElla; prendida después, la pide al preparar', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const C = corridaEnModo('Plan sin maqueta');
+  hechos(C, ['start', 'validate-story', 'plan']);
+  const runDir = require(path.join(SK, 'pipeline.js')).resolveRunDir(C.dir, '9.9', true, C.story, { marker: C.m() });
+  escribir(path.join(runDir, 'step-02-bmad-plan.md'), '# Plan\n\nCambia la lista de facturas.\n');
+  // sin la aprobación de nadie no cierra, y no manda a aprobar una maqueta
+  let r = C.marker(['complete-step', 'approve-plan']);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /falta la aprobación del plan/);
+  assert.doesNotMatch(r.stderr, /la maqueta|mockup-approved/);
+  r = C.marker(['complete-step', 'approve-plan', '--approved', 'va el plan'], 'click');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /falta su maqueta/);
+  assert.deepStrictEqual([C.m().mockupDecision.screen, C.m().mockupDecision.asked], [true, false]);
+  assert.strictEqual(mockupStep8(C.m(), C.story).block, null);
+  // la comparación de lo aprobado con lo de ahora tampoco pide una maqueta que nadie tiene que aprobar
+  const PR = require(path.join(SK, 'lib', 'plan-review.js'));
+  assert.strictEqual(PR.approvedPlanChange(C.m()), null);
+  const sigue = JSON.parse(C.correr('pipeline.js', ['next'], C.sid).stdout);
+  assert.strictEqual(sigue.next_step, 'implement');
+  assert.doesNotMatch(sigue.note, /la maqueta|approve-mockup/);
+  // la aprobación guardada con el paso abierto (faltaba una acción extra) vale sin maqueta: no se pide otra firma
+  const cerrado = C.m();
+  C.escribir(C.sid, { ...cerrado, planApproval: { ...cerrado.planApproval, stepOpen: `${cerrado.storyId} ${cerrado.startedAt}` } });
+  r = C.marker(['complete-step', 'approve-plan']);
+  assert.match(r.stderr, /el plan ya lo aprobó una persona y no cambió: no se pide otra firma/);
+  C.escribir(C.sid, cerrado);
+  // si la corrida pierde su modo, nadie apagó nada: la pantalla que no se miró se pide
+  const { workMode, ...sinModo } = C.m();
+  assert.ok(workMode);
+  assert.match(mockupStep8(sinModo, C.story).block, /falta su maqueta aprobada/);
+  // el plan se aprobó sin mirar la pantalla: con un modo que la pide, falta
+  conLaCasilla(C, true);
+  const block = mockupStep8(C.m(), C.story).block;
+  assert.match(block, /falta su maqueta aprobada/);
+  assert.match(block, /marker\.js approve-mockup --approved/);
+  assert.doesNotMatch(block, /sigue pendiente/, 'el plan ya está aprobado');
+});
+
+test('T83 Maqueta_CasillaApagada_LaQueSeApruebaAPedidoQueda; y el freno de escribir código no la nombra', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const gate = require(path.join(SK, 'lib', 'story-gate.js'));
+  const C = corridaEnModo('Plan sin maqueta');
+  hechos(C, ['start', 'validate-story', 'plan']);
+  const freno = () => gate.blockMessage({ kind: 'plan' }, { filePath: path.join(C.dir, 'src', 'a.js'), marker: C.m() });
+  assert.match(freno(), /--approved/);
+  assert.doesNotMatch(freno(), /--mockup-approved/);
+  const mq = maquetaMirada(C);
+  const r = C.marker(['complete-step', 'approve-plan', '--approved', 'va el plan', '--mockup-approved', 'va la maqueta'], 'click');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(C.m().mockupApproval.sha256, mq.sha256);
+  assert.strictEqual(C.m().mockupDecision.asked, undefined, 'se miró');
+  assert.strictEqual(mockupStep8(C.m(), C.story).compare, true);
+  // la que una persona sí aprobó cuenta aunque el modo no la pida: si cambia, se dice
+  const PR = require(path.join(SK, 'lib', 'plan-review.js'));
+  const mockupChange = () => (PR.approvedPlanChange(C.m()) || {}).mockup || null;
+  assert.strictEqual(mockupChange(), null);
+  const html = fs.readFileSync(mq.out, 'utf8');
+  fs.writeFileSync(mq.out, `${html}\n<!-- otra -->\n`);
+  assert.strictEqual(mockupChange(), 'changed');
+  fs.writeFileSync(mq.out, html);
+  const con = corridaEnModo('Mejora');
+  hechos(con, ['start', 'validate-story', 'plan']);
+  assert.match(gate.blockMessage({ kind: 'plan' }, { filePath: path.join(con.dir, 'src', 'a.js'), marker: con.m() }), /--mockup-approved/);
+});
+
+// 🔴 Falla con: la maqueta que una persona aprobó cambia junto con el plan, su aprobación se borra y nadie la vuelve a pedir,
+// porque el modo no pide maquetas o porque la corrida pasó a uno sin plan.
+for (const [nombre, otroModo] of [['Plan sin maqueta', null], ['Mejora', 'small-change']]) {
+  test(`T84 Maqueta_AprobadaQueCambiaConElPlan_SeVuelveAPedir (${nombre}${otroModo ? ', y después un modo sin plan' : ''})`, () => {
+    const { mockupStep8 } = require(MOCKUP);
+    const C = corridaEnModo(nombre);
+    hechos(C, ['start', 'validate-story', 'plan']);
+    const plan = path.join(require(path.join(SK, 'pipeline.js')).resolveRunDir(C.dir, '9.9', true, C.story, { marker: C.m() }), 'step-02-bmad-plan.md');
+    escribir(plan, '# Plan\n\nCambia la lista de facturas.\n');
+    const mq = maquetaMirada(C);
+    let r = C.marker(['complete-step', 'approve-plan', '--approved', 'va el plan', '--mockup-approved', 'va la maqueta'], 'click');
+    assert.strictEqual(r.status, 0, r.stderr);
+    if (!otroModo) {
+      // sólo cambia el plan: se aprueba de nuevo sin volver a pedir la maqueta, que sigue aprobada y se compara
+      escribir(plan, '# Plan\n\nCambia la lista de facturas, con otro título.\n');
+      C.marker(['sync-mode']);
+      r = C.marker(['complete-step', 'approve-plan', '--approved', 'va el plan'], 'click');
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.deepStrictEqual([C.m().mockupApproval.sha256, C.m().mockupDecision.asked], [mq.sha256, undefined]);
+    }
+    fs.appendFileSync(mq.out, '<!-- otra -->\n');
+    escribir(plan, '# Plan\n\nCambia la lista de facturas y suma un filtro.\n');
+    r = C.marker(['sync-mode']);
+    assert.strictEqual(C.m().mockupApproval, undefined, r.stderr);
+    if (otroModo) {
+      const RM = require(path.join(SK, 'lib', 'run-mode.js'));
+      C.escribir(C.sid, { ...C.m(), workMode: RM.workModeOf({ copia: MR.fabrica(otroModo), modo: otroModo, nombre: 'Cambio chico', huella_modo: 'x', tanda: null }) });
+    } else {
+      // lo que se le dice a la persona y a la sesión trae la maqueta: sin ella, el cierre lo rechaza
+      assert.match(JSON.parse(C.correr('pipeline.js', ['next'], C.sid).stdout).note, /--mockup-approved/);
+      assert.match(require(path.join(SK, 'lib', 'story-gate.js')).blockMessage({ kind: 'plan' }, { filePath: path.join(C.dir, 'src', 'a.js'), marker: C.m() }), /--mockup-approved/);
+      r = C.marker(['complete-step', 'approve-plan', '--approved', 'va el plan'], 'click');
+      assert.notStrictEqual(r.status, 0, 'el plan no cierra sin volver a aprobar la maqueta');
+      assert.match(r.stderr, /maqueta/);
+    }
+    assert.match(mockupStep8(C.m(), C.story).block, /falta su maqueta aprobada/);
+  });
+}
+
+// 🔴 Falla con: la maqueta que se aprueba sola después del plan deja la marca vieja de «no se pidió» o de «sólo textos», y
+// cuando cambia nadie la vuelve a pedir.
+test('T85 Maqueta_AprobadaSolaDespuesDelPlan_BorraLaMarcaVieja', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const C = corridaEnModo('Plan sin maqueta');
+  hechos(C, ['start', 'validate-story', 'plan']);
+  let r = C.marker(['complete-step', 'approve-plan', '--approved', 'va el plan'], 'click');
+  assert.strictEqual(r.status, 0, r.stderr);
+  maquetaMirada(C);
+  for (const marca of [{ asked: false }, { textAndStyle: 'un título' }]) {
+    C.escribir(C.sid, { ...C.m(), mockupDecision: { screen: true, signal: null, at: 'x', ...marca } });
+    r = C.marker(['approve-mockup', '--approved', 'va la maqueta'], 'click');
+    assert.strictEqual(r.status, 0, r.stderr);
+    const { mockupApproval, ...borrada } = C.m();
+    assert.ok(mockupApproval);
+    assert.deepStrictEqual([borrada.mockupDecision.screen, borrada.mockupDecision.asked, borrada.mockupDecision.textAndStyle], [true, undefined, undefined]);
+    assert.match(mockupStep8(borrada, C.story).block, /falta su maqueta aprobada/);
+  }
+});
+
+test('T81 Maqueta_AprobadaYDespuesApagada_SeComparaIgual', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const C = corridaEnModo('Cambio chico');
+  maquetaMirada(C);
+  assert.strictEqual(C.marker(['approve-mockup', '--approved', 'va'], 'click').status, 0);
+  conLaCasilla(C, false);
+  assert.deepStrictEqual(mockupStep8(C.m(), C.story), { block: null, skip: false, compare: true, screenNow: true });
+});
+
+// 🔴 Falla con: en un modo sin plan, donde nadie puede escribir que sólo cambia un texto, cambiar un título pide maqueta.
+test('T82 Maqueta_ModoSinPlan_SoloTextos_NoLaPide; con algo más, dice dónde', () => {
+  const { mockupStep8 } = require(MOCKUP);
+  const C = corridaEnModo('Cambio chico');
+  const pantalla = path.join(C.dir, 'src', 'components', 'Facturas.tsx');
+  MR.git(C.dir, 'add', 'src');
+  MR.git(C.dir, 'commit', '-q', '-m', 'la pantalla');
+  MR.git(C.dir, 'push', '-q', 'origin', 'HEAD:main');
+  MR.git(C.dir, 'fetch', '-q', 'origin');
+  // declarada y sin tocar: no hay un cambio de texto que mostrar
+  assert.match(mockupStep8(C.m(), C.story).block, /falta su maqueta aprobada/);
+  const antes = fs.readFileSync(pantalla, 'utf8');
+  escribir(pantalla, antes.replace('Facturas pendientes', 'Facturas sin pagar'));
+  const r = mockupStep8(C.m(), C.story);
+  assert.strictEqual(r.block, null, r.block);
+  assert.match(r.note, /sin maqueta: en la pantalla sólo cambian textos, colores o estilos \(1 de texto, 0 de estilo\)/);
+  escribir(pantalla, antes.replace('<h1>', '<h1 hidden>'));
+  assert.match(mockupStep8(C.m(), C.story).block, /falta su maqueta aprobada.*Facturas\.tsx, renglón 1/);
 });
 
 test('T76 Maqueta_ModoSinPlan_ElSiguientePasoLoAvisa, antes de escribir código', () => {

@@ -326,6 +326,44 @@ test('T17 Revisar_QueCambiaEnPalabras @story-9.16 @ac-17 — primero lo que saca
   }
 });
 
+// 🔴 Falla con: la casilla de la maqueta no se puede apagar desde la página, se guarda apagada al cambiar otra cosa, o «Revisar»
+// no dice que se saca un control.
+test('Editar_LaMaqueta_SePrendeYSeApagaEnCadaModo — con y sin historia; otro cambio no la toca', () => {
+  const read = (section, id) => WM.readModes({ text: JSON.stringify({ ...BASE, work_modes: section }) }).active.find((m) => m.id === id);
+  for (const id of FACTORY) {
+    const first = screenOf().mode(id);
+    const fila = stepOf(first, 'implement').checks.find((c) => c.id === 'screen_mockup');
+    assert.strictEqual(fila.state, 'si', `${id}: viene prendida, también sin historia`);
+    const now = copy(first);
+    changeCheck(stepOf(now, 'implement'), 'screen_mockup', false);
+    assert.deepStrictEqual(changesOf(first, now), { steps: { implement: { checks: { screen_mockup: false } } } });
+    const off = write(undefined, first, now).section;
+    assert.strictEqual(WM.asksMockup({ mode: read(off, id) }), false, id);
+    const r = CHANGES.describe(BASE, { ...BASE, work_modes: off }, 'es');
+    assert.deepStrictEqual([r.lines.length, r.removes], [1, 1], r.lines.join('\n'));
+    // adentro de una frase va en minúscula
+    for (const lang of ['es', 'en']) {
+      const line = CHANGES.describe(BASE, { ...BASE, work_modes: off }, lang).lines[0];
+      assert.ok(line.toLowerCase().includes(T('editorModos.casilla.screen_mockup', {}, lang).toLowerCase()), line);
+    }
+    // prenderla de nuevo la deja como estaba
+    const again = screenOf(off).mode(id);
+    const on = copy(again);
+    changeCheck(stepOf(on, 'implement'), 'screen_mockup', true);
+    assert.strictEqual(WM.asksMockup({ mode: read(write(off, again, on).section, id) }), true, id);
+  }
+  // un modo propio de antes, que no la nombra: cambiarle el nombre no la apaga
+  const propio = JSON.parse(JSON.stringify({ ...WM.FACTORY_MODES[2], id: 'propio', name: 'Propio' }));
+  delete propio.steps.implement.checks.screen_mockup;
+  const first = screenOf({ propio }).mode('propio');
+  const now = copy(first);
+  now.name = 'Otro nombre';
+  const { section } = write({ propio }, first, now);
+  assert.strictEqual(section.propio.name, 'Otro nombre');
+  assert.notStrictEqual(section.propio.steps.implement.checks.screen_mockup, false);
+  assert.strictEqual(WM.asksMockup({ mode: read(section, 'propio') }), true);
+});
+
 // ════════════════════════════════════════ el sitio ════════════════════════════════════════
 
 const LIVE_ON = { improvement: { steps: { 'live-check': { on: true } } } };

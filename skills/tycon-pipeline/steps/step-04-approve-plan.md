@@ -194,8 +194,18 @@ los textos reales de la pantalla. Se aprueba junto con el plan, y la revisión d
 compara lo construido contra ella.
 
 1. **¿Corre?** `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js status --story <spec> --json`. Con
-   `screen: false` este apartado no corre. Usa la misma detección que la revisión de la pantalla; si no puede leer la
-   story, sale 2 (no es «sin pantalla»).
+   `screen: false` este apartado no corre. Usa la misma detección que la revisión de la pantalla, sin contar las pruebas
+   de sus listas de archivos (una prueba no es una pantalla); si no puede leer la story, sale 2 (no es «sin pantalla»).
+   **Tampoco corre si el modo de trabajo tiene apagada su casilla** (`workMode.checks.screen_mockup` en `marker.js get`):
+   `risk-class` no trae `mockup_required`, y el plan de una historia con pantalla lo aprueba quien lo aprobaba: nunca la
+   revisión de la propia sesión.
+   **Tampoco corre si en la pantalla sólo cambian textos, colores o estilos.** Se dice en el plan, con un renglón que lee
+   quien lo aprueba: `screen-change: text-and-style — <qué cambia>`. Con él, «Aprobar el plan» cierra sin maqueta, y
+   «Preparar el pull request» lo comprueba contra `main`: si no es cierto, frena, dice el archivo y el renglón, y pide la
+   maqueta. Agregar, sacar, mover, esconder o agrandar algo no es estilo. Otra palabra es sólo texto en un título, un
+   párrafo o una celda sueltos; en un botón, un enlace, un componente propio, una lista o la etiqueta de un campo, no. Ante la
+   duda, armá la maqueta. Para mirarlo mientras programás:
+   `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js screen-change --repo <repo>` (0 no la pide, 1 sí).
 2. **Armarla**: el modelo (JSON) sale de la story y del plan: cada pantalla con su nombre y su estado, y cada
    elemento con su texto literal. La forma: `mockup.js schema`. La lee alguien que no programa, y tiene que entender
    en diez segundos qué cambia: arriba va `summary`, una frase llana con lo que cambia; lo que la pantalla ya tiene va
@@ -245,11 +255,31 @@ compara lo construido contra ella.
 **En un modo de trabajo sin «Aprobar el plan»** («Cambio chico», «Urgencia» o uno de la organización) la maqueta se pide
 igual, antes de escribir código: los puntos 1 a 3 son los mismos, se presenta sola y se aprueba con
 `marker.js approve-mockup --approved "<cita>"`, un solo cuadro. No hace falta un plan. `pipeline.js next` lo avisa al
-empezar «Implementar», y «Preparar el pull request» frena sin ella. Sin un plan escrito la aprueba siempre una persona.
+empezar «Implementar», y «Preparar el pull request» frena sin ella, salvo que mida que sólo cambiaron textos, colores o estilos: sin plan no hay
+renglón que escribir. Sin un plan escrito la aprueba siempre una persona.
 
 Si la maqueta cambia después (un arreglo de legibilidad cambió un texto), se le muestra de nuevo a quien la aprueba y
 `marker.js approve-mockup --approved "<cita>"`. Es el mismo comando si la story ganó una pantalla después de aprobar el
 plan: «Preparar el pull request» lo frena hasta que esté.
+
+## Si el plan o la maqueta cambian después de aprobados
+
+La aprobación vale para el plan y la maqueta que se aprobaron, por una persona o por la revisión automática. Si cualquiera
+de los dos cambia, el freno de código no deja programar y `pipeline.js next` vuelve a «Aprobar el plan» y dice qué cambió:
+
+- **Cambió el plan**: el paso queda pendiente otra vez, al cerrar de nuevo «Armar el plan» o al consultar `next`. Se
+  aprueba con el mismo `complete-step approve-plan`. Si el cambio sobra, se vuelve al texto aprobado antes de correr
+  cualquiera de los dos.
+- **Cambió sólo la maqueta**: alcanza con `marker.js approve-mockup --approved "<cita>"`. La aprobación del plan queda.
+- **No se pudo leer uno de los dos** (otra rama, un archivo borrado): no se borra ninguna aprobación. Cuando el archivo
+  vuelve igual, se sigue sin pedir nada. La excepción es cambiar de sesión con el plan ilegible: ahí se aprueba de nuevo.
+
+Se compara el texto entero del plan: una nota de avance agregada al plan también pide otra aprobación. **Las notas de
+avance van en la historia**, no en el plan. Cerrar «Armar el plan» otra vez sin cambios, o traer main, no pide nada.
+
+Un plan aprobado con una versión del arnés que no guardaba con qué compararlo sigue valiendo, y `next` lo dice. «Aprobar el
+plan» marcado como hecho sin ninguna aprobación anotada (una ejecución retomada a mano, con los pasos declarados) no vale:
+frena igual y se aprueba.
 
 ## Superficie visual del plan (opt-in — `visual_plan`)
 

@@ -520,6 +520,7 @@
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners
 /scripts/tools/work-in-progress.js @TYCON-SA/harness-owners
 /scripts/tools/work-slots.js @TYCON-SA/harness-owners
+/skills/tycon-create-story/scripts/story-number.js @TYCON-SA/harness-owners
 /skills/tycon-create-story/scripts/story-without-bmad.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/adversarial-verify.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/dispatch.js @TYCON-SA/harness-owners
@@ -743,6 +744,7 @@
 /skills/tycon-pipeline/scripts/lib/same-test.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/save-brake.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/save-ok.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/screen-change.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/script-output.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/session-cut.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/session-id.js @TYCON-SA/harness-owners

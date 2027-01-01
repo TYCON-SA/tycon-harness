@@ -15,30 +15,20 @@ const STEPS_DIR = path.join(require('./state-dir.js').installedSkillsDir(), 'ski
 const { salidaGrande } = require('./pipeline-shared.js');
 // El pase adversarial NO se cierra con `set-flag`: `deepReviewDone` la escriben sólo los dos comandos que dejan
 // constancia, y el texto de `next` le dice al orquestador cuáles — sin esto, mandaría a correr un comando que sale 2.
-// ¿La story lleva maqueta? Con la detección de la revisión de la pantalla (mockup.screenStory, perezoso).
-// Ante un error, el que frena «no pude leer la story» es `complete-step approve-plan`, no este texto.
-function storyNeedsMockup(storyPath) {
-  try { return !!storyPath && require('../mockup.js').screenStory(storyPath).screen === true; } catch { return false; }
-}
-// una ruta relativa se resuelve contra el repo del marcador, como hace marker.js
-function storyDe(marker) {
-  const sp = marker && marker.storyPath;
-  return sp && !path.isAbsolute(sp) ? path.join(marker.repoPath || process.cwd(), sp) : sp;
-}
 /** Al empezar «Implementar» en un modo sin «Aprobar el plan»: la maqueta que falta y que frenaría al preparar el pedido. */
 function avisoDeLaMaqueta(marker, nextStep) {
   if (!nextStep || nextStep.step !== 'implement' || marker.mockupApproval) return '';
   const mk = require('../mockup.js');
-  const story = storyDe(marker);
-  if (!mk.approvedAlone(marker)) return '';
+  const story = mk.storyOf(marker);
+  if (!mk.approvedAlone(marker) || !mk.mockupAsked(marker)) return '';
   // «no pude leer» no es «sin pantalla»: se dice acá, y no recién con la pantalla construida
   try { if (!mk.screenStory(story).screen) return ''; } catch (e) {
     return `ANTES, la maqueta: no pude leer la historia (${story || 'sin ruta en el marcador'}: ${e.code || e.message}) y no sé si cambia una pantalla; si la cambia, lleva maqueta. Arreglá la ruta (marker.js set con storyPath). `;
   }
-  return `ANTES, la maqueta: la historia cambia una pantalla, y «Preparar el pull request» frena sin ella. Antes de escribir código, ${mk.howToApprove(marker, story)} (steps/${STEPS_TABLE.byId('approve-plan').file} §La maqueta). `;
+  return `ANTES, la maqueta: la historia cambia una pantalla, y «Preparar el pull request» frena sin ella, salvo que sólo cambien textos, colores o estilos. Antes de escribir código, ${mk.howToApprove(marker, story)} (steps/${STEPS_TABLE.byId('approve-plan').file} §La maqueta). `;
 }
 function notaCierre3(marker) {
-  const maqueta = storyNeedsMockup(storyDe(marker))
+  const maqueta = require('../mockup.js').storyNeedsMockup(marker)
     ? ` + --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>" (story con pantalla: la maqueta la ve una persona, también con LOW — steps/${STEPS_TABLE.byId('approve-plan').file} §La maqueta)`
     : '';
   return `marker.js complete-step approve-plan --approved "<qué se aprueba, en una línea>"${maqueta}. Un plan de rutina lo aprueba el «aprobado» de su revisión automática (con o sin coordinadora); uno delicado, o con plan_review.routine_approval: person, una persona (steps/${STEPS_TABLE.byId('approve-plan').file}). Hasta entonces el portón de carril DENIEGA cualquier Edit/Write de código`;
@@ -209,6 +199,10 @@ function computeNext() {
   const reloop = STEPS_TABLE.reviewersRound(marker);
   const ultimoViejo = STEPS_TABLE.prepareCommitStale(marker);
 
+  // lo aprobado cambió o no se pudo leer, y el marcador todavía dice que el paso está hecho: no se sigue de largo
+  const PR = require('./plan-review.js');
+  const planChange = PR.approvedPlanChange(marker);
+
   const stepState = [];
   let nextStep = null;
   // con modo de trabajo (lib/run-mode.js), un paso que el modo no tiene sale con `off: true` y nunca es el que sigue; la
@@ -222,6 +216,7 @@ function computeNext() {
     let done = STEPS_TABLE.isDone(marker, s.id);
     let skip = null;
     let still = null;
+    if (s.id === 'approve-plan' && planChange) done = false;
     if (s.id === 'reviewers' && reloop) done = false;
     if (s.id === 'prepare-commit' && ultimoViejo) done = false;
     if (s.id === 'live-check' && !done && story) {
@@ -246,6 +241,15 @@ function computeNext() {
     ? ` Falta revisar lo cambiado después de los revisores: ${nextStep.to_review.slice(0, 5).join(', ')}${nextStep.to_review.length > 5 ? ` y ${nextStep.to_review.length - 5} más` : ''}.`
       + (nextStep.small_round ? ' Sólo cambiaron textos: es una vuelta chica (smart-reloop devuelve sólo el revisor de seguridad, sin firma aunque se haya pasado el tope).' : '')
     : nextStep && nextStep.again ? ` Otra vez: ${nextStep.again}.` : '';
+
+  // por qué se aprueba de nuevo: lo anotó `sync-mode`, el cierre de «Armar el plan» o la adopción. Con la corrida anotada:
+  // lo de una historia anterior de la misma sesión no es de ésta. Una aprobación vieja sin huella sigue, y se dice
+  const reabierto = !nextStep || nextStep.step !== 'approve-plan' ? null
+    : planChange ? PR.approvedPlanNotice(planChange)
+      : marker.planReopened && marker.planReopened.run === (marker.startedAt || null) ? marker.planReopened.notice : null;
+  const avisoDelPlan = reabierto ? ` ${reabierto.map((l) => l.trim()).join(' ')}`
+    : PR.approvalWithoutPrint(marker)
+      ? ' El plan se aprobó con una versión del arnés que no guardaba con qué compararlo: la aprobación sigue valiendo, pero no puedo decir si el plan cambió.' : '';
 
   // Pre-condiciones del next conocidas por el script.
   const preconditions = [];
@@ -284,6 +288,9 @@ function computeNext() {
   const cierre = (st) => {
     if (st.step === 'adversarial-pass') return NOTA_CIERRE_5B;
     if (st.step === 'live-check') return NOTA_CIERRE_7C;
+    if (st.step === 'approve-plan' && planChange && !planChange.plan) return 'marker.js approve-mockup --approved "<quién aprobó la maqueta y por qué vía>"';
+    // sin el plan no hay qué aprobar: aprobar acá pisaría una aprobación que puede seguir siendo buena
+    if (st.step === 'approve-plan' && planChange && planChange.plan === 'unreadable') return 'volvé a poner el plan como estaba y repetí `next`; si ya no está, escribilo de nuevo y cerrá «Armar el plan» (marker.js complete-step plan)';
     if (st.step === 'approve-plan') return notaCierre3(marker);
     if (st.step === 'reviewers') return 'marker.js run-check advisors -- pipeline.js check-count … y recién después marker.js complete-step reviewers (bloquea sin el verde real)';
     return `marker.js complete-step ${st.step}`;
@@ -333,6 +340,7 @@ function computeNext() {
     steps: stepState,
     ...(avisoArnes ? { harness_notice: avisoArnes } : {}),
     ...(startParts.length ? { start_parts: startParts } : {}),
+    ...(reabierto ? { plan_reopened: reabierto } : {}),
     ...(warnings.length ? { warnings } : {}),
     ...(pending ? { pending_action: pending } : {}),
     ...(pase.adversarial_note ? { adversarial_note: pase.adversarial_note } : {}),
@@ -340,7 +348,7 @@ function computeNext() {
     note: exempt7c
       ? `${partes}${antesDelPase}Sigue ${etiqueta}. ${NOTA_7C_EXENTA}`
       : nextStep
-      ? `${partes}${antesDelPase}${avisoDeLaMaqueta(marker, nextStep)}Sigue ${etiqueta}.${faltaRevisar}${nextStep.still_required ? ` Ojo: ${nextStep.still_required}.` : ''} Leé SOLO ${path.basename(nextStep.file)} y ejecutalo. Los skips listados son mecánicos (verificables) — no infieras otros (regla E.i). Al completar: ${cierre(nextStep)}.${pending && pending.kind.endsWith('-pase-ajeno') ? ` ⚠️ ${pending.message} Regla: ${pending.rule} (${pending.why}).` : ''}${notaDelTamano(marker, nextStep) ? ` ${notaDelTamano(marker, nextStep)}` : ''}${warnings.length ? ` ${warnings.join(' · ')}.` : ''}`
+      ? `${partes}${antesDelPase}${avisoDeLaMaqueta(marker, nextStep)}Sigue ${etiqueta}.${avisoDelPlan}${faltaRevisar}${nextStep.still_required ? ` Ojo: ${nextStep.still_required}.` : ''} Leé SOLO ${path.basename(nextStep.file)} y ejecutalo. Los skips listados son mecánicos (verificables) — no infieras otros (regla E.i). Al completar: ${cierre(nextStep)}.${pending && pending.kind.endsWith('-pase-ajeno') ? ` ⚠️ ${pending.message} Regla: ${pending.rule} (${pending.why}).` : ''}${notaDelTamano(marker, nextStep) ? ` ${notaDelTamano(marker, nextStep)}` : ''}${warnings.length ? ` ${warnings.join(' · ')}.` : ''}`
       : `${antesDelPase}No quedan pasos pendientes — cerrá con marker.js clear (o ${STEPS_TABLE.CLOSE_STEP.file} si vas a cerrar la story en ADO: «${STEPS_TABLE.CLOSE_STEP.name}»).`,
   };
 }
@@ -512,7 +520,8 @@ function cmdNext(cmd, args) {
     }
     if (c && c.aviso) result.plan_review_aviso = c.aviso;
     // al llegar a «Aprobar el plan» con el plan cerrado: qué toca con su revisión según la matriz de la organización
-    if (m && result.next_step === 'approve-plan') {
+    // (con el plan aprobado y sólo la maqueta cambiada, no hay un plan que revisar)
+    if (m && result.next_step === 'approve-plan' && !STEPS_TABLE.isDone(m, 'approve-plan')) {
       const a = pr.accionDelPlan({ estado: stateDirOf(os.homedir()), sesion: sessionIdFileKey(), marker: m, home: os.homedir() });
       if (a && a.decision) result.plan_review_action = a;
     }
@@ -602,10 +611,12 @@ function cmdRiskClass(cmd, args) {
   if (avisos.length) result.warnings = [...(result.warnings || []), ...avisos];
   // Una story con pantalla pide aprobar la maqueta, con el plan o sola según el modo de su corrida. `computeRiskClass` es
   // pura (no sabe la raíz del repo): la maqueta se suma acá, sin tocar el riesgo.
-  if (storyNeedsMockup(args.story)) {
+  const deLaSesion = readSessionMarker();
+  const m = deLaSesion && storyDelMarcador(deLaSesion) && esLaStoryDelMarcador(args.story, deLaSesion) ? deLaSesion : null;
+  const mk = require('../mockup.js');
+  if (mk.storyNeedsMockup(m, args.story)) {
     result.mockup_required = true;
-    const m = readSessionMarker();
-    const sola = Boolean(m && storyDelMarcador(m) && esLaStoryDelMarcador(args.story, m)) && require('../mockup.js').approvedAlone(m);
+    const sola = mk.approvedAlone(m);
     result.note = `${result.note} Story con pantalla: ${sola ? 'el modo de trabajo no trae plan, y la maqueta se aprueba sola antes de escribir código (marker.js approve-mockup --approved'
       : 'la maqueta la aprueba quien aprueba el plan (--mockup-approved'}, steps/${STEPS_TABLE.byId('approve-plan').file} §La maqueta).`;
   }

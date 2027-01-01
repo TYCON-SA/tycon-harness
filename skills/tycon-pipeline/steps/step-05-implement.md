@@ -201,6 +201,10 @@ ese caso: `step-06-run-tests.md`.
 La implementación la hace el orquestador en esta misma sesión, con Claude Code y con Codex: no se invoca ninguna skill.
 Ejecuta el plan aprobado sobre la historia, con estas reglas.
 
+**El plan aprobado no se edita.** El avance y las notas van en la historia. Si hay que cambiar lo que se hace, se cambia el
+plan y se aprueba de nuevo antes de seguir: con el plan o la maqueta cambiados, el freno de código no deja programar
+(`step-04-approve-plan.md`, «Si el plan o la maqueta cambian después de aprobados»).
+
 **Antes de escribir.** Lee la historia entera y, si el repo lo tiene, `project-context.md`.
 
 **El estado.** Vive en el encabezado de la historia y lo escribe el pipeline. `sprint-status.yaml` es un índice aparte, y
@@ -251,7 +255,9 @@ nombrar, sólo su nivel: el que da `lib/commit-trailers.js show`), `Debug Log Re
 `File List` y `Change Log`.
 
 **La maqueta, antes del código.** En un modo de trabajo sin «Aprobar el plan», una story con pantalla la aprueba acá, sola
-(`step-04-approve-plan.md` §La maqueta): sin ella, «Preparar el pull request» frena con la pantalla ya construida.
+(`step-04-approve-plan.md` §La maqueta): sin ella, «Preparar el pull request» frena con la pantalla ya construida. No
+hace falta si `pipeline.js next` no la pide, porque el modo puede tener apagada su casilla, ni si en la pantalla sólo
+cambian textos, colores o estilos: eso se mide al preparar el pedido.
 
 **Con una maqueta aprobada** (story con pantalla): la maqueta fija el contenido y los estados, no la
 forma de presentarlos. La forma sale de la story y de la guía del stack del producto. Donde la maqueta marca una capa

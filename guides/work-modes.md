@@ -34,8 +34,14 @@ Un ejemplo de cada uno:
 
 **En todos los modos:** «Arranque», «Implementar», «Correr las pruebas» y «Preparar el pull request».
 
-Además de los pasos, un modo prende o apaga controles chicos adentro de cada paso. Dos son de «Preparar el pull
-request»:
+Además de los pasos, un modo prende o apaga controles chicos adentro de cada paso. Uno es de «Implementar»:
+
+- «Pedir la maqueta aprobada si cambia una pantalla»: la maqueta es un dibujo de la pantalla con sus textos reales, que
+  una persona aprueba antes de construir. Viene prendida en los cuatro modos, y también en uno propio que no la nombra.
+  Tu organización la puede apagar en cada modo, y vale igual en tu máquina y en la nube. Si sólo cambian textos, colores
+  o estilos, no se pide.
+
+Dos son de «Preparar el pull request»:
 
 - «Resumen con lo difícil de deshacer»: al cerrar un trabajo con historia, el asistente suma dos renglones: lo más
   difícil de deshacer y lo que decidió sin preguntarte. Viene prendida en «Funcionalidad nueva», «Mejora» y «Cambio
@@ -172,7 +178,7 @@ Si ya usabas el arnés, esto es lo que cambia donde los modos están prendidos:
 | Cuándo corre la revisión a fondo (`deep_review`) | Primero el modo dice si la trae. Si la trae, o la suma algo delicado, esas opciones siguen igual |
 | El tope de vueltas (`review.max_rounds`) | El del repo sigue mandando. Sin él, vale el del modo y no el de la organización |
 | Horas, tarjeta, aviso de cierre y comentario en el pedido: iguales para todos | Cada modo las prende o las apaga |
-| La maqueta de una historia con pantalla | Se pide en todos los modos. Se aprueba con el plan; en un modo sin «Aprobar el plan» se aprueba sola, con un click. Sin ella, frena al preparar el pedido |
+| La maqueta de una historia con pantalla | La pide el modo que tiene prendida su casilla, como vienen los cuatro. Se aprueba con el plan; en un modo sin «Aprobar el plan» se aprueba sola, con un click. Sin ella, frena al preparar el pedido |
 
 Para seguir: las acciones propias que un modo corre antes o después de un paso, en
 [extra-actions.md](extra-actions.md); el nivel y el esfuerzo de cada paso, en

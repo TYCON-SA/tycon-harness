@@ -474,7 +474,7 @@ under "At any step", what acts throughout the run. Choosing a step shows:
 
 - **Guides it cites:** the step file and the guides it names.
 - **Depending on the story:** what is added only for some stories, with its condition. For example, for a story that
-  touches a screen: the mockup in "Draft the plan", its approval in "Approve the plan", and the browser test, the
+  touches a screen: the mockup in "Draft the plan" and its approval in "Approve the plan", if the mode asks for it, and the browser test, the
   screenshots and the readability review in "Try it live".
 - **Reviewers:** the harness ones, grouped by when they join, and the ones from each pack, with their condition.
 - **Checks:** the ones that block, warn or only record in that step. At the very bottom, the ones that act at any step.

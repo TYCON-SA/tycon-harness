@@ -343,7 +343,7 @@ function computeStoryGate({
   filePath, stateDir, homeDir, repoRoot, repoHasTycon, repoHasStories, gateEnabled = true, marker, adhoc,
   isHarness, realFilePath = null, installedRoots = [], realStateDir = null, sensitiveCheck = null,
   adhocRepoRoot = null, riesgoAlto = null, listGateEnabled = true, batchList = null, grupo = null, extraActionStop = null,
-  controlGrave = null, storylessPlan = null,
+  controlGrave = null, storylessPlan = null, planNotice = null,
 }) {
   if (!filePath) return { action: 'pass', reason: 'sin file_path' };
   // la ruta real (por los enlaces) la resuelve el borde; sin ella, la escrita
@@ -538,6 +538,10 @@ function computeStoryGate({
         reason: `«Aprobar el plan» sigue pendiente en el marker de la story ${marker.storyId}`,
       };
     }
+    // el plan o la maqueta que se aprobaron ya no son los de ahora, aunque el paso figure hecho (lo mide el borde)
+    if (planNotice && inStoryRepo) {
+      return { action: 'block', kind: 'plan', notice: planNotice, reason: `el plan o la maqueta de la story ${marker.storyId} no son los que se aprobaron` };
+    }
     // una acción extra «frena si falla» de antes de Programar que no salió bien (lib/extra-actions.js; la mide el borde,
     // sin git): el código espera a que salga bien
     if (extraActionStop && inStoryRepo) {
@@ -590,17 +594,6 @@ function computeStoryGate({
  * @param {object} r            veredicto de computeStoryGate
  * @param {object} ctx          { filePath, repoRoot, marker, adhoc, otherMarkers: [{sessionId, storyId, repoPath}], via }
  */
-// ¿La story del marcador lleva maqueta? (mockup.screenStory, perezoso). Ante un error, el mensaje común.
-function storyNeedsMockup(marker) {
-  try {
-    const sp = marker && marker.storyPath;
-    if (!sp) return false;
-    // una ruta relativa se resuelve contra el repo del marcador, como hace marker.js
-    const abs = path.isAbsolute(sp) ? sp : path.join(marker.repoPath || process.cwd(), sp);
-    return require('../mockup.js').screenStory(abs).screen === true;
-  } catch { return false; }
-}
-
 // La pregunta a la persona cuando el código no tiene carril, con el texto que aprobó el dueño: la misma en cada sesión.
 const PREGUNTA_SIN_CARRIL = [
   'Este cambio no tiene historia. ¿Cómo sigo?',
@@ -989,6 +982,17 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '   2. Si no lo es: trabajar ese cambio con su propio carril en ese repo (una historia o un camino corto allá).',
     ].join('\n');
   }
+  if (r.kind === 'plan' && r.notice) {
+    return [
+      `⛔ tycon-pipeline — FALTA APROBAR LO DE AHORA (story ${marker?.storyId || '?'})`,
+      viaLine + '',
+      `  Ibas a editar código (${f}), y el plan o la maqueta de ahora no tienen una aprobación que valga.`,
+      '',
+      ...r.notice.map((l) => `  ${l}`),
+      '',
+      '  Cómo seguir: corré `pipeline.js next`. Vuelve a «Aprobar el plan» y te dice cómo se aprueba.',
+    ].join('\n');
+  }
   if (r.kind === 'plan') {
     return [
       `⛔ tycon-pipeline — CÓDIGO ANTES DEL PLAN APROBADO (story ${marker?.storyId || '?'})`,
@@ -1003,7 +1007,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '   2. Si ya le mostraste el plan → corré esto solo, sin preguntar antes: el cuadro del freno es la pregunta.',
       // el paso como lo acepta el marcador de esta ejecución: por nombre en el nuevo, por número en el viejo
       `        ${signatureCommand(MARKER_REL)} complete-step ${require('./run-facts.js').schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<qué se aprueba, en una línea>"`,
-      ...(storyNeedsMockup(marker) ? ['        --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"   (story con pantalla: la maqueta la ve una persona)'] : []),
+      ...(require('../mockup.js').storyNeedsMockup(marker) ? ['        --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"   (story con pantalla: la maqueta la ve una persona)'] : []),
       '      (un plan de rutina lo aprueba el «aprobado» de su revisión automática, con o sin coordinadora;',
       '      uno delicado, o con plan_review.routine_approval: person, el user).',
       '   3. Si estás retomando un pipeline (sesión nueva / compactación) → `pipeline.js next` +',

@@ -382,6 +382,99 @@ test('toca una pantalla y no tiene nada: no guarda, y dice qué falta y cómo se
   }
 });
 
+// Un carril que cambia una pantalla ya guardada en main: `de` pasa a `a`.
+const PANTALLA = 'export const Combo = ({ x }) => (\n  <div className="p-4">\n    <h1>Clientes</h1>\n    <button onClick={x}>Guardar</button>\n  </div>\n);\n';
+function cambiada(t, de, a, extra = {}) {
+  const r = repo(t);
+  const h = home(t);
+  escribir(r, 'src/Combo.tsx', PANTALLA);
+  git(r, 'add', 'src');
+  git(r, 'commit', '-qm', 'la pantalla');
+  git(r, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(r, 'checkout', '-q', '-b', 'arreglo');
+  const pantalla = escribir(r, 'src/Combo.tsx', PANTALLA.replace(de, a));
+  carril(h, { files: [pantalla], ...extra });
+  return { r, h, pantalla };
+}
+
+// 🔴 Falla con: un arreglo que sólo cambia un texto y no guarda hasta que alguien apruebe una maqueta.
+test('sólo cambian textos o estilos: no pide la maqueta y sí la captura; con ella guarda, y la pregunta y el registro lo dicen', (t) => {
+  const { r, h, pantalla } = cambiada(t, '<div className="p-4">\n    <h1>Clientes', '<div className="p-6">\n    <h1>Clientes activos');
+  const sinCaptura = delCarril(h);
+  assert.deepStrictEqual(sinCaptura.faltan, ['la captura de lo construido'], JSON.stringify(sinCaptura));
+  assert.ok(decidir(h, r).texto, 'sin la captura no guarda');
+  carril(h, { files: [pantalla], capture: { file: escribir(r, 'captura.png', PNG, MANANA) } });
+  const d = decidir(h, r);
+  assert.match(d.pregunta, /Maqueta: sin maqueta, porque sólo cambian textos, colores o estilos \(1 de texto, 1 de estilo\) · captura: .*captura\.png/);
+  assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /pantalla sin maqueta, porque sólo cambian textos/);
+});
+
+// 🔴 Falla con: un cambio de la pantalla que se cuela como si fuera de texto.
+test('cambia algo más que textos o estilos: pide la maqueta y dice dónde y qué cambió', (t) => {
+  for (const [de, a, dicho] of [
+    ['<h1>', '<h1 hidden>', /src\/Combo\.tsx, renglón 3: cambió algo que no es un texto ni un estilo/],
+    ['Guardar', 'Borrar', /renglón 4: el texto «Guardar» pasó a «Borrar», y es de un botón/],
+    ['p-4', 'p-4 hidden', /renglón 2: la clase «hidden»/],
+  ]) {
+    const { r, h } = cambiada(t, de, a);
+    const v = delCarril(h);
+    assert.match(v.faltan[0], dicho, JSON.stringify(v));
+    assert.match(v.faltan[0], /^la maqueta aprobada: /);
+    assert.match(decidir(h, r).texto, /la maqueta aprobada: cambió más que textos, colores o estilos/);
+  }
+});
+
+// 🔴 Falla con: una hoja de estilos que esconde algo, fuera de las carpetas de pantallas, al lado de un texto cambiado.
+test('un cambio de texto no tapa lo que otro archivo del carril le hace a la pantalla', (t) => {
+  const { r, h, pantalla } = cambiada(t, 'Clientes', 'Clientes activos');
+  carril(h, { files: [pantalla, escribir(r, 'estilos/global.css', '.a { display: none; }\n')] });
+  assert.match(delCarril(h).faltan[0], /^la maqueta aprobada: .*estilos\/global\.css/);
+  fs.rmSync(path.join(r, 'estilos', 'global.css'));
+  carril(h, { files: [pantalla, escribir(r, 'Api/Precio.cs')] });
+  assert.deepStrictEqual(delCarril(h).faltan, ['la captura de lo construido'], 'un archivo del servidor no es la pantalla');
+});
+
+test('sin saber contra qué comparar, o con la maqueta ya anotada, sigue como siempre', (t) => {
+  const { r, h, pantalla } = cambiada(t, 'Clientes', 'Clientes activos');
+  const m = maqueta(r);
+  carril(h, { files: [pantalla], mockup: conMaqueta(m), capture: { file: escribir(r, 'captura.png', PNG, MANANA) } });
+  assert.ok(delCarril(h).textosQueFaltan.total > 0, 'con una maqueta aprobada, lo construido se compara con ella');
+  const s = repo(t);
+  const h2 = home(t);
+  carril(h2, { files: [escribir(s, 'src/Combo.tsx', PANTALLA)] });
+  assert.match(delCarril(h2).faltan[0], /la maqueta aprobada: .*es un archivo nuevo/, 'una pantalla nueva la pide');
+});
+
+// El modo que lleva el carril, con la casilla de la maqueta prendida, apagada o sin escribir.
+const enModo = (valor) => ({ workMode: { id: 'small-change', nombre: 'Cambio chico', pasos: ['start', 'implement', 'run-tests', 'prepare-commit'], checks: valor === undefined ? {} : { screen_mockup: valor } } });
+
+// 🔴 Falla con: un arreglo sin historia que pide la maqueta aunque su modo no la pida, o que no la pide cuando sí.
+test('el modo del carril dice si la maqueta se pide; la captura, siempre', (t) => {
+  const pedido = (valor) => {
+    const { r, h, pantalla } = cambiada(t, '<h1>', '<h1 hidden>', enModo(valor));
+    return { r, h, pantalla, v: delCarril(h) };
+  };
+  for (const valor of [true, undefined]) {
+    const { v } = pedido(valor);
+    assert.match(v.faltan[0], /^la maqueta aprobada: /, `con ${valor}`);
+    assert.strictEqual(v.faltan.length, 2);
+    // un carril abierto antes de la casilla la pide; al guardar, el registro del freno dice que le faltaba
+    const c = completo(t);
+    carril(c.h, { ...leerCarril(c.h), ...enModo(valor) });
+    assert.ok(decidir(c.h, c.r).pregunta);
+    assert.strictEqual(/al modo le falta la casilla screen_mockup/.test(fs.readFileSync(path.join(estado(c.h), 'gates.log'), 'utf8')), valor === undefined);
+  }
+  const { r, h, pantalla, v } = pedido(false);
+  assert.deepStrictEqual(v.faltan, ['la captura de lo construido (la maqueta no: el modo «Cambio chico» no la pide)']);
+  assert.match(decidir(h, r).texto, /· la captura de lo construido \(la maqueta no: el modo «Cambio chico» no la pide\)/);
+  carril(h, { files: [pantalla], capture: { file: escribir(r, 'captura.png', PNG, MANANA) }, ...enModo(false) });
+  assert.match(decidir(h, r).pregunta, /Maqueta: sin maqueta, porque el modo «Cambio chico» no la pide · captura: .*captura\.png/);
+  assert.match(fs.readFileSync(path.join(estado(h), 'gates.log'), 'utf8'), /pantalla sin maqueta, porque el modo «Cambio chico» no la pide/);
+  // una maqueta anotada igual se compara con lo construido
+  carril(h, { files: [pantalla], mockup: conMaqueta(maqueta(r)), capture: { file: escribir(r, 'captura.png', PNG, MANANA) }, ...enModo(false) });
+  assert.ok(delCarril(h).textosQueFaltan.total > 0);
+});
+
 // 🔴 Falla con: un freno que le pide maqueta a un arreglo sin pantalla, o que cambia la pregunta de hoy.
 test('sin pantalla: pregunta como siempre, sin nombrar maqueta ni captura', (t) => {
   const r = repo(t);
@@ -750,6 +843,14 @@ test('T-1218 adhoc set: abrir sobre una pantalla sin maqueta lo avisa antes de l
   const otra = set({ allowedFiles: ['src/Combo.tsx'], maxFiles: 6 }, h2);
   assert.strictEqual(otra.status, 0, otra.stderr);
   assert.doesNotMatch(otra.stderr, /toca una pantalla/);
+  // en un modo que no pide la maqueta no hay qué avisar; en uno que la pide, sí
+  for (const [valor, avisa] of [[false, false], [true, true]]) {
+    const h4 = home(t);
+    carril(h4, { files: [], allowedFiles: [path.join(r, 'src', 'Combo.tsx')], cwd: r, ...enModo(valor) });
+    const mas = set({ allowedFiles: ['src/Combo.tsx', 'src/Lista.tsx'] }, h4);
+    assert.strictEqual(mas.status, 0, mas.stderr);
+    assert.strictEqual(/toca una pantalla/.test(mas.stderr), avisa, mas.stderr);
+  }
 });
 
 // 🔴 Falla con: la evidencia del propio arnés (`.advisors/`, `.tycon/`, `.engram/`) tomada por una pantalla. En un repo

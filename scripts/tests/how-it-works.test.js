@@ -531,6 +531,11 @@ test('T18 SegunLaHistoria_LaDecideElArnes @story-2.61 @ac-16 — cada pieza cond
   for (const id of ['browserTest', 'screenReadability']) assert.ok(paso('live-check').includes(id), id);
   const html = TAB().renderPage(m, { idioma: 'es', publicRepo: PUBLICO, version: 'v' });
   assert.ok(html.includes(TX().t('es', 'segun.pantalla')), 'la condición en llano');
+  // un modo puede tener apagada la casilla de la maqueta: el dibujo no promete que siempre se pide
+  for (const k of ['segun.pantalla', 'segun.pantallaAprobar']) {
+    assert.match(TX().t('es', k), /y el modo pide la maqueta$/, k);
+    assert.match(TX().t('en', k), /and the mode asks for the mockup$/, k);
+  }
   assert.ok(html.includes(`${PUBLICO}/blob/main/skills/tycon-pipeline/scripts/mockup.js`), 'el código de la maqueta');
 });
 

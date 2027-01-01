@@ -67,28 +67,53 @@ test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
   assert.deepEqual(rounds(nf), [3]);
   assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
-  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary', ...integraciones]);
+  assert.deepEqual(onChecks(nf), ['story_review', 'suposicion_falsa', 'demasiado_complicado', 'tests_first', 'screen_mockup', 'mutation', 'criteria_matrix', 'tester_guide', 'ci_fix', 'final_summary', ...integraciones]);
 
   const im = factory('improvement');
   assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', false, false, false]);
   assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
   assert.deepEqual(rounds(im), [3]);
   assert.deepEqual(tuning(im), flat());
-  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
+  assert.deepEqual(onChecks(im), ['by_person', 'tests_first', 'screen_mockup', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
 
   const sc = factory('small-change');
   assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
   assert.deepEqual(onSteps(sc), CORE);
   assert.deepEqual(rounds(sc), [3]);
   assert.deepEqual(tuning(sc), flat());
-  assert.deepEqual(onChecks(sc), ['ci_fix', 'final_summary', 'time_tracking'], 'sin historia, de las integraciones sólo las horas');
+  assert.deepEqual(onChecks(sc), ['screen_mockup', 'ci_fix', 'final_summary', 'time_tracking'], 'sin historia, de las integraciones sólo las horas');
 
   const ur = factory('urgent');
   assert.deepEqual([ur.story, ur.delegate, ur.priority, ur.default], ['none', false, true, false]);
   assert.deepEqual(onSteps(ur), CORE);
   assert.deepEqual(rounds(ur), [1]);
   assert.deepEqual(tuning(ur), flat());
-  assert.deepEqual(onChecks(ur), ['ci_fix', 'time_tracking']);
+  assert.deepEqual(onChecks(ur), ['screen_mockup', 'ci_fix', 'time_tracking']);
+});
+
+// 🔴 Falla con: un modo de la organización que no nombra la casilla de la maqueta la deja apagada, o uno sin historia la rechaza.
+test('WorkModes_Maqueta_PrendidaSalvoQueLaApaguen — con y sin historia', () => {
+  const propio = (story, valor) => ({ version: 1, name: 'Propio', story, steps: { implement: { checks: valor === undefined ? {} : { screen_mockup: valor } } } });
+  for (const story of ['full', 'short', 'none']) {
+    for (const valor of [undefined, true, false]) {
+      const r = WM.completeMode(propio(story, valor), { key: 'propio' });
+      assert.deepEqual(r.problems, [], `${story} con ${valor}`);
+      assert.equal(r.mode.steps.implement.checks.screen_mockup, valor !== false, `${story} con ${valor}`);
+    }
+  }
+  // una copia de antes, sin la casilla: completa vale prendida
+  for (const { id } of WM.FACTORY_MODES) {
+    const vieja = factory(id);
+    delete vieja.steps.implement.checks.screen_mockup;
+    const r = WM.completeMode(vieja);
+    assert.deepEqual([r.problems, r.mode.steps.implement.checks.screen_mockup], [[], true], id);
+  }
+  const mal = factory('urgent');
+  mal.steps.implement.checks.screen_mockup = 'no';
+  assert.match(WM.validateMode(mal).join('\n'), /steps\.implement\.checks\.screen_mockup: tiene que ser true o false/);
+  const corrida = factory('urgent');
+  corrida.steps['run-tests'].checks.screen_mockup = true;
+  assert.match(WM.validateMode(corrida).join('\n'), /su lugar es steps\.implement\.checks\.screen_mockup|no es una casilla de este paso/);
 });
 
 test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
@@ -361,7 +386,8 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   // pedido, como work-mode-choice.js: no es un freno que decida con el marcador
   // convert-to-modes.js mira las casillas para pasarles las opciones viejas del perfil: lo corre una persona (T23)
   // mode-changes.js escribe las que quien mantiene cambió en la página de los modos: no decide nada de una corrida
-  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'scripts/site/mode-changes.js', 'scripts/tools/convert-to-modes.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
+  // run-facts.js lee una casilla de un modo que le pasan (`modeAsks`): es la lectura común, la que usan los demás
+  const PERMITIDOS = ['scripts/lib/work-mode-choice.js', 'scripts/lib/work-modes.js', 'scripts/lib/work-mode-gate.js', 'scripts/site/mode-changes.js', 'scripts/tools/convert-to-modes.js', 'skills/tycon-pipeline/scripts/lib/run-facts.js', 'skills/tycon-pipeline/scripts/lib/run-mode.js'];
   assert.deepEqual(quienes.filter((f) => !PERMITIDOS.includes(f)), [], 'nadie más lee las casillas de un modo');
   const P = (f) => fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', f), 'utf8');
   const frenos = {
@@ -375,13 +401,16 @@ test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
     'on-pre-commit.js': /checkOn\([^)]*'tests_first'/,
   };
   for (const [f, re] of Object.entries(frenos)) assert.match(P(f), re, `${f} pregunta a run-mode.js`);
+  // la maqueta se pide desde seis lugares: los de una historia preguntan a mockup.js y los del camino corto, a `asksMockup`
+  for (const f of ['mockup.js', 'lib/adhoc-screen.js', 'lib/marker-adhoc.js']) assert.match(P(f), /\.asksMockup\(\{ marker/, `${f} pregunta a asksMockup`);
+  for (const f of ['lib/marker-complete-step.js', 'lib/pipeline-next.js', 'lib/story-gate.js']) assert.match(P(f), /\.(mockupAsked|storyNeedsMockup)\(m/, `${f} pregunta a mockup.js`);
   // la ventana de permiso sólo mira si la corrida tiene modo (no lee casillas) y no carga run-mode.js: así no suma una
   // carga a las bibliotecas del click (base-controls T115c)
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'owner-window.js'), 'utf8'), /run-mode\.js['"]/, 'owner-window.js no carga run-mode.js');
   // MODE_CHECKS no cambia de ids ni de pasos
   assert.deepEqual(WM.MODE_CHECKS.map((c) => [c.id, c.step]), [['story_review', 'validate-story'],
     ['ac_sin_cubrir', 'plan-review'], ['suposicion_falsa', 'plan-review'], ['riesgo_sin_defensa', 'plan-review'], ['prueba_que_falta', 'plan-review'],
-    ['demasiado_complicado', 'plan-review'], ['by_person', 'approve-plan'], ['tests_first', 'implement'], ['mutation', 'run-tests'],
+    ['demasiado_complicado', 'plan-review'], ['by_person', 'approve-plan'], ['tests_first', 'implement'], ['screen_mockup', 'implement'], ['mutation', 'run-tests'],
     ['coverage_min', 'run-tests'], ['criteria_matrix', 'live-check'], ['tester_guide', 'live-check'], ['manual_check', 'live-check'],
     ['ci_fix', 'prepare-commit'], ['final_summary', 'prepare-commit'],
     ['time_tracking', 'start'], ['card_active', 'start'], ['close_notice', 'prepare-commit'], ['status_comment', 'prepare-commit']]);

@@ -87,6 +87,59 @@ test('T4 CheckOn_RunModeYRunFacts_LaMismaRespuestaYElMismoAviso', () => {
   }
 });
 
+// ── `asksMockup`: ¿el modo pide la maqueta aprobada? La misma respuesta para una ejecución, un modo del perfil y una copia ──
+const copiaDe = (id, valor) => {
+  const m = JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((x) => x.id === id)));
+  if (valor === undefined) delete m.steps.implement.checks.screen_mockup;
+  else m.steps.implement.checks.screen_mockup = valor;
+  return m;
+};
+
+// 🔴 Falla con: un modo que no trae la casilla, o que no se entiende, deja pasar una pantalla sin maqueta.
+test('T6 AsksMockup_SoloUnNoEscritoLaApaga', () => {
+  assert.equal(RF.asksMockup({ mode: copiaDe('urgent', false) }), false);
+  for (const mode of [copiaDe('urgent', true), copiaDe('urgent'), copiaDe('urgent', 'no'), copiaDe('urgent', null), copiaDe('urgent', 0),
+    { ...copiaDe('urgent', false), steps: undefined }, { steps: { implement: {} } }, { steps: { implement: { checks: [] } } }, {}, null, undefined, 'urgent']) {
+    assert.equal(RF.asksMockup({ mode }), true, JSON.stringify(mode));
+  }
+  assert.equal(RF.asksMockup(), true);
+  assert.equal(RF.asksMockup({ marker: null }), true, 'sin ejecución');
+  assert.equal(RF.asksMockup({ marker: conModo({}) }), true, 'una ejecución sin modo');
+});
+
+test('T7 AsksMockup_EjecucionModoYCopia_ContestanLoMismo', () => {
+  for (const { id } of WM.FACTORY_MODES) {
+    for (const valor of [true, false, undefined]) {
+      const copia = copiaDe(id, valor);
+      const completa = WM.completeMode(copia).mode;
+      const workMode = RM.workModeOf({ copia: completa, modo: id, nombre: id, huella_modo: 'x', tanda: null });
+      const da = [RF.asksMockup({ mode: copia }), RF.asksMockup({ mode: completa }), RF.asksMockup({ marker: conModo({ workMode }) }), WM.asksMockup({ mode: copia }), RM.asksMockup({ mode: copia })];
+      assert.deepEqual(da, Array(5).fill(valor !== false), `${id} con ${valor}`);
+    }
+  }
+});
+
+// 🔴 Falla con: la página de la nube, que llama con `{ mode }`, necesita la carpeta del estado o escribe en un registro.
+test('T8 AsksMockup_ConUnModo_NoTocaElDisco; con una ejecución sin la casilla, lo anota', () => {
+  const guion = `
+    const WM = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'work-modes.js'))});
+    const fs = require('fs');
+    const tocados = [];
+    for (const k of Object.keys(fs)) if (typeof fs[k] === 'function' && !/^[A-Z_]/.test(k)) fs[k] = () => { tocados.push(k); throw new Error('disco'); };
+    const m = JSON.parse(JSON.stringify(WM.FACTORY_MODES[3]));
+    const da = [WM.asksMockup({ mode: m })];
+    m.steps.implement.checks.screen_mockup = false; da.push(WM.asksMockup({ mode: m }));
+    delete m.steps.implement.checks.screen_mockup; da.push(WM.asksMockup({ mode: m }));
+    process._rawDebug(JSON.stringify({ da, tocados }));`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stderr.trim().split('\n').pop()), { da: [true, false, true], tocados: [] });
+  const avisos = [];
+  const vieja = conModo({ workMode: { id: 'm', pasos: ['implement'], checks: { tests_first: false } } });
+  assert.equal(RF.asksMockup({ marker: vieja, log: (o) => avisos.push(o) }), true);
+  assert.deepEqual(avisos.map((o) => [o.name, o.casilla]), [['mode-checks-missing', 'screen_mockup']]);
+});
+
 test('T5 CheckOn_CasillaQueNoExiste_FrenaEnLosDos', () => {
   const m = conModo({ workMode: { id: 'm', pasos: ['run-tests'], checks: { coverage_min: true } } });
   assert.throws(() => RF.checkOn(m, 'no-existe', { log: () => {} }), /no es una casilla de MODE_CHECKS/);

@@ -105,8 +105,12 @@ El comando frena en código lo siguiente (no hace falta repetir la verificación
   vuelve a copiar el registro de aprobaciones al repo de la story y lo revisa con la regla del portón de CI (el plan, y
   la maqueta si se aprobó); lo que falte frena nombrando la corrida, y se anota con
   `marker.js complete-step approve-plan --approved "<cita>" --out-of-order` (o la exención `advisors_exempt`, con la firma de la persona sobre la historia, si se cerró sin pipeline).
-- **La maqueta** (no se abre con `DOD_BYPASS`): con un modo de trabajo, una story con pantalla y sin su maqueta aprobada
-  frena, también si el modo no trae «Aprobar el plan». El mensaje dice cómo armarla y con qué comando se aprueba.
+- **La maqueta** (no se abre con `DOD_BYPASS`): con un modo de trabajo que la pide (su casilla `screen_mockup`), una story con pantalla y sin su maqueta aprobada
+  frena, también si el modo no trae «Aprobar el plan». El mensaje dice cómo armarla y con qué comando se aprueba. Si nadie
+  la miró con el plan, antes de frenar mide la pantalla contra `main`: si sólo cambian textos, colores o estilos, no la pide.
+- **Una historia con pantalla y sin maqueta**, porque su plan dice `screen-change: text-and-style`: se compara la pantalla
+  con la de main. Si cambió algo más que textos, colores o estilos, frena (no se abre con `DOD_BYPASS`), dice el archivo y
+  el renglón, y pide la maqueta con `marker.js approve-mockup`. Para mirarlo antes: `mockup.js screen-change`.
 - **Eximiciones de críticos, vueltas de revisores y los demás controles de cierre** que el comando nombra al frenar
   (waivers, tope de vueltas, maqueta, comprobaciones manuales): se resuelven como dice su mensaje.
 

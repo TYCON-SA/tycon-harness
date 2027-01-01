@@ -36,7 +36,14 @@ One example of each:
 **In every mode:** «Arranque» (start), «Implementar» (implementing), «Correr las pruebas» (running the tests) and
 «Preparar el pull request» (preparing the pull request).
 
-Besides the steps, a mode turns small checks on or off inside each step. Two belong to «Preparar el pull request»:
+Besides the steps, a mode turns small checks on or off inside each step. One belongs to «Implementar» (implement):
+
+- «Pedir la maqueta aprobada si cambia una pantalla» (ask for the approved mockup if a screen changes): the mockup is a
+  drawing of the screen with its real texts, which a person approves before it is built. It comes on in the four modes,
+  and also in a mode of your own that does not name it. Your organization can turn it off in each mode, and it works the
+  same on your machine and in the cloud. If only texts, colors or styles change, it is not asked for.
+
+Two belong to «Preparar el pull request»:
 
 - «Resumen con lo difícil de deshacer» (summary of what is hard to undo): when work with a story closes, the assistant
   adds two lines: what is hardest to undo and what it decided without asking you. It comes on in «Funcionalidad
@@ -179,7 +186,7 @@ If you already used the harness, this is what changes where work modes are on:
 | When the deep review runs (`deep_review`) | First the mode says whether it has it. If it does, or something delicate adds it, those options work as before |
 | The cap on rounds (`review.max_rounds`) | The repo's still rules. Without it, the mode's applies, not the organization's |
 | Time tracking, card, closing notice and pull request comment: the same for everyone | Each mode turns them on or off |
-| The mockup of a story with a screen | Every mode asks for it. It is approved with the plan; in a mode without «Aprobar el plan» (approve the plan) it is approved on its own, with one click. Without it, preparing the pull request stops |
+| The mockup of a story with a screen | A mode with its check on asks for it, as the four come. It is approved with the plan; in a mode without «Aprobar el plan» (approve the plan) it is approved on its own, with one click. Without it, preparing the pull request stops |
 
 To go further: the organization's own actions a mode runs before or after a step, in
 [extra-actions.en.md](extra-actions.en.md); the level and effort of each step, in

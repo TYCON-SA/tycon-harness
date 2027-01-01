@@ -740,7 +740,7 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   // «no aplica»
   const integraciones = ['time_tracking', 'card_active', 'close_notice', 'status_comment'];
   const sinHistoriaTambien = ['ac_sin_cubrir', 'suposicion_falsa', 'riesgo_sin_defensa', 'prueba_que_falta', 'demasiado_complicado', 'by_person',
-    'coverage_min', 'ci_fix', 'final_summary', ...integraciones];
+    'screen_mockup', 'coverage_min', 'ci_fix', 'final_summary', ...integraciones];
   assert.deepEqual(chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id), orden.filter((id) => !sinHistoriaTambien.includes(id)));
   assert.equal(chico.find((c) => c.id === 'coverage_min').estado, 'no');
   assert.equal(RM.checksOf(MODOS_ORG['chico-con-cobertura']).find((c) => c.id === 'coverage_min').estado, 'si');
@@ -750,7 +750,11 @@ test('T18 ChecksOf_SinHistoria_NoAplica @story-9.8 @ac-16', () => {
   assert.deepEqual(deEstado(fabrica('improvement'), false), chico.filter((c) => c.estado === 'no-aplica').map((c) => c.id));
   const mejora = RM.checksOf(fabrica('improvement'));
   assert.ok(!mejora.some((c) => c.estado === 'no-aplica'), 'un modo con historia no tiene no-aplica');
-  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
+  assert.deepEqual(mejora.filter((c) => c.estado === 'si').map((c) => c.id), ['by_person', 'tests_first', 'screen_mockup', 'mutation', 'ci_fix', 'final_summary', ...integraciones]);
+  // la maqueta apagada es un control que el modo no tiene, también sin historia
+  const sinMaqueta = fabrica('small-change');
+  sinMaqueta.steps.implement.checks.screen_mockup = false;
+  assert.equal(RM.checksOf(sinMaqueta).find((c) => c.id === 'screen_mockup').estado, 'no');
   const E = entorno();
   E.elegirAca('Cambio chico', { historia: null });
   const lines = WMC.prLine({ repo: E.dir, casa: E.casa }).lines;

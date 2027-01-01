@@ -18,6 +18,8 @@
  *   demo [--out <ruta>]                                                la maqueta del modelo de ejemplo
  *   shots <html>                                                       la mira con un navegador a 1440 y 390 px: capturas
  *                                                                      e informe (0 = se lee bien · 1 = hallazgos · 2 = no pude)
+ *   screen-change [--repo <carpeta>]                                   ¿sólo cambian textos, colores o estilos desde main?
+ *                                                                      0 = sí, no pide maqueta · 1 = la pide, y dice dónde
  *
  * Es estática a propósito: sin <script>, sin imágenes, sin enlaces que naveguen, con una política de seguridad del
  * contenido que niega todo salvo estilos en línea. Sin código ni direcciones no hay forma de cargar red, y la
@@ -584,15 +586,28 @@ function mockupLayers(html) {
 }
 
 /**
- * ¿La story tiene pantalla? Con la MISMA detección que la guía de QA (`qa-guide.js#isUiStory` con la raíz del
- * repo de la STORY), no la de `markerStoryIsUi` (raíz del repo del código). Una story ilegible TIRA: «no pude mirar»
- * nunca es «no hay pantalla».
+ * El encabezado de la story con sus pruebas como documentos: una prueba no es una pantalla (`esPrueba`, el criterio del
+ * camino corto). Con `keepBrowser`, una de navegador (`e2e/`) queda: la que la story crea es un recorrido de la pantalla. Y
+ * queda siempre una palabra que no es una sola ruta (`Login.tsx;Login.test.tsx`): la otra puede ser la pantalla.
+ */
+function withoutTests(fm, { keepBrowser = false } = {}) {
+  const { esPrueba } = require('./lib/adhoc-screen.js');
+  const onePath = (word) => /^[\p{L}\p{N}_.\/\\@()$~-]+$/u.test(word) && (word.match(/\.(?:[cm]?[jt]sx?|vue|svelte)(?![\w.])/gi) || []).length < 2;
+  return fm.replace(/(?:[^\s"'`,()[\]{}]|\([^\s()/]+\)(?=\/))+/g, (word) => (onePath(word) && esPrueba(word) && !(keepBrowser && /(^|\/)e2e\//i.test(word)) ? 'prueba.md' : word));
+}
+
+/**
+ * ¿La story tiene una pantalla que pida maqueta? Con la MISMA detección que la guía de QA (`qa-guide.js#isUiStory` con la
+ * raíz del repo de la STORY), no la de `markerStoryIsUi` (raíz del repo del código), y sin contar las pruebas de sus
+ * listas. Una story ilegible TIRA: «no pude mirar» nunca es «no hay pantalla».
  */
 function screenStory(storyPath) {
   if (!storyPath) throw new Error('sin ruta de la story');
   const abs = path.resolve(storyPath);
-  const content = fs.readFileSync(abs, 'utf8');
-  const fm = (content.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
+  const raw = fs.readFileSync(abs, 'utf8');
+  const header = (raw.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
+  const fm = withoutTests(header, { keepBrowser: true });
+  const content = raw.replace(header, () => fm);
   const repoRoot = require(path.join(__dirname, 'lib', 'evidence-config.js')).discoverRepoRoot(abs);
   const detail = require(path.join(__dirname, 'lib', 'ui-signal.js')).uiSignalDetail(content, repoRoot);
   const screen = require(path.join(__dirname, 'qa-guide.js')).isUiStory(content, fm, repoRoot);
@@ -721,41 +736,105 @@ function qaGuideCheckArgs(storyPath, marker) {
   return [path.join(__dirname, 'qa-guide.js'), '--check', '--story', storyPath, ...(sha ? ['--mockup-sha', sha] : [])];
 }
 
-/**
- * ¿El modo de trabajo de la corrida no trae «Aprobar el plan»? Entonces la maqueta se aprueba sola, con `marker.js
- * approve-mockup`. Sin modo, no: se aprueba con el plan.
- */
+/** ¿En las pantallas de estos repos sólo cambian textos, colores o estilos desde main? Como `screenChange`; sin poder medir, `problem`. */
+function screenChangeOf(repos) {
+  const files = [];
+  for (const dir of repos) {
+    const repo = require('./lib/adhoc-list.js').raizDe(dir) || dir;
+    const main = require('./lib/frozen-tree.js').puntoComunConMain(repo);
+    const changed = main.sha && require('./lib/ui-signal.js').changedFiles(repo, main.sha);
+    if (!changed) return { problem: `${repo}: no pude medir qué cambió (${main.error || 'git no contestó'})` };
+    // git pone entre comillas una ruta con acentos, y cada letra como su número
+    const plain = (rel) => (rel.startsWith('"') ? Buffer.from(rel.slice(1, -1).replace(/\\([0-7]{3})/g, (_, n) => String.fromCharCode(parseInt(n, 8))), 'latin1').toString('utf8') : rel);
+    const all = changed.map((rel) => path.join(repo, plain(rel)));
+    files.push(...require('./lib/adhoc-screen.js').pantallasDeLaLista(all, { loQueInfluye: true }).map((f) => ({ repo, rel: path.relative(repo, f).split(path.sep).join('/'), base: main.sha })));
+  }
+  return require('./lib/screen-change.js').screenChange(files);
+}
+
+/** El renglón del plan `screen-change: text-and-style — <qué cambia>`: `{ what }`; con `problem` si la story crea una pantalla; o null. */
+function textAndStyleInPlan(planFile, storyPath) {
+  let said = null;
+  try { said = /^[ \t]*(?:[-*>][ \t]*)?`?screen-change:[ \t]*text-and-style`?[ \t]*[—–-]+[ \t]*(\S.*)$/m.exec(fs.readFileSync(planFile, 'utf8')); } catch { /* sin plan legible no hay renglón */ }
+  const creates = said && /^files_to_create:.*(?:\n(?:[ \t-].*)?)*/m.exec(withoutTests(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, '')));
+  const problem = creates && /\.(?:tsx|jsx|vue|svelte)\b/i.test(creates[0]) ? 'el plan dice que en la pantalla sólo cambian textos, colores o estilos, y la story crea una pantalla: sacá ese renglón (`screen-change:`) del plan y armá la maqueta.' : null;
+  return said ? { what: said[1].trimEnd().replace(/`$/, ''), problem } : null;
+}
+
+/** ¿El modo de la corrida no trae «Aprobar el plan»? Entonces la maqueta se aprueba sola (`approve-mockup`). Sin modo, no. */
 function approvedAlone(marker) {
   return Boolean(marker && marker.workMode) && !require(path.join(__dirname, 'lib', 'run-facts.js')).has(marker, 'approve-plan');
+}
+
+/**
+ * ¿Una persona aprobó la maqueta de esta corrida y esa aprobación ya no está? Pasa cuando cambia junto con el plan
+ * (plan-review.js `reopenPlanApproval`): queda la decisión de «Aprobar el plan» sin la aprobación. Se vuelve a pedir aunque
+ * el modo no pida maquetas: alguien la había mirado.
+ */
+function approvalVoided(marker) {
+  const dec = marker && marker.mockupDecision;
+  return Boolean(dec && dec.screen === true && dec.asked !== false && !dec.textAndStyle && !marker.mockupApproval);
+}
+
+/** ¿Se pide la maqueta en la corrida `marker` (o null)? Si su modo la pide, o si se borró la que una persona aprobó. */
+const mockupAsked = (marker) => approvalVoided(marker) || require('./lib/run-mode.js').asksMockup({ marker });
+
+/** La story de la corrida: una ruta relativa se resuelve contra el repo del marcador, como hace marker.js. */
+function storyOf(marker) {
+  const sp = marker && marker.storyPath;
+  return sp && !path.isAbsolute(sp) ? path.join(marker.repoPath || process.cwd(), sp) : sp;
+}
+
+/** ¿La story lleva maqueta? Para un texto: si no se puede leer, no, porque el que frena por eso es «Aprobar el plan». */
+function storyNeedsMockup(marker, storyPath = storyOf(marker)) {
+  try { return Boolean(storyPath) && mockupAsked(marker) && screenStory(storyPath).screen; } catch { return false; }
 }
 
 /** Cómo se arma, se mira y se aprueba la maqueta que falta de la story `storyPath`, según el modo de la corrida. */
 function howToApprove(marker, storyPath) {
   const aprobar = approvedAlone(marker) ? '`marker.js approve-mockup --approved "<cita>"` (un solo click: este modo no trae plan)'
-    : 'aprobala con el plan, que sigue pendiente: `marker.js complete-step approve-plan --approved "<qué se aprueba>" --mockup-approved "<cita>"`';
+    : require(path.join(__dirname, 'lib', 'run-facts.js')).isDone(marker, 'approve-plan') ? '`marker.js approve-mockup --approved "<cita>"` (el plan ya está aprobado)'
+      : 'aprobala con el plan, que sigue pendiente: `marker.js complete-step approve-plan --approved "<qué se aprueba>" --mockup-approved "<cita>"`';
   return `armá la maqueta (\`mockup.js render --data <modelo.json> --story ${storyPath}\`), mirala con \`mockup.js shots <maqueta>\`, mostrale las capturas a la persona que aprueba y ${aprobar}`;
 }
 
 /**
  * Qué hace «Preparar el pull request» con la maqueta. `{ block, skip, compare, screenNow }`:
  *   block   — la story ganó una pantalla después de aprobar el plan sin maqueta (el paso «Aprobar el plan» anotó `screen: false`),
- *             o nadie aprobó el plan (en una corrida con modo de trabajo: no lo trae, o quedó pendiente) y la story tiene
- *             pantalla sin maqueta aprobada.
+ *             o nadie miró la pantalla (el plan se aprobó cuando el modo no pedía maqueta o, en una corrida con modo de
+ *             trabajo, no lo trae o quedó pendiente) o su aprobación se borró (`approvalVoided`), y la story tiene pantalla
+ *             sin maqueta aprobada.
  *   skip    — tenía maqueta aprobada y no se detecta pantalla: no se compara, se dice y se anota.
  *   compare — hay maqueta aprobada y la story sigue con pantalla (o no se pudo leer: «no pude mirar» no saltea).
+ * Sin maqueta porque el plan dice que sólo cambian textos, colores o estilos (`textAndStyle`), eso se comprueba acá:
+ * `block` si no es cierto, y si lo es, `note`. En una corrida donde nadie miró la pantalla no hay plan que lo diga: se mide
+ * igual. Con la casilla de la maqueta apagada en el modo (`asksMockup`) no se pide una nueva; la que ya se aprobó se compara.
  */
 function mockupStep8(marker, storyPath) {
   const ap = marker && marker.mockupApproval;
   const dec = marker && marker.mockupDecision;
   const none = { block: null, skip: false, compare: false, screenNow: null };
-  // con el plan aprobado, la pantalla se miró ahí
-  const sinMirar = !ap && !dec && Boolean(marker && marker.workMode) && !require(path.join(__dirname, 'lib', 'run-facts.js')).isDone(marker, 'approve-plan');
+  if (!ap && !mockupAsked(marker)) return none;
+  const medir = () => screenChangeOf(require('./lib/companion-repos.js').runRepos(marker.repoPath || process.cwd(), storyPath));
+  const soloTextos = (c) => ({ ...none, screenNow: true, note: `sin maqueta: en la pantalla sólo cambian textos, colores o estilos (${c.texts} de texto, ${c.styles} de estilo)` });
+  if (!ap && dec && dec.textAndStyle) {
+    const c = medir();
+    if (!c.problem) return soloTextos(c);
+    return { ...none, screenNow: true, block: `el plan dice que en la pantalla sólo cambian textos, colores o estilos, y no es así. En ${c.problem}. Armá la maqueta (\`mockup.js render --story ${storyPath}\`), mostrásela a la persona que aprueba (o a quien tenga su delegación) y \`marker.js approve-mockup --approved "<cita>"\`` };
+  }
+  // con el plan aprobado, la pantalla se miró ahí, salvo que el modo de entonces no pidiera la maqueta: eso cuenta también
+  // si la corrida perdió su modo después
+  const sinMirar = !ap && (dec ? dec.asked === false || approvalVoided(marker)
+    : Boolean(marker && marker.workMode) && !require(path.join(__dirname, 'lib', 'run-facts.js')).isDone(marker, 'approve-plan'));
   if (!ap && !sinMirar && !(dec && dec.screen === false)) return none;
   let screenNow = null; let leerError = null;
   try { screenNow = screenStory(storyPath).screen; } catch (e) { screenNow = null; leerError = e.code || e.message; }
   let block = null;
   if (sinMirar && screenNow === true) {
-    block = `la historia cambia una pantalla y falta su maqueta aprobada: ${howToApprove(marker, storyPath)}`;
+    const c = medir();
+    // sin ningún cambio medido no se puede decir que sólo cambian textos: la pantalla declarada pide su maqueta
+    if (!c.problem && c.texts + c.styles > 0) return soloTextos(c);
+    block = `la historia cambia una pantalla y falta su maqueta aprobada: ${howToApprove(marker, storyPath)}${c.problem ? `. No hace falta si sólo cambian textos, colores o estilos, y no es así: en ${c.problem}` : ''}`;
   } else if (sinMirar && screenNow === null) {
     block = `no pude leer la story (${storyPath || '(sin ruta en el marcador)'}: ${leerError}): no sé si cambia una pantalla, y con pantalla lleva maqueta. Arreglá la ruta (\`marker.js set\` con \`storyPath\`) y volvé a cerrar.`;
   } else if (!ap && dec && dec.screen === false && screenNow === true) {
@@ -961,6 +1040,12 @@ function main() {
     return;
   }
 
+  if (cmd === 'screen-change') {
+    const c = screenChangeOf([path.resolve(opt('--repo') || '.')]);
+    console.log(c.problem ? `🔴 pide maqueta — ${c.problem}` : `✅ sólo cambian textos, colores o estilos (${c.texts} de texto, ${c.styles} de estilo): no pide maqueta`);
+    process.exit(c.problem ? 1 : 0);
+  }
+
   if (cmd === 'shots') {
     const f = argv[1];
     if (!f) fail('uso: mockup.js shots <maqueta.html>');
@@ -977,12 +1062,12 @@ function main() {
     return;
   }
 
-  fail('comandos: render | check | texts | status | schema | demo | shots');
+  fail('comandos: render | check | texts | status | schema | demo | shots | screen-change');
 }
 
 module.exports = {
   renderMockup, mockupEsc, validateMockupHtml, mockupTexts, mockupLayers, mockupHash, mockupPaths, screenStory, readApproval,
-  writeApproval, compareWithScreens, qaGuideCheckArgs, mockupStep8, approvedAlone, howToApprove, validateModel, modelWarnings, declaredDiffs, GENERATOR, CSP, DEMO,
+  writeApproval, compareWithScreens, qaGuideCheckArgs, mockupStep8, approvedAlone, mockupAsked, storyOf, storyNeedsMockup, howToApprove, textAndStyleInPlan, validateModel, modelWarnings, declaredDiffs, GENERATOR, CSP, DEMO,
 };
 
 if (require.main === module) main();

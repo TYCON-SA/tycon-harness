@@ -161,6 +161,9 @@ function checkOn(marker, casilla, { log = gatesLog } = {}) {
   return RF.checkOn(marker, casilla, { log });
 }
 
+/** ¿Se pide la maqueta? La respuesta es la de run-facts.js `asksMockup`; acá, la casilla que le falta a una corrida se anota en `gates.log`. */
+const asksMockup = (q) => RF.asksMockup({ log: gatesLog, ...q });
+
 /**
  * La casilla al pasar una historia a `done`: la corrida viva de esa historia manda; si no, la constancia del modo de
  * cada tanda. `false` sólo si está apagada en todas; `true` si alguna la tiene prendida; `null` si falta o no vale una
@@ -858,7 +861,7 @@ function modoQuePide({ marker, storyPath, regla }) {
 
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
-  checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
+  checkOn, asksMockup, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, runBase, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
   stepName, paraLaHistoria,
   modoQuePide,

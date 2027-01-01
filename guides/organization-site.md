@@ -476,7 +476,7 @@ tarea en la plataforma del equipo), y al final, bajo «En cualquier paso», lo q
 
 - **Guías que cita:** el archivo del paso y las guías que nombra.
 - **Según la historia:** lo que se suma sólo en algunas historias, con su condición. Por ejemplo, en una historia que
-  toca una pantalla: la maqueta en «Armar el plan», su aprobación en «Aprobar el plan», y la prueba con navegador, las
+  toca una pantalla: la maqueta en «Armar el plan» y su aprobación en «Aprobar el plan», si el modo la pide, y la prueba con navegador, las
   capturas y la revisión de legibilidad en «Probar en vivo».
 - **Revisores:** los del arnés, agrupados por cuándo entran, y los de cada paquete, con su condición.
 - **Controles:** los que frenan, avisan o sólo anotan en ese paso. Abajo de todo, los que actúan en cualquier paso.
