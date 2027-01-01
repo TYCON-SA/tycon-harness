@@ -80,7 +80,14 @@ function direccion(valor) {
 }
 
 const enUno = (s) => s.replace(/\s+/g, ' ');
-const sinBarras = (s) => s.replace(/\|/g, '\\|');
+/** Una barra abriría otra celda: va escapada, y se doblan las `\` que tenga pegadas adelante, que le sacarían el escape. */
+function sinBarras(s) {
+  return s.split('|').map((x) => {
+    let k = x.length;
+    while (k > 0 && x[k - 1] === '\\') k--;
+    return x + x.slice(k);
+  }).join('\\|');
+}
 /** Cuántos saltos de línea trae `s`, hasta dos: más no separan más. */
 const saltosEn = (s) => Math.min(2, s.split('\n').length - 1);
 

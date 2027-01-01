@@ -248,6 +248,10 @@ test('T3b Read_ElHtmlDificil @story-12.1 @ac-3 — un bloque de código por reng
     // una celda es un renglón solo, y su texto no abre columnas
     ['un salto adentro de una celda', tabla(['Campo\n  largo', 'Valor']), fila('Campo largo', 'Valor')],
     ['una barra adentro de una celda', tabla(['a | b', 'dos']), fila('a \\| b', 'dos')],
+    // una `\` pegada a la barra le sacaría el escape, también si llegan en dos trozos; una suelta queda como está
+    ['una barra escapada adentro de una celda', tabla(['a\\|b', 'dos']), fila('a\\\\\\|b', 'dos')],
+    ['una barra escapada en dos trozos', tabla(['a\\<span>|b</span>', 'dos']), fila('a\\\\\\|b', 'dos')],
+    ['una ruta adentro de una celda', tabla(['C:\\temp\\x', 'dos']), fila('C:\\temp\\x', 'dos')],
     ['código adentro de una celda', tabla(['<pre>uno\ndos</pre>', 'x']), fila('`uno dos`', 'x')],
     ['código en divisiones, en una celda', tabla(['antes<pre><code><div>uno</div><div>dos</div></code></pre>después', 'x']), fila('antes `uno dos` después', 'x')],
     ['una lista adentro de una celda', tabla(['<ul><li>u</li><li>v</li></ul>', 'x']), fila('- u - v', 'x')],
