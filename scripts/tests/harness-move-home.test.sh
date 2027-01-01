@@ -69,6 +69,17 @@ state() { j "$(STATE_FILE)" "$1"; }
 LOG() { if [ -d "$LAB_HOME/.tycon/state" ]; then printf '%s' "$LAB_HOME/.tycon/state/harness/startup.log"; else printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness/startup.log"; fi; }
 JOURNAL() { printf '%s' "$LAB_HOME/.tycon/migrate.json"; }
 NEW_TREE() { printf '%s' "$LAB_HOME/.tycon/harness"; }
+# harness_cut <args>: un `harness` que se corta solo a mitad de camino (TYCON_MIGRATE_DIE_AT) y sale con su código. El
+# candado que dejó queda a nombre de un número que no existe (lib/dead-process.js): Windows le da enseguida a otro programa
+# el número de un proceso que terminó, y el arranque siguiente lo vería vivo y se iría callado. Si el candado no es del que
+# se cortó, o si no quedó ninguno, lo dice y sale 99
+harness_cut() {
+  local rc dead="$ROOT/scripts/tests/lib/dead-process.js" lock="$LAB_HOME/.tycon/state/harness/harness.lock"
+  node "$dead" run "$BASE/cut.pid" "$LAB_TREE/scripts/setup/harness.js" "$@"; rc=$?
+  [ -d "$lock" ] || lock="$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock"
+  node "$dead" disown "$lock" "$(cat "$BASE/cut.pid")" - >/dev/null || return 99
+  return "$rc"
+}
 # Por qué un arranque no terminó la mudanza: `harness.js startup` sale 0 aunque no haya podido, y el motivo queda sólo en
 # startup.log. Primer renglón: quién tiene el candado y lo último del registro; después, las últimas líneas del registro.
 # Sin el token del candado ni el contenido del diario, y con las llaves tapadas.
@@ -215,7 +226,7 @@ if suite_part 1 && runs T28; then
 
   # ── (1) cortada en tres puntos: el arranque siguiente la completa ──
   for STAGE in installed state-moved links; do
-    OUT="$(TYCON_MIGRATE_DIE_AT="$STAGE" harness migrate --to-home 2>&1)"; RC=$?
+    OUT="$(TYCON_MIGRATE_DIE_AT="$STAGE" harness_cut migrate --to-home 2>&1)"; RC=$?
     [ "$RC" = 137 ] && ok "cortada justo después de «${STAGE}» (rc 137, como un kill -9)" || bad "el corte en ${STAGE} no cortó: rc ${RC}: ${OUT}"
     [ -f "$(JOURNAL)" ] && ok "…el diario quedó (etapa $(j "$(JOURNAL)" "d['stage']"))" || bad "sin diario tras el corte en $STAGE"
     OUT="$(harness startup 2>&1)"; RC=$?
@@ -271,7 +282,8 @@ if suite_part 1 && runs T28; then
 
   # ── (1b) cortada, y el arranque no la puede completar: la deshace, y el aviso del corte sale ──
   clone_machine "$BASE/lab28u"
-  TYCON_MIGRATE_DIE_AT=links harness migrate --to-home >/dev/null 2>&1
+  OUT="$(TYCON_MIGRATE_DIE_AT=links harness_cut migrate --to-home 2>&1)"; RC=$?
+  [ "$RC" = 137 ] || bad "el corte en links: rc $RC: $OUT"
   OUT="$(TYCON_MIGRATE_FAIL_AFTER=personal harness startup 2>&1)"; RC=$?
   [ ! -e "$(JOURNAL)" ] && [ "$(state "d['sources'][0].get('kind','tree')")" = tree ] && ok "cortada y sin poder completarla: el arranque la deshizo" || bad_startup "no la deshizo: rc $RC" "$OUT"
   case "$(state "d.get('notice')")" in *"un cambio del arnés se cortó (copia "*", migrate, "*) ok "…y el aviso del corte sale" ;; *) bad "deshecha, y sin el aviso del corte: $(state "d.get('notice')")" ;; esac
@@ -307,7 +319,7 @@ if suite_part 1 && runs T28; then
 
   # ── (3) cortada ANTES de instalar la versión: el arranque deshace ──
   clone_machine "$BASE/lab28c"
-  OUT="$(TYCON_MIGRATE_DIE_AT=start harness migrate --to-home 2>&1)"; RC=$?
+  OUT="$(TYCON_MIGRATE_DIE_AT=start harness_cut migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 137 ] && [ -f "$(JOURNAL)" ] && ok "cortada en «start»: el diario quedó" || bad "el corte en start: rc $RC, diario $([ -f "$(JOURNAL)" ] && echo sí || echo no)"
   OUT="$(harness startup 2>&1)"; RC=$?
   [ "$RC" = 0 ] && ok "el arranque siguiente sale 0" || bad_startup "arranque tras el corte en start: rc $RC" "$OUT"
@@ -368,7 +380,7 @@ if suite_part 1 && runs T28x; then
   case "$OUT" in *"carpetas reales"*"un enlace por entrada"*) ok "…y dice cómo quedan (carpetas reales, un enlace por entrada del arnés)" ;; *) bad "el plan no dice cómo quedan: $(printf '%s\n' "$OUT" | grep -i conserva)" ;; esac
   [ "$(harness_lab_home_hash)" = "$H0" ] && ok "…sin escribir nada" || bad "--dry-run escribió"
   # (b) cortada justo después de «personal»: el arranque completa y lo personal está activo
-  OUT="$(TYCON_MIGRATE_DIE_AT=personal harness migrate --to-home 2>&1)"; RC=$?
+  OUT="$(TYCON_MIGRATE_DIE_AT=personal harness_cut migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 137 ] && [ "$(j "$(JOURNAL)" "d['stage']")" = personal ] && ok "cortada justo después de «personal» (rc 137, diario en personal)" || bad "el corte en personal: rc $RC, etapa $(j "$(JOURNAL)" "d['stage']" 2>/dev/null): $OUT"
   OUT="$(harness startup 2>&1)"; RC=$?
   [ "$RC" = 0 ] && [ ! -e "$(JOURNAL)" ] && [ "$(state "d['sources'][0]['kind']")" = release ] && ok "el arranque siguiente completa la mudanza (release, sin diario)" || bad_startup "el arranque tras el corte en personal: rc $RC, diario $([ -e "$(JOURNAL)" ] && echo sí || echo no)" "$OUT"
@@ -406,7 +418,7 @@ if suite_part 1 && runs T28x; then
   # (d) cortada ANTES de instalar: deshace, y los enlaces viejos de skills/agents vuelven (lo personal sigue en la carpeta vieja)
   clone_machine_f "$BASE/lab28x3"
   L_SK="$(link_to "$LAB_HOME/.claude/skills")"; L_AG="$(link_to "$LAB_HOME/.claude/agents")"
-  OUT="$(TYCON_MIGRATE_DIE_AT=links harness migrate --to-home 2>&1)"; RC=$?
+  OUT="$(TYCON_MIGRATE_DIE_AT=links harness_cut migrate --to-home 2>&1)"; RC=$?
   [ "$RC" = 137 ] && ok "cortada justo después de «links» (antes de lo personal)" || bad "el corte en links: rc $RC: $OUT"
   # un fallo DURANTE lo personal se simula con ~/.claude/skills convertido en un ARCHIVO antes del arranque: la etapa no puede
   # crear la carpeta → la mudanza COMPLETA sin pisarlo: lo personal de ese lado queda en la carpeta apartada y lo dice
@@ -586,7 +598,8 @@ for k in ["ado.org","integraciones.clockify","integraciones.engram","integracion
   # el modo del diario: se mira en una corrida cortada justo después de anotarlo (queda en el disco)
   clone_machine_g "$BASE/lab28yd"
   printf '%s' "permiso-lab-28y" | harness config set github.token >/dev/null 2>&1
-  TYCON_MIGRATE_DIE_AT=start harness migrate --to-home >/dev/null 2>&1
+  OUT="$(TYCON_MIGRATE_DIE_AT=start harness_cut migrate --to-home 2>&1)"; RC=$?
+  [ "$RC" = 137 ] || bad "el corte en start: rc $RC: $OUT"
   # el modo 0600 es de POSIX: en Windows no se aplica y el modo que se lee (666) no dice quién puede leer el archivo
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) echo "  ⏭    — el diario de la mudanza en 0600 NO MEDIDO en Windows: Windows no tiene los permisos de archivo de POSIX (chmod no cambia nada)" ;;
