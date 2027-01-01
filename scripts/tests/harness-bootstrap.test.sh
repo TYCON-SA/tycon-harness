@@ -306,7 +306,8 @@ node "$HDIR/bootstrap.js" >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 0 ] && [ "$(state_field mode)" = "developer" ] && ok "T11 · con el candado tomado no vuelve: sale ≠ 0 y el estado no cambia" || bad "T11 · con el candado tomado: rc=$rc mode=$(state_field mode)"
 rm -rf "$HDIR/harness.lock"
 # T38 · el candado fresco de un proceso que YA NO EXISTE se pisa en el acto: vuelve a managed sin esperar 10 minutos
-DEAD_PID="$(node -e 'process.stdout.write(String(process.pid))')"
+# (un número que no existe: el de un proceso que terminó lo puede heredar otro programa enseguida, lib/dead-process.js)
+DEAD_PID="$(node -p 'require(process.argv[1]).deadPid()' "$RAIZ/scripts/tests/lib/dead-process.js")" || bad "T38 · sin un número de proceso que no exista"
 mkdir -p "$HDIR/harness.lock"; printf '%s\n%s\n' "$DEAD_PID" "$(node -e 'process.stdout.write(require("os").hostname())')" > "$HDIR/harness.lock/pid"
 node "$HDIR/bootstrap.js" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && [ "$(state_field mode)" = "managed" ] && ok "T38 · candado de un proceso muerto: bootstrap.js lo pisa y vuelve a managed" || bad "T38 · candado de un proceso muerto: rc=$rc mode=$(state_field mode)"
