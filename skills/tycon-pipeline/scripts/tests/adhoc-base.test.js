@@ -517,6 +517,127 @@ test('T16 AdhocBase_UnbackedClose_NoTip @story-8.276 @ac-21', async (t) => {
   });
 });
 
+// ── lo ya revisado no se olvida, aunque después hayan guardado muchas otras sesiones ──────────────────────────────────
+/** `n` guardados de otras ramas después de los de la prueba, como los dejan las otras sesiones de la máquina. */
+function guardanOtras(h, n, { repo = '/otro/repo' } = {}) {
+  const uno = (i) => JSON.stringify({ ts: new Date().toISOString(), repo, rama: `wt/otra-${i}`, base: 'a'.repeat(40), carril: 'b'.repeat(16), marca: false, revisado: true, archivos: {} });
+  fs.appendFileSync(guardadosPath(h), `${Array.from({ length: n }, (_, i) => uno(i)).join('\n')}\n`);
+}
+
+// 🔴 Falla con: los últimos 200 guardados de toda la máquina elegidos antes que la rama: un trabajo revisado hace dos días
+// pide revisar todo otra vez, porque las otras sesiones guardaron más que eso en el medio.
+test('T19 AdhocBase_OtherSessionsSavedALot_TheReviewedTipIsNotForgotten', async (t) => {
+  const conLaPunta = (tt, n) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    carril(h, d);
+    guardarPorElCarril(h, d, archivos('a', 3));
+    const P = sh(d, 'rev-parse', 'HEAD');
+    cerrarCarril(h);
+    guardanOtras(h, n);
+    return { d, h, P };
+  };
+  await t.test('con 2.500 guardados de otras ramas después, mide desde lo revisado', (tt) => {
+    const { d, h, P } = conLaPunta(tt, 2500);
+    carril(h, d);
+    escribir(d, 'src/a0.js', '// el arreglo\n');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a0.js']);
+  });
+  // lo que NO puede pasar: que recordar más dé por revisado código que cambió
+  await t.test('lo cambiado después de lo revisado cuenta, guardado o sin guardar', (tt) => {
+    const { d, h, P } = conLaPunta(tt, 2500);
+    escribir(d, 'src/a1.js', '// cambiado sin pasar por el freno\n');
+    escribir(d, 'src/sin-revisar.js', '// nuevo, sin pasar por el freno\n');
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'sin revisar');
+    carril(h, d);
+    escribir(d, 'src/a2.js', '// el arreglo\n');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a1.js', 'src/a2.js', 'src/sin-revisar.js']);
+  });
+  await t.test('la rama rehecha con otro contenido, el mismo nombre y la misma base: no vale', (tt) => {
+    const { d, h } = conLaPunta(tt, 2500);
+    const M = sh(d, 'rev-parse', 'origin/main');
+    sh(d, 'reset', '-q', '--hard', M);
+    for (const r of archivos('a', 3)) escribir(d, r, `// ${r} con otro contenido\n`);
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'rehecha');
+    carril(h, d);
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: M, de: 'integracion' });
+    assert.deepStrictEqual(rutasDe(e), archivos('a', 3));
+  });
+  await t.test('el mismo nombre de rama en otro repo: no vale', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    for (const r of archivos('a', 2)) escribir(d, r, `// ${r} v1\n`);
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'sin revisar');
+    const blob = (r) => sh(d, 'rev-parse', `HEAD:${r}`);
+    fs.writeFileSync(guardadosPath(h), `${JSON.stringify({ ts: new Date().toISOString(), repo: '/otro/repo', rama: RAMA, base: sh(d, 'rev-parse', 'origin/main'), carril: 'b'.repeat(16), marca: false, revisado: true,
+      archivos: Object.fromEntries(archivos('a', 2).map((r) => [r, { indice: blob(r), disco: blob(r) }])) })}\n`);
+    guardanOtras(h, 300);
+    carril(h, d);
+    assert.strictEqual(medida(h, d).base.de, 'integracion');
+  });
+  // un renglón cortado a la mitad se dice mientras es de los últimos; uno viejo no avisa para siempre ni tapa lo revisado
+  await t.test('un renglón viejo que no se lee no tapa lo revisado ni avisa', (tt) => {
+    for (const renglon of ['{"esto no cierra', `{"ts":"x","repo":"/otro","rama":${JSON.stringify(RAMA)},"ba`, JSON.stringify({ repo: '/otro', rama: RAMA, base: 'x' })]) {
+      const d = repoConOrigin(tt);
+      const h = home(tt);
+      fs.writeFileSync(guardadosPath(h), `${renglon}\n`);
+      guardanOtras(h, 300);
+      carril(h, d);
+      guardarPorElCarril(h, d, archivos('a', 2));
+      const P = sh(d, 'rev-parse', 'HEAD');
+      cerrarCarril(h);
+      carril(h, d);
+      const e = medida(h, d);
+      assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' }, renglon);
+      assert.ok(!e.avisos.some((a) => /que no se leen/.test(a)), `${renglon}: ${e.avisos.join(' · ')}`);
+    }
+  });
+});
+
+// 🔴 Falla con: los últimos 50 cierres de la máquina elegidos antes que la rama: lo que cerró una historia se olvida cuando
+// las otras sesiones cierran 50 más.
+test('T19b AdhocBase_OtherRunsClosedALot_TheClosedRunIsNotForgotten', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  for (const r of archivos('b', 3)) escribir(d, r, `// ${r}\n`);
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'la corrida');
+  const P = sh(d, 'rev-parse', 'HEAD');
+  corridaArchivada(h, d);
+  const dir = path.join(estado(h), 'timing-history');
+  // una hora fija, muy posterior a la del cierre de la prueba
+  const despues = Date.UTC(2100, 0, 1) / 1000;
+  for (let i = 0; i < 60; i += 1) {
+    const f = path.join(dir, `otra-${i}.json`);
+    fs.writeFileSync(f, JSON.stringify({ marker: { storyId: '1.1', cierre: { estado: 'completa' }, prepareCommitHuellas: [{ repo: '/otro/repo', rama: 'wt/otra', arbol: 'a'.repeat(40), cabeza: 'b'.repeat(40) }] } }));
+    fs.utimesSync(f, despues + i, despues + i);
+  }
+  carril(h, d);
+  escribir(d, 'src/b1.js', '// el arreglo\n');
+  const e = medida(h, d);
+  assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+  assert.deepStrictEqual(rutasDe(e), ['src/b1.js']);
+});
+
+// 🔴 Falla con: las ramas de un carril viejo buscadas en los últimos 2.000 guardados de la máquina.
+test('T19c RamasDelCarril_CarrilViejo_NoSePierden', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  carril(h, d);
+  const a = leerCarril(h);
+  guardarPorElCarril(h, d, archivos('a', 1));
+  guardanOtras(h, 2500);
+  assert.deepStrictEqual([...base().ramasDelCarril({ adhoc: a, repo: d, dir: estado(h) }).ramas], [RAMA]);
+});
+
 // 🔴 Falla con: lo que trajo un merge de `main` commiteado después de la punta contado como del carril, o el pedido entero
 // contado de nuevo. Con main traído después de la punta, se mide contra la punta juntada con main (fila 262, decisión del
 // dueño del 25/11 23:10, cambia el AC 15 de la 8.276): cuenta sólo el arreglo.
