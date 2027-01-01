@@ -696,9 +696,11 @@ test('T6 ElGuionSolo_SinQueElFrenoVeaElComando_NoAbre @story-9.21 @ac-26', () =>
   assert.notEqual(run(w, FIX).status, 0, 'la misma constancia dos veces');
   // pasar el tope es otra firma: el click del modo no la reemplaza, tampoco con una constancia de ella
   const over = { ...FIX, maxFiles: 9 };
+  const OVER_CAP = require(path.join(ROOT, 'scripts', 'lib', 'signatures.js')).SOBRE_CUPO;
+  assert.equal(OVER_CAP, 'adhoc-lane:sobre-cupo');
   const other = world();
   choose(other);
-  ow.anotarRojoPropio(other.state, { firma: ow.SOBRE_CUPO, sesion: SID, comando: 'adhoc set', palabras: [MARKER, 'adhoc', 'set', JSON.stringify(over)], cwd: other.dir });
+  ow.anotarRojoPropio(other.state, { firma: OVER_CAP, sesion: SID, comando: 'adhoc set', palabras: [MARKER, 'adhoc', 'set', JSON.stringify(over)], cwd: other.dir });
   const beyond = run(other, over);
   assert.notEqual(beyond.status, 0, beyond.stderr);
   assert.match(beyond.stderr, /la persona no lo aprobó/);
