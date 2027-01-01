@@ -49,11 +49,12 @@ function deadlineFrom(env) {
 
 /**
  * Un cliente de la API con el token y un tope total: `pedir(method, ruta, cuerpo, donde)` devuelve `{ ok: true, body }`
- * o un «no» del contrato; `donde` nombra lo que se pide en el motivo («la tarea abc123»).
+ * o un «no» del contrato; `donde` nombra lo que se pide en el motivo («la tarea abc123»). `hasta`, opcional: la hora
+ * límite de quien llama, que gana si vence antes que el tope de la operación.
  */
-function cliente(token, env) {
+function cliente(token, env, hasta = null) {
   const r = raiz(env);
-  const deadline = deadlineFrom(env);
+  const deadline = Number.isFinite(hasta) ? Math.min(deadlineFrom(env), hasta) : deadlineFrom(env);
   async function pedir(method, ruta, cuerpo, donde) {
     const escribe = method !== 'GET';
     // un pedido que escribe y no terminó: ClickUp pudo haberlo hecho

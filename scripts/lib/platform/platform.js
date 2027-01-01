@@ -23,6 +23,9 @@
 //   node scripts/lib/platform/platform.js raw-command '<comando>': qué conector reconoce ese comando crudo (sale 1 si
 //     ninguno, y 2 si lo reconoce más de uno o si alguna integración no se puede leer).
 //   `change-request open` pide `--auto-complete` en la línea, y acepta `--wait-minutes` y `--poll-seconds`.
+//   `work-item read` da el título en un renglón y sin el texto (`textoOmitido`); con `--with-text`, los dos enteros.
+//   `work-item read` y `assigned.list` aceptan `--connector <nombre>`: la herramienta de donde se lee, con el lugar en
+//     `--args` (`proyecto`, `host`, `org`). Sin él, la del equipo.
 //   Imprime el resultado en JSON y sale 0 siempre que el contrato se cumplió (aunque diga que no); 2 si se usó mal. Las
 //   operaciones del pedido de trabajo traen además `summary`: la línea que el paso muestra y lleva al cierre.
 //
@@ -34,7 +37,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem, retenidoPorTitulo } = require('./contract.js');
+const { OPERATIONS, NAMED_OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem, completarTarjeta, enUnRenglon, retenidoPorTitulo } = require('./contract.js');
 const INT = require('../integrations.js');
 const TEAM_REPOS = require('../team-repos.js');
 
@@ -252,13 +255,22 @@ function connector(name, env) {
   return { problem: Object.values(TEAM_REPOS.CONNECTORS).includes(name) ? `el conector ${name} no está instalado (falta integrations/${name}/)` : `plataforma desconocida: «${name}»` };
 }
 
+// ¿quien llama nombró el conector?
+const isNamed = (opts) => opts.connector !== undefined && opts.connector !== null;
+
 /**
  * Qué conector atiende una operación: `{ok:true, value:{connector, origin}}` o `{ok:false, reason:'sin_plataforma',
- * detail}`. `opts`: `repo` (para las operaciones de un repo), `env`, `tree`, `home`.
+ * detail}`. `opts`: `repo` (para las operaciones de un repo), `env`, `tree`, `home` y `connector` (el que se nombra, para
+ * leer: gana sobre el perfil, que no se mira; con una operación que no es de leer, `rechazado`).
  */
 function choose(operation, opts = {}) {
   const env = opts.env || process.env;
   if (!OPERATIONS.includes(operation)) return no('no_soportado', `operación desconocida: ${operation} (las del contrato: ${OPERATIONS.join(', ')})`);
+  if (isNamed(opts)) {
+    if (!NAMED_OPERATIONS.includes(operation)) return no('rechazado', `${operation} no acepta nombrar el conector: sólo ${NAMED_OPERATIONS.join(' y ')}. Lo demás va por la plataforma del equipo`);
+    const n = connector(String(opts.connector), env);
+    return n.problem ? no('sin_plataforma', n.problem) : { ok: true, value: { connector: n.manifest.name, origin: 'pedido' } };
+  }
   if (SOURCE_OPERATIONS.includes(operation)) {
     // la plataforma la decide la fuente: el perfil no cuenta (ni siquiera si está roto)
     const s = opts.source;
@@ -356,6 +368,9 @@ function context(manifest, opts) {
     // la hora límite de toda la operación, si quien llama la puso: cada consulta del conector se corta ahí
     deadlineMs: Number.isFinite(opts.deadlineMs) ? opts.deadlineMs : null,
     label: manifest.label,
+    // quien llama nombró el conector: el lugar sale de los argumentos (`proyecto`, `host`, `org`), y la configuración de
+    // la carpeta actual no se mira, porque puede ser de otra herramienta u otra organización
+    named: isNamed(opts),
     // la regla del título «No encolar»: al abrir, un pedido que ya existe y está retenido no se toca
     retenidoPorTitulo,
     // si la configuración de una sección no se pudo leer: un conector no confunde eso con «falta el dato»
@@ -489,6 +504,7 @@ async function run(operation, args = {}, opts = {}) {
   let r = c.ok ? await call(manifest, operation, args, para) : c;
   if (delDueno && r.ok) r = { ...r, value: { ...r.value, ownerApproval: true } };
   if (!operation.startsWith('work-item.')) return r;
+  if (operation === 'work-item.read' && r.ok) r = { ...r, value: completarTarjeta(r.value) };
   // los avisos del conector pueden traer el texto de un error de la plataforma: pasan por la misma limpieza que un «no»
   let v = r.ok && r.value && Array.isArray(r.value.warnings) ? { ...r, value: { ...r.value, warnings: r.value.warnings.map(limpiar) } } : r;
   // el detalle de por qué la estimación no fue al proyecto también es texto de la plataforma
@@ -657,7 +673,26 @@ function main(argv) {
       args = { ...args, [k]: n };
     }
   }
-  return run(operation, args, { repo: opt('--repo') }).then((r) => { process.stdout.write(`${JSON.stringify(r)}\n`); return 0; });
+  // `--connector` sin su nombre no se toma por «sin nombrarlo», y con el signo igual vale lo mismo: ignorarlo leería de
+  // otra herramienta sin decirlo
+  const conIgual = rest.find((a) => a.startsWith('--connector='));
+  const nombrado = conIgual ? conIgual.slice('--connector='.length) : (rest.includes('--connector') ? opt('--connector') || '' : undefined);
+  return run(operation, args, { repo: opt('--repo'), connector: nombrado }).then((r) => {
+    const texto = operation !== 'work-item.read' || rest.includes('--with-text');
+    process.stdout.write(`${JSON.stringify(texto ? r : sinElTexto(r))}\n`);
+    return 0;
+  });
+}
+
+/**
+ * Una tarjeta leída, para la terminal: el título en un renglón y sin su texto (`textoOmitido`). Los escribió alguien de
+ * afuera, y lo que sale por acá entra en la conversación de un agente: el texto va sólo si alguien lo pide (`--with-text`).
+ */
+function sinElTexto(r) {
+  if (!r.ok || !r.value || typeof r.value !== 'object') return r;
+  const { descripcion, ...value } = r.value;
+  void descripcion;
+  return { ...r, value: { ...value, titulo: value.titulo === null ? null : enUnRenglon(value.titulo), textoOmitido: true } };
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

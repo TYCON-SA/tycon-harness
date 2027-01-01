@@ -25,7 +25,7 @@
  * como con una cuenta que no puede ponerlas).
  * Como la API real: una tarea que nunca existió contesta 401 «Team not authorized» (OAUTH_027); una borrada, 404.
  * Una tarea: { id, name, status: { status, type }, list: { id }, tags: [{ name }], assignees: [{ id, username }],
- * parent, url, time_estimate }.
+ * parent, url, time_estimate, markdown_description }; el markdown viene sólo con `include_markdown_description=true`.
  */
 const http = require('http');
 
@@ -125,7 +125,8 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
     if (m) {
       const t = st.tareas[m[1]];
       if (!t) return faltante(m[1]);
-      if (req.method === 'GET') return json(200, t);
+      // la descripción en markdown viene sólo si se la pide, como en ClickUp
+      if (req.method === 'GET') return json(200, u.searchParams.get('include_markdown_description') === 'true' ? t : (({ markdown_description: _, ...resto }) => resto)(t));
       if (req.method === 'PUT') {
         if (cuerpo.status !== undefined) {
           const l = st.listas[t.list.id];
