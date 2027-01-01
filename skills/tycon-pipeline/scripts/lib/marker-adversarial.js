@@ -213,8 +213,8 @@ function paseEnVuelo(ab, a, huella) {
   return ab.constanciaVigente(p, a, undefined, { huella }) ? p : null;
 }
 
-/** El aviso de lo que las lentes medidas dijeron no cubrir, o null. */
-const textoNoCubierto = (nc) => (nc ? `medida, sin cubrir — ${Object.entries(nc).map(([k, t]) => `${k}: ${t}`).join('; ')}` : null);
+/** Dice lo que la revisión no probó (lib/adversarial-verdict.js `loNoProbado`) y el renglón para el pedido. */
+const decirLoNoProbado = (n) => console.error(`${n.local.join('\n')}\nPara el texto del pedido, tal cual:\n  Revisión a fondo: ${n.pedido}.`);
 
 function cmdMarkAdversarialLaunched(runId, stepRaw) {
   if (!runId) {
@@ -623,13 +623,14 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
     salir('el código del carril cambió después del pase: lo que miraron los cazadores no es lo de ahora. Pedí los args de nuevo '
       + `(${marcador} freeze-adversarial --adhoc), relanzá el pase y anotá su resultado — no se anotó nada.`);
   }
+  const sinProbar = require('./adversarial-verdict.js').loNoProbado(crudo, { resultado: path.resolve(ruta), desde: a.paseLanzado ? Date.parse(a.paseLanzado.at) : NaN, sid: estado.SID });
   const constancia = cubre ? { huella: enVuelo.huella, ...(enVuelo.sello ? { sello: enVuelo.sello } : {}) } : { huella, ...(sello ? { sello } : {}) };
   io.writeAdhoc(STATE_DIR, el.numero, { ...io.carrilVigente(STATE_DIR, el.numero), pase: {
     ...constancia, at: new Date().toISOString(), confirmados, pruebas, propias, diferidos, motivo: flag('--reason') || null,
     modelo: flag('--model') || null, resultado: path.resolve(ruta),
-    ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
+    ...(medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}), sin_probar: sinProbar.pedido,
   }, lastTouch: nowIso() });
-  if (medicion.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result --adhoc: ${textoNoCubierto(medicion.no_cubierto)}.`);
+  decirLoNoProbado(sinProbar);
   // con hallazgos y el código igual que cuando se lanzó el pase, el arreglo todavía no está: hecho después, vence esta
   // constancia y pide el pase otra vez (T-2136). Sólo avisa: lo anotado queda igual
   if (confirmados > 0 && delPase && delPase === huella) {
@@ -761,6 +762,7 @@ function cmdMarkAdversarialResult(countRaw) {
       process.exit(2);
     }
     medicion.ruta = abs;
+    if (Array.isArray(obj.lentes)) medicion.sin_probar = require('./adversarial-verdict.js').loNoProbado(obj, { resultado: abs, desde: lanz, sid: (lanzado && lanzado.sessionId) || estado.SID });
     if (tipo === '5b') apartarLasSinMedir(medicion, abs, 'mark-adversarial-result');
   }
   // 🔴 CADA CONFIRMADO TERMINA EN LA SUITE O SE DIFIERE CON MOTIVO.
@@ -888,6 +890,7 @@ function cmdMarkAdversarialResult(countRaw) {
     } : {}),
     // las lentes medidas en parte: cuentan, y el registro dice qué no cubrieron
     ...(medicion && medicion.no_cubierto ? { no_cubierto: medicion.no_cubierto } : {}),
+    ...(medicion && medicion.sin_probar ? { sin_probar: medicion.sin_probar.pedido } : {}),
     runId: flag('--run') || null,
     modelo: flag('--model') || null,
     head,
@@ -911,7 +914,7 @@ function cmdMarkAdversarialResult(countRaw) {
     // Un pase que corrió y midió: si la ejecución no tiene un salteo firmado, el registro de autoría no puede decirlo.
     if (tipo === '5b' && corrida.deepReviewDone && !require('./adversarial-skip.js').firmasDelSalteo(corrida).length) quitarSalteoDelRegistro(corrida);
   }
-  if (pase.no_cubierto) console.error(`ℹ️  marker.js mark-adversarial-result: ${textoNoCubierto(pase.no_cubierto)}.`);
+  if (pase.sin_probar) decirLoNoProbado(medicion.sin_probar);
   // un pase con lentes medidas y otras sin medir se completa repitiendo sólo las que faltan, no el pase entero
   if (medicion && !medicion.medido && medicion.ruta && Array.isArray(medicion.lentes_sin_medir) && medicion.lentes_sin_medir.length
     && medicion.lentes_sin_medir.length < require('./adversarial-verdict.js').LENTES_DEL_PASE.length) {

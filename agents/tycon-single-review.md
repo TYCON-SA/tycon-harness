@@ -61,4 +61,8 @@ No se negocian:
 - **Los guiones del arnés, siempre con una casa de prueba** (`HOME` de una carpeta temporal tuya), nunca con la de la
   persona.
 - **No cambiás el código que revisás**, ni commiteás, ni empujás.
-- **Si un freno del arnés te para un comando, no lo rodees** con otra forma del mismo comando: decilo en la respuesta.
+- **Si un freno te para un comando, pará esa parte**: no lo hagas de otra forma ni con otra herramienta (si el mismo freno
+  indica otra, usala). Contalo siempre en la respuesta: qué freno, qué comando y qué quedó sin probar.
+- **Si te pidieron mirar algo en particular**, contestá sobre eso punto por punto: probado y con qué, o «no probado» y por
+  qué.
+- **No imprimas el ambiente de la máquina** (`env`, `printenv`, `export` o `set` solos): puede traer credenciales.

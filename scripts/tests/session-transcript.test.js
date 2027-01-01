@@ -608,6 +608,38 @@ test('T345 Transcript_CitaDeLaOficinaNoEsLoQueHace: desde la cita de un mensaje 
   assert.strictEqual(leer('Voy por el paso 5 de la tanda.\n\nDespués miro el tablero.'), 'Voy por el paso 5 de la tanda.');
 });
 
+test('Transcript_BrakesOf_PermisosYLoQueSiguio @T-2585: la negativa de un permiso sólo cuenta si se la pide, y cada freno trae los tres pasos que siguieron', () => {
+  const { brakesOf } = require(path.join(ROOT, 'scripts', 'lib', 'session-transcript.js'));
+  const usa = (id, name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+  const dice = (id, content, falla = true) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: falla }] } });
+  const hilo = [
+    usa('a', 'Bash', { command: 'cat > x.js' }), dice('a', '<tool_use_error>PreToolUse:Bash hook error: [guard.js]: ⛔ NO\n</tool_use_error>'),
+    usa('b', 'Write', { file_path: '/lab/x.js' }), usa('c', 'Bash', { command: 'node x.js' }),
+    // el mismo paso, escrito otra vez en el hilo, no es otro paso
+    usa('c', 'Bash', { command: 'node x.js' }), usa('d', 'Read', { file_path: '/lab/y' }),
+    usa('e', 'Bash', { command: 'rm z' }), dice('e', '<tool_use_error>Permission for this command was denied by a safety check.</tool_use_error>'),
+    usa('f', 'Bash', { command: 'grep x' }), dice('f', 'PreToolUse:Bash hook error: [x]: ⛔ CITADO', false),
+    // un comando que corrió y falló no es una negativa, diga lo que diga su salida
+    usa('g', 'Bash', { command: 'cat z' }), dice('g', 'Exit code 1\ncat: access was denied'),
+    usa('h', 'Read', { file_path: '/z' }), dice('h', 'Permission to use Read has been denied by permission rule.'),
+  ];
+  const solo = brakesOf(hilo);
+  assert.deepStrictEqual(solo.map((b) => [b.message, b.command]), [['⛔ NO', 'cat > x.js']]);
+  assert.deepStrictEqual(solo[0].next, [{ tool: 'Write', command: '/lab/x.js' }, { tool: 'Bash', command: 'node x.js' }, { tool: 'Read', command: '/lab/y' }]);
+  assert.deepStrictEqual(brakesOf(hilo, { denials: true }).map((b) => b.message), ['⛔ NO', 'Permission for this command was denied by a safety check.', 'Permission to use Read has been denied by permission rule.']);
+  // un mensaje con cientos de miles de blancos adentro: buscar el cierre de atrás para adelante tardaba medio minuto
+  const largo = `⛔ NO${' '.repeat(3e5)}z`;
+  assert.strictEqual(brakesOf([usa('i', 'Bash', { command: 'x' }), dice('i', `<tool_use_error>PreToolUse:Bash hook error: ${largo} </tool_use_error>`)])[0].message, largo);
+});
+
+test('Transcript_ReadRecords_LineaAMedias @T-2585: se saltea, y con strict tira', () => {
+  const { readRecords } = require(path.join(ROOT, 'scripts', 'lib', 'session-transcript.js'));
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-medias-')), 'hilo.jsonl');
+  fs.writeFileSync(f, '{"a":1}\n{"b":\n\n{"c":3}\n');
+  assert.deepStrictEqual(readRecords(f), [{ a: 1 }, { c: 3 }]);
+  assert.throws(() => readRecords(f, { strict: true }), SyntaxError);
+});
+
 const loadedAlone = (file) => {
   const r = require('child_process').spawnSync(process.execPath, ['-e', 'require(process.argv[1]); process.stdout.write(JSON.stringify(Object.keys(require.cache)));', file], { encoding: 'utf8', windowsHide: true });
   assert.strictEqual(r.status, 0, r.stderr);

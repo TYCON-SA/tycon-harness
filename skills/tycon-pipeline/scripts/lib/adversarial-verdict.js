@@ -336,9 +336,9 @@ function paseEnCurso(marker) {
 // decir escribe «nada». 🔴 El guion del pase lleva una copia LITERAL (corre en una caja sin `require`):
 // tests/adversarial-verdict.test.js compara las dos.
 const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|no|(?:todo )?cubierto|cubr[ií] todo|[-–—.·\s]*)[.!]?$/i;
-/** Un texto del cazador en un renglón y hasta 200 caracteres, o null si está vacío o es un relleno. */
+/** Un texto del cazador en un renglón y hasta 600 caracteres, o null si está vacío o es un relleno. */
 function textoDelCazador(t) {
-  const s = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  const s = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
   return s && !RELLENO.test(s) ? s : null;
 }
 /** Lo que la lente dice que no cubrió, o null. */
@@ -510,6 +510,118 @@ function noCubiertoDe(lentes) {
   return pares.length ? Object.fromEntries(pares) : null;
 }
 
+// ── Lo que la revisión no probó: arriba de todo en el resultado y al anotarlo. Sale de lo que quedó en disco (las pruebas
+// guardadas, los registros de los agentes), no de lo que cada uno dice de sí mismo. Sólo informa: no cambia `medido`.
+const enCarpeta = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return []; } };
+const archivosDe = (d) => enCarpeta(d).flatMap((e) => (e.isDirectory() ? archivosDe(path.join(d, e.name)) : [path.join(d, e.name)]));
+// una sonda guardada; no la salida de una, que nombra archivos que nadie ejercitó
+const esSonda = (f) => FORMA_DE_SONDA.test(path.basename(f)) && !/\.(?:out|log)\.txt$/i.test(f);
+
+/**
+ * De los archivos del cambio, el nombre de los que están escritos en las pruebas, enteros y tal cual. Es un hecho del texto, no
+ * un juicio: no dice que ésos se probaron ni que los demás no corrieron. Sale el nombre solo, sin su carpeta ni el `(<repo>) `
+ * de una revisión de varios: puede ir a un texto público.
+ */
+function nombrados(texto, archivos) {
+  const escritos = new Set(texto.split(/[^\p{L}\p{N}_.-]/u));
+  return archivos.map((f) => require('./path-resolver.js').slashPath(f.replace(/^\([^)]*\) /, '')).split('/').pop()).filter((n) => n && escritos.has(n));
+}
+
+const NOMBRE_DE_ARCHIVO = /(?:^|[\s/\\'"`=:>(])([\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,5})(?=$|[\s'"`;:,)|&<>])/g;
+const archivosEn = (t) => [...String(t).matchAll(NOMBRE_DE_ARCHIVO)].map((m) => m[1]).filter((n) => !/^(?:tycon-lab\.|probe\.X+$|hunter-lab\.js$)/.test(n));
+
+/**
+ * Las negativas que recibieron los agentes de la revisión, de sus registros (`<sesión>/subagents/`): los que tienen en su
+ * pedido la carpeta de las pruebas y cambiaron desde el lanzamiento. `{ leidos, negativas: [{ agente, regla, vuelta }] }`; `vuelta`:
+ * en los pasos que siguieron, con qué herramienta volvió sobre un archivo del comando negado, o null.
+ */
+function negativasDelPase({ sid, probes, desde, home = os.homedir() }) {
+  const T = require('../../../../scripts/lib/session-transcript.js');
+  const marca = JSON.stringify(String(probes)).slice(1, -1);
+  const r = { leidos: 0, negativas: [] };
+  if (!/^[\w-]+$/.test(String(sid))) return r;
+  const base = path.join(home, '.claude', 'projects');
+  const registros = enCarpeta(base).flatMap((c) => archivosDe(path.join(base, c.name, String(sid), 'subagents')));
+  for (const f of registros.filter((x) => /^agent-.*\.jsonl$/.test(path.basename(x)))) {
+    try {
+      if (!desdeElPiso(fs.statSync(f).mtimeMs, desde)) continue;
+      // el pedido es su primer mensaje: otro ayudante de la sesión que leyó la carpeta no es un agente de la revisión
+      const hilo = T.readRecords(f, { strict: true });
+      if (!JSON.stringify(hilo.find((x) => x && x.type === 'user') || '').includes(marca)) continue;
+      let agente = path.basename(f, '.jsonl');
+      try { agente = JSON.parse(fs.readFileSync(f.replace(/\.jsonl$/, '.meta.json'), 'utf8')).description || agente; } catch (_) { /* queda su número */ }
+      for (const b of T.brakesOf(hilo, { denials: true })) {
+        const negados = archivosEn(b.command);
+        const vuelta = b.next.filter((x) => /^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell)$/.test(x.tool))
+          .map((x) => ({ con: x.tool, archivo: archivosEn(x.command).find((n) => negados.includes(n)) })).find((x) => x.archivo) || null;
+        r.negativas.push({ agente, regla: T.coverSecrets(b.message.split('\n')[0]).trim().slice(0, 80), vuelta });
+      }
+      r.leidos += 1;
+    } catch (_) { /* uno que no se pudo leer entero no suma a los leídos: con él, la cuenta es «no sé» */ }
+  }
+  return r;
+}
+
+/**
+ * Lo que la revisión probó y lo que no: `{ local, pedido }`. `local`, los renglones del resultado: lo pedido punto por punto,
+ * los archivos del cambio que nombran las pruebas guardadas, las negativas de los frenos y lo que cada mirada dice que no
+ * cubrió. `pedido`, un renglón para el texto del pedido, que puede ser público: números y nombres de archivos del cambio,
+ * nunca lo que se pidió mirar ni el comando de un agente. Nunca tira.
+ */
+function loNoProbado(obj, opts) {
+  try { return armarLoNoProbado(obj, opts); } catch (e) {
+    const pedido = `no sé qué quedó sin probar (${e.code || e.name})`;
+    return { local: [`${pedido}: ${e.message}`], pedido };
+  }
+}
+const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+// el nombre arma una carpeta: uno que no es un nombre no se abre
+const esNombreDeLente = (k) => typeof k === 'string' && NOMBRE_DE_LENTE.test(k) && !k.includes('..');
+function armarLoNoProbado(obj, { resultado, desde, sid = require('./session-id.js').sessionIdFileKey(), home }) {
+  if (!obj.lentes.length) return { local: ['Esta revisión no miró nada.'], pedido: 'no miró nada' };
+  const carpeta = path.join(path.dirname(resultado), 'step-05b-probes');
+  const lentes = obj.lentes.filter((l) => l && esNombreDeLente(l.lens));
+  const local = obj.medido === false ? [`· No quedó medida: ${obj.aviso || 'falta una mirada o un veredicto'}`] : [];
+  const pedido = local.length ? ['no quedó medida'] : [];
+  // un punto dado por probado vale con su prueba en la carpeta de su mirada: una sonda propia o una corrida del laboratorio
+  const corridas = (dir) => (NOMBRE_DEL_LABORATORIO ? NOMBRE_DEL_LABORATORIO.corridas(dir) : []).map((c) => c.comando).filter(Boolean);
+  const laPrueba = (dir, con) => [...enCarpeta(dir).map((e) => e.name).filter((n) => esSonda(n) && propio(path.join(dir, n))), ...corridas(dir)].find((n) => con.includes(n));
+  // el número va al texto del pedido: uno que no es un número, el resultado lo pudo traer de cualquier lado, sale como «?»
+  const puntos = lentes.flatMap((l) => (Array.isArray(l.puntos) ? l.puntos : []).filter((p) => p && typeof p === 'object')
+    .map((p) => ({ ...p, n: Number.isInteger(p.n) ? p.n : '?', lens: l.lens, prueba: p.probado === true && laPrueba(path.join(carpeta, `caza-${l.lens}`), String(p.con)) })))
+    .sort((a, b) => (Number(a.n) || 0) - (Number(b.n) || 0));
+  for (const p of puntos) {
+    local.push(`· Punto ${p.n}, «${p.punto}»: ${p.prueba ? `probado con ${p.prueba}` : `no probado: ${p.probado === true ? `su mirada dice que sí («${p.con}») y no hay una prueba guardada` : p.con}`} (${p.lens})`);
+  }
+  const faltan = puntos.filter((p) => !p.prueba).map((p) => p.n);
+  if (puntos.length) pedido.push(faltan.length ? `sin probar ${faltan.length} de ${cuantos(puntos.length, 'punto pedido', 'puntos pedidos')} (${faltan.join(', ')})` : `probado lo pedido (${cuantos(puntos.length, 'punto', 'puntos')})`);
+  const { isTestPath } = require('./atdd-order.js');
+  const archivos = Array.isArray(obj.archivos) ? obj.archivos.filter((f) => typeof f === 'string' && !isTestPath(f)) : null;
+  // lo que se corrió: las sondas guardadas y los comandos del laboratorio, menos los que sólo miran archivos
+  const comandos = enCarpeta(carpeta).flatMap((e) => corridas(path.join(carpeta, e.name))).filter((c) => !/^(?:cd \S+ && )?(?:git|ls|cat|head|tail|grep|rg|sed|wc|find)\b/.test(c));
+  const texto = [...archivosDe(carpeta).filter(esSonda).map((f) => fs.readFileSync(f, 'utf8')), ...comandos].join('\n');
+  const si = nombrados(texto, archivos || []);
+  const nombres = [...new Set(si)];
+  const t =!archivos ? 'no sé cuáles nombran las pruebas: el resultado no trae la lista del cambio'
+    : archivos.length ? `las pruebas guardadas nombran ${si.length} de ${cuantos(archivos.length, 'archivo', 'archivos')} del cambio${si.length ? ` (${nombres.slice(0, 8).join(', ')}${nombres.length > 8 ? ` y ${nombres.length - 8} más` : ''})` : ''}`
+      : 'el cambio no trae código fuera de sus pruebas';
+  local.push(`· Archivos: ${t}`);
+  pedido.push(`archivos: ${t}`);
+  const { leidos, negativas } = negativasDelPase({ sid, probes: obj.probes_dir || carpeta, desde, home });
+  // «ninguna negativa» se dice sólo sabiendo cuántos agentes hubo, con el registro de todos y sin los de otra revisión
+  const agentes = Number.isInteger(obj.agentes) ? obj.agentes : 0;
+  const falta = !agentes ? `el resultado no dice cuántos agentes se lanzaron (leí ${leidos})`
+    : !Number.isFinite(desde) ? `sin la hora del lanzamiento no separo los de otra revisión (leí ${leidos} de ${agentes} agentes)`
+      : leidos < agentes ? `leí el registro de ${leidos} de ${agentes} agentes` : null;
+  const cuenta = negativas.length ? `${cuantos(negativas.length, 'negativa', 'negativas')}; en ${negativas.filter((n) => n.vuelta).length} el agente volvió enseguida sobre un archivo del comando negado` : '';
+  const frenos = falta ? `no sé cuántas negativas hubo: ${falta}${cuenta ? `, con ${cuenta}` : ''}` : cuenta || `ninguno negó nada (${agentes} agentes)`;
+  local.push(`· Frenos: ${frenos}`, ...negativas.map((n) => `    ${n.agente}: ${n.regla}${n.vuelta ? ` → siguió con ${n.vuelta.con} sobre ${n.vuelta.archivo}` : ''}`));
+  pedido.push(`frenos: ${frenos}`);
+  const dicen = Object.entries(noCubiertoDe(lentes) || {});
+  if (dicen.length) pedido.push(`${cuantos(dicen.length, 'mirada dejó', 'miradas dejaron')} algo sin cubrir`);
+  return { local: ['Lo que esta revisión probó y lo que no:', ...local, ...dicen.map(([k, x]) => `· ${k} dice que no cubrió: ${x}`)], pedido: pedido.join('; ') };
+}
+
 /** Los comandos para relanzar el pase y anotar su resultado: los dan los rechazos del cierre. */
 function comandosDeRelanzar(marker) {
   return [
@@ -654,7 +766,8 @@ const esResultadoDelPase = (ruta) => NOMBRES_DEL_RESULTADO.includes(path.basenam
 // El registro de cuándo escribió el arnés cada resultado, en su carpeta del estado: una línea `{ sha, at }` por texto
 const ESCRITOS = 'pase-escrito.jsonl';
 const ESCRITOS_TOPE_BYTES = 256 * 1024;
-const shaDelTexto = (texto) => require('crypto').createHash('sha256').update(String(texto)).digest('hex');
+// sin el bloque `sin_probar`: se vuelve a sacar del disco en cada escritura, y con él el mismo resultado parecería otro
+const shaDelTexto = (texto) => require('crypto').createHash('sha256').update(String(texto).replace(/^\{\n "sin_probar": \[\n[\s\S]*?\n \],\n/, '{\n')).digest('hex');
 const casaDelEstado = (stateDir) => stateDir || require('./story-gate-io.js').DEFAULT_STATE_DIR;
 function lineasEscritas(archivo) {
   try { return fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean); } catch (_) { return []; }
@@ -693,8 +806,18 @@ function horaDeEscrito(texto, { stateDir } = {}) {
   return NaN;
 }
 
-/** Escribe el resultado como texto y, si es el del pase o el de su repetición, anota cuándo. Devuelve el texto. */
-function escribirResultado(ruta, obj, { stateDir } = {}) {
+/**
+ * Escribe el resultado como texto y, si es el del pase o el de su repetición, anota cuándo y le pone primero lo que no
+ * probó (`loNoProbado`). Devuelve el texto.
+ */
+function escribirResultado(ruta, crudo, { stateDir } = {}) {
+  let obj = crudo;
+  if (esResultadoDelPase(ruta) && crudo && Array.isArray(crudo.lentes) && crudo.modo !== 'plan') {
+    const resultado = path.resolve(ruta);
+    const { desde } = lanzamientoDelPase({ stateDir, cwd: path.dirname(resultado) });
+    obj = { sin_probar: null, ...crudo };
+    obj.sin_probar = loNoProbado(crudo, { resultado, desde }).local;
+  }
   const texto = `${JSON.stringify(obj, null, 1)}\n`;
   fs.writeFileSync(ruta, texto);
   if (esResultadoDelPase(ruta)) anotarEscrito(texto, { stateDir });
@@ -780,9 +903,10 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
   if (yaMedidas.length) return { error: `el pase ya había medido ${yaMedidas.join(', ')}: se repite sólo lo que quedó sin medir` };
   const piso = Number.isFinite(previoEscrito) ? new Date(previoEscrito).toISOString() : null;
   const deLaParte = (k) => {
-    const l = parte.lentes.find((x) => x && x.lens === k);
-    if (!l) return { lens: k, estado: 'sin-medir', count: 0, motivo: 'la repetición no la trae' };
-    return piso ? { ...l, prueba_desde: piso } : l;
+    const l = parte.lentes.find((x) => x && x.lens === k) || { lens: k, estado: 'sin-medir', count: 0, motivo: 'la repetición no la trae' };
+    // los puntos que se le pidieron no se pierden si la repetición se lanzó sin ellos
+    const { puntos } = previo.lentes.find((x) => x && x.lens === k) || {};
+    return { ...(puntos ? { puntos } : {}), ...l, ...(piso ? { prueba_desde: piso } : {}) };
   };
   const lentes = [
     ...previo.lentes.filter((l) => l && !solo.includes(l.lens)),
@@ -801,6 +925,7 @@ function juntarRepeticion(previo, parte, { resultado, repo, desde, previoEscrito
     hallazgos: sumar(previo, parte, 'hallazgos'),
     clases: sumar(previo, parte, 'clases'),
     sin_veredicto: sumar(previo, parte, 'sin_veredicto'),
+    ...(Number.isInteger(previo.agentes) ? { agentes: sumar(previo, parte, 'agentes') } : {}),
     hallazgos_sin_veredicto: sinVeredicto,
     detalle: [...lista(previo, 'detalle').filter((d) => !repetida(d)), ...lista(parte, 'detalle').filter(repetida)],
     lentes,
@@ -822,7 +947,7 @@ function pisoDelPaseJuntado(desde, lanzamiento, previoEscrito) {
 }
 
 module.exports = {
-  SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion, apartarPruebas, apartarAlCongelar,
+  SALIDA_APROBADA, LENTES_DEL_PASE, RELLENO, loNoProbado, medicionDelResultado, comprobarLentes, comandosDeRelanzar, juntarRepeticion, apartarPruebas, apartarAlCongelar,
   lanzamientoDelPase, anotarEscrito, horaDeEscrito, escribirResultado, esResultadoDelPase, veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };
@@ -833,6 +958,8 @@ module.exports = {
 // Sale 0 si quedó medido, 3 si quedó no medido (el archivo se escribe igual) y 2 si no lo pudo leer o escribir.
 // `node adversarial-verdict.js juntar <resultado del pase> <resultado de la repetición> --out <RUN_DIR>/step-05b-adversarial.json [--repo <copia>]`:
 // junta el pase con la vuelta que repitió sólo sus lentes sin medir (juntarRepeticion). Mismas salidas que `comprobar`.
+// Las dos dicen primero lo que la revisión no probó: el bloque que lleva el resultado escrito.
+const decirloPrimero = (texto) => ((JSON.parse(texto) || {}).sin_probar || []).map((l) => `${l}\n`).join('');
 if (require.main === module && process.argv[2] === 'juntar') {
   const argv = process.argv.slice(2);
   const io = argv.indexOf('--out');
@@ -858,11 +985,12 @@ if (require.main === module && process.argv[2] === 'juntar') {
   const r = juntarRepeticion(leer(argv[1], textoPrevio), leer(argv[2], textoDe(argv[2])), { resultado: out, repo: process.cwd(), previoEscrito, lanzamiento });
   if (r.error) { process.stderr.write(`adversarial-verdict: ${r.error} — no escribí nada\n`); process.exit(2); }
   // el juntado es un resultado nuevo: queda anotado con la hora de ahora, y la siguiente repetición se mide contra ella
-  try { escribirResultado(out, r.obj); } catch (e) {
+  let primero = '';
+  try { primero = decirloPrimero(escribirResultado(out, r.obj)); } catch (e) {
     process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);
     process.exit(2);
   }
-  process.stdout.write(`adversarial-verdict: pase juntado → ${out}${r.obj.medido === false ? ' (NO MEDIDO)' : ''}\n`);
+  process.stdout.write(`${primero}adversarial-verdict: pase juntado → ${out}${r.obj.medido === false ? ' (NO MEDIDO)' : ''}\n`);
   process.exit(r.obj.medido === false ? 3 : 0);
 }
 
@@ -881,11 +1009,12 @@ if (require.main === module) {
   }
   const r = comprobarLentes(obj, { resultado: out, repo: process.cwd() });
   // el arnés anota cuándo escribió el resultado; comprobar otra vez el mismo texto conserva la primera hora
-  try { escribirResultado(out, r.obj); } catch (e) {
+  let primero = '';
+  try { primero = decirloPrimero(escribirResultado(out, r.obj)); } catch (e) {
     process.stderr.write(`adversarial-verdict: no pude escribir ${out} (${e.code || e.message})\n`);
     process.exit(2);
   }
   for (const c of r.cambiadas) process.stderr.write(`adversarial-verdict: ${c.lens} → sin-medir: ${c.motivo}\n`);
-  process.stdout.write(`adversarial-verdict: resultado → ${out}${r.obj && r.obj.medido === false ? ' (NO MEDIDO)' : ''}\n`);
+  process.stdout.write(`${primero}adversarial-verdict: resultado → ${out}${r.obj && r.obj.medido === false ? ' (NO MEDIDO)' : ''}\n`);
   process.exit(r.obj && r.obj.medido === false ? 3 : 0);
 }

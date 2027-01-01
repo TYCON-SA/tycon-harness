@@ -90,7 +90,10 @@ const SELLOS = (A && A.sellos && typeof A.sellos === 'object' && !Array.isArray(
 const HUELLA = (!SELLOS && A && typeof A.huella_del_carril === 'string' && /^[0-9a-f]{16,}$/.test(A.huella_del_carril)) ? { huella_del_carril: A.huella_del_carril } : {}
 // El resultado lleva además el repo y la base del pase: quien lo anota comprueba con git que la base está en el repo,
 // y sin ella ninguna lente cuenta, diga lo que diga su cazador. Con varios repos, una lista con la base de cada uno.
-const conSellos = (r) => ({ ...r, ...(SELLOS ? { sellos: SELLOS } : {}), ...HUELLA, ...(BASE_VALIDA ? { base_del_pase: BASE_DEL_PASE } : {}), ...PARCIAL })
+// Y los archivos del cambio y cuántos agentes se lanzaron, contestaran o no: con eso, quien lo escribe dice qué archivo no
+// nombró ninguna prueba y si leyó el registro de todos (lib/adversarial-verdict.js loNoProbado).
+const conSellos = (r) => ({ ...r, archivos: VARIOS ? REPOS.flatMap((x) => x.files.map((f) => `(${x.repo.split(/[\\/]/).pop()}) ${f}`)) : FILES, agentes,
+  ...(SELLOS ? { sellos: SELLOS } : {}), ...HUELLA, ...(BASE_VALIDA ? { base_del_pase: BASE_DEL_PASE } : {}), ...PARCIAL })
 const FILES = REPOS.length ? (VARIOS ? REPOS.flatMap((r) => r.files) : REPOS[0].files) : []
 const STORY = (A && A.storyPath) || '(no provista)'
 const DECISIONS = (A && A.decisions) || '(ninguna declarada — usá el criterio: no re-flaggees lo que el diff documenta como decisión intencional)'
@@ -100,11 +103,15 @@ const MODEL = (A && A.model) || 'sonnet'
 // `agentType` en los args lo cambia. Si la máquina todavía no tiene el agente (la herramienta tira al lanzarlo), se lanza
 // el general: el pase cuesta lo de antes pero no se queda sin cazadores.
 const AGENTE = (A && typeof A.agentType === 'string' && A.agentType.trim()) || 'tycon-adversarial-agent'
-const lanzar = (prompt, opts) => agent(prompt, opts).catch((e) => {
-  if (opts.agentType === 'general-purpose') throw e
-  log(`adversarial-verify: no pude lanzar ${opts.agentType} (${(e && e.message) || e}); lanzo general-purpose`)
-  return agent(prompt, { ...opts, agentType: 'general-purpose' })
-})
+let agentes = 0
+const lanzar = (prompt, opts) => {
+  agentes += 1
+  return agent(prompt, opts).catch((e) => {
+    if (opts.agentType === 'general-purpose') throw e
+    log(`adversarial-verify: no pude lanzar ${opts.agentType} (${(e && e.message) || e}); lanzo general-purpose`)
+    return agent(prompt, { ...opts, agentType: 'general-purpose' })
+  })
+}
 // el esfuerzo del paso del modo de trabajo (lo da deep-review-gate o la revisión del plan): cada agent() lo lleva
 // sólo si viene; sin modo, los agentes se lanzan como siempre
 const ESFUERZO = A && ['low', 'medium', 'high', 'xhigh', 'max'].includes(A.effort) ? { effort: A.effort } : {}
@@ -323,9 +330,14 @@ copia de trabajo del equipo):
    ensucia el registro que mide los frenos. Armá la casa adentro del laboratorio y pasala en cada comando:
    \`mkdir -p "$LAB/casa" && HOME="$LAB/casa" USERPROFILE="$LAB/casa" TYCON_HOME= node …\` (o exportalas al comienzo del
    guion). Un guion que necesita algo de la casa real lo copia a la de prueba.
-7. Un archivo con comandos que no deben correr (los casos de un freno, de un lector de comandos) se escribe con la
-   herramienta de escribir archivos (Write), nunca con un heredoc, \`echo\` ni \`printf\` en la terminal: si un caso trae
-   un renglón igual a la palabra de cierre del heredoc, la terminal corre como comandos los renglones que siguen.
+7. Tus sondas, tus notas y todo archivo con comandos que no deben correr (los casos de un freno, de un lector de
+   comandos) se escriben y se corrigen con la herramienta de escribir archivos (Write), nunca con un heredoc, \`echo\`,
+   \`printf\` ni \`sed\` en la terminal: un freno lee el texto como si fuera el comando, y si un caso trae un renglón igual a
+   la palabra de cierre del heredoc, la terminal corre como comandos los renglones que siguen.
+8. SI UN FRENO TE NIEGA ALGO, pará esa parte y contalo en tu respuesta: qué freno, qué comando y qué quedó sin probar. No lo
+   hagas de otra forma ni con otra herramienta; si el mismo freno indica otra, usala y contalo igual. Las negativas se
+   cuentan después en tu registro.
+9. No imprimas el ambiente de la máquina (\`env\`, \`printenv\`, \`export\` o \`set\` solos): puede traer credenciales.
 ${LABORATORIO}
 
 HERRAMIENTAS DE CÓDIGO (usá la mejor disponible, en este orden): (1) si el harness expone tools
@@ -401,6 +413,27 @@ const LENTES = SOLO.length ? LENSES.filter((l) => SOLO.includes(l.key)) : LENSES
 const PARCIAL = SOLO.length ? { solo_lentes: SOLO } : {}
 if (SOLO.length) log(`adversarial-verify: repito sólo ${SOLO.length} lente(s) sin medir: ${SOLO.join(', ')}.`)
 
+// Lo que se pidió mirar en particular (`puntos`, un texto por punto). Cada uno tiene una lente dueña, repartidos en orden:
+// pedido a las seis, cada una supone que lo mira otra. La dueña contesta punto por punto.
+const PUNTOS = [].concat((A && A.puntos) || []).map((p) => (typeof p === 'string' ? p : JSON.stringify(p) || '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+  .map((punto, i) => ({ n: i + 1, punto, lente: LENSES[i % LENSES.length].key }))
+const PUNTOS_SCHEMA = PUNTOS.length ? { puntos: { type: 'array', items: { type: 'object', additionalProperties: false,
+  properties: { n: { type: 'integer' }, probado: { type: 'boolean' }, con: { type: 'string' } }, required: ['n', 'probado', 'con'] } } } : {}
+const puntosDe = (key) => PUNTOS.filter((p) => p.lente === key)
+const pedidoDePuntos = (key) => (puntosDe(key).length ? `
+
+LO QUE SE PIDIÓ MIRAR Y TE TOCA A VOS (primero esto, después tu lente): ninguna otra lente lo mira.
+${puntosDe(key).map((p) => `  Punto ${p.n}: ${p.punto}`).join('\n')}
+Por cada punto, corré una prueba que lo ejercite y guardala en tu carpeta. Devolvé puntos = una entrada por punto, con su
+número: { n, probado, con }. Si lo probaste, probado = true y con = el nombre del archivo que guardaste (probe.js.txt) o
+el comando tal cual figura en runs.jsonl: sin esa prueba, el punto sale «no probado». Si no, probado = false y con = por
+qué, en una línea: es una respuesta válida.` : '')
+// Lo que contestó la lente de cada punto suyo; el que no contestó queda sin probar.
+const puntosContestados = (key, h) => puntosDe(key).map(({ n, punto }) => {
+  const r = (h && Array.isArray(h.puntos) ? h.puntos : []).find((x) => x && Number(x.n) === n) || {}
+  return { n, punto, probado: r.probado === true, con: textoDelCazador(r.con) || (r.probado === true ? 'no dijo con qué' : 'su mirada no lo contestó') }
+})
+
 const FINDINGS_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -448,7 +481,7 @@ const FINDINGS_SCHEMA_PLAN = {
 // (`probe_dir` se sigue aceptando si es la exacta).
 const HUNT_SCHEMA = {
   ...FINDINGS_SCHEMA,
-  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, archivos_en_el_diff: { type: 'integer' }, guardo_la_prueba: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' }, no_cubierto: { type: 'string' }, corridas: { type: 'integer' } },
+  properties: { ...FINDINGS_SCHEMA.properties, ...PUNTOS_SCHEMA, base: { type: 'string' }, base_existe: { type: 'boolean' }, archivos_en_el_diff: { type: 'integer' }, guardo_la_prueba: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' }, no_cubierto: { type: 'string' }, corridas: { type: 'integer' } },
   required: ['lens', CON_CONTEO ? 'archivos_en_el_diff' : 'base', 'findings'],
 }
 // Con varios repos, cada hallazgo dice en qué repo está (`repo`, la ruta tal cual figura en el pedido), y el cazador
@@ -458,6 +491,7 @@ const HUNT_SCHEMA_VARIOS = {
   ...FINDINGS_SCHEMA,
   properties: {
     ...FINDINGS_SCHEMA.properties,
+    ...PUNTOS_SCHEMA,
     findings: { type: 'array', items: { ...ITEM_DEL_HALLAZGO, properties: { repo: { type: 'string' }, ...ITEM_DEL_HALLAZGO.properties }, required: ['repo', ...ITEM_DEL_HALLAZGO.required] } },
     bases: {
       type: 'array',
@@ -1042,7 +1076,7 @@ y reportás lo que está mal, con evidencia.
 
 🔴 SÓLO LECTURA. En el repo podés leer archivos, \`git grep\`, \`git log\` y \`git show\`. Nunca corras un guion, una
 prueba, un instalador ni nada del repo, ni escribas en él: el repo es de otra sesión, y lo que el plan propone todavía no
-está hecho.
+está hecho. No imprimas el ambiente de la máquina. Si un freno te niega algo, no lo hagas de otra forma: contalo.
 
 Si la story tiene una sección «## Ajustes después de la firma», lo que lista es parte de lo pedido aunque todavía no
 esté en el cuerpo: revisá el plan también contra esos ajustes.
@@ -1267,9 +1301,9 @@ des por buena sin verla salir 0 (quien anota el resultado la vuelve a comprobar 
 // 🔴 Copia LITERAL de `RELLENO` de lib/adversarial-verdict.js (la caja no tiene `require`): un relleno es un campo vacío.
 // tests/adversarial-verdict.test.js compara las dos: si una cambia, se cambia la otra.
 const RELLENO = /^(?:nada(?: m[aá]s)?|ning[uú]n[oa]?|no aplica|no corresponde|n\/?a|none|nothing|null|undefined|no|(?:todo )?cubierto|cubr[ií] todo|[-–—.·\s]*)[.!]?$/i;
-// Un texto del cazador en un renglón y hasta 200 caracteres; '' si está vacío o es un relleno.
+// Un texto del cazador en un renglón y hasta 600 caracteres; '' si está vacío o es un relleno.
 const textoDelCazador = (t) => {
-  const x = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  const x = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, 600) : ''
   return RELLENO.test(x) ? '' : x
 }
 // Un cazador que dice que no corrió nada (sólo leyó el diff) se relanza una vez, a él solo: repetir el pase entero por eso
@@ -1287,7 +1321,7 @@ if (HAY_QUITADO) {
   const n = (k, mas) => REPOS.reduce((s, r) => s + (r[k] ? r[k].length : 0) + mas(r), 0)
   log(`adversarial-verify: la lente ${LENTE_DE_LO_QUITADO} recibe lo que el cambio quitó (${n('borrados', (r) => r.borrados_mas || 0)} archivo(s) borrado(s), ${n('quitado', (r) => (r.quitado_mas ? r.quitado_mas.archivos : 0))} con renglones quitados).`)
 }
-const cazar = (lens, extra = '') => enVentanaDeCaza(() => lanzar(`${COMMON}\n\n${lens.prompt}${lens.key === LENTE_DE_LO_QUITADO ? seccionDeLoQuitado() : ''}${pedidoCazador(lens.key)}${extra}`, {
+const cazar = (lens, extra = '') => enVentanaDeCaza(() => lanzar(`${COMMON}\n\n${lens.prompt}${pedidoDePuntos(lens.key)}${lens.key === LENTE_DE_LO_QUITADO ? seccionDeLoQuitado() : ''}${pedidoCazador(lens.key)}${extra}`, {
   label: extra ? `hunt-otra-vez:${lens.key}` : `hunt:${lens.key}`,
   phase: 'Hunt',
   schema: VARIOS ? HUNT_SCHEMA_VARIOS : HUNT_SCHEMA,
@@ -1377,7 +1411,8 @@ const lentes = LENTES.map((lens, i) => {
   const otraVez = r && r.otraVez ? { otra_vez: true } : {}
   // por defecto, sin medir: sube a medida sólo con el juicio aprobado. Una limpia pasa después por la prueba en disco
   // (lib/adversarial-verdict.js comprobarLentes: workflow-lite antes de escribir, el control de antes de editar y el cierre)
-  const lente = { lens: lens.key, estado: 'sin-medir', count: 0, base, ...bases, probe_dir: probeDir, motivo: j.motivo, ...otraVez, ...(j.sinBase ? { sin_base: j.sinBase } : {}) }
+  const lente = { lens: lens.key, estado: 'sin-medir', count: 0, base, ...bases, probe_dir: probeDir, motivo: j.motivo, ...otraVez, ...(j.sinBase ? { sin_base: j.sinBase } : {}),
+    ...(puntosDe(lens.key).length ? { puntos: puntosContestados(lens.key, h) } : {}) }
   // lo que el cazador probó en parte: la lente cuenta medida y lleva lo que no cubrió. Que haya algo corrido en su carpeta
   // lo comprueba lib/adversarial-verdict.js en disco; sin eso queda sin medir
   const noCubierto = h ? textoDelCazador(h.no_cubierto) : ''
@@ -1604,7 +1639,7 @@ const sinPrueba = confirmed.filter((c) => !c.probe_dir).length
 log(`adversarial-verify: ${confirmed.length} CONFIRMED sobre ${LENTES.length} lentes (model=${MODEL}), ` +
   `${grupos.clases.length} verificadores para ${todos.length} hallazgos.` +
   (confirmed.length ? ` Pruebas en ${PROBES_DIR}${sinPrueba ? ` — ${sinPrueba} sin guardar (ver su reasoning)` : ''}.` : ''))
-return {
+return conSellos({
   confirmed,
   probes_dir: PROBES_DIR,
   all_lenses: results,
@@ -1631,8 +1666,4 @@ return {
   // cuántos verificadores (uno por lente o uno por hallazgo) y las respuestas que no se usaron, con su motivo
   verificadores: VERIFIERS,
   respuestas_descartadas: descartadas,
-  ...(SELLOS ? { sellos: SELLOS } : {}),
-  ...HUELLA,
-  base_del_pase: BASE_DEL_PASE,
-  ...PARCIAL,
-}
+})

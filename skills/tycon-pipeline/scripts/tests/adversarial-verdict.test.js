@@ -70,7 +70,7 @@ const o = vuelta === 2 && deLaLente.otra ? deLaLente.otra : deLaLente;
 const suya = c.dir + '/step-05b-probes/caza-' + lente.key;
 fs.mkdirSync(suya, { recursive: true });
 fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), c.constancia);
-if (o.sonda) fs.writeFileSync(path.join(suya, 'probe.js.txt'), 'const assert = require("assert"); assert.equal(1, 1);\\n');
+if (o.sonda) fs.writeFileSync(path.join(suya, 'probe.js.txt'), typeof o.sonda === 'string' ? o.sonda : 'const assert = require("assert"); assert.equal(1, 1);\\n');
 // stable-data: el registro lleva la hora real porque se compara contra la fecha real del resultado del pase
 if (o.registro) fs.writeFileSync(path.join(suya, 'runs.jsonl'), o.registro.map((x) => JSON.stringify({ kind: 'test', comando: 'node --test a.test.js', codigo: 0, cortado: false, at: new Date().toISOString(), ...x })).join('\\n') + '\\n');
 if (o.conteo) fs.writeFileSync(path.join(suya, 'conteo-de-las-pruebas.json'), JSON.stringify({ codigo: 0, comando: 'node --test', at: new Date().toISOString(), ...o.conteo }));
@@ -78,6 +78,7 @@ const resp = { lens: lente.key, base: c.base, findings: [], probe_dir: suya };
 if (o.sin_medir !== undefined) resp.sin_medir = o.sin_medir;
 if (o.no_cubierto !== undefined) resp.no_cubierto = o.no_cubierto;
 if (o.corridas !== undefined) resp.corridas = o.corridas;
+if (o.puntos !== undefined) resp.puntos = o.puntos;
 console.log(JSON.stringify(resp));
 `);
   const prompts = path.join(dir, 'pedidos');
@@ -117,6 +118,7 @@ test('T-820 NoCubiertoConSonda_CuentaMedida @T-820', () => {
   assert.equal(lente(r, k).no_cubierto, 'la herramienta de punta a punta', 'en un renglón');
   assert.deepEqual(r.result.no_cubierto, { [k]: 'la herramienta de punta a punta' });
   assert.match(r.stderr, /medida, sin cubrir — [a-z-]+: la herramienta de punta a punta/);
+  assert.ok(r.result.sin_probar.includes(`· ${k} dice que no cubrió: la herramienta de punta a punta`), 'y arriba de todo');
   // el pedido separa «no probé nada» de «probé y esto no lo cubrí»
   const pedido = fs.readFileSync(path.join(r.prompts, `hunt-${k}.txt`), 'utf8');
   assert.match(pedido, /no_cubierto/);
@@ -299,10 +301,241 @@ test('T-820 Anotar_ElRegistroYElCierreDicenLoNoCubierto @T-820', () => {
   conMarcador(home, 't820f');
   const r = anotar(home, 't820f', medidoEnParte(home));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /medida, sin cubrir — [a-z-]+: la herramienta de punta a punta/);
+  assert.match(r.stderr, /[a-z-]+ dice que no cubrió: la herramienta de punta a punta/);
   const l = lineas(home, 'gates.log').find((x) => x.name === 'adversarial-pass');
   assert.equal(l.veredicto, 'listo');
   assert.deepEqual(l.no_cubierto, { [LENTES[0].key]: 'la herramienta de punta a punta' });
+});
+
+// ─────────────────────────────── Lo que la revisión no probó (T-2570, T-2585) ───────────────────────────────
+
+const SESION = 'ses-honesta-2570';
+const MARCA_FRENO = 'PreToolUse:Bash hook error: [command hook 3]: ⛔ HISTORIA ESCRITA POR CONSOLA\n\n  una.md';
+const usa = (id, name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const contesta = (id, content, falla = false) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: falla }] } });
+const LANZADO = '2026-07-30T10:00:00.000Z';
+/**
+ * Los registros de `cuantos` agentes de la revisión de `dir`, con su lanzamiento anotado en la ejecución de la sesión (salvo
+ * con `sinLanzamiento`); `pasos[i]`, lo que hizo el agente i además de leer su pedido.
+ */
+function registros(home, dir, cuantos, pasos = {}, { sinLanzamiento = false } = {}) {
+  const d = path.join(home, '.claude', 'projects', '-casa-de-prueba', SESION, 'subagents', 'workflows', 'wf_prueba');
+  fs.mkdirSync(d, { recursive: true });
+  if (!sinLanzamiento) {
+    conMarcador(home, SESION);
+    const marcador = path.join(estado(home), 'active', `${SESION}.json`);
+    fs.writeFileSync(marcador, JSON.stringify({ ...JSON.parse(fs.readFileSync(marcador, 'utf8')), adversarial: { runId: 'wf_prueba', launchedAt: LANZADO } }));
+  }
+  for (let i = 0; i < cuantos; i += 1) {
+    const pedido = { type: 'user', message: { role: 'user', content: `Tu carpeta: ${dir}/step-05b-probes/caza-x` } };
+    fs.writeFileSync(path.join(d, `agent-a${i}.jsonl`), [pedido, ...(pasos[i] || [])].map((x) => JSON.stringify(x)).join('\n') + '\n');
+    fs.writeFileSync(path.join(d, `agent-a${i}.meta.json`), JSON.stringify({ description: `hunt:mirada-${i}` }));
+  }
+}
+const CON_SESION = { env: { CLAUDE_CODE_SESSION_ID: SESION } };
+
+// 🔴 Falla con: una revisión «medida» que no miró el instalador y no lo dice; un punto dado por probado sin su prueba;
+// una negativa que el agente no contó.
+test('T-2570 LoNoProbado_PrimeroEnElResultado: puntos, archivos y negativas; medido no cambia @T-2570 @T-2585', () => {
+  const dir = tmp('adv2570-a-');
+  registros(path.join(dir, 'home'), dir, 6, { 2: [
+    usa('u1', 'Bash', { command: `cd /tmp/tycon-lab.AbC123 && sed -i 's/a/b/' sonda.js` }), contesta('u1', MARCA_FRENO, true),
+    usa('u2', 'Write', { file_path: '/tmp/tycon-lab.AbC123/sonda.js' }), contesta('u2', 'ok')] });
+  const [k0, k1, k2] = LENTES.map((l) => l.key);
+  const r = correrPase(dir, {
+    [k0]: { sonda: "const f = require('./lib/reglas.js');\n", puntos: [{ n: 1, probado: true, con: 'probe.js.txt' }] },
+    [k1]: { sonda: true, puntos: [{ n: 2, probado: true, con: 'lo miré a mano' }] },
+    [k2]: { sonda: true, puntos: [{ n: 3, probado: false, con: 'no me alcanzó el tiempo' }] },
+  }, { ...CON_SESION, args: { files: ['lib/reglas.js', 'nube/instalar.sh', 'tests/reglas.test.js'],
+    puntos: ['las reglas del cliente Zutano', 'el instalador', 'la versión', 'la guardia'] } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.result.medido, true, 'sólo informa');
+  assert.equal(Object.keys(r.result)[0], 'sin_probar', 'lo primero del archivo');
+  const dice = r.result.sin_probar.join('\n');
+  assert.match(dice, /Punto 1, «las reglas del cliente Zutano»: probado con probe\.js\.txt/);
+  assert.match(dice, /Punto 2, «el instalador»: no probado: su mirada dice que sí \(«lo miré a mano»\) y no hay una prueba guardada/);
+  assert.match(dice, /Punto 3, «la versión»: no probado: no me alcanzó el tiempo/);
+  assert.match(dice, /Punto 4, «la guardia»: no probado: su mirada no lo contestó/);
+  assert.match(dice, /nombran 1 de 2 archivos del cambio \(reglas\.js\)$/m, 'las pruebas del cambio no se cuentan');
+  assert.match(dice, /1 negativa; en 1 el agente volvió enseguida/);
+  assert.match(dice, /hunt:mirada-2: ⛔ HISTORIA ESCRITA POR CONSOLA → siguió con Write sobre sonda\.js/);
+  // cada punto va a una sola mirada, y todas reciben qué hacer ante un freno
+  const pedido = (k) => fs.readFileSync(path.join(r.prompts, `hunt-${k}.txt`), 'utf8');
+  assert.match(pedido(k1), /Punto 2: el instalador/);
+  assert.doesNotMatch(pedido(k0), /el instalador/);
+  for (const l of LENTES) assert.match(pedido(l.key), /SI UN FRENO TE NIEGA ALGO, pará esa parte[\s\S]*No imprimas el ambiente/);
+});
+
+// 🔴 Falla con: un registro que falta contado como cero negativas.
+test('T-2585 SinLosRegistros_NoSe_NuncaCero @T-2585', () => {
+  for (const cuantos of [0, 2]) {
+    const dir = tmp('adv2585-b-');
+    registros(path.join(dir, 'home'), dir, cuantos);
+    const dice = correrPase(dir, {}, CON_SESION).result.sin_probar.join('\n');
+    assert.match(dice, new RegExp(`Frenos: no sé cuántas negativas hubo: leí el registro de ${cuantos} de 6 agentes`));
+  }
+  // otro ayudante de la misma sesión, aunque haya leído la carpeta de esta revisión, no es uno de sus agentes
+  const dir = tmp('adv2585-c-');
+  registros(path.join(dir, 'home'), '/otra/carpeta', 6, { 0: [usa('u1', 'Read', { file_path: `${dir}/step-05b-probes/caza-x/probe.js.txt` }), contesta('u1', 'ok')] });
+  assert.match(correrPase(dir, {}, CON_SESION).result.sin_probar.join('\n'), /leí el registro de 0 de 6/);
+});
+
+// 🔴 Falla con: los registros de una revisión anterior de la misma sesión, que completan la cuenta de ésta y suman sus
+// negativas; y «ningún freno» dicho sin saber cuántos agentes hubo o cuándo se lanzó.
+test('T-2585 LoDeOtraRevision_NoCuenta_YSinSaberNoDiceNinguna @T-2585', () => {
+  const V = require(VERDICT);
+  const dir = tmp('adv2585-d-');
+  registros(dir, dir, 6, { 0: [usa('u1', 'Bash', { command: 'x' }), contesta('u1', MARCA_FRENO, true)] });
+  const viejo = path.join(dir, '.claude', 'projects', '-casa-de-prueba', SESION, 'subagents', 'workflows', 'wf_prueba', 'agent-a0.jsonl');
+  const antes = new Date('2026-07-30T09:00:00.000Z');
+  fs.utimesSync(viejo, antes, antes);
+  const obj = { ...medidoEnParte(dir), archivos: [], probes_dir: `${dir}/step-05b-probes` };
+  const frenos = (o, desde = Date.parse(LANZADO)) => V.loNoProbado({ ...obj, ...o }, { resultado: path.join(dir, 'r.json'), home: dir, sid: SESION, desde })
+    .local.find((l) => l.startsWith('· Frenos')) || null;
+  assert.equal(frenos({ agentes: 6 }), '· Frenos: no sé cuántas negativas hubo: leí el registro de 5 de 6 agentes');
+  assert.equal(frenos({ agentes: 5 }), '· Frenos: ninguno negó nada (5 agentes)', 'con los cinco de ésta, ninguna');
+  // un registro con un renglón cortado no se cuenta como leído: ahí pudo estar la negativa
+  fs.appendFileSync(viejo.replace('agent-a0', 'agent-a1'), '{"type":"user","message":{"con');
+  assert.match(frenos({ agentes: 5 }), /no sé .*leí el registro de 4 de 5/);
+  assert.match(frenos({ agentes: 5 }, NaN), /no sé .*sin la hora del lanzamiento/);
+  assert.match(frenos({}), /no sé .*no dice cuántos agentes se lanzaron/);
+});
+
+test('T-2570 LoPedidoProbadoYSinNegativas_LoDiceSinDecirTodoProbado @T-2570', () => {
+  const dir = tmp('adv2570-d-');
+  registros(path.join(dir, 'home'), dir, 6, { 0: [usa('u1', 'Bash', { command: 'grep hook log.txt' }), contesta('u1', MARCA_FRENO)] });
+  const k = LENTES[0].key;
+  const r = correrPase(dir, { [k]: { sonda: "require('./scripts/x.js')\n", puntos: [{ n: 1, probado: true, con: 'probe.js.txt' }] } }, { ...CON_SESION, args: { puntos: ['el orden'] } });
+  assert.deepEqual(r.result.sin_probar, ['Lo que esta revisión probó y lo que no:', `· Punto 1, «el orden»: probado con probe.js.txt (${k})`,
+    '· Archivos: las pruebas guardadas nombran 1 de 1 archivo del cambio (x.js)', '· Frenos: ninguno negó nada (6 agentes)']);
+  // 🔴 Falla con: una mirada que no midió y el informe no lo dice
+  const otro = tmp('adv2570-i-');
+  registros(path.join(otro, 'home'), otro, 6);
+  const sinMedir = correrPase(otro, { [k]: { sonda: "require('./scripts/x.js')\n" }, [LENTES[1].key]: { corridas: 0, sin_medir: 'sólo leí' } }, CON_SESION);
+  assert.equal(sinMedir.result.medido, false);
+  assert.match(sinMedir.result.sin_probar[1], /^· No quedó medida: .*sólo leí/);
+});
+
+// 🔴 Falla con: el texto de lo pedido o el comando de un agente en el renglón que va a un pedido público.
+test('T-2570 AlAnotar_VaAlRegistroYAlPedido_SinLoPrivado @T-2570', () => {
+  const home = tmp('adv2570-e-');
+  const cuerpo = medidoEnParte(home);
+  delete cuerpo.lentes[0].no_cubierto;
+  cuerpo.lentes[1].puntos = [{ n: 1, punto: 'el cliente Zutano', probado: false, con: 'no llegué a Zutano' }];
+  registros(home, home, 6, { 0: [usa('u1', 'Bash', { command: 'psql -h base.zutano.example' }), contesta('u1', 'Permission for this action was denied by the classifier.', true)] });
+  const r = anotar(home, SESION, { ...cuerpo, archivos: ['lib/a.js'], agentes: 6, probes_dir: `${home}/step-05b-probes` });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Punto 1, «el cliente Zutano»: no probado/, 'en la máquina, entero');
+  const { sin_probar } = lineas(home, 'gates.log').find((x) => x.name === 'adversarial-pass');
+  assert.match(sin_probar, /^sin probar 1 de 1 punto pedido \(1\); archivos: las pruebas guardadas nombran 0 de 1 archivo del cambio; frenos: 1 negativa; en 0 el agente/);
+  assert.doesNotMatch(sin_probar, /zutano/i);
+  assert.ok(r.stderr.includes(`Revisión a fondo: ${sin_probar}.`), 'el renglón para el pedido');
+});
+
+// 🔴 Falla con: un resultado que trae texto donde va un número, la carpeta de un repo o una ruta de la máquina, y sale en el
+// pedido; una clave en el mensaje de un freno; un nombre de lente que abre otra carpeta.
+test('T-2570 UnResultadoRaro_NoSacaNadaPrivado @T-2570', () => {
+  const V = require(VERDICT);
+  const dir = tmp('adv2570-k-');
+  registros(dir, dir, 6, { 0: [usa('u1', 'Bash', { command: 'x' }), contesta('u1', 'PreToolUse:Bash hook error: [x]: ⛔ NO a token=zutano-123', true)] });
+  const obj = medidoEnParte(dir);
+  obj.lentes[1].puntos = [{ n: 'ticket de Zutano', punto: 'x', probado: false, con: 'y' }, null, { n: 2, punto: 'x', probado: false, con: 'y' }];
+  obj.lentes.push({ lens: '../../zutano', estado: 'medida', puntos: [{ n: 9, punto: 'x', probado: true, con: 'probe.js.txt' }] });
+  fs.writeFileSync(path.join(carpetaDeLaLente(dir, LENTES[0].key), 'probe.js.txt'), "require('/srv/zutano/repo/lib/b.js'); require('./a.js'); 'c.js'");
+  const { local, pedido } = V.loNoProbado({ ...obj, agentes: 6, probes_dir: `${dir}/step-05b-probes`, archivos: ['(zutano-web) lib/a.js', '/srv/zutano/repo/lib/b.js', 'C:\\zutano\\c.js'] },
+    { resultado: path.join(dir, 'r.json'), home: dir, sid: SESION, desde: Date.parse(LANZADO) });
+  assert.match(pedido, /^sin probar 2 de 2 puntos pedidos \(\?, 2\); archivos: .* 3 de 3 .*\(a\.js, b\.js, c\.js\); frenos: 1 negativa/);
+  assert.doesNotMatch(pedido, /zutano/i);
+  assert.match(local.join('\n'), /⛔ NO a token=•/);
+});
+
+// 🔴 Falla con: un punto probado con un comando que corrió y no se reconoce, o con la prueba de otra mirada.
+test('T-2570 ElPuntoProbado_PideSuPrueba: un comando registrado vale, un archivo enlazado de otra no @T-2570', () => {
+  const V = require(VERDICT);
+  const dir = tmp('adv2570-l-');
+  const obj = medidoEnParte(dir);
+  const [suya, deOtra] = [LENTES[0].key, LENTES[1].key].map((k) => carpetaDeLaLente(dir, k));
+  fs.writeFileSync(path.join(suya, 'runs.jsonl'), renglon({ kind: 'probe', comando: 'node orden.js', mostro: true }));
+  fs.writeFileSync(path.join(deOtra, 'otra.js.txt'), 'assert.equal(1, 1)\n');
+  fs.linkSync(path.join(deOtra, 'otra.js.txt'), path.join(suya, 'otra.js.txt'));
+  obj.lentes[0].puntos = [{ n: 1, punto: 'el orden', probado: true, con: 'node orden.js' }, { n: 2, punto: 'la otra', probado: true, con: 'otra.js.txt' }];
+  const { local, pedido } = V.loNoProbado({ ...obj, archivos: [] }, { resultado: path.join(dir, 'r.json'), home: dir, sid: 'x' });
+  assert.match(local.join('\n'), /Punto 1, «el orden»: probado con node orden\.js/);
+  assert.match(local.join('\n'), /Punto 2, «la otra»: no probado/);
+  assert.match(pedido, /^sin probar 1 de 2 puntos pedidos \(2\)/);
+});
+
+// 🔴 Falla con: las dos órdenes de la terminal, que escriben el bloque y sólo imprimen «resultado →».
+test('T-2570 ComprobarYJuntar_LoImprimenPrimero @T-2570', () => {
+  const dir = tmp('adv2570-j-');
+  fs.mkdirSync(path.join(dir, 'home'));
+  const [k] = LENTES.map((l) => l.key);
+  const orden = (...args) => spawnSync(process.execPath, [VERDICT, ...args, '--out', path.join(dir, 'step-05b-adversarial.json')],
+    { encoding: 'utf8', env: entorno(path.join(dir, 'home'), { CLAUDE_CODE_SESSION_ID: SESION }), cwd: dir });
+  const escribir = (nombre, obj) => { const f = path.join(dir, nombre); fs.writeFileSync(f, JSON.stringify(obj)); return f; };
+  const comun = { sellos: { '/r': 'a'.repeat(40) }, base_del_pase: { repo: '/r', base: BASE }, archivos: ['lib/a.js'] };
+  const comprobado = orden('comprobar', escribir('crudo.json', { ...medidoEnParte(dir), ...comun }));
+  assert.match(comprobado.stdout, /^Lo que esta revisión probó y lo que no:\n· Archivos: [\s\S]*\nadversarial-verdict: resultado → /, comprobado.stderr);
+  const previo = { ...medidoEnParte(dir), ...comun };
+  Object.assign(previo.lentes[0], { estado: 'sin-medir', motivo: 'se cortó' });
+  const juntado = orden('juntar', escribir('previo.json', previo), escribir('repeticion-del-pase.json', { ...comun, confirmed: [], solo_lentes: [k], lentes: [{ ...medidoEnParte(dir).lentes[0] }] }));
+  assert.match(juntado.stdout, /^Lo que esta revisión probó y lo que no:\n[\s\S]*\nadversarial-verdict: pase juntado → /, juntado.stderr);
+});
+
+// 🔴 Falla con: un archivo del cambio dado por nombrado porque la prueba trae un nombre parecido, su salida lo lista o un
+// comando sólo lo leyó.
+test('T-2570 QueArchivosNombranLasPruebas: el nombre entero, tal cual, y nada más @T-2570', () => {
+  const { loNoProbado } = require(VERDICT);
+  const dice = (archivos, sonda, comando) => {
+    const dir = tmp('adv2570-f-');
+    const obj = medidoEnParte(dir);
+    const suya = carpetaDeLaLente(dir, LENTES[0].key);
+    fs.writeFileSync(path.join(suya, 'probe.js.txt'), sonda);
+    fs.writeFileSync(path.join(suya, 'probe.out.txt'), archivos.join('\n'));
+    if (comando) fs.writeFileSync(path.join(suya, 'runs.jsonl'), renglon({ kind: 'probe', comando, mostro: true }));
+    return loNoProbado({ ...obj, archivos }, { resultado: path.join(dir, 'r.json'), home: dir, sid: 'x' }).local.find((l) => l.startsWith('· Archivos'));
+  };
+  const nombra = (...x) => ((/\((.*)\)$/.exec(dice(...x)) || [])[1] || '').split(', ').filter(Boolean);
+  for (const [archivo, sonda] of [['a.js', 'node a.js'], ['lib/a.js', "path.join(R, 'lib', 'a.js')"], ['lib/a.js', 'node C:\\repo\\lib\\a.js'], ['tools/x.sh', 'bash "$R/tools/x.sh"'], ['lib/ñandú.js', "require('./lib/ñandú.js')."], ['.env.example', 'cp .env.example x'], ['Makefile', 'make -f Makefile all']]) {
+    assert.deepEqual(nombra([archivo], sonda), [path.basename(archivo)], sonda);
+  }
+  for (const [archivo, sonda] of [['a.js', 'node ña.js'], ['x.js', 'node x.js.bak'], ['a/foo.js', 'cd a/foo && node .'], ['src/Foo.cs', 'dotnet test --filter Foo'], ['src/Foo.cs', 'node Foo.md'], ['lib/site.js', "require('../lib/org-site.js')"]]) {
+    assert.deepEqual(nombra([archivo], sonda), [], sonda);
+  }
+  assert.deepEqual(nombra(['src/pago.js', 'src/cobro.js'], '1', 'git diff --stat base -- src/pago.js src/cobro.js'), [], 'listarlos no es correrlos');
+  assert.deepEqual(nombra(['src/pago.js'], '1', 'node src/pago.js'), ['pago.js'], 'un comando que lo corrió');
+  assert.equal(dice(['a/x.ts', 'b/x.ts', 'c.ts'], './a/x.ts'), '· Archivos: las pruebas guardadas nombran 2 de 3 archivos del cambio (x.ts)', 'dos que se llaman igual: el nombre, sin decir cuál');
+  assert.deepEqual(nombra(['lib/'], 'lib/ x'), [], 'un nombre vacío no es un nombre');
+  // un texto de puros puntos: recortarlos del final de cada palabra tardaba minutos
+  assert.deepEqual(nombra(['a.js'], `${'.'.repeat(1e6)}z; node a.js`), ['a.js']);
+  const diez = Array.from({ length: 10 }, (_, i) => `m${i}.js`);
+  assert.match(dice(diez, diez.join(' ')), /nombran 10 de 10 archivos del cambio \(m0\.js, .*, m7\.js y 2 más\)$/);
+  assert.equal(dice([], '1'), '· Archivos: el cambio no trae código fuera de sus pruebas');
+});
+
+// 🔴 Falla con: una repetición lanzada sin los puntos, que borra del resultado lo que se había pedido mirar.
+test('T-2570 AlJuntar_LosPuntosNoSePierden_YLosAgentesSeSuman @T-2570', () => {
+  const V = require(VERDICT);
+  const dir = tmp('adv2570-h-');
+  const [k] = LENTES.map((l) => l.key);
+  const comun = { sellos: { '/r': 'a'.repeat(40) }, base_del_pase: { repo: '/r', base: BASE } };
+  const previo = { ...medidoEnParte(dir), ...comun, agentes: 7 };
+  Object.assign(previo.lentes[0], { estado: 'sin-medir', motivo: 'se cortó', puntos: [{ n: 1, punto: 'el instalador', probado: false, con: 'su mirada no lo contestó' }] });
+  const parte = { ...comun, confirmed: [], solo_lentes: [k], agentes: 1, lentes: [{ ...medidoEnParte(dir).lentes[0] }] };
+  const { obj } = V.juntarRepeticion(previo, parte, { resultado: path.join(dir, 'step-05b-adversarial.json'), repo: dir, desde: 0 });
+  assert.equal(obj.agentes, 8);
+  assert.deepEqual(obj.lentes.find((l) => l.lens === k).puntos.map((p) => p.punto), ['el instalador']);
+});
+
+// 🔴 Falla con: el bloque nuevo contado como otro resultado, que da por vieja la prueba de una lente ya repetida.
+test('T-2570 ElBloqueNoCambiaLaHoraDelResultado @T-2570', () => {
+  const V = require(VERDICT);
+  const dir = tmp('adv2570-g-');
+  const obj = medidoEnParte(dir);
+  const texto = (bloque) => `${JSON.stringify({ sin_probar: bloque, ...obj }, null, 1)}\n`;
+  V.anotarEscrito(texto(['uno']), { stateDir: dir, ahora: '2026-12-30T04:00:00.000Z' });
+  assert.equal(V.horaDeEscrito(texto(['otro', 'más']), { stateDir: dir }), Date.parse('2026-12-30T04:00:00.000Z'));
+  assert.ok(Number.isNaN(V.horaDeEscrito(texto(['uno']).replace('"medido": true', '"medido": false'), { stateDir: dir })), 'un retoque de verdad sí');
 });
 
 test('T-820 Anotar_SinPruebaCorrida_NoMedido @T-820', () => {

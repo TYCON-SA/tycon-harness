@@ -214,13 +214,28 @@ agregado). Con la nota sola, o con otras notas, queda sin medir. El cazador que 
 le vale sólo el registro del laboratorio, no un guion que dejó guardado. Qué dice lo corrido no se juzga: una sonda que
 se rompió antes de ejercitar el cambio cuenta igual, y eso lo ve quien lee su salida. Una lente con hallazgos sigue la
 regla de siempre (su constancia y sus hallazgos en `detalle`): decir qué no cubrió no la baja. Y al revés: un cazador que corrió algo y escribe `sin_medir` por lo que no alcanzó cuenta
-**«medida, sin cubrir»**, con su motivo en `no_cubierto` (en el resultado, en el registro del pase y en lo que dice
-`mark-adversarial-result`). Mirar esa lista es de quien anota el pase: la lente cuenta, pero no cubrió todo.
+**«medida, sin cubrir»**, con su motivo en `no_cubierto`: la lente cuenta, pero no cubrió todo.
 **«Sin medir», con su motivo, es un resultado válido**: un cazador que no pudo buscar lo dice (`sin_medir`) y, sin nada
 corrido, su lente queda así. Nunca se declara limpia una lente que no se buscó, ni se reparte una carpeta entre varias lentes.
 
 🔴 **Quien lanzó el pase lee `medido` y `lentes_sin_medir` del archivo, no el resumen ni el aviso.** Con `medido: false`
 el pase falta, aunque el texto diga «limpio»: se relanza (§Pase no medido) o se anota como no medido.
+
+🔴 **«Medido» no es «se probó todo»: lo que no se probó es lo primero del resultado** (`sin_probar`), lo dice `comprobar`
+al escribirlo y `mark-adversarial-result` al anotarlo. Sale de lo que quedó en disco, no de lo que cada agente cuenta:
+
+- **Lo pedido** (`puntos`), punto por punto: probado y con qué, o no probado y por qué. Un «probado» sin su prueba en la
+  carpeta de la lente sale «no probado».
+- **Los archivos del cambio que nombran las pruebas guardadas** (los de prueba no cuentan): cuántos de cuántos, y cuáles.
+  Es un hecho del texto: no dice que ésos se probaron, ni que los demás no corrieron por adentro de otro.
+- **Las negativas de los frenos**, contadas en los registros de los agentes de esta sesión: cuántas, de qué freno, y si en
+  los pasos que siguieron el agente volvió sobre un archivo del comando negado. Si falta el registro de alguno (con Codex
+  no hay), dice «no sé», nunca cero.
+- Lo que cada lente dice que no cubrió.
+
+No cambia `medido` ni frena nada. **Va también en el pedido**: en una ejecución lo lleva el renglón de «Revisión a
+fondo»; en un camino corto, el comando imprime el renglón para pegar. Ahí los puntos van por número y sin comandos: lo
+que se pidió mirar puede traer algo privado, y el pedido puede ser público.
 
 ⚠️ `scriptPath` es un path LITERAL (la tool Workflow no expande `~`): pasá el ABSOLUTO
 (`$HOME/.claude/agent-skills/skills/tycon-pipeline/scripts/adversarial-verify.workflow.js` con `$HOME` resuelto).
@@ -260,6 +275,7 @@ Workflow({
     repos:     <los `repos` que devolvió `frozen-tree.js lista-del-pase`, tal cual: [{ "repo": "<abs>", "base": "<hash>", "files": ["<código, relativo a ese repo>"], "archivos_en_el_diff": <n> }], con `borrados` y `quitado` cuando los trae. Copiados del archivo sin rearmarlos: una entrada de `quitado` que no es un objeto con su `file` hace que el pase no se lance>,
     storyPath: "<abs story .md>",
     decisions: "<las decisiones aprobadas, textual — ej: 'D3: escanea solo $attrs bizuit:*; R2: sidecar fail-loud; ...'>",
+    puntos:    [<lo que se pidió mirar en particular, un texto por punto, con cómo probarlo; si no se pidió nada, omitirlo. Nunca adentro de `decisions`: ahí ninguna lente se hace cargo. Cada punto le toca a una sola lente, en orden, y el resultado contesta punto por punto>],
     model:     "<el `model` que devolvió deep-review-gate: sonnet|opus — o 'fable' SOLO con --deep-review-fable>",
     effort:    "<el `effort` que devolvió deep-review-gate, sólo si lo trae (corrida con modo de trabajo); si no, omitirlo>",
     hunters_window: <el `hunters_window` que devolvió deep-review-gate, tal cual>,

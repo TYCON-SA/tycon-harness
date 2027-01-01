@@ -715,4 +715,91 @@ function readConversation(file, { coordinator, isCoordinator = false, background
   return out;
 }
 
-module.exports = { unnumbered, plain, plainWhole, officeOf, peerOf, personOf, eachLineBackward, readTranscript, recentSteps, backgroundPendingIds, wholeLines, codexTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, dayTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES, ENCARGO_MAX, FRASE_MAX };
+// ── los frenos de un hilo ─────────────────────────────────────────────────────────────────────────────────────────
+
+const CLAUDE_BRAKE = /^(?:<tool_use_error>)?PreToolUse:\S+ hook error: /;
+// la negativa de los permisos de Claude Code: no es un freno del arnés, y sólo la cuenta quien la pide
+const CLAUDE_DENIAL = /^(?!Exit code)[^\n]*\b(?:was|has been) denied\b/;
+const CLAUDE_WRAP_END = '</tool_use_error>';
+const CODEX_BRAKE = /(?:^|\n)Command blocked by PreToolUse hook: ([\s\S]*)$/;
+const NEXT_STEPS = 3;
+
+/** Los registros de un hilo. Una línea a medias se saltea; con `strict` tira, para quien cuenta y no puede perder ninguna. */
+function readRecords(tp, { strict = false } = {}) {
+  const out = [];
+  for (const l of fs.readFileSync(tp, 'utf8').split('\n')) {
+    if (!l.trim()) continue;
+    try { out.push(JSON.parse(l)); } catch (e) { if (strict) throw e; }
+  }
+  return out;
+}
+
+const resultText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
+
+/** Lo que una herramienta iba a correr, en una línea: el comando, o la ruta que iba a escribir. */
+function commandOf(input) {
+  if (typeof input === 'string') {
+    try { return commandOf(JSON.parse(input)); } catch { return input; }
+  }
+  if (!input || typeof input !== 'object') return '';
+  const c = input.command || input.cmd || input.file_path || input.path;
+  return Array.isArray(c) ? c.join(' ') : String(c || '');
+}
+
+/**
+ * Los frenos del hilo, del primero al último: `[{ message, command, at, next }]`, con las llamadas que siguieron a cada uno
+ * en `next` (`[{ tool, command }]`, hasta NEXT_STEPS). Sirve para los hilos de Claude Code y de Codex. Con `denials`,
+ * también las negativas de los permisos de Claude Code.
+ *
+ * UN FRENO, UNA VEZ. El hilo de Claude Code guarda además copias de lo que se le mandó al modelo (`api-request-blob`), sin
+ * hora y con resultados de herramientas que ya estaban en el hilo. Contadas como frenos nuevos, salían repetidas y sin
+ * hora, y `new Date(null)` las mostraba a las 21:00 (el 1/1/1970 en Argentina). Por eso cada llamada cuenta una vez, y
+ * su hora y su comando salen del registro que los trae.
+ */
+function brakesOf(records, { denials = false } = {}) {
+  const calls = new Map();
+  const out = [];
+  const seen = new Map();
+  const add = (id, message, at) => {
+    const was = id ? seen.get(id) : null;
+    if (was) { if (!was.at && at) was.at = at; return; }
+    const brake = { message, command: '', at, next: [] };
+    if (id) seen.set(id, brake);
+    out.push(brake);
+  };
+  for (const r of records) {
+    const p = r && r.type === 'response_item' && r.payload && typeof r.payload === 'object' ? r.payload : null;
+    if (p) {
+      if (/^(?:custom_tool_call|function_call|local_shell_call)$/.test(String(p.type)) && p.call_id) calls.set(p.call_id, { tool: String(p.name || ''), command: commandOf(p.input !== undefined ? p.input : p.arguments) });
+      if (/^(?:custom_tool_call_output|function_call_output)$/.test(String(p.type))) {
+        const m = CODEX_BRAKE.exec(resultText(p.output));
+        if (m) add(p.call_id, m[1], r.timestamp);
+      }
+      continue;
+    }
+    const msg = r && (r.message || r);
+    const content = msg && Array.isArray(msg.content) ? msg.content : [];
+    for (const b of content) {
+      if (!b) continue;
+      if (b.type === 'tool_use' && b.id) calls.set(b.id, { tool: String(b.name || ''), command: commandOf(b.input) });
+      if (b.type === 'tool_result' && b.is_error === true && (msg.role || r.type) === 'user') {
+        const t = resultText(b.content).trim();
+        if (!CLAUDE_BRAKE.test(t) && !(denials && CLAUDE_DENIAL.test(t))) continue;
+        let rest = t.replace(CLAUDE_BRAKE, '').replace(/^<tool_use_error>/, '');
+        if (t.startsWith('<tool_use_error>') && rest.endsWith(CLAUDE_WRAP_END)) rest = rest.slice(0, -CLAUDE_WRAP_END.length).trimEnd();
+        if (rest.startsWith('[')) { const i = rest.indexOf(']: '); if (i >= 0) rest = rest.slice(i + 3); }
+        add(b.tool_use_id, rest, r.timestamp);
+      }
+    }
+  }
+  const ids = [...calls.keys()];
+  for (const [id, brake] of seen) {
+    if (!calls.has(id)) continue;
+    const i = ids.indexOf(id) + 1;
+    brake.command = calls.get(id).command;
+    brake.next = ids.slice(i, i + NEXT_STEPS).map((k) => calls.get(k));
+  }
+  return out;
+}
+
+module.exports = { brakesOf, readRecords, unnumbered, plain, plainWhole, officeOf, peerOf, personOf, eachLineBackward, readTranscript, recentSteps, backgroundPendingIds, wholeLines, codexTranscript, peerMessagesSince, readConversation, coverSecrets, readSessionTokens, dayTokens, contextLimit, encargoOf, HEAD_BYTES, TAIL_BYTES, ENCARGO_MAX, FRASE_MAX };
