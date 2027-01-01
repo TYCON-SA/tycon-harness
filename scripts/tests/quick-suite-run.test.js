@@ -444,21 +444,6 @@ test('T2 QuickSuite_CadaSuiteSuCarpetaTemporal @story-10.33 @ac-1 @ac-4 — una 
   assert.deepStrictEqual(fs.readdirSync(m), [], 'no queda nada en la carpeta temporal de la máquina');
 });
 
-// 🔴 mutación: dejarle a la suite la cuenta de prueba que ya venía → lanzado adentro de otra suite, esa cuenta queda afuera de
-//    la carpeta temporal nueva y el cambio de casa no la toma: la suite no tiene cuenta de prueba (T-2764).
-test('T-2764 QuickSuite_InsideAnotherSuite_OwnAccount — cada suite con su cuenta de prueba, y una rota sigue roja', () => {
-  const c = armar();
-  const { m, env } = maquina(c);
-  const inherited = path.join(m, '.casa-de-la-cuenta');
-  fs.mkdirSync(inherited);
-  const r = correr(c, [suiteInforme(c, 'qc')], { ...env, TYCON_TEST_ACCOUNT_HOME: inherited });
-  assert.strictEqual(r.status, 0, r.stderr);
-  const v = visto(c, 'qc');
-  assert.ok(v.env.TYCON_TEST_ACCOUNT_HOME.startsWith(v.tmp + path.sep), `la cuenta (${v.env.TYCON_TEST_ACCOUNT_HOME}) está adentro de la carpeta de la suite`);
-  assert.match(v.env.NODE_OPTIONS, /account-home-stub/);
-  assert.strictEqual(correr(c, [suite(c, 'rota', { falla: true })], { ...env, TYCON_TEST_ACCOUNT_HOME: inherited }).status, 1, 'una suite rota sigue roja');
-});
-
 // 🔴 mutación: no contar lo que queda → el arranque sella verde una suite que ensucia la máquina.
 test('QuickSuite_SuiteQueDejaAlgo_Roja @story-10.33 @ac-2 — no se sella el verde y queda escrito', () => {
   const c = armar();

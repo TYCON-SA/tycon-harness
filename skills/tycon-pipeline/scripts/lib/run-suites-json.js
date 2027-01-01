@@ -1194,10 +1194,7 @@ function main(argv, env = process.env) {
       try { home = emptyHome(p); } catch (e) { console.log(`[suites.json] ${p.ruta}: no pude armarle la HOME vacía (${e.code || e.message}); corre con la real`); }
     }
     const [ej, args, env1] = launch(p, covDir, withoutTheMachine(home ? isolatedEnv(home, p) : env, p, !!home));
-    // la cuenta de prueba que ya venga es de la suite que lanzó a este corredor, y queda afuera de la carpeta de ésta
-    const own = { ...env1 };
-    delete own.TYCON_TEST_ACCOUNT_HOME;
-    const childEnv = LAB.entornoDeSuite(own, tmp);
+    const childEnv = LAB.entornoDeSuite(env1, tmp);
     // El envoltorio no carga la pieza que sigue a HOME ni el cambio de casa de las pruebas: el medidor los contaría en
     // toda suite, aunque no corra Node. Se le pasan aparte las opciones enteras, y él se las pone a la suite.
     const options = childEnv.NODE_OPTIONS || '';

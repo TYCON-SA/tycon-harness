@@ -800,7 +800,7 @@ test('T-2420 CambioDeCasa_LaPruebaArmaSuCuenta_GanaLaDeLaPrueba', () => {
 test('T-2764 AccountStub_RejectedAccount_StopsAndSaysSo', () => {
   const s = suiteConCasaVerdadera();
   try {
-    const other = path.join(s.dir, 'otra');
+    const other = path.join(s.raiz, 'otra');
     fs.mkdirSync(other);
     const moved = { TMPDIR: other, TEMP: other, TMP: other };
     const ask = (env, code) => {
@@ -811,7 +811,9 @@ test('T-2764 AccountStub_RejectedAccount_StopsAndSaysSo', () => {
     const plain = 'process.stdout.write(require(process.argv[1]).casaDeLaCuenta())';
     const caught = "const h = require(process.argv[1]); let c; try { c = h.casaDeLaCuenta(); } catch (_) { c = 'atrapado'; } process.stdout.write(c);";
     for (const [name, env, code] of [['afuera de la carpeta temporal', moved, plain], ['con quien atrapa el error', moved, caught],
-      ['una ruta relativa', { TYCON_TEST_ACCOUNT_HOME: 'cuenta' }, plain]]) {
+      ['una ruta relativa', { TYCON_TEST_ACCOUNT_HOME: 'cuenta' }, plain],
+      // la de la máquina, aunque la carpeta temporal esté al lado: sólo vale el nombre que arma lab-home.js
+      ['la de la máquina', { ...moved, TYCON_TEST_ACCOUNT_HOME: s.verdadera }, plain]]) {
       const r = ask(env, code);
       assert.ok(!r.machine, `${name}: lee la cuenta de quien corre`);
       assert.strictEqual(r.status, 98, `${name}: ${r.err}`);
@@ -856,26 +858,30 @@ test('T-2764 AccountStub_NoAccountInTheEnvironment_AnEmptyOne', () => {
   } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
 });
 
-// 🔴 mutación: que harness_lab_create mueva la carpeta temporal y deje la cuenta de la suite afuera → los guiones de node del
-//    laboratorio leen la cuenta de quien corre. O que el segundo laboratorio copie la del primero → hereda lo que dejó ese caso.
-test('T-2764 HarnessLab_InsideASuite_KeepsTheSuiteAccount', { skip: process.platform === 'win32' && 'el guion es de bash' }, () => {
+// 🔴 mutación: que la pieza tome sólo la cuenta que está adentro de la carpeta temporal del proceso → una prueba que se arma
+//    la suya adentro de la de la suite (own-tmp.js, el laboratorio de instalación, un corredor adentro de otra suite) deja la
+//    cuenta un tramo más arriba y se corta, o lee la de quien corre (T-2764).
+test('T-2764 AccountStub_TmpInsideTheSuiteTmp_KeepsTheSuiteAccount', () => {
   const s = suiteConCasaVerdadera();
   try {
-    const r = spawnSync('bash', ['-c', `source "$HL" || exit 9
-      ask() { node -e "process.stdout.write(require(process.argv[1]).casaDeLaCuenta() + '\\n')" "$REAL_HOME_JS"; }
-      harness_lab_create "$D/a" >/dev/null || exit 9
-      ask || exit 8; echo x > "$TYCON_TEST_ACCOUNT_HOME/de-a"
-      harness_lab_create "$D/b" >/dev/null || exit 9
-      ask || exit 8; [ ! -e "$TYCON_TEST_ACCOUNT_HOME/de-a" ] || echo "b hereda lo de a"`],
-    { encoding: 'utf8', env: { ...s.e, HL: path.join(RAIZ, 'scripts', 'tests', 'lib', 'harness-lab.sh'), D: s.dir, REAL_HOME_JS: path.join(RAIZ, 'scripts', 'lib', 'real-home.js') } });
-    const homes = r.stdout.trim().split('\n');
-    assert.ok(!homes.some((h) => h && LAB.real(h) === LAB.real(s.verdadera)), 'en el laboratorio, el guion de node lee la cuenta de quien corre');
-    assert.strictEqual(r.status, 0, r.stderr);
-    assert.strictEqual(homes.length, 2, 'una cuenta por laboratorio, y la segunda sin lo de la primera');
-    homes.forEach((h, i) => {
-      assert.ok(LAB.adentro(h, path.join(s.dir, 'ab'[i])), 'la cuenta está adentro de su laboratorio');
-      assert.ok(sinPersonaDe({ casa: h, sesion: 's-1' }) === 'owner-away', 'con lo que tenía la de la suite: la persona no está');
-    });
+    const js = (...p) => path.join(RAIZ, ...p).replace(/\\/g, '/');
+    const realHome = js('scripts', 'lib', 'real-home.js');
+    const ask = `require('child_process').spawnSync(process.execPath, ['-e', 'process.stdout.write(require(process.argv[1]).casaDeLaCuenta())', ${JSON.stringify(realHome)}], { stdio: 'inherit' })`;
+    const inner = path.join(s.dir, 'corredor', 't0');
+    fs.mkdirSync(inner, { recursive: true });
+    const cases = [
+      ['own-tmp.js', [process.execPath, ['-e', `require(${JSON.stringify(js('skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'own-tmp.js'))}); ${ask}`]], s.e],
+      ['un corredor adentro de otra suite', [process.execPath, ['-e', ask]], LAB.entornoDeSuite(s.e, inner)],
+      // el guion es de bash
+      ...(process.platform === 'win32' ? [] : [['el laboratorio de instalación',
+        ['bash', ['-c', 'source "$HL" && harness_lab_create "$D/lab" >/dev/null && node -e "$ASK"']], { ...s.e, HL: js('scripts', 'tests', 'lib', 'harness-lab.sh'), D: s.dir, ASK: ask }]]),
+    ];
+    for (const [name, [cmd, args], env] of cases) {
+      const r = spawnSync(cmd, args, { encoding: 'utf8', env, windowsHide: true });
+      // se compara por sí o por no: un rojo no muestra la cuenta de nadie
+      assert.ok(r.stdout !== '' && LAB.real(r.stdout) !== LAB.real(s.verdadera), `${name}: lee la cuenta de quien corre, o no lee ninguna: ${r.stderr}`);
+      assert.strictEqual(LAB.real(r.stdout), LAB.real(s.e.TYCON_TEST_ACCOUNT_HOME), name);
+    }
   } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
 });
 

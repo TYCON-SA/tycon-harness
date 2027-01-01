@@ -263,11 +263,8 @@ function runOne(file, ruta, { env, tope, base, stateDir, rojas }) {
   return new Promise((resolve) => {
     const carpeta = LAB.carpetaDeSuite(tmps, path.basename(file));
     if (carpeta.problem) { logLine(stateDir, `${ruta} no corrió: ${carpeta.problem}`); rojas.push(`${ruta} (no corrió)`); resolve(1); return; }
-    // la cuenta de prueba que ya venga es de la suite que lanzó a este corredor, y queda afuera de la carpeta de ésta
-    const own = { ...env };
-    delete own.TYCON_TEST_ACCOUNT_HOME;
     // la salida en TAP se lee al pasar, para decir qué prueba salió roja; no se guarda entera
-    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, env: LAB.entornoDeSuite(own, carpeta.dir) });
+    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: !WIN, env: LAB.entornoDeSuite(env, carpeta.dir) });
     const lector = lectorDeSalida();
     for (const s of [child.stdout, child.stderr]) if (s) { s.setEncoding('utf8'); s.on('data', lector.leer); s.on('error', () => { /* la salida no decide el veredicto */ }); }
     // 'exit' puede llegar con salida todavía en los tubos: se lee hasta que cierran, con un tope por si un proceso de

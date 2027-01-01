@@ -1192,25 +1192,6 @@ test('T15b 7.36-Suites_NoHeredanLaMarcaDelPorton @story-7.36 @ac-15 — una suit
   }
 });
 
-test('T-2764 RunSuites_InsideAnotherSuite_OwnAccount — cada suite con su cuenta de prueba, y una rota sigue roja', () => {
-  // 🔴 mutación: dejarle a la suite la cuenta de prueba que ya venía → lanzado adentro de otra suite, esa cuenta queda afuera de
-  //    la carpeta temporal nueva y el cambio de casa no la toma: la suite no tiene cuenta de prueba.
-  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/cuenta.test.js' }] }, { conSkills: false });
-  const inherited = path.join(f.root, 'cuenta-de-afuera');
-  fs.mkdirSync(inherited);
-  const body = `const a = process.env.TYCON_TEST_ACCOUNT_HOME || ''; const t = require('os').tmpdir();
-if (!a.startsWith(t + require('path').sep) || !/account-home-stub/.test(process.env.NODE_OPTIONS || '')) { console.error('sin su cuenta: ' + a); process.exit(1); }\n`;
-  const correrCon = (texto, extra) => {
-    f.escribir('arnes', 'tests/cuenta.test.js', texto);
-    return spawnSync('node', [RUNNER, f.repo, path.join(f.root, 'out.json'), '--skills', f.skills, ...extra], { encoding: 'utf8', env: { ...process.env, TYCON_TEST_ACCOUNT_HOME: inherited } });
-  };
-  for (const extra of [[], ['--coverage', path.join(f.root, 'cov')]]) {
-    const r = correrCon(body, extra);
-    assert.equal(r.status, 0, `${extra.length ? 'con' : 'sin'} cobertura:\n${r.stdout}\n${r.stderr}`);
-    assert.equal(correrCon(`${body}process.exit(1);\n`, extra).status, 1, 'una suite rota sigue roja');
-  }
-});
-
 test('T20 8.55-SoloLoTocado_RequireSinExtension_CodigoQueEmpiezaConTest @story-8.55 @ac-4 — la corrida cruzada no difiere una suite que prueba lo tocado', () => {
   // 🔴 mutación: una suite que carga el archivo tocado
   //    sin extensión o por su carpeta queda diferida, y un archivo de código que empieza con «test-» (test-gate.sh) se
