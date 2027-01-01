@@ -836,7 +836,7 @@ function cierreAprobarElPlan(c) {
         } catch (_e) { revisionCorrio = null; }
       }
     }
-    marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(planSha ? { planSha } : { planNotWritten: true }),
+    marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(marker.startedAt ? { run: marker.startedAt } : {}), ...(planSha ? { planSha } : { planNotWritten: true }),
       ...(porRevision ? { revision: { id: revision.id, veredicto: revision.veredicto, modelo: revision.modelo, lanzo: revision.lanzo } } : {}),
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
       ...(porRevision && revision.delicate && revision.delicate.value === true ? { delicada: true } : {}), ...firmaPlan.constancia,

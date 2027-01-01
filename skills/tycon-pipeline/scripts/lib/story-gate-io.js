@@ -1752,11 +1752,12 @@ function evaluarConCarril({ abs, numero, sessionId, cwd, via, stateDir, installe
   // lo aprobado en «Aprobar el plan» contra el plan y la maqueta de ahora (plan-review.js), con lo que cambió en palabras.
   // No poder compararlo no es que esté igual: frena con el motivo
   let planNotice = null;
-  if (conHistoria && marker.planApproval) {
+  if (conHistoria) {
     try {
       const PR = require('./plan-review.js');
       const change = PR.approvedPlanChange(marker);
       if (change) planNotice = PR.approvedPlanNotice(change);
+      if (change && change.plan !== 'not-recorded') planNotice.push('Si el cambio sobra, o el archivo se perdió, volvé a lo aprobado antes de correr `next`: sin cambios, la aprobación vale.');
     } catch (e) { planNotice = [`No pude comparar el plan con el que se aprobó (${String((e && e.message) || e).split('\n')[0]}).`]; }
   }
   // sin camino rápido ni historia, la regla del camino corto para la ruta (sólo en el repo del arnés da algo)

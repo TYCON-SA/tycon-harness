@@ -693,7 +693,7 @@ for (const modo of ['user', 'revision']) {
     fs.writeFileSync(F.planFile, PLAN_CAMBIADO);
     const v = F.freno();
     assert.deepStrictEqual([v.verdict.action, v.verdict.kind], ['block', 'plan'], JSON.stringify(v.verdict));
-    assert.match(v.message, /LO APROBADO CAMBIÓ[\s\S]*\+ Cambiar el combo y borrar la grilla\./);
+    assert.match(v.message, /FALTA APROBAR LO DE AHORA[\s\S]*\+ Cambiar el combo y borrar la grilla\.[\s\S]*Si el cambio sobra, o el archivo se perdió, volvé a lo aprobado/);
     assert.strictEqual(F.freno('docs/nota.md').verdict.action, 'pass');
     // de vuelta al plan aprobado antes de `next`, la aprobación vale
     fs.writeFileSync(F.planFile, PLAN_CON_CITAS);
@@ -972,4 +972,75 @@ test('PantallaQueSaleYVuelve_LaMaquetaAprobadaSigueContando', () => {
   assert.strictEqual(L.freno().verdict.action, 'pass');
   fs.writeFileSync(L.maqueta, '<html>otra</html>');
   assert.strictEqual(L.freno().verdict.kind, 'plan');
+});
+
+// 🔴 Falla con: «Aprobar el plan» figura hecho sin ninguna aprobación anotada, y se programa sin que nadie haya aprobado.
+test('PasoHechoSinAprobacionAnotada_FrenaYVuelveAPendiente', () => {
+  for (const [como, aprobacion] of [['ausente', undefined], ['vacía', {}]]) {
+    const L = conPlanAprobado({ extra: { planApproval: aprobacion, ranWith: { harness: { estado: 'medido' } } } });
+    const v = L.freno();
+    assert.strictEqual(v.verdict.kind, 'plan', como);
+    assert.match(v.message, /figura hecho, pero no hay ninguna aprobación anotada[\s\S]*Cómo seguir: corré `pipeline\.js next`/, como);
+    assert.doesNotMatch(v.message, /Si el cambio sobra/, 'no hay una aprobación a la que volver');
+    const n = L.sigue();
+    assert.strictEqual(n.next_step, 'approve-plan', como);
+    assert.match(n.note, /no hay ninguna aprobación anotada/, como);
+    assert.ok(L.pendiente(), como);
+  }
+  // por el camino real: una ejecución que se retoma a mano, con el plan declarado como aprobado
+  const S = laboratorio();
+  const r = S.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: S.story, repoPath: S.repo, runDir: S.runDir, stepScheme: 2,
+    stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests'] })]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const v = io.evaluate({ filePath: path.join(S.repo, 'src/combo.js'), sessionId: 'sp', cwd: S.repo, via: 'Edit', stateDir: S.estado, installedRoots: [] });
+  assert.strictEqual(v.verdict.kind, 'plan', JSON.stringify(v.verdict));
+  // y `set` no puede vaciar ni inventar la aprobación de una ejecución abierta
+  for (const v2 of [null, {}, { mode: 'user', text: 'inventada' }]) {
+    const L = conPlanAprobado();
+    const antes = L.leer().planApproval;
+    assert.strictEqual(L.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: L.story, repoPath: L.repo, runDir: L.runDir, stepScheme: 2, planApproval: v2 })]).status, 0);
+    assert.deepStrictEqual(L.leer().planApproval, antes, JSON.stringify(v2));
+  }
+  // una ejecución que nació antes de que el arnés anotara con qué versión corrió no se traba
+  assert.strictEqual(conPlanAprobado({ extra: { planApproval: undefined } }).freno().verdict.action, 'pass');
+});
+
+// 🔴 Falla con: la aprobación de una historia vale para otra que se abre encima con `set --replace` y la misma carpeta.
+test('AprobacionDeOtraEjecucion_NoVale', () => {
+  const L = laboratorio();
+  assert.strictEqual(L.correr(['set', JSON.stringify({ storyId: '9.7', storyPath: L.story, repoPath: L.repo, runDir: L.runDir })]).status, 0);
+  for (const n of ['0', '1', '2']) L.correr(['complete-step', n], {});
+  fs.mkdirSync(L.runDir, { recursive: true });
+  fs.writeFileSync(L.planFile, PLAN);
+  assert.strictEqual(L.correr(['complete-step', 'approve-plan', '--approved', 'dale'], { via: 'click' }).status, 0);
+  const ev = () => io.evaluate({ filePath: path.join(L.repo, 'src/combo.js'), sessionId: 'sp', cwd: L.repo, via: 'Edit', stateDir: L.estado, installedRoots: [] });
+  assert.strictEqual(L.leer().planApproval.run, L.leer().startedAt);
+  assert.strictEqual(ev().verdict.action, 'pass');
+  const otra = path.join(L.repo, 'specs', 'story-9.8-otra.md');
+  fs.writeFileSync(otra, historia().replace(/9\.7/g, '9.8'));
+  const r = L.correr(['set', JSON.stringify({ storyId: '9.8', storyPath: otra, repoPath: L.repo, runDir: L.runDir, stepScheme: 2,
+    stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement'] }), '--replace']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(L.leer().storyId, '9.8');
+  const v = ev();
+  assert.strictEqual(v.verdict.kind, 'plan', JSON.stringify(v.verdict));
+  assert.match(v.message, /La aprobación del plan que hay anotada es de otra ejecución, y no vale para ésta/);
+  assert.doesNotMatch(v.message, /figura hecho/);
+  // 🔴 Falla con: sin «Aprobar el plan» en ninguna de las dos listas, la aprobación ajena no se mira y se programa.
+  const sinElPaso = L.leer();
+  fs.writeFileSync(path.join(L.estado, 'active', 'sp.json'), JSON.stringify({ ...sinElPaso, stepsCompleted: sinElPaso.stepsCompleted.filter((s) => s !== 'approve-plan') }));
+  assert.strictEqual(ev().verdict.kind, 'plan');
+  fs.writeFileSync(path.join(L.estado, 'active', 'sp.json'), JSON.stringify(sinElPaso));
+  // 🔴 Falla con: `set-batch` o `adopt-session` dicen que el plan es el aprobado, con la aprobación de otra historia.
+  const copia = JSON.stringify(L.leer());
+  for (const args of [['set-batch', 'A-el-combo'], ['adopt-session', 'otra']]) {
+    const activo = (sid) => path.join(L.estado, 'active', `${sid}.json`);
+    if (args[0] === 'set-batch') fs.writeFileSync(activo('sp'), copia);
+    else { fs.unlinkSync(activo('sp')); fs.writeFileSync(activo('otra'), JSON.stringify({ ...JSON.parse(copia), sessionId: 'otra' })); }
+    const c = L.correr(args);
+    const dicho = `${c.stdout}${c.stderr}`;
+    assert.match(dicho, /la aprobación anotada es de otra ejecución/, `${args[0]}: ${dicho}`);
+    assert.doesNotMatch(dicho, /el plan no cambió|el plan es el que se aprobó/, args[0]);
+    assert.ok(!L.leer().planApproval, args[0]);
+  }
 });

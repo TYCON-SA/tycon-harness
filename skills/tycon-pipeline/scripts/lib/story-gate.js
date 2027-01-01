@@ -995,14 +995,13 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
   }
   if (r.kind === 'plan' && r.notice) {
     return [
-      `⛔ tycon-pipeline — LO APROBADO CAMBIÓ (story ${marker?.storyId || '?'})`,
+      `⛔ tycon-pipeline — FALTA APROBAR LO DE AHORA (story ${marker?.storyId || '?'})`,
       viaLine + '',
-      `  Ibas a editar código (${f}), y lo que se aprobó en «Aprobar el plan» no es lo de ahora.`,
+      `  Ibas a editar código (${f}), y el plan o la maqueta de ahora no tienen una aprobación que valga.`,
       '',
       ...r.notice.map((l) => `  ${l}`),
       '',
-      '  Cómo seguir: corré `pipeline.js next`. Vuelve a «Aprobar el plan» y te dice cómo se aprueba de nuevo.',
-      '  Si el cambio sobra, o el archivo se perdió, volvé a lo aprobado antes de correrlo: sin cambios, la aprobación vale.',
+      '  Cómo seguir: corré `pipeline.js next`. Vuelve a «Aprobar el plan» y te dice cómo se aprueba.',
     ].join('\n');
   }
   if (r.kind === 'plan') {

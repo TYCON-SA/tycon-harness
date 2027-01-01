@@ -272,7 +272,8 @@ function planSigueAprobado(marker, parte = null) {
   const change = require('./plan-review.js').approvedPlanChange(marker, { always: true });
   if (change) {
     return { mantener: false, caso: change.plan === 'unreadable' ? `no pude leer el plan de ahora (${change.detail})`
-      : change.plan ? `el plan cambió desde que lo aprobó ${quien}` : 'la maqueta aprobada cambió o no se puede leer' };
+      : change.plan === 'not-recorded' ? 'la aprobación anotada es de otra ejecución'
+        : change.plan ? `el plan cambió desde que lo aprobó ${quien}` : 'la maqueta aprobada cambió o no se puede leer' };
   }
   if (deLaRevision) return { mantener: true, caso: 'el plan no cambió desde que lo aprobó la revisión automática: el portón de la parte usa la lista de archivos que la historia le declara', lista: declarada };
   return { mantener: true, caso: 'el plan no cambió desde que lo aprobó una persona' };

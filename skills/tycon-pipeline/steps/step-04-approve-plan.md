@@ -261,7 +261,9 @@ de los dos cambia, el freno de código no deja programar y `pipeline.js next` vu
 Se compara el texto entero del plan: una nota de avance agregada al plan también pide otra aprobación. **Las notas de
 avance van en la historia**, no en el plan. Cerrar «Armar el plan» otra vez sin cambios, o traer main, no pide nada.
 
-Un plan aprobado con una versión del arnés que no guardaba con qué compararlo sigue valiendo, y `next` lo dice.
+Un plan aprobado con una versión del arnés que no guardaba con qué compararlo sigue valiendo, y `next` lo dice. «Aprobar el
+plan» marcado como hecho sin ninguna aprobación anotada (una ejecución retomada a mano, con los pasos declarados) no vale:
+frena igual y se aprueba.
 
 ## Superficie visual del plan (opt-in — `visual_plan`)
 

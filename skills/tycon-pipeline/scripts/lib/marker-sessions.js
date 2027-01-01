@@ -369,7 +369,8 @@ function heredarElPlan(m) {
   if (!ap.planSha || (change && change.plan)) {
     PR.reopenPlanApproval(m, change && change.plan ? change : { ...change, plan: 'no-print' });
     const motivo = !ap.planSha ? 'la aprobación no guardó la huella del plan'
-      : change.plan === 'unreadable' ? `no pude leer el plan (${change.detail})` : 'el plan cambió desde que se aprobó';
+      : change.plan === 'unreadable' ? `no pude leer el plan (${change.detail})`
+        : change.plan === 'not-recorded' ? 'la aprobación anotada es de otra ejecución' : 'el plan cambió desde que se aprobó';
     return { hereda: false, huellaPlan: null, herencia: `${motivo}: «Aprobar el plan» vuelve a pendiente` };
   }
   return { hereda: true, huellaPlan: ap.planSha, herencia: 'el plan es el que se aprobó: la aprobación sigue' };

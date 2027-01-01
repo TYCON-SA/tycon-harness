@@ -387,27 +387,35 @@ function runDirIsGone(marker) {
 }
 
 /**
- * ¿El plan y la maqueta de ahora son los que se aprobaron? Null si lo son, o si no hay un plan aprobado que comparar; si no,
- * `{ plan, mockup, detail, lines, mockupFile, noPrint }`: `plan` es `changed`, `unreadable`, `not-written` (se aprobó sin un
- * plan escrito) o null, `mockup` es `changed`, `unreadable` o null, y `noPrint` dice que un `plan` en null no es «igual»: la
- * aprobación no tiene con qué compararse. Es la única comparación: la usan el cierre de «Armar el
- * plan», `next`, el freno de código, `set-batch`, `adopt-session` y `restore`.
+ * ¿El plan y la maqueta de ahora son los que se aprobaron? Null si lo son, o si todavía no hay nada que comparar; si no,
+ * `{ plan, mockup, detail, lines, mockupFile, noPrint, otherRun }`: `plan` es `changed`, `unreadable`, `not-written` (se aprobó sin un
+ * plan escrito), `not-recorded` (el paso figura hecho y no hay ninguna aprobación anotada, o la que hay es de otra ejecución) o null, `mockup` es `changed`,
+ * `unreadable` o null, y `noPrint` dice que un `plan` en null no es «igual»: la aprobación no tiene con qué compararse. Es la
+ * única comparación: la usan el cierre de «Armar el plan», `next`, el freno de código, `set-batch`, `adopt-session` y
+ * `restore`.
  *
  * Se compara el texto entero: dejar afuera una parte abriría un lugar para sumar trabajo que nadie aprobó. Una aprobación
  * sin huella ni `planNotWritten` es de una versión que no la guardaba: no hay con qué compararla y no da cambio (ver
- * `approvalWithoutPrint`). La maqueta no se mira si la historia ya no cambia una pantalla: no hay nada que aprobar. No mira un «Aprobar el plan» pendiente ni un modo que no lo tenga; con `always`, la aprobación
- * que haya.
+ * `approvalWithoutPrint`). La maqueta no se mira si la historia ya no cambia una pantalla: no hay nada que aprobar. No mira un
+ * «Aprobar el plan» pendiente ni un modo que no lo tenga; con `always`, la aprobación que haya.
  */
 function approvedPlanChange(marker, { always = false } = {}) {
-  const ap = marker && marker.planApproval;
-  if (!ap) return null;
+  const ap = (marker && marker.planApproval) || {};
+  // la aprobación de otra ejecución (`run`, cuándo empezó) no es de ésta: `set` a otra historia se lleva la que había
+  const otherRun = Boolean(ap.run && marker.startedAt && ap.run !== marker.startedAt);
+  const recorded = !otherRun && Boolean(ap.planSha || ap.planNotWritten || ap.mode);
+  if (!marker || (always && !recorded && !otherRun)) return null;
   if (!always) {
     const pasos = marker.workMode && Array.isArray(marker.workMode.pasos) ? marker.workMode.pasos : null;
     // pendiente, y no «sin hacer»: un marcador que perdió el paso de sus dos listas no apaga la comparación
     if ((pasos && !pasos.includes('approve-plan')) || require('./run-facts.js').isPending(marker, 'approve-plan')) return null;
+    // sin aprobación anotada: toda ejecución que trae «Corrió con» (`ranWith`) nació con un arnés que la anota al aprobar. Una
+    // de antes no lo trae, y ahí no tenerla no dice nada
+    if (!recorded && !otherRun && (!marker.ranWith || !require('./run-facts.js').isDone(marker, 'approve-plan'))) return null;
   }
-  const out = { plan: null, mockup: null, detail: null, lines: null, mockupFile: null, noPrint: !ap.planSha && !ap.planNotWritten };
-  if (ap.planNotWritten) out.plan = 'not-written';
+  const out = { plan: null, mockup: null, detail: null, lines: null, mockupFile: null, noPrint: !ap.planSha && !ap.planNotWritten, otherRun };
+  if (!recorded) out.plan = 'not-recorded';
+  else if (ap.planNotWritten) out.plan = 'not-written';
   else if (ap.planSha) {
     let now;
     try { now = runDirIsGone(marker) ? { texto: null, error: 'no está la carpeta de la ejecución' } : planDe(marker); } catch (e) { now = { texto: null, error: String((e && e.message) || e).split('\n')[0] }; }
@@ -427,7 +435,7 @@ function approvedPlanChange(marker, { always = false } = {}) {
 }
 
 /** ¿El plan se aprobó con una versión que no guardaba la huella? Sigue valiendo, y `next` lo dice. */
-const approvalWithoutPrint = (marker) => Boolean(marker && marker.planApproval && !marker.planApproval.planSha && !marker.planApproval.planNotWritten
+const approvalWithoutPrint = (marker) => Boolean(marker && marker.planApproval && marker.planApproval.mode && !marker.planApproval.planSha && !marker.planApproval.planNotWritten
   && require('./run-facts.js').isDone(marker, 'approve-plan'));
 
 /** Lo que cambió desde la aprobación, en renglones para una persona. */
@@ -439,6 +447,8 @@ function approvedPlanNotice(change) {
     else out.push('No tengo la copia del plan aprobado para mostrar qué renglones cambiaron.');
     out.push('Las notas de avance van en la historia, no en el plan.');
   } else if (change.plan === 'not-written') out.push('El plan se aprobó sin estar escrito, y no hay con qué comprobar qué se aprobó. Escribilo y que se apruebe.');
+  else if (change.plan === 'not-recorded' && change.otherRun) out.push('La aprobación del plan que hay anotada es de otra ejecución, y no vale para ésta. «Aprobar el plan» se aprueba ahora.');
+  else if (change.plan === 'not-recorded') out.push('«Aprobar el plan» figura hecho, pero no hay ninguna aprobación anotada: no se sabe quién aprobó ni qué. Se aprueba ahora.');
   else if (change.plan === 'unreadable') out.push(`No pude leer el plan aprobado (${change.detail}), y sin él no sé si es el mismo.`);
   else if (change.plan === 'no-print') out.push('El plan se aprobó con una versión del arnés que no guardaba con qué compararlo, y la ejecución cambió de sesión: se aprueba de nuevo.');
   const where = change.mockupFile ? ` (${change.mockupFile})` : '';
@@ -451,11 +461,11 @@ function approvedPlanNotice(change) {
 }
 
 /**
- * ¿El cambio borra la aprobación del plan? Sólo si el plan es otro. Lo que no se pudo leer puede volver igual (otra rama, el
+ * ¿El cambio borra la aprobación del plan? Sólo si el plan es otro, o si no hay una aprobación que valga. Lo que no se pudo leer puede volver igual (otra rama, el
  * archivo a medio escribir), y con sólo la maqueta cambiada la del plan sigue siendo buena: ahí `next` y el freno de código
  * lo dicen y esperan, sin borrar lo que aprobó una persona.
  */
-const voidsPlanApproval = (change) => Boolean(change && (change.plan === 'changed' || change.plan === 'not-written'));
+const voidsPlanApproval = (change) => Boolean(change && ['changed', 'not-written', 'not-recorded'].includes(change.plan));
 
 /**
  * Deja «Aprobar el plan» pendiente otra vez, en los dos esquemas de pasos, y borra la aprobación del plan. La de la maqueta
