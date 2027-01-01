@@ -930,10 +930,22 @@ probarla.
   el cuadro de opciones ni nombra los archivos de la firma, que el cuadro cuenta por zonas. Si el cuadro pasa el tope
   del teléfono, suma el renglón «Este cuadro pasa el tope del teléfono (N de M letras)»: no frena nada. Si un renglón
   no se puede mostrar, o su repetición se niega, `owner-next --after <id>` da el siguiente.
-- **Siempre repite el comando la sesión que lo pidió**, con o sin coordinadora. Con el «Sí», la coordinadora le manda el aviso,
-  y la sesión repite el mismo comando: el «Sí» no vence. Con un click sin usar, `owner-next` saltea ese renglón y dice
-  que falta repetir.
-- **Con un «No»:** `coordination.js owner-reject <id>` saca el renglón y nombra la sesión a la que hay que avisarle. Un cuadro
+- **Repite el comando la sesión que lo pidió**, con o sin coordinadora, salvo la firma de un cambio de control (el punto
+  que sigue). Con el «Sí», la coordinadora le manda el aviso, y la sesión repite el mismo comando: el «Sí» no vence. Con un
+  click sin usar, `owner-next` saltea ese renglón y dice que falta repetir.
+- **La firma de un cambio de control se completa donde la persona hizo el click.** Un cambio de control toca un freno o
+  una regla del propio arnés (`control-change`). Con el «Sí» en la pestaña de la coordinadora, la coordinadora corre ahí
+  el comando que da `owner-next`, solo y una vez. Después le avisa a la sesión que pidió la firma. Esa sesión no repite
+  nada: guarda en un commit la constancia, el archivo que prueba que se firmó. El «Sí» no sirve en ninguna otra pestaña.
+  Si los archivos firmados cambiaron después del click, no se firma ni se gasta el click, y la sesión pide la firma de
+  nuevo. Sin coordinadora, la sesión muestra su cuadro y repite ella (T-2482).
+- **Si Claude Code niega ese comando en la pestaña de la coordinadora, la coordinadora frena.** Claude Code tiene su propio
+  control de permisos, que no es del arnés. No corre el comando de otra forma, no se lo pasa a otra sesión y no manda a la
+  persona a otra pestaña: le dice ahí mismo que no se firmó nada. La firma sigue en la lista. Si la persona escribe ahí
+  que la complete, repite el mismo comando, y el click sigue valiendo. Si dice que no, `owner-reject` anula el click.
+- **Con un «No»:** `coordination.js owner-reject <id>` saca el renglón y nombra la sesión a la que hay que avisarle. En un
+  cambio de control, además anula los «Sí» sin usar que esa sesión tenga para firmas de control: la próxima pide un click
+  nuevo. Un cuadro
   cerrado o resuelto solo deja el renglón, y la pasada se corta. El permiso de una sesión de fondo es distinto: con el
   «Sí» no se corre nada, y con el «No» su gancho lo niega solo («El permiso de una sesión de fondo, como cuadro», más
   abajo).

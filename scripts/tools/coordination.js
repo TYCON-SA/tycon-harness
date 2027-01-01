@@ -17,8 +17,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            la lista (lo corre su sesión o la coordinadora) y nombra la sesión a avisar
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
- *                            renglón por vez, con el cuadro para mostrarle a la persona. Siempre repite el comando la
- *                            sesión que lo pidió
+ *                            renglón por vez, con el cuadro para mostrarle a la persona. Repite el comando la sesión que
+ *                            lo pidió; un cambio de control lo completa la coordinadora en su pestaña (T-2482)
  *   owner-reject <id>        lo corre el agente ante un «No»: saca el renglón y nombra su sesión destino
  *   open --name <n> --cwd <carpeta> -- <encargo>
  *                            abre una sesión de fondo con ese nombre; nunca reintenta. Sin --name (o con --name auto)
@@ -4361,7 +4361,7 @@ function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signat
   if (huerfanos) lines.push(`Aviso: ${huerfanos}`, '');
   // la decisión con código que tomó un «Sí» y quedó sin terminar porque su sesión se cerró (T-1345)
   for (const d of r.decisionesCerradas || []) lines.push(`Aviso: ${d}`, '');
-  for (const f of r.faltaRepetir) lines.push(f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
+  for (const f of r.faltaRepetir) lines.push(f.complete ? signatureList.completeHere(f, { approved: true }) : f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
   // con un renglón para dar, los que no se arman desde aquí van debajo, como aviso; sin él, ya los dice el texto de la pasada
   const saltados = r.tipo !== 'nada' && Array.isArray(r.saltados) && r.saltados.length ? ['', `Aviso: ${signatureList.textoDeSaltados(r.saltados)}`] : [];
   // lo desviado a la coordinadora: lo firma ella por delegación, con el comando que dejó el freno; a la persona, nada
@@ -4391,8 +4391,8 @@ function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signat
     if (notas.length) lines.push(...notas, '');
     lines.push(`Con «${r.opciones[1]}»: node "${__filename}" owner-reject ${r.id}, y seguí con owner-next.`);
     lines.push('Si el cuadro se cierra o se resuelve solo: no corras nada; la pasada se corta y el renglón queda.');
-    if (r.tipo === 'firma') lines.push(`Con «${r.opciones[0]}», esto no se corre acá: lo repite su sesión. ${r.destino === sesion ? 'Es ésta: repetilo.' : `Mandale este mensaje a ${r.nombre}:`}`, r.aviso);
-    if (r.tipo === 'firma') lines.push(`Si la repetición se niega: owner-next --after ${r.id} da el siguiente, y el renglón queda.`);
+    if (r.complete) lines.push(signatureList.completeHere(r), r.aviso);
+    else if (r.tipo === 'firma') lines.push(`Con «${r.opciones[0]}», esto no se corre acá: lo repite su sesión. ${r.destino === sesion ? 'Es ésta: repetilo.' : `Mandale este mensaje a ${r.nombre}:`}`, r.aviso, `Si la repetición se niega: owner-next --after ${r.id} da el siguiente, y el renglón queda.`);
     if (r.tipo === 'permiso') lines.push(`Con «${r.opciones[0]}», no corras nada: el gancho de ${r.nombre} ve el click de la persona y deja correr ese pedido una sola vez. Seguí con owner-next.`);
     return [...lines, ...saltados].join('\n');
   }
