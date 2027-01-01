@@ -95,6 +95,14 @@ the tool (`pipeline.story_gate`, `pipeline.story_skill_gate`), the deep review f
 - **Production, deleting data and who sees what are not loosened with the key.** None of those keys touch them, and a
   test checks it.
 
+## A control change is completed where you clicked
+
+A control change touches a brake or a rule of the harness itself (`control-change`). Your click on it counts only in the
+tab where you gave it. If that was the coordinator's tab, the coordinator completes the signature there, and the session
+that asked for it only saves the result. If Claude Code does not allow it, the coordinator tells you right there: nothing
+was signed, the signature stays on your list and nobody completes it some other way. If you then say no, your unused «Sí»
+is voided. The other signatures work as before (T-2482).
+
 ## No signature by terminal
 
 The safety guard does not offer the terminal when a click could not be checked: once offered, people kept using it even

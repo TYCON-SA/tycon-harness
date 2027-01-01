@@ -954,10 +954,22 @@ turned on in the profile, or on the machine to try it out.
   counts by zone. If the box goes over the phone limit, it adds the line «Este cuadro pasa el tope del teléfono (N de M
   letras)»: it blocks nothing. If a row cannot be shown, or its repetition is denied, `owner-next --after <id>` gives
   the next one.
-- **The session that asked always repeats the command**, with or without a coordinator. On «Sí», the coordinator sends it the
-  notice and the session repeats the same command within 30 minutes. With an unused click, `owner-next` skips that row and says
-  the repetition is missing.
-- **On a «No»:** `coordination.js owner-reject <id>` removes the row and names the session to tell. A box that closes or
+- **The session that asked repeats the command**, with or without a coordinator, except for the signature of a control
+  change (the next point). On «Sí», the coordinator sends it the notice and the session repeats the same command: the
+  «Sí» does not expire. With an unused click, `owner-next` skips that row and says the repetition is missing.
+- **The signature of a control change is completed where the person clicked.** A control change touches a brake or a rule
+  of the harness itself (`control-change`). On «Sí» in the coordinator's tab, the coordinator runs there the command that
+  `owner-next` gives, alone and once. Then she tells the session that asked for the signature. That session repeats
+  nothing: it saves in a commit the record, the file that proves it was signed. The «Sí» is good in no other tab. If the
+  signed files changed after the click, nothing is signed and the click is not spent, and the session asks for the
+  signature again. Without a coordinator, the session shows its own box and repeats the command itself (T-2482).
+- **If Claude Code denies that command in the coordinator's tab, the coordinator stops.** Claude Code has its own permission
+  check, which is not the harness's. She does not run the command in another way, hand it to another session or send the
+  person to another tab: she tells them right there that nothing was signed. The signature stays on the list. If the
+  person writes there that it should be completed, she repeats the same command and the click still counts. If they say
+  no, `owner-reject` voids the click.
+- **On a «No»:** `coordination.js owner-reject <id>` removes the row and names the session to tell. For a control change it
+  also voids the unused «Sí» that session has for control signatures: the next one needs a new click. A box that closes or
   resolves by itself leaves the row, and the pass stops there. A background session's permission is different: on «Sí»
   nothing is run, and on «No» its hook denies it by itself ("A background session's permission, as a box", below).
 - **What the coordinator signs by delegation.** Since the harness gives the routine signatures, only what is delegable

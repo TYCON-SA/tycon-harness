@@ -328,7 +328,10 @@ firmar, y en la columna tu situación:
   la sesión aunque la coordinadora tarde: la ve en el aviso de cada turno mientras no la resuelve. Sin coordinadora,
   cada sesión pregunta en su pestaña, como siempre. Lo de rutina en una pestaña sin permisos sigue «hecho y avisado».
 - **Una aprobación dada en la pestaña de la coordinadora** vale para otra sesión sólo si la coordinadora está confirmada y
-  el proceso de su herramienta que la anotó sigue vivo.
+  el proceso de su herramienta que la anotó sigue vivo. La de un cambio de control (`control-change`) es distinta: vale
+  sólo en la pestaña donde hiciste el click. Si fue en la de la coordinadora, la firma la completa ella ahí, y la sesión
+  que la pidió sólo guarda el resultado. Si Claude Code no la deja, te lo dice ahí mismo: no se firmó nada, la firma sigue
+  en tu lista y nadie la completa por otro lado. Si después decís que no, tu «Sí» sin usar queda anulado (T-2482).
 - **El registro de las aprobaciones** (`owner-approvals/` en la carpeta de estado, con lo gastado en `usadas/`) no se
   escribe, mueve ni borra por Edit, Write ni la consola. El click no vale si un gancho ajeno escucha el cuadro: se buscan
   en las capas de configuración (también `managed-settings.d/` y `--settings`), en los plugins (`hooks.json`, los ganchos
@@ -353,7 +356,7 @@ firmar, y en la columna tu situación:
 
 Con `approvals.signature_list` en `on`, lo que el freno niega con su cuadro a la propia sesión queda anotado, y al volver la
 persona se lo pasan de a uno con ese mismo cuadro. La lista no firma nada: un click vale por lo que pregunta el freno cuando la
-sesión que lo pidió repite el comando. Lo delegado, lo irreversible y lo que corre otra sesión no dejan renglón. El detalle:
+sesión que lo pidió repite el comando (un cambio de control lo completa la coordinadora en su pestaña). Lo delegado, lo irreversible y lo que corre otra sesión no dejan renglón. El detalle:
 `guides/coordination.md`, «La lista de firmas».
 
 **Un permiso no es una firma.** Con una coordinadora confirmada, el permiso que pide una sesión de fondo en modo normal

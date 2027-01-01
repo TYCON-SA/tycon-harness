@@ -213,6 +213,18 @@ test('T9 Coordinadora_ComandosQueNoEscriben_Pasan @story-8.212 @ac-9', (t) => {
   }
 });
 
+// la constancia se escribe en el repo de la sesión que pidió la firma, y la completa la coordinadora en su pestaña con el
+// click de la persona (T-2482): este freno no la corta. Sin el click la niega el freno de firmas
+test('T9b Coordinadora_CompletaLaFirmaDeUnCambioDeControl_Pasa (T-2482)', (t) => {
+  const toy = casaNueva(t);
+  designar(toy);
+  const acme = path.join(toy.raiz, 'acme');
+  for (const guion of ['bash /h/scripts/ci/run-base-controls.sh', 'node /h/scripts/ci/run-base-controls-window.js']) {
+    const cmd = `${guion} 'approve' '--root' '${acme}' '--base' 'main' '--range' 'main...HEAD' '--out' '.github/control-changes/' '--expect' '${'a'.repeat(64)}' --for-session 'ses-a'`;
+    assert.ok(!negada(consola(toy, cmd)), cmd);
+  }
+});
+
 test('T10 Despachador_OrdenDelHandler @story-8.212 @ac-1', () => {
   const nombres = CHAINS['pre-edit'].map((h) => h.name);
   const i = nombres.indexOf('on-coordination-write');
