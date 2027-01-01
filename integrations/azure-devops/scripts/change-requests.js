@@ -20,7 +20,8 @@
 // `--squash false` del create no viaja; el que lo fija es el update.
 // Con uno activo para el mismo par de ramas se actualiza, no se crea otro. Uno retenido por su título («No encolar») no se
 // toca: es un «no» con su número; con `draft: true` vuelve a borrador y pierde el auto-completar igual, con su título y su
-// texto como estaban. El asunto es la primera línea sin el prefijo
+// texto como estaban. El de una copia ajena (fork) con la misma rama no cuenta (`forkSource`), y si no se sabe de qué repo
+// sale es un «no». El asunto es la primera línea sin el prefijo
 // `merge: <rama> -> <destino> — ` y sin marcadores de salteo de CI: un merge con uno deja a la destino sin construir.
 // Si `show` no ve el auto-completar puesto, el pedido quedaría abierto para siempre: es un «no» con su número.
 // En Windows `az` pasa por la consola: el título, el texto y el mensaje van como `@archivo`, y `show` sin `--query`.
@@ -270,6 +271,18 @@ function textoParaAz(valor, dir, nombre, plataforma = process.platform) {
   return `@${archivo}`;
 }
 
+/**
+ * De qué repo sale un pedido: 'propio', 'ajeno' (una copia, fork) o null si no se sabe. Azure describe `forkSource` como
+ * lo que trae el que sale de una copia, con su repo; `repository` es el repo al que va.
+ */
+function saleDe(p) {
+  if (p.forkSource === undefined || p.forkSource === null) return 'propio';
+  const origen = p.forkSource.repository && p.forkSource.repository.id;
+  const destino = p.repository && p.repository.id;
+  if (!origen || !destino) return null;
+  return origen === destino ? 'propio' : 'ajeno';
+}
+
 function abrirPedido(args, ctx) {
   const repo = ctx.repo || {};
   const o = orgDe(repo);
@@ -287,7 +300,9 @@ function abrirPedido(args, ctx) {
       '--source-branch', args.sourceBranch, '--target-branch', args.targetBranch, '--status', 'active', '-o', 'json'], { cwd });
     if (lista.problem) return lista.problem;
     if (!Array.isArray(lista.value)) return no('no_medido', 'az no devolvió la lista de pedidos abiertos');
-    const previo = lista.value[0];
+    const previo = lista.value.find((p) => p && saleDe(p) === 'propio');
+    const dudoso = !previo && lista.value.find((p) => p && saleDe(p) === null);
+    if (dudoso) return no('no_medido', `pedido #${dudoso.pullRequestId}: Azure DevOps no dijo de qué repo sale, y puede ser de una copia ajena (fork) con la misma rama: no lo toqué, sigue abierto`);
     const retenido = previo && ctx.retenidoPorTitulo(previo);
     // en un repo que entra sólo con el sí del dueño sigue: vuelve a borrador y sin auto-completar, sin tocarle título ni texto
     if (retenido && !borrador) return no('rechazado', `pedido #${previo.pullRequestId}: ${retenido.texto}: no lo toqué, sigue abierto`);

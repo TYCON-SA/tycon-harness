@@ -326,6 +326,47 @@ test('AzOpen_HeldRequest_OwnerRepo_LosesAutoComplete_KeepsTitle @T-2752', async 
   }
 });
 
+test('AzOpen_ForkRequest_IsNotTaken @T-2802', async () => {
+  // una copia ajena (fork) puede tener una rama con el mismo nombre: Azure dice en `forkSource` de qué repo sale su pedido
+  const args = () => ({ sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') });
+  const deRepo = (id) => ({ name: 'refs/heads/feat/x', repository: { id } });
+  const ajeno = (o = {}) => pedidoAz(55, { title: 'el de otra persona', repository: { id: 'propio' }, forkSource: deRepo('copia'), ...o });
+  const guardados = (az) => JSON.parse(fs.readFileSync(path.join(az.fix, 'repos-pr.json'), 'utf8'));
+  const pasos = (az) => az.llamadas().map((l) => l.paso);
+
+  // sólo el ajeno: queda como estaba y se abre uno propio. Tampoco lo retiene su título, ni pierde el auto-completar en
+  // un repo que entra sólo con el sí del dueño
+  for (const [p, mantenimiento] of [[ajeno(), false], [ajeno({ title: 'No encolar: el de otra persona' }), false], [ajeno({ autoCompleteSetBy: { id: 'alguien' } }), true]]) {
+    const m = mantenimiento ? conMantenimiento(mundo(), AZ) : mundo();
+    const az = conAz(m, [p]);
+    const r = await abrir(m, args(), AZ);
+    assert.deepStrictEqual(guardados(az)[0], p, 'el ajeno queda como estaba');
+    assert.deepStrictEqual([r.ok, r.value && r.value.id, r.value && r.value.reused], [true, 102, false], JSON.stringify(r));
+    assert.deepStrictEqual(pasos(az), ['pr-listar', 'pr-crear', 'pr-actualizar', 'pr-ver']);
+  }
+
+  // el propio se sigue encontrando, solo o detrás de otro: sin `forkSource`, con él vacío (null) o del mismo repo
+  for (const o of [{}, { forkSource: null }, { repository: { id: 'propio' }, forkSource: deRepo('propio') }]) {
+    for (const otros of [[], [ajeno()], [ajeno({ forkSource: {} })]]) {
+      const m = mundo();
+      const az = conAz(m, [...otros, pedidoAz(56, o)]);
+      const r = await abrir(m, args(), AZ);
+      assert.deepStrictEqual([r.ok, r.value && r.value.id, r.value && r.value.reused], [true, 56, true], `${JSON.stringify(o)}: ${JSON.stringify(r)}`);
+      assert.deepStrictEqual(pasos(az), ['pr-listar', 'pr-actualizar', 'pr-ver']);
+      assert.deepStrictEqual(guardados(az).slice(0, -1), otros, 'el otro queda como estaba');
+    }
+  }
+
+  // trae `forkSource` y no se puede saber de qué repo sale: no se toca ni se abre otro, es un «no» con su número
+  for (const o of [{ forkSource: {} }, { forkSource: deRepo(undefined) }, { repository: undefined }]) {
+    const m = mundo();
+    const az = conAz(m, [ajeno(o)]);
+    const r = await abrir(m, args(), AZ);
+    assert.deepStrictEqual(pasos(az), ['pr-listar'], `${JSON.stringify(o)}: sólo lo lee`);
+    assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'no_medido', 'pedido #55: Azure DevOps no dijo de qué repo sale, y puede ser de una copia ajena (fork) con la misma rama: no lo toqué, sigue abierto'], JSON.stringify(r));
+  }
+});
+
 test('GhOpen_RepoNameWithLeadingDot_IsARepo @story-8.85 @ac-13', async () => {
   // `.github` es un nombre de repo válido en GitHub; «..», un dueño o un nombre que empiezan con «-» no lo son
   const m = mundo();
