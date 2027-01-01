@@ -339,6 +339,16 @@ test('T21 lo que cambia lo que se ve también se mide, esté donde esté; lo que
   }
 });
 
+// 🔴 Falla con: una plantilla, un estilo o una imagen que deja de compararse porque alguien sacó su extensión.
+test('T27 cada clase de archivo que puede cambiar lo que se ve se compara', () => {
+  const { pantallasDeLaLista } = require(path.join(SCRIPTS, 'lib', 'adhoc-screen.js'));
+  const d = repo();
+  const rutas = [...'css scss sass less pcss postcss styl stylus js jsx ts tsx mjs cjs mts cts vue svelte astro cshtml razor ejs hbs pug twig erb php'.split(' ').map((x) => `Cosas/uno.${x}`),
+    ...'json svg htm html mdx'.split(' ').map((x) => `Cosas/dos.${x}`), ...'png jpg jpeg gif webp avif ico yml yaml po properties resx'.split(' ').map((x) => `assets/tres.${x}`)].map((rel) => path.join(d, rel));
+  assert.deepStrictEqual(rutas.filter((f) => !pantallasDeLaLista(rutas, { loQueInfluye: true }).includes(f)), []);
+  assert.deepStrictEqual(pantallasDeLaLista(['Cosas/uno.cs', 'Cosas/uno.sql', 'Cosas/uno.md'].map((rel) => path.join(d, rel)), { loQueInfluye: true }), [], 'lo del servidor y los documentos, no');
+});
+
 test('T19 sin poder medir contra main, pide la maqueta', () => {
   const x = run(LINE);
   assert.strictEqual(x.marker('complete-step', '3', '--approved', 'dale').status, 0);
