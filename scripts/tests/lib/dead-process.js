@@ -115,7 +115,14 @@ function startOf(pid) {
   return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid} (salió ${r.status}): ${said || 'sin salida'}` };
 }
 
-// lock.js se carga recién acá: este archivo también se usa copiado en una carpeta donde el arnés no está
+/** Qué programa es, para el mensaje de un corte que falló. En Windows no se pregunta. */
+function nameOf(pid) {
+  if (process.platform === 'win32') return 'programa sin leer';
+  const r = spawnSync('ps', ['-o', 'command=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000 });
+  return String(r.stdout || '').trim().slice(0, 120) || 'programa sin nombre';
+}
+
+// lock.js se carga recién acá:este archivo también se usa copiado en una carpeta donde el arnés no está
 const readOwner = (lockDir) => require(path.join(__dirname, '..', '..', 'setup', 'harness', 'lock.js')).readOwner(lockDir);
 
 /**
@@ -148,7 +155,8 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
   };
   try { esperarHastaSync(died, { que: 'la muerte del proceso cortado', tope: waitMs }); } catch (e) {
     if (born && born.why) throw new Error(`dead-process: el ${pid} sigue vivo después del corte y no se sabe si es el dueño del candado: ${born.why}`);
-    throw new Error(`dead-process: el proceso ${pid} sigue vivo después del corte y es el dueño del candado (${e.message})`);
+    const times = born && born.at !== null ? `; el candado se tomó ${new Date(takenAt).toISOString()} y ese proceso arrancó ${new Date(born.at).toISOString()}: ${nameOf(pid)}` : '';
+    throw new Error(`dead-process: el proceso ${pid} sigue vivo después del corte y es el dueño del candado (${e.message}${times})`);
   }
   const { host, token: left } = mine();
   const dead = deadPid();
