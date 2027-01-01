@@ -112,7 +112,7 @@ function readScript(src, push, jsx = true) {
         if (!m) throw unreadable('un texto sin cerrar', at);
         push(m[0], at); prev = ')';
       } else if (jsx && c === '<' && expression && /^<(?:>|[A-Za-z][\w$.:-]*(?!\s+extends\b)[\s/>])/.test(src.slice(i, i + 200))) { element(); prev = ')'; } else {
-        const m = (c === '/' && expression && take(/\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+\/\w*/y)) || take(/[\p{L}\p{N}_$#@]+|=>|\+\+|--|[\s\S]/uy);
+        const m = (c === '/' && expression && take(/\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/[\\\n])+\/\w*/y)) || take(/[\p{L}\p{N}_$#@]+|=>|\+\+|--|[\s\S]/uy);
         prev = m[0];
         push(NEWLINE_MATTERS.has(prev) && /^[^\S\n]*\n/.test(src.slice(i, i + 200)) ? `${prev}\n` : prev, at);
       }
@@ -168,7 +168,7 @@ function readScript(src, push, jsx = true) {
       const close = take(/<\/\s*([\w$.:-]*)\s*>/y);
       if (close ? close[1] !== tag : !src[i] || '>}'.includes(src[i])) throw unreadable(`la etiqueta <${tag}> no cierra bien`, start);
       if (close) { push('</', here); open = false; } else if (src[i] === '<') element();
-      else if (!take(/\{(?:\s|\/\*[\s\S]*?\*\/)*\}/y)) {
+      else if (!take(/\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*\}/y)) {
         const said = take(LITERAL);
         if (said) push('texto', here, { text: literalOf(said).trim(), chain: [...chain] }); else braces();
       }
@@ -209,7 +209,7 @@ function freedomOf({ chain, attr }) {
 }
 const canBeSeen = (s) => /[\p{L}\p{N}]/u.test(s.replace(/&[#\w]+;/g, ''));
 // sin la puntuación: una flecha, una marca o un dibujo dicen algo. Las dos marcas del japonés que quedan hacen otra letra
-const shapeOf = (s) => s.toLowerCase().normalize('NFD').replace(/(?![\u3099\u309a])\p{Script=Inherited}/gu, '').replace(/[\s.,;:!?¡¿…"'«»“”‘’()]/g, '');
+const shapeOf = (s) => s.toLowerCase().normalize('NFD').replace(/(?![\u3099\u309a])\p{Script=Inherited}/gu, '').replace(/[\s.,;:!?¡¿…"'«»“”‘’()。、，．：；！？「」『』（）]/g, '');
 
 function textProblem(a, b) {
   const said = `el texto «${a.text}» pasó a «${b.text}»`;
@@ -225,7 +225,7 @@ function classProblem(a, b, defined) {
   for (const c of [...x.filter((k) => !y.includes(k)), ...y.filter((k) => !x.includes(k))]) {
     const plain = c.replace(VARIANT, '');
     if (!LOOK_CLASS.test(plain)) return `la clase «${c}» no es sólo de color, letra, borde, sombra o espacio`;
-    const where = defined(plain);
+    const where = defined(plain) || (c !== plain && defined(c));
     if (where) return `la clase «${c}» la define el proyecto (${where})`;
   }
   return null;
@@ -255,7 +255,7 @@ function changeOf(rel, before, after, defined = () => null) {
 
 /** La hoja de estilos del repo que define una clase, o null. No poder buscar cuenta como definida. */
 function definedIn(repo, name) {
-  const r = spawnGit(repo, ['grep', '-l', '--untracked', '-E', '-e', `\\.${name.replace(/\./g, '\\\\?\\.')}([^-_[:alnum:]]|$)`, '--', '*.css', '*.scss', '*.less'], { timeout: 5000 });
+  const r = spawnGit(repo, ['grep', '-l', '--untracked', '-E', '-e', `\\.${name.replace(/[.:]/g, '\\\\?[$&]')}([^-_[:alnum:]]|$)`, '--', ...'css scss sass less pcss postcss styl stylus'.split(' ').map((x) => `*.${x}`)], { timeout: 5000 });
   return r.status === 1 ? null : (r.status === 0 && r.stdout.split('\n')[0]) || 'no pude buscar en sus hojas de estilo';
 }
 

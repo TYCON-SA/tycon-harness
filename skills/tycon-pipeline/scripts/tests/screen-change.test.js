@@ -104,6 +104,8 @@ test('T7 un archivo que no se lee entero pide, y no se cae', () => {
     const r = tsx(screen('<p>uno</p>'), screen(roto));
     assert.match(r.problem, /no lo pude leer entero/, roto);
   }
+  // entradas armadas para que una expresión pruebe todas las combinaciones: sin el arreglo, no contesta nunca
+  for (const larga of [`const r = /${'[]'.repeat(5000)}`, `const r = <p>{${'/**/'.repeat(5000)}a</p>`]) assert.ok(tsx(screen('<p>uno</p>'), larga).problem, larga.slice(0, 20));
   const hondo = `${'<div>'.repeat(20000)}${'</div>'.repeat(20000)}`;
   assert.ok(tsx(screen('<p>uno</p>'), screen(hondo)).problem, 'uno larguísimo tampoco se cae');
   assert.ok(changeOf('a.css', '.a { color: #fff; }', '.a { color: #fff; }}').problem, 'una hoja con una llave de más');
@@ -157,6 +159,8 @@ test('T28 otra palabra adentro de un componente, una lista, la etiqueta de un ca
     (t) => `<div onChange={a}><p>${t}</p></div>`,
     (t) => `<section hidden><p>${t}</p></section>`,
     (t) => `<p ref={a}>${t}</p>`,
+    ...['button', 'a', 'summary'].map((tag) => (t) => `<${tag}><h3>${t}</h3></${tag}>`),
+    (t) => `<p><span onClick={a}>${t}</span></p>`,
     (t) => `<nav><div>${t}</div></nav>`,
     (t) => `<div>${t}</div>`,
   ]) {
@@ -176,14 +180,14 @@ test('T22 otra palabra en un título, un párrafo o una celda sueltos no pide', 
 // 🔴 Falla con: un botón que dice «✓» y pasa a decir «✗» como si fuera un signo de puntuación.
 test('T29 en algo que se toca se perdona la puntuación; una flecha, una marca o un dibujo es otra cosa', () => {
   const boton = (t) => `<button>${t}</button>`;
-  for (const [de, a] of [['Guardar', 'Guardar…'], ['Guardar', '¿Guardar?'], ['Si, guardar', 'Sí: «guardar».'], ['GUARDAR  TODO', 'Guardar todo'], ['Guardar', '(Guardar)']]) assert.ok(!asks(boton(de), boton(a)), `${de} → ${a}`);
+  for (const [de, a] of [['Guardar', 'Guardar…'], ['Guardar', '¿Guardar?'], ['Si, guardar', 'Sí: «guardar».'], ['GUARDAR  TODO', 'Guardar todo'], ['Guardar', '(Guardar)'], ['保存', '「保存」。'], ['保存！', '保存？']]) assert.ok(!asks(boton(de), boton(a)), `${de} → ${a}`);
   for (const [de, a] of [['← Seguir', 'Seguir →'], ['✓ Aceptar', '✗ Aceptar'], ['+ Agregar', '- Agregar'], ['👍 Enviar', '👎 Enviar'], ['Guardar', 'Guardar ★'], ['A / B', 'A & B']]) assert.ok(asks(boton(de), boton(a)), `${de} → ${a}`);
 });
 
 test('T30 lo que se lee de un campo o de una imagen cambia de palabras; lo que nombra una casilla o un botón, no', () => {
   for (const con of [(t) => `<input placeholder="${t}" value={a} onChange={a} />`, (t) => `<input type="email" required placeholder="${t}" />`, (t) => `<textarea rows="3" placeholder="${t}" />`, (t) => `<img src="/x.png" alt="${t}" />`,
     (t) => `<section aria-label="${t}">{a}</section>`, (t) => `<select name="x" aria-label="${t}">{a}</select>`]) assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
-  for (const con of [(t) => `<input type="checkbox" aria-label="${t}" />`, (t) => `<input type="submit" title="${t}" />`, (t) => `<input type="image" alt="${t}" />`, (t) => `<input type={a} title="${t}" />`, (t) => `<img alt="${t}" onClick={a} />`,
+  for (const con of [...'checkbox radio button submit reset image file range color hidden'.split(' ').map((type) => (t) => `<input type="${type}" title="${t}" />`), (t) => `<input type={a} title="${t}" />`, (t) => `<img alt="${t}" onClick={a} />`,
     (t) => `<label><input placeholder="${t}" /></label>`, (t) => `<button><img src="/x.png" alt="${t}" /></button>`, (t) => `<Campo><input placeholder="${t}" /></Campo>`, (t) => `<input {...a} placeholder="${t}" />`]) assert.ok(asks(con('Uno'), con('Otro')), con('Uno'));
 });
 
@@ -238,6 +242,12 @@ test('T13 una clase conocida que define el proyecto pide, esté o no guardada su
     assert.match(screenChange(f).problem, /la define el proyecto \(estilos\/tapa\.css\)/, css);
     put(d, 'estilos/tapa.css', '.text-red-500-suave { display: none; }');
     assert.strictEqual(screenChange(f).problem, null, 'otra clase con un nombre parecido no cuenta');
+  }
+  for (const [rel, css, clase] of [['a.sass', '.text-red-500\n  display: none\n', 'text-red-500'], ['a.pcss', '.p-2{display:none}', 'p-2'], ['a.styl', '.p-2\n  display none\n', 'p-2'], ['a.css', '.md\\:p-2 { display: none; }', 'md:p-2'], ['a.less', '.p-2\\.5{display:none}', 'p-2.5']]) {
+    const d = repo();
+    put(d, `estilos/${rel}`, css);
+    put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-500', clase));
+    assert.match(screenChange([{ repo: d, rel: 'src/pantallas/Catalogo.tsx', base: git(d, 'rev-parse', 'HEAD') }]).problem || 'no la pide', /la define el proyecto/, `${clase} en ${rel}`);
   }
 });
 
@@ -300,6 +310,8 @@ test('T15 una historia que crea una pantalla no puede decir que sólo cambian te
   assert.strictEqual(dice('  - e2e/catalogo.spec.tsx\n  - cypress/e2e/catalogo.cy.tsx\n'), null, 'tampoco su prueba de navegador');
   assert.match(dice('  - src/pantallas/Catalogo.test.tsx\n  - src/pantallas/Ficha.tsx\n'), /crea una pantalla/);
   assert.match(dice('\n  - src/pantallas/Ficha.tsx\n'), /crea una pantalla/, 'con un renglón en blanco en la lista');
+  const alFinal = textAndStyleInPlan(put(d, 'plan.md', `${LINE}\n`), put(d, 'specs/story-1-4-x.md', 'files_to_create:\n  - src/pantallas/Ficha.tsx'));
+  assert.match(alFinal.problem, /crea una pantalla/, 'y en el último renglón del archivo, sin salto');
 });
 
 test('T16 el renglón del plan se lee con guion, en una lista o entre comillas invertidas, y pide un motivo', () => {

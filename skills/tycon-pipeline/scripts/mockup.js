@@ -756,7 +756,7 @@ function screenChangeOf(repos) {
 function textAndStyleInPlan(planFile, storyPath) {
   let said = null;
   try { said = /^[ \t]*(?:[-*>][ \t]*)?`?screen-change:[ \t]*text-and-style`?[ \t]*[—–-]+[ \t]*(\S.*?)`?[ \t\r]*$/m.exec(fs.readFileSync(planFile, 'utf8')); } catch { /* sin plan legible no hay renglón */ }
-  const creates = said && /^files_to_create:.*\n(?:(?:[ \t-].*)?\n)*/m.exec(withoutTests(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, '')));
+  const creates = said && /^files_to_create:.*(?:\n(?:[ \t-].*)?)*/m.exec(withoutTests(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, '')));
   const problem = creates && /\.(?:tsx|jsx|vue|svelte)\b/i.test(creates[0]) ? 'el plan dice que en la pantalla sólo cambian textos, colores o estilos, y la story crea una pantalla: sacá ese renglón (`screen-change:`) del plan y armá la maqueta.' : null;
   return said ? { what: said[1], problem } : null;
 }
