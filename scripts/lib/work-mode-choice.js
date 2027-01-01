@@ -1112,6 +1112,7 @@ function porQueAprobo(l) {
   if (f === 'cierre') return 'el diff entero salió delicado al guardar';
   if (f === 'organizacion') return 'la organización pide una persona';
   if (f === 'maquina') return 'esta máquina pide una persona';
+  if (f === 'cloud') return l.aprobador === 'revision' ? 'en la nube, la organización lo deja a la revisión' : 'aprobó sin esperar la revisión, que en la nube la organización dejaba';
   if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
   if (f === 'persona-sin-esperar') return 'aprobó sin esperar la revisión, que el modo dejaba';
   if (f === 'revision-sin-persona') return `ojo: se pedía una persona${l.por ? ` (${l.por})` : ''}`;

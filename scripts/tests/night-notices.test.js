@@ -336,6 +336,59 @@ test('T85 ReadsWhatIsPublished_NotTheWorkingTreeOfTheClone', () => {
   for (const [k, l] of Object.entries(perNightly(s))) assert.match(l, /^✅/, `${k} leyó el disco del clon y no lo publicado:\n${s.all}`);
 });
 
+// ── 5 bis · el examen de los revisores también se lee de lo publicado ─────────────────────────────────────────────────
+const EXAM = 'scripts/controls-bench/ultimo-examen.json';
+const TEAM_EXAM = '.tycon/exam-config.json';
+const exam = (at, over = {}) => JSON.stringify({ kind: 'examen-periodico', ts: iso(at), estado: 'completo', maquina: 'otra-maquina', tool: 'claude', runs: 1, criterio: 0, baselineRegressions: 0, erroresDeCorrida: 0, skippedMcp: 0, fugas: 0, ...over });
+/** Una máquina que no corre el examen: `text` es lo publicado (null = nada) y `diskAt`, de cuándo es el que quedó en el disco del clon. */
+function examMachine({ text, diskAt = Date.now() - 23 * DAY, fetched = 60 * 1000 }) {
+  return machine({ published: night(Date.now() - HOUR, { [TEAM_EXAM]: JSON.stringify({ designated_machine: 'otra-maquina' }), ...(text === null ? {} : { [EXAM]: text }) }),
+    fetched, disk: { [EXAM]: diskAt === null ? null : exam(diskAt) } });
+}
+/** Lo que el aviso dice del examen, con la configuración real de la máquina (sin la variable que lo apaga en el laboratorio). */
+function examSays(lab) {
+  const r = hook(lab, 'bench-notice.js', { TYCON_EXAM_CONFIG: undefined });
+  assert.strictEqual(r.status, 0, r.err);
+  return { all: r.out, line: r.out.split('\n').filter((l) => /examen de (los )?revisores/.test(l)).join('\n') };
+}
+
+test('ExamPublished_TheDiskOfTheCloneIsOld_IsNotAccused', () => {
+  const quiet = examSays(examMachine({ text: exam(Date.now() - 2 * DAY) }));
+  assert.strictEqual(quiet.line, '', `el examen corrió hace 2 días y está publicado, y el aviso leyó el disco viejo del clon:\n${quiet.all}`);
+  // lo publicado con rojos se dice con su fecha, aunque el disco viejo estuviera limpio
+  const at = Date.now() - 2 * DAY;
+  const red = examSays(examMachine({ text: exam(at, { criterio: 3 }) }));
+  assert.match(red.line, /3 de criterio/, red.all);
+  assert.ok(red.line.includes(day(at)), red.line);
+});
+
+test('ExamPublished_ReallyStopped_StillAccused_WithItsOwnDate', () => {
+  const at = Date.now() - 9 * DAY;
+  const dead = examSays(examMachine({ text: exam(at) }));
+  assert.match(dead.line, /^🔕 .*NO ESTÁ CORRIENDO desde el /, `lo publicado venció, la copia está al día y nadie lo dice:\n${dead.all}`);
+  assert.ok(dead.line.includes(day(at)), `no lleva la fecha de lo publicado:\n${dead.line}`);
+  assert.doesNotMatch(dead.line, /no sé si/);
+  const never = examSays(examMachine({ text: null, diskAt: null }));
+  assert.match(never.line, /^🔕 .*NO ESTÁ CORRIENDO: no hay ninguna medición completa/, never.all);
+});
+
+test('ExamPublished_OldCopyOrUnreadable_SaysItDoesNotKnow_AndWhich', () => {
+  // vencido, pero el clon no se trae desde antes de que venciera: puede haber uno más nuevo
+  const at = Date.now() - 9 * DAY;
+  const copy = examSays(examMachine({ text: exam(at), fetched: 5 * DAY }));
+  assert.match(copy.line, /^🟠 examen de revisores: no sé si corrió — la copia del clon de mantenimiento es del /, copy.all);
+  assert.ok(copy.line.includes(day(at)), copy.line);
+  assert.match(copy.all, /fetch origin/, 'no dice cómo traer la copia');
+  // lo publicado no se puede leer: se dice eso, no que el examen no corre
+  const broken = examSays(examMachine({ text: '{ cortado' }));
+  assert.match(broken.line, /^🟠 examen de revisores: no sé si corrió — no pude leer lo publicado \(no es JSON\)/, broken.all);
+  const lab = examMachine({ text: exam(Date.now() - 2 * DAY) });
+  git(lab, lab.priv, ['update-ref', '-d', 'refs/remotes/origin/main']);
+  const noRef = examSays(lab);
+  assert.match(noRef.line, /^🟠 examen de revisores: no sé si corrió — no pude leer lo publicado \(esta copia no tiene origin\/main\)/, noRef.all);
+  for (const s of [copy, broken, noRef]) assert.doesNotMatch(s.line, /NO ESTÁ CORRIENDO/, s.all);
+});
+
 // ── 6 y 7 · sin clon de mantenimiento declarado, o con uno que no sirve ───────────────────────────────────────────────
 test('T85 MaintainerWithoutMaintainersClone_OrWithOneThatIsNotOne_OneLineWithTheCommand', () => {
   const said = (lab, why) => {

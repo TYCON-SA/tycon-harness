@@ -64,6 +64,54 @@ out="$( cd "$T/r" && bash "$LINT" 2>&1 )"; rc=$?
 rc=$( cd "$T" && bash "$LINT" >/dev/null 2>&1; echo $? )
 [ "$rc" = 2 ] && ok "C-6 fuera de un repo sale 2, no verde" || mal "C-6 fuera de un repo salió $rc"
 
+# C-7 · si perl no puede leer un guion, no dice «limpio»: sale 2
+mkdir -p "$T/bin"; printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 9\n' > "$T/bin/perl"; chmod +x "$T/bin/perl"
+out="$( cd "$T/r" && PATH="$T/bin:$PATH" bash "$LINT" s/otro.sh 2>&1 )"; rc=$?
+[ "$rc" = 2 ] && printf '%s' "$out" | grep "no pude mirar" >/dev/null && ok "C-7 con perl caído sale 2 y lo dice, no verde" || mal "C-7 con perl caído salió $rc: $out"
+
+# C-8 · si git no da la lista de guiones, no dice «sin guiones que mirar»: sale 2
+cp -R "$T/r" "$T/sin-indice"; printf 'esto no es un índice de git' > "$T/sin-indice/.git/index"
+for modo in "" --staged; do
+  out="$( cd "$T/sin-indice" && bash "$LINT" $modo 2>&1 )"; rc=$?
+  [ "$rc" = 2 ] && ok "C-8 con el índice roto${modo:+ y ${modo}} sale 2, no verde" || mal "C-8 con el índice roto${modo:+ y ${modo}} salió $rc: $out"
+done
+
+# C-9 · un guion que no se deja leer no cuenta como limpio: sale 2
+mkdir -p "$T/bin-cat"; printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin-cat/cat"; chmod +x "$T/bin-cat/cat"
+out="$( cd "$T/r" && PATH="$T/bin-cat:$PATH" bash "$LINT" s/sano.sh 2>&1 )"; rc=$?
+[ "$rc" = 2 ] && ok "C-9 un guion que no se puede leer sale 2, no verde" || mal "C-9 un guion que no se puede leer salió $rc: $out"
+
+# C-10 · la lista de guiones y la de hallazgos no dependen de otro programa: con grep y tr sin contestar, encuentra lo mismo
+mkdir -p "$T/bin-texto"
+for herramienta in grep tr awk; do printf '#!/usr/bin/env bash\nexit 1\n' > "$T/bin-texto/$herramienta"; chmod +x "$T/bin-texto/$herramienta"; done
+( cd "$T/r" && printf '#!/bin/bash\nZ=1\necho "$%s…"\n' Z > s/nuevo.sh && git add s/nuevo.sh )
+for modo in "" --staged; do
+  out="$( cd "$T/r" && PATH="$T/bin-texto:$PATH" bash "$LINT" $modo 2>&1 )"; rc=$?
+  [ "$rc" = 1 ] && printf '%s' "$out" | grep '^s/nuevo.sh:3:' >/dev/null && ok "C-10 con grep y tr sin contestar${modo:+ y ${modo}}, encuentra el guion roto" || mal "C-10 con grep y tr sin contestar${modo:+ y ${modo}} salió $rc: $out"
+done
+
+# C-11 · sin perl en la máquina no dice «limpio» ni «no pude leer»: sale 3, «no revisado». `command` de mentira, que bash
+# carga al arrancar: sacar perl del PATH se llevaría también a git y a bash
+if command -v perl >/dev/null 2>&1; then echo "ℹ perl en esta máquina: $(command -v perl)"; else echo "ℹ esta máquina no tiene perl"; fi
+printf 'command() { if [ "$1 ${2:-}" = "-v perl" ]; then return 1; fi; builtin command "$@"; }\n' > "$T/sin-perl.sh"
+out="$( cd "$T/r" && BASH_ENV="$T/sin-perl.sh" bash "$LINT" s/otro.sh 2>&1 )"; rc=$?
+[ "$rc" = 3 ] && printf '%s' "$out" | grep "NO REVISADO" >/dev/null && ok "C-11 sin perl sale 3 y dice que no revisó" || mal "C-11 sin perl salió $rc: $out"
+
+# C-12 · un guion con tilde en el nombre se lee como los demás: sano pasa, roto se encuentra
+mkdir -p "$T/tilde"; git -C "$T/tilde" init -q -b main
+printf '#!/bin/bash\necho hola\n' > "$T/tilde/guión.sh"; git -C "$T/tilde" add -A
+for modo in "" --staged; do
+  out="$( cd "$T/tilde" && bash "$LINT" $modo 2>&1 )"; rc=$?
+  [ "$rc" = 0 ] && ok "C-12 un guion sano con tilde en el nombre${modo:+, con ${modo},} pasa" || mal "C-12 un guion sano con tilde en el nombre${modo:+, con ${modo},} salió $rc: $out"
+done
+printf '#!/bin/bash\nX=1\necho "$%s…"\n' X > "$T/tilde/guión.sh"; git -C "$T/tilde" add -A
+out="$( cd "$T/tilde" && bash "$LINT" --staged 2>&1 )"; rc=$?
+[ "$rc" = 1 ] && ok "C-12 y uno roto se encuentra" || mal "C-12 un guion roto con tilde en el nombre salió $rc: $out"
+
+# C-13 · la ayuda muestra la cabecera entera
+out="$(bash "$LINT" --help)"
+printf '%s' "$out" | grep "ni comentarios (empiezan con #)" >/dev/null && ok "C-13 la ayuda llega hasta el final de la cabecera" || mal "C-13 la ayuda corta la cabecera: $(printf '%s' "$out" | tail -n 1)"
+
 echo "─────────────────────────────"
 if [ "$fallos" -eq 0 ]; then echo "✅ OK — el lint de bash 3.2 caza lo que rompe y deja pasar lo sano"; else echo "❌ FALLARON $fallos chequeo(s)"; fi
 exit $(( fallos > 0 ))

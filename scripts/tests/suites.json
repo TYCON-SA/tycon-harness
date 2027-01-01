@@ -4073,6 +4073,12 @@
       "requiere": []
     },
     {
+      "__nota": "el candado del arnés que deja un proceso cortado a propósito (disownCutLock de scripts/tests/lib/dead-process.js): queda a nombre de un número que no existe sólo si es del que se cortó y ése murió, también cuando el sistema ya le dio su número a otro programa; con el cortado vivo o el candado de otro, falla y no lo toca. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dead-process.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/harness-copy.test.js",

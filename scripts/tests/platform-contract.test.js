@@ -339,6 +339,39 @@ test('Manifest_PlatformKind_ValidatedByReader @story-8.85 @ac-32', () => {
   assert.ok(INT.find('clockify', { kind: 'timeTracking', dir: d }), 'el de horas se lee igual que antes');
 });
 
+// 🔴 Falla con: un manifiesto corregido que se sigue leyendo como estaba, porque el reloj del disco le puso la misma fecha
+// (en Windows, dos escrituras seguidas pueden caer en la misma). La fecha se fija a mano: así pasa siempre y en todos lados.
+test('Manifest_SameDate_ReadAgain: dos escrituras con la misma fecha se distinguen, también con el mismo largo', (t) => {
+  const d = tmp('manifiestos-');
+  const archivo = path.join(d, 'buena', 'integration.json');
+  fs.mkdirSync(path.dirname(archivo));
+  const poner = (m) => {
+    const texto = JSON.stringify({ name: 'buena', label: 'Buena', kind: 'platform', connector: 'scripts/connector.js', operations: ['ci.read'], ...m });
+    fs.writeFileSync(archivo, texto);
+    fs.utimesSync(archivo, 1700000000, 1700000000);
+    return [texto.length, fs.statSync(archivo).mtimeMs];
+  };
+  const leido = () => INT.listManifests({ dir: d });
+  const primera = poner({ capabilities: { assignedPlace: { org: { pattern: '^a$' } } } });
+  assert.strictEqual(leido().manifests[0].capabilities.assignedPlace.org.pattern, '^a$');
+  assert.strictEqual(leido(), leido(), 'sin cambios no se vuelve a validar');
+  // el mismo largo y la misma fecha
+  assert.deepStrictEqual(poner({ capabilities: { assignedPlace: { org: { pattern: '^b$' } } } }), primera, 'la prueba mide lo que dice');
+  assert.strictEqual(leido().manifests[0].capabilities.assignedPlace.org.pattern, '^b$', 'con el mismo largo');
+  // otro largo, y uno que pasa a estar roto
+  poner({ capabilities: { assignedPlace: { org: { required: true } } } });
+  assert.deepStrictEqual(leido().manifests[0].capabilities.assignedPlace, { org: { required: true } }, 'con otro largo');
+  poner({ operations: ['cafe.read'] });
+  assert.deepStrictEqual([leido().manifests.length, leido().problems.map((p) => p.name)], [0, ['buena']], 'el que pasa a estar roto deja de usarse');
+
+  // los ganchos la llaman en cada comando: cuánto tarda con los conectores de verdad
+  const dir = path.join(ROOT, 'integrations');
+  INT.listManifests({ dir });
+  const porVez = (f) => { const desde = process.hrtime.bigint(); for (let i = 0; i < 200; i++) f(); return (Number(process.hrtime.bigint() - desde) / 200e6).toFixed(3); };
+  const soloFechas = () => fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => fs.statSync(path.join(dir, e.name, 'integration.json'), { throwIfNoEntry: false }));
+  t.diagnostic(`los conectores ya leídos: ${porVez(() => INT.listManifests({ dir }))} ms por vez (mirar sólo sus fechas: ${porVez(soloFechas)})`);
+});
+
 test('Manifest_HardSignals_ValidatedByReader @story-8.85 @ac-25', () => {
   // las señales de una plataforma las declara su conector: una lista de patrones que compilan; lo demás es manifiesto roto
   const ok = { name: 'buena', label: 'Buena', kind: 'platform', connector: 'scripts/connector.js', operations: ['ci.read'], hardSignals: ['\\bx\\s+pr\\b', 'api\\.x\\.example'] };

@@ -300,7 +300,7 @@ test('StagedCiRules_OneLogic — las pruebas usan el módulo del freno y el hook
   const hook = fs.readFileSync(path.join(RAIZ, '.githooks', 'pre-commit-checks'), 'utf8');
   const call = hook.indexOf('node "$CI_RULES" --repo "$REPO_ROOT"');
   assert.ok(call > 0, 'el hook llama al freno');
-  assert.ok(call < hook.indexOf('if ! grep -qE "$RELEVANTES"'), 'antes del filtro RELEVANTES, que saltea casi todos los commits');
+  assert.ok(call < hook.indexOf('if ! any_line "$RELEVANTES"'), 'antes del filtro RELEVANTES, que saltea casi todos los commits');
 });
 
 // ── El commit con el mensaje por la entrada no cuelga el paso del inventario ─────────────────────────────────────────

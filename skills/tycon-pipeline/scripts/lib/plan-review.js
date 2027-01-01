@@ -352,6 +352,139 @@ function planDe(marker) {
   return { file, texto, runDir, error };
 }
 
+/** Los renglones que salieron (`- …`) y entraron (`+ …`) del plan desde la copia aprobada, hasta seis; null sin esa copia. */
+function changedPlanLines({ runDir, texto, planSha }) {
+  let before;
+  try { before = fs.readFileSync(path.join(runDir, require('./approvals.js').PLAN_APROBADO), 'utf8'); } catch (_) { return null; }
+  // la copia es la de otra aprobación: mostrar sus diferencias sería decir un cambio que no es
+  if (sha(before) !== planSha) return null;
+  const linesOf = (t) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const missingIn = (from, other) => {
+    const left = new Map();
+    for (const l of other) left.set(l, (left.get(l) || 0) + 1);
+    return from.filter((l) => { const n = left.get(l) || 0; if (n) left.set(l, n - 1); return !n; });
+  };
+  const a = linesOf(before);
+  const b = linesOf(texto);
+  const all = [...missingIn(a, b).map((l) => `- ${l}`), ...missingIn(b, a).map((l) => `+ ${l}`)];
+  if (!all.length) return ['(cambió el orden de los renglones o los espacios)'];
+  return [...all.slice(0, 6).map((l) => (l.length > 160 ? `${l.slice(0, 159)}…` : l)), ...(all.length > 6 ? [`(y ${all.length - 6} renglones más)`] : [])];
+}
+
+/** La maqueta que hoy le toca a la historia (una historia renombrada se la lleva con ella), o null si no está ahí. */
+function currentMockupFile(marker) {
+  try {
+    const { qaDir, qk } = require('./qa-dir.js').qaPlace(storyDe(marker));
+    const file = path.join(qaDir, `${qk}-mockup.html`);
+    return fs.existsSync(file) ? file : null;
+  } catch (_) { return null; }
+}
+
+/** ¿Falta la carpeta que anotó la ejecución? Sin ella se leería el plan de otra ejecución de la misma historia. */
+function runDirIsGone(marker) {
+  const { runDir } = require('./run-dir.js').rutasDeLaCorrida(marker);
+  return Boolean(runDir) && path.isAbsolute(runDir) && !fs.existsSync(runDir);
+}
+
+/**
+ * ¿El plan y la maqueta de ahora son los que se aprobaron? Null si lo son, o si todavía no hay nada que comparar; si no,
+ * `{ plan, mockup, detail, lines, mockupFile, noPrint, otherRun }`: `plan` es `changed`, `unreadable`, `not-written` (se aprobó sin un
+ * plan escrito), `not-recorded` (el paso figura hecho y no hay ninguna aprobación anotada, o la que hay es de otra ejecución) o null, `mockup` es `changed`,
+ * `unreadable` o null, y `noPrint` dice que un `plan` en null no es «igual»: la aprobación no tiene con qué compararse. Es la
+ * única comparación: la usan el cierre de «Armar el plan», `next`, el freno de código, `set-batch`, `adopt-session` y
+ * `restore`.
+ *
+ * Se compara el texto entero: dejar afuera una parte abriría un lugar para sumar trabajo que nadie aprobó. Una aprobación
+ * sin huella ni `planNotWritten` es de una versión que no la guardaba: no hay con qué compararla y no da cambio (ver
+ * `approvalWithoutPrint`). La maqueta no se mira si la historia ya no cambia una pantalla: no hay nada que aprobar. No mira un
+ * «Aprobar el plan» pendiente ni un modo que no lo tenga; con `always`, la aprobación que haya.
+ */
+function approvedPlanChange(marker, { always = false } = {}) {
+  const ap = (marker && marker.planApproval) || {};
+  // la aprobación de otra ejecución (`run`, cuándo empezó) no es de ésta: `set` a otra historia se lleva la que había
+  const otherRun = Boolean(ap.run && marker.startedAt && ap.run !== marker.startedAt);
+  const recorded = !otherRun && Boolean(ap.planSha || ap.planNotWritten || ap.mode);
+  if (!marker || (always && !recorded && !otherRun)) return null;
+  if (!always) {
+    const pasos = marker.workMode && Array.isArray(marker.workMode.pasos) ? marker.workMode.pasos : null;
+    // pendiente, y no «sin hacer»: un marcador que perdió el paso de sus dos listas no apaga la comparación
+    if ((pasos && !pasos.includes('approve-plan')) || require('./run-facts.js').isPending(marker, 'approve-plan')) return null;
+    // sin aprobación anotada: toda ejecución que trae «Corrió con» (`ranWith`) nació con un arnés que la anota al aprobar. Una
+    // de antes no lo trae, y ahí no tenerla no dice nada
+    if (!recorded && !otherRun && (!marker.ranWith || !require('./run-facts.js').isDone(marker, 'approve-plan'))) return null;
+  }
+  const out = { plan: null, mockup: null, detail: null, lines: null, mockupFile: null, noPrint: !ap.planSha && !ap.planNotWritten, otherRun };
+  if (!recorded) out.plan = 'not-recorded';
+  else if (ap.planNotWritten) out.plan = 'not-written';
+  else if (ap.planSha) {
+    let now;
+    try { now = runDirIsGone(marker) ? { texto: null, error: 'no está la carpeta de la ejecución' } : planDe(marker); } catch (e) { now = { texto: null, error: String((e && e.message) || e).split('\n')[0] }; }
+    if (!now.texto || !now.texto.trim()) Object.assign(out, { plan: 'unreadable', detail: now.error || 'no hay plan escrito' });
+    else if (sha(now.texto) !== ap.planSha) Object.assign(out, { plan: 'changed', lines: changedPlanLines({ ...now, planSha: ap.planSha }) });
+  }
+  const mockup = marker.mockupApproval;
+  if (mockup && mockup.sha256) {
+    out.mockupFile = currentMockupFile(marker) || mockup.file || null;
+    // la misma cuenta que mockup.js `mockupHash`, sin cargar ese guion: esto corre en cada edición de código
+    try {
+      if (sha(fs.readFileSync(out.mockupFile, 'utf8').replace(/\r\n/g, '\n')) !== mockup.sha256) out.mockup = 'changed';
+    } catch (_) { out.mockup = 'unreadable'; }
+    if (out.mockup && !always && pantallaDe(marker).screen === false) out.mockup = null;
+  }
+  return out.plan || out.mockup ? out : null;
+}
+
+/** ¿El plan se aprobó con una versión que no guardaba la huella? Sigue valiendo, y `next` lo dice. */
+const approvalWithoutPrint = (marker) => Boolean(marker && marker.planApproval && marker.planApproval.mode && !marker.planApproval.planSha && !marker.planApproval.planNotWritten
+  && require('./run-facts.js').isDone(marker, 'approve-plan'));
+
+/** Lo que cambió desde la aprobación, en renglones para una persona. */
+function approvedPlanNotice(change) {
+  const out = [];
+  if (change.plan === 'changed') {
+    out.push('El plan cambió desde que se aprobó, y por eso la aprobación de antes ya no vale.');
+    if (change.lines) out.push('Lo que cambió:', ...change.lines.map((l) => `  ${l}`));
+    else out.push('No tengo la copia del plan aprobado para mostrar qué renglones cambiaron.');
+    out.push('Las notas de avance van en la historia, no en el plan.');
+  } else if (change.plan === 'not-written') out.push('El plan se aprobó sin estar escrito, y no hay con qué comprobar qué se aprobó. Escribilo y que se apruebe.');
+  else if (change.plan === 'not-recorded' && change.otherRun) out.push('La aprobación del plan que hay anotada es de otra ejecución, y no vale para ésta. «Aprobar el plan» se aprueba ahora.');
+  else if (change.plan === 'not-recorded') out.push('«Aprobar el plan» figura hecho, pero no hay ninguna aprobación anotada: no se sabe quién aprobó ni qué. Se aprueba ahora.');
+  else if (change.plan === 'unreadable') out.push(`No pude leer el plan aprobado (${change.detail}), y sin él no sé si es el mismo.`);
+  else if (change.plan === 'no-print') out.push('El plan se aprobó con una versión del arnés que no guardaba con qué compararlo, y la ejecución cambió de sesión: se aprueba de nuevo.');
+  const where = change.mockupFile ? ` (${change.mockupFile})` : '';
+  if (change.mockup === 'changed') out.push(`La maqueta cambió desde que se aprobó${where}, y por eso su aprobación de antes ya no vale.`);
+  else if (change.mockup === 'unreadable') out.push(`No pude leer la maqueta aprobada${where}, y sin ella no sé si es la misma.`);
+  if (change.mockup === 'changed' && !change.plan) {
+    out.push(`${change.noPrint ? 'No puedo decir si el plan cambió, porque se aprobó con una versión del arnés que no guardaba con qué compararlo. Su aprobación sigue valiendo' : 'El plan es el mismo'}: alcanza con aprobar la maqueta, con \`marker.js approve-mockup --approved "<quién la aprobó y por qué vía>"\`.`);
+  }
+  return out;
+}
+
+/**
+ * ¿El cambio borra la aprobación del plan? Sólo si el plan es otro, o si no hay una aprobación que valga. Lo que no se pudo leer puede volver igual (otra rama, el
+ * archivo a medio escribir), y con sólo la maqueta cambiada la del plan sigue siendo buena: ahí `next` y el freno de código
+ * lo dicen y esperan, sin borrar lo que aprobó una persona.
+ */
+const voidsPlanApproval = (change) => Boolean(change && ['changed', 'not-written', 'not-recorded'].includes(change.plan));
+
+/**
+ * Deja «Aprobar el plan» pendiente otra vez, en los dos esquemas de pasos, y borra la aprobación del plan. La de la maqueta
+ * se borra sólo si la maqueta cambió: sin cambios, lo que aprobó una persona sigue protegido de una firma sin persona. Lo que
+ * cambió queda en `planReopened`, con la corrida, para que `next` lo diga hasta que se apruebe. Muta el marcador.
+ */
+function reopenPlanApproval(marker, change) {
+  require('./batch-scope.js').volverAlPlan(marker);
+  // en el esquema viejo de pasos `volverAlPlan` no toca nada: el paso del plan es el 3
+  if (require('./run-facts.js').schemeOf(marker) === 1) {
+    marker.stepsCompleted = (marker.stepsCompleted || []).filter((s) => String(s) !== '3');
+    if (!(marker.stepsPending || []).map(String).includes('3')) marker.stepsPending = ['3', ...(marker.stepsPending || [])];
+  }
+  delete marker.planApproval;
+  if (!change) return;
+  if (change.mockup === 'changed') delete marker.mockupApproval;
+  marker.planReopened = { at: new Date().toISOString(), run: marker.startedAt || null, notice: approvedPlanNotice(change) };
+}
+
 /**
  * La parte de la corrida (la tanda que anotó `set-batch`), como la ve la revisión del plan: `{ nombre, valida, files,
  * huella }`, o null sin parte. Se vuelve a calcular con la historia de ahora: la del marcador no se usa para medir.
@@ -1529,16 +1662,21 @@ const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, 
 
 /**
  * ¿La organización deja que el plan de una historia delicada lo apruebe su revisión (`plan_review.delicate_approval:
- * review`)? Vale sólo sin modo de trabajo: es un puente hasta que lo decida una casilla del modo. De fábrica, con un valor
- * malo en cualquier clave de `plan_review` o sin poder leer la configuración, no: lo aprueba una persona. Como afloja, los
- * valores y sus problemas salen de una sola lectura, la del árbol de este arnés, igual que las listas de firmas:
- * TYCON_GUIDES_DIR, que un comando puede poner delante de sí mismo, ni la prende ni tapa lo que está mal escrito.
+ * review`)? Sin modo de trabajo, en cualquier máquina. Con modo, sólo en la nube de Claude, donde no hay una persona que
+ * conteste, y en una historia sin pantalla: la maqueta la aprueba siempre una persona. De fábrica, con un valor malo en
+ * cualquier clave de `plan_review` o sin poder leer la configuración, no: lo aprueba una persona. Como afloja, los valores
+ * y sus problemas salen de una sola lectura, la del árbol de este arnés, igual que las listas de firmas: TYCON_GUIDES_DIR,
+ * que un comando puede poner delante de sí mismo, ni la prende ni tapa lo que está mal escrito. Es el único lugar que lo
+ * contesta: le preguntan quién aprueba el plan y el freno del cierre (batch-scope.js). Para el cierre, un plan delicado que
+ * ya aprobó su revisión no vuelve a mirar la pantalla: si la historia la sumó después, igual se anota qué tocó el cambio, y
+ * la maqueta se pide aparte.
  */
-const delicadaPorSuRevision = (marker, opts) => claveDeLoDelicado(marker, opts).deja;
+const delicadaPorSuRevision = (marker, opts) => claveDeLoDelicado(marker, { ...opts, alCerrar: true }).deja;
 
 /** Lo mismo, con el porqué: `{ deja, ignorada }`. `ignorada` dice qué problema la anula cuando la organización la escribió. */
-function claveDeLoDelicado(marker, { config } = {}) {
-  if (marker && marker.workMode) return { deja: false, ignorada: null };
+function claveDeLoDelicado(marker, { config, alCerrar = false } = {}) {
+  const conModo = Boolean(marker && marker.workMode);
+  if (conModo && !inClaudeCloud()) return { deja: false, ignorada: null };
   try {
     const { values, problems, raw = config } = config ? policy().normalize(config) : configDeLaOrganizacion({ arnes: RAIZ });
     const malos = problems.filter(esProblemaDelAprobador);
@@ -1547,8 +1685,34 @@ function claveDeLoDelicado(marker, { config } = {}) {
       return { deja: false, ignorada: escrita ? `la configuración está mal escrita y plan_review.delicate_approval no se usó: ${malos[0].path} ${malos[0].message}` : null };
     }
     // la organización o la máquina que piden siempre una persona mandan sobre esta clave
-    return { deja: values.plan_review.delicate_approval === 'review' && values.plan_review.routine_approval === 'review', ignorada: null };
+    const deja = values.plan_review.delicate_approval === 'review' && values.plan_review.routine_approval === 'review';
+    const ap = marker && marker.planApproval;
+    if (!deja || !conModo || (alCerrar && ap && ap.mode === 'revision' && ap.delicada === true)) return { deja, ignorada: null };
+    const p = pantallaDe(marker);
+    return { deja: p.screen === false, ignorada: p.error ? `no pude saber si la historia cambia una pantalla (${p.error}) y plan_review.delicate_approval no se usó` : null };
   } catch (_) { return { deja: false, ignorada: null }; }
+}
+
+/**
+ * ¿La sesión corre en la nube de Claude? Las dos cosas: su variable y Linux. La variable sola no alcanza: en una Mac o en
+ * Windows la puede poner cualquier comando. `PLATFORM` la cambian sólo las pruebas, adentro del proceso.
+ */
+const inClaudeCloud = () => module.exports.PLATFORM === 'linux' && process.env.CLAUDE_CODE_REMOTE === 'true';
+
+/**
+ * ¿La historia de la corrida cambia una pantalla? `{ screen }`, o `{ error }` si no se puede saber. Es la misma detección con
+ * que se pide la maqueta (mockup.js `screenStory`). Sin un encabezado que se reconozca (una marca invisible o un espacio en
+ * su primer renglón alcanza), la detección no ve los archivos que declara y contesta que no: acá eso es no saber.
+ */
+function pantallaDe(marker) {
+  try {
+    const story = storyDe(marker);
+    if (!story) return { error: 'la ejecución no dice cuál es' };
+    const texto = fs.readFileSync(story, 'utf8');
+    const encabezado = texto.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!encabezado) return { error: 'no reconozco su encabezado' };
+    return { screen: require('./ui-signal.js').touchesUiParts(encabezado[1], texto, require('./evidence-config.js').discoverRepoRoot(story)) !== false };
+  } catch (e) { return { error: String((e && e.code) || (e && e.message) || e).split('\n')[0] }; }
 }
 
 /** ¿El archivo existe y se puede leer? */
@@ -1562,6 +1726,8 @@ const seLee = (f) => { try { return Boolean(f) && fs.readFileSync(f) !== null; }
  * revisión (`claveDeLoDelicado`); `plan_review.routine_approval: person` de la organización (`organizacion`) o de la
  * máquina (`maquina`), y si no la revisión. Con modo, el primero que aplica:
  *   0. el freno del cierre lo devolvió a una persona (el diff entero salió delicado) → persona (`cierre`)
+ *      en la nube de Claude, con la organización que deja lo delicado a la revisión (`claveDeLoDelicado`) y la historia y el
+ *      plan leídos → la revisión (`cloud`), pidan lo que pidan las reglas y el modo; si el modo no la trae, con `sumaRevision`
  *   1. una regla que pide el plan de una persona, o sin medir       → persona (`regla:<id>` o `no-medido`); si el modo no
  *      tiene «Revisar el plan», con `sumaRevision` ({ regla, nombre, archivo, por }): la regla le suma la revisión
  *      informativa, como hoy sin modos la trae toda historia delicada
@@ -1570,9 +1736,9 @@ const seLee = (f) => { try { return Boolean(f) && fs.readFileSync(f) !== null; }
  *   4. `plan_review.routine_approval: person` de la organización     → persona (`organizacion`): manda sobre el modo
  *   5. TYCON_PLAN_ROUTINE_APPROVAL=person en la máquina             → persona (`maquina`)
  *   6. ninguna                                                      → la revisión (`modo`)
- * Producción, base de datos y permisos van a una persona aunque la regla diga otra cosa. Sin poder leer la historia o el
- * plan, una persona (`no-medido`): sin medir, nunca la revisión. `delicate` y
- * `evaluar` evitan medir dos veces y los inyectan las pruebas.
+ * Producción, base de datos y permisos van a una persona aunque la regla diga otra cosa, salvo en `cloud`. Sin poder leer
+ * la historia o el plan, una persona (`no-medido`): sin medir, nunca la revisión. `delicate` y `evaluar` evitan medir dos
+ * veces y los inyectan las pruebas.
  */
 function approverOf({ marker, storyFile = null, planText = null, batch, config, delicate = null, evaluar = null, log } = {}) {
   if (!marker || !marker.workMode) {
@@ -1613,12 +1779,22 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
     if (sinRevision) return unaPersona('sin-revisar-el-plan', sinRevision);
     return unaPersona('no-medido', `no pude leer ${!storyFile ? 'la historia' : 'el plan'} de la corrida: sin medir, el plan lo aprueba una persona`);
   }
+  const clave = claveDeLoDelicado(marker, { config });
+  // si la opción está escrita y no se pudo usar, el motivo de siempre lo dice a quien espera; el pedido lleva el de siempre (`por`)
+  const persona = (fuente, motivo, extra = {}) => unaPersona(fuente, clave.ignorada ? `${motivo} — ${clave.ignorada}` : motivo, clave.ignorada ? { ...extra, por: motivo } : extra);
+  // el arnés instalado y la variable de la máquina también tienen que dejarlo, como sin modo: si piden una persona, sigue abajo
+  if (clave.deja && seLee(storyFile) && !problemaDelAprobador(config) && delAprobador(config).values.plan_review.routine_approval === 'review') {
+    const que = delicate && delicate.value ? `plan delicado (${delicate.reason || 'historia delicada'})` : 'plan de una historia sin pantalla';
+    return { quien: 'revision', fuente: 'cloud',
+      motivo: `${que}: en la nube, la organización lo deja a la revisión automática (plan_review.delicate_approval: review)`,
+      ...(sinRevision ? { sumaRevision: { regla: null, texto: 'en la nube la suma la organización, y el modo no la trae' } } : {}) };
+  }
   let res;
   try {
     res = (evaluar || require('./rule-check.js').evaluate)({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos, modeId: wm.id });
   } catch (e) {
     const por = String((e && e.message) || e).split('\n')[0];
-    return unaPersona('no-medido', `no pude medir las reglas (${por}): el plan lo aprueba una persona`,
+    return persona('no-medido', `no pude medir las reglas (${por}): el plan lo aprueba una persona`,
       sinRevision ? { sumaRevision: { regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${por}` } } : {});
   }
   const deUna = ((res && res.hits) || []).filter((h) => !h.regla || SIEMPRE_UNA_PERSONA.includes(h.regla) || (h.adds || []).includes('human-plan'));
@@ -1629,15 +1805,15 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
     const donde = suyos.length ? ` (${suyos[0]}${suyos.length > 1 ? ` y ${suyos.length - 1} más` : ''})` : '';
     const motivo = h.regla ? `lo exige la regla ${h.nombre || h.regla}${donde}`
       : `no medido (${String(h.por || '').replace(/^no pude saber: /, '')}): el plan lo aprueba una persona`;
-    return unaPersona(h.regla ? `regla:${h.regla}` : 'no-medido', motivo, { reglas: deUna.map((x) => x.regla),
+    return persona(h.regla ? `regla:${h.regla}` : 'no-medido', motivo, { reglas: deUna.map((x) => x.regla),
       ...(sinRevision ? { sumaRevision: { regla: h.regla || null, nombre: h.nombre || h.regla || 'no medido', archivo: suyos[0] || null, por: h.por || null } } : {}) });
   }
-  if (sinRevision) return unaPersona('sin-revisar-el-plan', sinRevision);
+  if (sinRevision) return persona('sin-revisar-el-plan', sinRevision);
   let porPersona;
   try { porPersona = require('./run-mode.js').checkOn(marker, 'by_person', log ? { log } : undefined); } catch (e) {
     return unaPersona('no-medido', `no pude leer la casilla «lo aprueba una persona» del modo (${String((e && e.message) || e).split('\n')[0]}): el plan lo aprueba una persona`);
   }
-  if (porPersona !== false) return unaPersona('modo', `el modo ${wm.nombre || wm.id} pide una persona`);
+  if (porPersona !== false) return persona('modo', `el modo ${wm.nombre || wm.id} pide una persona`);
   // la organización que pide siempre una persona manda sobre el modo: con modo no se pide menos que hoy
   // si no se sabe qué pide (un valor mal escrito, el archivo que no se lee), tampoco: una persona
   let cfgOrg;
@@ -1662,9 +1838,9 @@ function aprobadorDe(marker, { config } = {}) {
  * lo que pedía una persona), lo dice así, no con el motivo de approverOf.
  */
 function fuenteDeLoAprobado(ap, aprobo) {
-  if (aprobo === 'persona' && ap.quien !== 'persona') return { fuente: 'persona-sin-esperar', por: null };
+  if (aprobo === 'persona' && ap.quien !== 'persona') return { fuente: ap.fuente === 'cloud' ? 'cloud' : 'persona-sin-esperar', por: null };
   if (aprobo === 'revision' && ap.quien !== 'revision') return { fuente: 'revision-sin-persona', por: ap.motivo || null };
-  return { fuente: ap.fuente, por: /^regla:/.test(String(ap.fuente)) ? ap.motivo || null : null };
+  return { fuente: ap.fuente, por: /^regla:/.test(String(ap.fuente)) ? ap.por || ap.motivo || null : null };
 }
 
 /** Las miradas de «Revisar el plan» que corren en una corrida con modo (sus casillas, en el orden de PLAN_LENSES); sin modo, null. */
@@ -2029,8 +2205,9 @@ module.exports = {
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
-  approverOf, aprobadorDe, delicadaPorSuRevision, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA,
+  approverOf, aprobadorDe, delicadaPorSuRevision, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA, PLATFORM: process.platform,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
+  approvedPlanChange, approvalWithoutPrint, approvedPlanNotice, voidsPlanApproval, reopenPlanApproval,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)

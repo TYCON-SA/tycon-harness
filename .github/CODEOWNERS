@@ -520,6 +520,7 @@
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners
 /scripts/tools/work-in-progress.js @TYCON-SA/harness-owners
 /scripts/tools/work-slots.js @TYCON-SA/harness-owners
+/skills/tycon-create-story/scripts/story-number.js @TYCON-SA/harness-owners
 /skills/tycon-create-story/scripts/story-without-bmad.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/adversarial-verify.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/dispatch.js @TYCON-SA/harness-owners
