@@ -172,7 +172,7 @@ const esPrueba = (rel) => /\.(test|spec|cy|stories)\.[^./]+$/i.test(rel) || /(^|
 // código y los estilos, en cualquier lugar y con cualquier regla de la organización; los textos en un .json, las
 // traducciones, las imágenes y la configuración, salvo en una carpeta de documentos, de historias o de la guía del tester
 // (`qa/`, qa-dir.js) fuera de la aplicación. Una carpeta del arnés o de una herramienta (empieza con punto) y una prueba, no.
-const CODIGO_O_ESTILO = /\.(css|scss|sass|less|p(ost)?css|styl(us)?|[cm]?[jt]sx?|vue|svelte)$/i;
+const CODIGO_O_ESTILO = /\.(css|scss|sass|less|p(ost)?css|styl(us)?|[cm]?[jt]sx?|vue|svelte|astro|cshtml|razor|ejs|hbs|pug|twig|erb|php)$/i;
 const CONTENIDO = /\.(json|svg|html?|mdx)$|(^|\/)\.env[^/]*$|(^|\/)(src|app|public|assets|static|locales?|i18n|lang|messages|translations)\/.+\.(png|jpe?g|gif|webp|avif|ico|ya?ml|po|properties|resx)$/i;
 const EN_DOCUMENTOS = /^(?:(?!(?:src|app|pages|components|features|lib|config|public|assets|static|locales?|i18n|lang|messages|translations)\/)[^/]+\/)*(?:docs|specs|qa)\//i;
 const seCompara = (rel) => (CODIGO_O_ESTILO.test(rel) || (CONTENIDO.test(rel) && !EN_DOCUMENTOS.test(rel))) && !/(^|\/)\.[^/]+\//.test(rel) && !esPrueba(rel);

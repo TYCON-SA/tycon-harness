@@ -744,8 +744,9 @@ function screenChangeOf(repos) {
     const main = require('./lib/frozen-tree.js').puntoComunConMain(repo);
     const changed = main.sha && require('./lib/ui-signal.js').changedFiles(repo, main.sha);
     if (!changed) return { problem: `${repo}: no pude medir qué cambió (${main.error || 'git no contestó'})` };
-    // git pone entre comillas una ruta con acentos: sin ellas se ve qué archivo es, y al no poder leerlo pide la maqueta
-    const all = changed.map((rel) => path.join(repo, rel.replace(/^"(.*)"$/, '$1')));
+    // git pone entre comillas una ruta con acentos, y cada letra como su número
+    const plain = (rel) => (rel.startsWith('"') ? Buffer.from(rel.slice(1, -1).replace(/\\([0-7]{3})/g, (_, n) => String.fromCharCode(parseInt(n, 8))), 'latin1').toString('utf8') : rel);
+    const all = changed.map((rel) => path.join(repo, plain(rel)));
     files.push(...require('./lib/adhoc-screen.js').pantallasDeLaLista(all, { loQueInfluye: true }).map((f) => ({ repo, rel: path.relative(repo, f).split(path.sep).join('/'), base: main.sha })));
   }
   return require('./lib/screen-change.js').screenChange(files);
@@ -755,7 +756,7 @@ function screenChangeOf(repos) {
 function textAndStyleInPlan(planFile, storyPath) {
   let said = null;
   try { said = /^[ \t]*(?:[-*>][ \t]*)?`?screen-change:[ \t]*text-and-style`?[ \t]*[—–-]+[ \t]*(\S.*?)`?[ \t\r]*$/m.exec(fs.readFileSync(planFile, 'utf8')); } catch { /* sin plan legible no hay renglón */ }
-  const creates = said && /^files_to_create:.*\n(?:[ \t-].*\n)*/m.exec(withoutTests(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, '')));
+  const creates = said && /^files_to_create:.*\n(?:(?:[ \t-].*)?\n)*/m.exec(withoutTests(fs.readFileSync(storyPath, 'utf8').replace(/\r/g, '')));
   const problem = creates && /\.(?:tsx|jsx|vue|svelte)\b/i.test(creates[0]) ? 'el plan dice que en la pantalla sólo cambian textos, colores o estilos, y la story crea una pantalla: sacá ese renglón (`screen-change:`) del plan y armá la maqueta.' : null;
   return said ? { what: said[1], problem } : null;
 }

@@ -5,12 +5,14 @@
  * Parte el archivo de antes y el de después en piezas y las compara de a una. Todo tiene que ser igual, salvo:
  *   · un texto escrito en la etiqueta, si había uno y sigue habiendo uno que se ve. En un botón, un enlace, algo que hace
  *     algo al tocarlo o un componente del proyecto (no se sabe si es un botón), sólo mayúsculas, acentos, espacios y
- *     signos. No mira qué dice: vale igual en cualquier idioma;
+ *     signos. También si el texto es todo lo que hay en el componente, o un renglón de una lista suya. No mira qué dice:
+ *     vale igual en cualquier idioma;
  *   · las clases de Tailwind de `LOOK_CLASS`, si el proyecto no las define en sus hojas de estilo;
  *   · las propiedades de `LOOK_STYLE` con un valor fijo, en `style={{…}}` o en un `.css`;
  *   · los comentarios y los espacios.
  * Lo que no conoce o no puede leer entero es un cambio de pantalla: ante la duda, la maqueta se pide.
- * Lo que no ve: una letra del color de su fondo, y un texto que dice algo falso.
+ * Lo que no ve: una letra del color de su fondo, un texto que dice algo falso, y otra palabra en un componente que hace de
+ * botón con algo más adentro de su etiqueta (un dibujo y un párrafo).
  *
  *   changeOf(rel, antes, despues, definida)  `{ problem, line }` o `{ texts, styles }` (cuántos cambiaron)
  *   screenChange([{ repo, rel, base }])      los archivos del disco contra el commit `base`: `{ problem, texts, styles }`
@@ -71,6 +73,11 @@ function readScript(src, push, jsx = true) {
   let i = 0;
   const take = (re) => { re.lastIndex = i; const m = re.exec(src); if (m) i = re.lastIndex; return m; };
   const skipSpace = () => { while (take(/\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y)); };
+  // un div y una etiqueta de letra no dicen qué son: manda lo que los envuelve
+  const isWrapper = (e) => e.tag === 'div' || INLINE.has(e.tag);
+  // cuántas cosas tiene adentro cada etiqueta, para saber si un texto es todo lo que hay en un componente; lo que arma un
+  // código entre llaves cuenta una sola vez
+  const count = () => { const e = chain.findLast((x) => !isWrapper(x)); if (e) e.items++; };
   // un tramo de código entre llaves, con las llaves como piezas
   const braces = (open = '{') => { push(open, i++); code('}'); push('}', i++); };
 
@@ -144,21 +151,25 @@ function readScript(src, push, jsx = true) {
     }
   }
 
-  function element() {
+  function element(direct) {
     const start = i++;
     const tag = (take(/[A-Za-z][\w$.:-]*/y) || [''])[0];
     push(`<${tag}`, start);
-    chain.push({ tag, acts: false });
+    const el = { tag, acts: false, items: 0 };
+    if (direct && !isWrapper(el)) count();
+    chain.push(el);
     for (let open = attributes(chain[chain.length - 1], start) === '>'; open;) {
       const at = i;
       const raw = take(/[^<>{}]+/y);
       const text = raw && raw[0].replace(/\s+/g, ' ').trim();
+      if (text) count();
       if (raw && (text || !raw[0].includes('\n'))) push('texto', at + raw[0].search(/\S|$/), { text, chain: [...chain] });
       const here = i;
       const close = take(/<\/\s*([\w$.:-]*)\s*>/y);
       if (close ? close[1] !== tag : !src[i] || '>}'.includes(src[i])) throw unreadable(`la etiqueta <${tag}> no cierra bien`, start);
-      if (close) { push('</', here); open = false; } else if (src[i] === '<') element();
+      if (close) { push('</', here); open = false; } else if (src[i] === '<') element(true);
       else if (!take(/\{(?:\s|\/\*[\s\S]*?\*\/)*\}/y)) {
+        count();
         const said = take(LITERAL);
         if (said) push('texto', here, { text: literalOf(said).trim(), chain: [...chain] }); else braces();
       }
@@ -194,13 +205,16 @@ const READERS = { '.tsx': readScript, '.jsx': readScript, '.js': readScript, '.t
 function freedomOf({ chain, attr }) {
   const up = [...chain].reverse();
   // un div no dice qué es: manda lo que lo envuelve, si algo lo envuelve
-  const near = attr ? up[0] : up.find((e) => e.tag !== 'div' && !INLINE.has(e.tag)) || up.find((e) => e.tag === 'div');
+  const [named, outer] = up.filter((e) => e.tag !== 'div' && !INLINE.has(e.tag));
+  const near = attr ? up[0] : named || up.find((e) => e.tag === 'div');
   if (!near || COMPONENT.test(near.tag)) return 'shape';
+  if (!attr && outer && COMPONENT.test(outer.tag) && (near.tag === 'li' || outer.items < 2)) return 'shape';
   if (!attr && !BLOCK.has(near.tag) && !TOUCH.has(near.tag)) return 'none';
   return chain.some((e) => e.acts || TOUCH.has(e.tag)) ? 'shape' : 'any';
 }
 const canBeSeen = (s) => /[\p{L}\p{N}]/u.test(s.replace(/&[#\w]+;/g, ''));
-const shapeOf = (s) => s.toLowerCase().normalize('NFD').replace(/\p{Script=Inherited}/gu, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+// las dos marcas del japonés que no se sacan hacen otra letra, no un acento
+const shapeOf = (s) => s.toLowerCase().normalize('NFD').replace(/(?![\u3099\u309a])\p{Script=Inherited}/gu, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 
 function textProblem(a, b) {
   const said = `el texto «${a.text}» pasó a «${b.text}»`;

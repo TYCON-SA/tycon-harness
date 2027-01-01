@@ -124,6 +124,11 @@ test('T8 el texto de algo que se toca no cambia de palabras, esté como esté ar
     (t) => `<Tarjeta><div><b>${t}</b></div></Tarjeta>`,
     (t) => `<Enviar type="submit"><p>${t}</p></Enviar>`,
     (t) => `<Menu.Opcion>${t}</Menu.Opcion>`,
+    (t) => `<Boton><p>${t}</p></Boton>`,
+    (t) => `<Boton><div><p><b>${t}</b></p></div>{/* nota */}</Boton>`,
+    (t) => `<Boton>{a ? <p>${t}</p> : <p>Otra</p>}</Boton>`,
+    (t) => `<Boton><span className="dibujo" /><p>${t}</p></Boton>`,
+    (t) => `<Menu><li>${t}</li><li>Otra</li></Menu>`,
     (t) => `<Tarjeta pie={<span>${t}</span>}>{a}</Tarjeta>`,
     (t) => `<button aria-label="${t}">{a}</button>`,
     (t) => `<Boton title="${t}" />`,
@@ -135,12 +140,13 @@ test('T8 el texto de algo que se toca no cambia de palabras, esté como esté ar
 });
 
 test('T22 lo que envuelve una página entera no vuelve botón a sus textos', () => {
-  for (const con of [(t) => `<Tema.Provider value={a}><section><p>${t}</p></section></Tema.Provider>`, (t) => `<Hoja value="cuenta"><p>${t}</p></Hoja>`, (t) => `<nav><div>${t}</div></nav>`,
-    (t) => `<form onSubmit={a}><label>${t}</label></form>`, (t) => `<Tarjeta><h2>${t}</h2></Tarjeta>`]) assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
+  for (const con of [(t) => `<Tema.Provider value={a}><section><p>${t}</p></section></Tema.Provider>`, (t) => `<Hoja value="cuenta"><h2>La cuenta</h2><p>${t}</p></Hoja>`, (t) => `<nav><div>${t}</div></nav>`,
+    (t) => `<form onSubmit={a}><label>${t}</label></form>`, (t) => `<Tarjeta><h2>${t}</h2><Tabla datos={a} /></Tarjeta>`,
+    (t) => `<Tarjeta><div><h2>${t}</h2>{a}</div></Tarjeta>`, (t) => `<Hoja><ul><li>${t}</li></ul></Hoja>`]) assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
 });
 
 test('T9 una regla que no sabe de idiomas: el mismo resultado en cualquier alfabeto', () => {
-  for (const [uno, otro] of [['Нет', 'Да'], ['いいえ', 'はい'], ['Nein', 'Ja'], ['لا', 'نعم'], ['नहीं', 'हाँ']]) {
+  for (const [uno, otro] of [['Нет', 'Да'], ['いいえ', 'はい'], ['Nein', 'Ja'], ['لا', 'نعم'], ['नहीं', 'हाँ'], ['か', 'が'], ['は', 'ぱ']]) {
     assert.ok(asks(`<button>${uno}</button>`, `<button>${otro}</button>`), `${uno} → ${otro}`);
     assert.ok(!asks(`<p>${uno}</p>`, `<p>${otro}</p>`), `en un renglón común: ${uno} → ${otro}`);
   }
@@ -251,6 +257,7 @@ test('T15 una historia que crea una pantalla no puede decir que sólo cambian te
   assert.strictEqual(dice('  - src/pantallas/Catalogo.test.tsx\n'), null, 'crear la prueba de la pantalla no es crear una pantalla');
   assert.strictEqual(dice('  - e2e/catalogo.spec.tsx\n  - cypress/e2e/catalogo.cy.tsx\n'), null, 'tampoco su prueba de navegador');
   assert.match(dice('  - src/pantallas/Catalogo.test.tsx\n  - src/pantallas/Ficha.tsx\n'), /crea una pantalla/);
+  assert.match(dice('\n  - src/pantallas/Ficha.tsx\n'), /crea una pantalla/, 'con un renglón en blanco en la lista');
 });
 
 test('T16 el renglón del plan se lee con guion, en una lista o entre comillas invertidas, y pide un motivo', () => {
@@ -325,9 +332,9 @@ test('T21 lo que cambia lo que se ve también se mide, esté donde esté; lo que
   for (const [rel, text] of [['estilos/global.css', '.a { display: none; }\n'], ['src/páginas/ficha.css', '.a { display: none; }\n'], ['estilos/tema.scss', '$a: 1;\n'], ['src/textos.ts', 'export const a = 1;\n'],
     ['src/Vieja.js', 'export const a = 1;\n'], ['public/idiomas/es.json', '{"a":"b"}\n'], ['index.html', '<p>hola</p>\n'], ['src/imagenes/logo.png', 'x\n'],
     ['locales/es.yml', 'guardar: Borrar\n'], ['src/i18n/es.po', 'x\n'], ['app/Textos.es.resx', '<a/>\n'], ['src/app/ayuda/page.mdx', '# hola\n'], ['pages/nosotros.mdx', '# hola\n'], ['.env.production', 'VITE_VER_PRECIOS=no\n'],
-    ['app/docs/tema.css', '.a { display: none; }\n'], ['app/docs/cuenta.ts', 'export const a = 1;\n'], ['src/specs/datos.json', '{}\n'], ['docs/src/tema.css', '.a { display: none; }\n'], ['src/qa/datos.json', '{}\n'], ['locales/docs/es.json', '{}\n'], ['features/docs/datos.json', '{}\n'], ['config/qa/.env', 'A=1\n'], ['src/tema.pcss', '.a { display: none; }\n'], ['src/tema.styl', 'a\n']]) {
+    ['app/docs/tema.css', '.a { display: none; }\n'], ['app/docs/cuenta.ts', 'export const a = 1;\n'], ['src/specs/datos.json', '{}\n'], ['docs/src/tema.css', '.a { display: none; }\n'], ['src/qa/datos.json', '{}\n'], ['locales/docs/es.json', '{}\n'], ['features/docs/datos.json', '{}\n'], ['config/qa/.env', 'A=1\n'], ['src/tema.pcss', '.a { display: none; }\n'], ['src/tema.styl', 'a\n'], ['Views/Inicio.cshtml', '<p>x</p>\n']]) {
     const f = put(x.d, rel, text);
-    assert.match(mockupStep8(m, x.s).block || 'no la pide', new RegExp(`En ${rel.includes('á') ? 'src/' : rel}`), rel);
+    assert.match(mockupStep8(m, x.s).block || 'no la pide', new RegExp(`En ${rel}`), rel);
     fs.rmSync(f);
   }
 });
@@ -345,6 +352,10 @@ test('T20 el comando suelto contesta lo mismo: 0 si no pide maqueta, 1 si la pid
   put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-900', 'text-slate-700'));
   let r = ver();
   assert.deepStrictEqual([r.status, /no pide maqueta/.test(r.stdout)], [0, true], r.stdout + r.stderr);
+  const e = repo({ 'src/páginas/Año.tsx': screen('<p>Hola</p>') });
+  put(e, 'src/páginas/Año.tsx', screen('<p>Chau</p>'));
+  const conAcentos = spawnSync(process.execPath, [path.join(SCRIPTS, 'mockup.js'), 'screen-change', '--repo', e], { encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(conAcentos.status, 0, `una ruta con acentos se lee igual: ${conAcentos.stdout}`);
   put(d, 'src/pantallas/Catalogo.tsx', BASE.tsx.replace('text-slate-900', 'hidden'));
   r = ver();
   assert.deepStrictEqual([r.status, /pide maqueta — src\/pantallas\/Catalogo\.tsx, renglón 15/.test(r.stdout)], [1, true], r.stdout + r.stderr);
