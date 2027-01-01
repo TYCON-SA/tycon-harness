@@ -33,7 +33,6 @@
  * de quien mide, donde lo que tiene vencimiento se borraría por viejo.
  */
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -248,13 +247,10 @@ async function conCortesCorridos(root, lista, f) {
   }
 }
 
-/** El diario de los originales: en la carpeta de git del árbol (no se commitea), o en la temporal si no es un repo. */
+/** El diario de los originales: en la carpeta de git del árbol (no se commitea). Fuera de un repo tira: ahí no se mide. */
 function diarioDe(root) {
-  try {
-    const g = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
-    if (g) return path.join(g, 'grace-deadlines-restore.json');
-  } catch (_) { /* no es un repo */ }
-  return path.join(os.tmpdir(), `grace-deadlines-restore-${crypto.createHash('sha1').update(path.resolve(root)).digest('hex').slice(0, 12)}.json`);
+  const g = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+  return path.join(g, 'grace-deadlines-restore.json');
 }
 
 /** Si una corrida anterior murió con cortes corridos, los repone. Devuelve los archivos repuestos. */

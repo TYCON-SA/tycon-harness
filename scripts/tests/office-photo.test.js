@@ -1738,3 +1738,25 @@ test('Foto_TemasDeLoTerminadoOtrosDias_NoViajanNiSeClasifican — con cientos de
   assert.deepStrictEqual(r.cut, [], 'entra entera');
   assert.ok(!topics.readPending(m.state).some((w) => w.clave === 'tarea:t-9000'), 'una terminada otro día no va al modelo');
 });
+
+// The page without --out goes to a folder of this user in the temporary one; on Windows that one is already the user's own.
+// 🔴 mutación: escribir en una carpeta de nombre común, o sin mirar qué hay en ese lugar.
+for (const [como, puesta] of [['no hay ninguna', false], ['la que hay es un enlace', true]]) {
+  test(`Oficina_LaPaginaSinOut_VaEnLaCarpetaDelUsuario (${como})`, (t) => {
+    const { home } = toyHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const [temporal, otra] = ['tmp', 'otra'].map((n) => { const d = path.join(home, n); fs.mkdirSync(d); return d; });
+    const nombre = process.getuid ? `tycon-office-${process.getuid()}` : 'tycon-office';
+    if (puesta) for (const n of new Set(['tycon-office', nombre])) fs.symlinkSync(otra, path.join(temporal, n), 'junction');
+    const r = spawnSync(process.execPath, [OFFICE, '--now', atIso(NOW)], { input: '', encoding: 'utf8',
+      env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_LINK: '0', TMPDIR: temporal, TMP: temporal, TEMP: temporal } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const file = /La oficina está en (.+)/.exec(r.stdout)[1].trim();
+    assert.deepStrictEqual(fs.readdirSync(otra), [], 'no escribe a través del enlace');
+    assert.ok(fs.existsSync(file));
+    const dir = path.dirname(file);
+    assert.strictEqual(path.dirname(dir), temporal);
+    assert.match(path.basename(dir), new RegExp(`^${nombre}${puesta ? '-[A-Za-z0-9]{6}' : ''}$`));
+    if (process.getuid) assert.strictEqual(fs.statSync(dir).mode & 0o777, 0o700);
+  });
+}
