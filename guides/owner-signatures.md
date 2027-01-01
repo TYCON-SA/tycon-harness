@@ -152,9 +152,12 @@ instalador (decisión 98 del dueño). No sale aviso por los canales: queda el re
 Sin el renglón escrito, no se abre. Abierto así, la sesión escribe y guarda lo sensible que nombra su lista, con la misma
 medida y sin depender del modo suspendido; lo sensible que la lista no nombra sigue frenado. Siguen igual la lista, las pruebas, los revisores y la revisión a fondo que pide; la entrada a
 main la firma el dueño. En duda (un repo que no se ubica, `team-repos.json` que no se lee, una lista que mezcla un
-producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada. De 6 a 8 archivos de
-programa también en el arnés lo abre una persona: el cupo delegado sigue siendo el del perfil. Una
-organización lo vuelve sólo del dueño con `adhoc-lane` en `approvals.owner_only`. Un agente sigue sin poder abrirse solo
+producto, un riesgo que no se pudo medir), lo abre una persona. En un producto no cambia nada.
+**De 6 a 8 archivos de programa** (más que el cupo delegado del perfil, sin pasar el tope) también los abre la coordinadora
+en esos repos, y ella puede sacar un archivo de una lista ya firmada que no pase el tope. Si la lista toca producción o
+datos, las dos cosas las da una persona: cuentan producción y su freno, un despliegue, una migración, permisos, pagos,
+secretos, la regla de quién ve qué en el sitio y `team-repos.json`. Con 5 archivos o menos, o con más del tope, lo de
+producción del arnés sigue como dice el párrafo de arriba. Una organización lo vuelve sólo del dueño con `adhoc-lane` en `approvals.owner_only`. Un agente sigue sin poder abrirse solo
 un carril: lo pide la coordinadora para otra sesión.
 
 Siguen las otras llaves de la delegación: la máquina en `approvals.delegated_machines`, la coordinadora confirmada, y
@@ -325,7 +328,10 @@ firmar, y en la columna tu situación:
   la sesión aunque la coordinadora tarde: la ve en el aviso de cada turno mientras no la resuelve. Sin coordinadora,
   cada sesión pregunta en su pestaña, como siempre. Lo de rutina en una pestaña sin permisos sigue «hecho y avisado».
 - **Una aprobación dada en la pestaña de la coordinadora** vale para otra sesión sólo si la coordinadora está confirmada y
-  el proceso de su herramienta que la anotó sigue vivo.
+  el proceso de su herramienta que la anotó sigue vivo. La de un cambio de control (`control-change`) es distinta: vale
+  sólo en la pestaña donde hiciste el click. Si fue en la de la coordinadora, la firma la completa ella ahí, y la sesión
+  que la pidió sólo guarda el resultado. Si Claude Code no la deja, te lo dice ahí mismo: no se firmó nada, la firma sigue
+  en tu lista y nadie la completa por otro lado. Si después decís que no, tu «Sí» sin usar queda anulado (T-2482).
 - **El registro de las aprobaciones** (`owner-approvals/` en la carpeta de estado, con lo gastado en `usadas/`) no se
   escribe, mueve ni borra por Edit, Write ni la consola. El click no vale si un gancho ajeno escucha el cuadro: se buscan
   en las capas de configuración (también `managed-settings.d/` y `--settings`), en los plugins (`hooks.json`, los ganchos
@@ -350,7 +356,7 @@ firmar, y en la columna tu situación:
 
 Con `approvals.signature_list` en `on`, lo que el freno niega con su cuadro a la propia sesión queda anotado, y al volver la
 persona se lo pasan de a uno con ese mismo cuadro. La lista no firma nada: un click vale por lo que pregunta el freno cuando la
-sesión que lo pidió repite el comando. Lo delegado, lo irreversible y lo que corre otra sesión no dejan renglón. El detalle:
+sesión que lo pidió repite el comando (un cambio de control lo completa la coordinadora en su pestaña). Lo delegado, lo irreversible y lo que corre otra sesión no dejan renglón. El detalle:
 `guides/coordination.md`, «La lista de firmas».
 
 **Un permiso no es una firma.** Con una coordinadora confirmada, el permiso que pide una sesión de fondo en modo normal
@@ -1031,7 +1037,7 @@ detalle está en `guides/coordination.md`.
 
 El arreglo rápido de otra pestaña (`adhoc-lane`) se declara así desde la sesión designada de la misma máquina, con
 `marker.js adhoc set '<json>' --for-session <sesión>`; por esta vía el cupo es de 5 archivos como mucho por defecto (pedir más se niega, y
-el freno da el cuadro para que lo apruebe una persona), el arreglo nunca toca lo sensible de `scripts/lib/signatures.js` y, antes de abrirlo, al dueño le llega una línea por los canales
+el freno da el cuadro para que lo apruebe una persona; en los repos del arnés, de 6 a 8 también van por esta vía, arriba), el arreglo nunca toca lo sensible de `scripts/lib/signatures.js` y, antes de abrirlo, al dueño le llega una línea por los canales
 de los avisos, como el ok de guardar (sin entrega, no hay arreglo). En los repos del arnés que nombra `team-repos.json`,
 no llega: queda un renglón en `adhoc.log` (`ADHOC_NOTICE_LOGGED`) y el parte del día dice cuántos fueron y cuáles; sin el
 renglón escrito, no hay arreglo. Una lista con un archivo de un producto, o que no se sabe de qué repo es, avisa como
@@ -1047,7 +1053,7 @@ otra firma cuando la lista nueva contiene entera la firmada, tiene 5 archivos o 
 nombraba, sin nada sensible ni de riesgo alto, y el resto del arreglo no cambia (motivo, cupo, datos, maqueta); al dueño
 le llega un aviso por los canales, y sin aviso entregado sigue la firma. En los repos del arnés, en vez del aviso, el
 renglón de `adhoc.log` y el parte del día, como al abrirlo. Si falta una condición, ampliarla es otra firma
-del mismo tipo; por delegación, la lista nueva contiene entera la firmada. Pasan sin nombrarlas la prueba de
+del mismo tipo; por delegación, la lista nueva contiene entera la firmada, salvo en los repos del arnés (arriba). Pasan sin nombrarlas la prueba de
 un archivo de la lista, la evidencia de `.advisors/` y la memoria de `.engram/`; y lo que no es de ningún repo en la
 carpeta temporal, en la de trabajo de una sesión, en la memoria de Claude Code o en la Papelera, y las notas de Documentos
 (texto, parches, tablas, PDF e imágenes). El resto de la carpeta personal (la configuración, las claves, el estado del arnés,

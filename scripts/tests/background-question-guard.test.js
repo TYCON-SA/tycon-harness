@@ -110,11 +110,15 @@ test('T3 Lanzada_PreguntaDeFirma_TalCual @story-8.211 @ac-3', (t) => {
   // con su renglón, la pasa la coordinadora: la pregunta va tal cual
   fs.writeFileSync(path.join(toy.arnes, 'team-profile.json'), JSON.stringify({ approvals: { ...PERFIL.approvals, signature_list: 'on' } }));
   const SL = require('../lib/signature-list.js');
-  for (const firma of ['plan-approval', 'adhoc-lane:sobre-cupo']) {
+  for (const firma of ['plan-approval', 'adhoc-lane:sobre-cupo', 'control-change']) {
     SL.anotarFirma({ casa: toy.casa, firma, titulo: firma, sesion: LANZADA, destino: LANZADA, comando: `node marker.js ${firma}`, palabras: ['node', 'marker.js', firma], cwd: toy.carpeta, ahora: Date.now() });
   }
   const plan = decidir(toy, evento(LANZADA, 'AskUserQuestion', delPlan));
   assert.strictEqual(plan.decision, 'deny');
+  assert.match(plan.reason, /con el click repetís el comando acá/);
+  // un cambio de control lo completa la coordinadora en su pestaña (T-2482)
+  const control = decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Aprobás un cambio de control? (firma control-change · sesión ${LANZADA} · código 0c1d2e3f)`)));
+  assert.match(control.reason, /con el click la completa ella ahí: no repitas el comando acá/);
   assert.match(plan.reason, /tal cual/);
   assert.doesNotMatch(plan.reason, /terminal/);
   const cupo = decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Pasás el tope? (firma adhoc-lane:sobre-cupo · sesión ${LANZADA} · código 0a1b2c3d)`)));

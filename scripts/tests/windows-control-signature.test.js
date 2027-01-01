@@ -508,6 +508,46 @@ test('T12 EnsayoDeWindows_LeeElComandoDeNode_YLoCorre', { skip: SIN_BASH }, (t) 
   assert.deepStrictEqual(hallazgos.filter((h) => !h.startsWith('waiver:control-change-command-unexpected-form')), []);
 });
 
+// ── la coordinadora completa la firma de otra sesión en su pestaña, en los tres sistemas (T-2482) ────────────────────
+
+// Con el guion de verdad y un repo de verdad: el comando que da la lista firma con el click dado ahí, y si la copia cambió
+// después del click no firma ni lo gasta.
+// 🔴 Falla con: la lista sin dar el comando para su pestaña, o un click que vale para una copia que ya no es la que se mostró.
+test('T12 Coordinadora_CompletaConSuClick_YLaCopiaCambiadaNoLoGasta (T-2482)', { skip: SIN_BASH }, (t) => {
+  const oa = require('../lib/owner-approvals.js');
+  const antes = oa.coordinadoraConfirmada;
+  oa.coordinadoraConfirmada = () => 'ses-coord';
+  t.after(() => { oa.coordinadoraConfirmada = antes; });
+  for (const plataforma of ['win32', 'darwin']) {
+    const win = plataforma === 'win32';
+    for (const cambia of [true, false]) {
+      const casa = casaNueva(t);
+      fs.writeFileSync(path.join(casa, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'on' } }));
+      for (const sid of ['ses-a', 'ses-coord']) fs.writeFileSync(path.join(casa, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name: sid, status: 'idle', cwd: casa }));
+      const repo = repoConPedidoDeControles(t);
+      const resto = restoDe(repo, huellaDe(pending(repo, casa).stdout));
+      const pedido = win ? conNode(ENTRADA, resto) : conBash(GUION, resto);
+      sl.anotarFirma({ casa, firma: 'control-change', titulo: 'un cambio de control', sesion: 'ses-a', destino: 'ses-a', comando: pedido, palabras: ow.canonica(pedido), cwd: repo, ahora: AHORA - 120000 });
+      // la confirmación contra la conversación la miran owner-approvals.test.js y owner-window.test.js
+      const validar = (a, ctx) => (a.pregunta === ctx.cuadro.pregunta ? { ok: true } : { ok: false, motivo: 'otra pregunta' });
+      const r = sl.siguiente({ casa, arnes: casa, env: {}, sesion: 'ses-coord', ahora: AHORA, arbol: [], validar });
+      assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+      assert.ok(r.complete.startsWith(win ? `node '${ENTRADA}' 'approve'` : `bash '${GUION}' 'approve'`), r.complete);
+      const tool = win ? W_TOOL : MAC_TOOL;
+      oa.anotar(casa, { tipo: 'click', sesion: 'ses-coord', ts: new Date(AHORA - 60000).toISOString(), tool_use_id: 'toolu_c', pregunta: r.pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: tool.pid, inicio: tool.inicio } });
+      if (cambia) {
+        fs.writeFileSync(path.join(repo, 'scripts/ci/toy-rules.json'), '{ "mode": "off" }\n');
+        const g = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', `core.hooksPath=${path.join(repo, '.git', 'sin-ganchos')}`, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-C', repo, 'commit', '-qam', 'afloja más'], { env: sinGitDelPadre(process.env), encoding: 'utf8' });
+        assert.strictEqual(g.status, 0, g.stderr);
+      }
+      const fin = ow.decidir({ plataforma, evento: evento(r.complete, { session_id: 'ses-coord', cwd: casa, permission_mode: 'auto' }), escapes: [], arbol: win ? arbolDelFrenoWin() : arbolDelFrenoMac(), pid: win ? 202 : 201, casa, ahora: AHORA,
+        delegacion: SIN_DELEGACION, tramite: SIN_TRAMITE, aprobador: DEL_ARNES, ...(win ? { gitBash: CON_GIT } : {}), aprobaciones: { ...oa, buscar: (o) => oa.buscar({ ...o, validar }) } });
+      const gastados = fs.existsSync(path.join(oa.carpeta(casa), 'usadas')) ? fs.readdirSync(path.join(oa.carpeta(casa), 'usadas')).length : 0;
+      assert.deepStrictEqual([fin.decision, gastados], cambia ? ['deny', 0] : ['allow', 1], `${plataforma}, ${cambia ? 'con la copia cambiada' : 'sin cambios'}: ${fin.texto}`);
+    }
+  }
+});
+
 // ── la lista de firmas y el catálogo ─────────────────────────────────────────────────────────────────────────────────
 
 test('T11 Lista_ElPedidoPorLaEntradaDeNode_SeRepiteConLaDelInstalado', () => {
