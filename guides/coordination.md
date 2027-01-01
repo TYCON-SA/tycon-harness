@@ -1144,7 +1144,8 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   entra en ningún grupo: hay que nombrarla), la máquina está en la lista y el dueño confirmó la designación; si no, sale
   la ventana en la pestaña de la designada. Por esta vía tiene tres límites, y el guion y el freno de edición los
   comprueban: el cupo es de 5 archivos como mucho por defecto, y lo configura cada organización (`short_path` en el perfil
-  del equipo; pedir más se niega, y el freno da el cuadro para el dueño); el arreglo nunca toca lo sensible (la lista de
+  del equipo; pedir más se niega, y el freno da el cuadro para el dueño; en los repos del arnés, de 6 a 8 los abrís también
+  vos si la lista no toca producción ni datos: `guides/owner-signatures.md`); el arreglo nunca toca lo sensible (la lista de
   `scripts/lib/signatures.js`: firmas, frenos, avisos, permisos, el perfil), que va con la firma del dueño; y antes de
   abrirlo le llega al dueño una línea por los canales de los avisos, con la sesión, el motivo y el cupo: sin
   entrega, no hay arreglo. En los repos del arnés que nombra `team-repos.json` esa línea no sale (decisión 99): queda un
