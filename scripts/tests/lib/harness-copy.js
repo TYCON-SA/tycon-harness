@@ -40,6 +40,7 @@
  * servirle a todas. Esa carpeta es de quien corre la prueba (sin permisos para otros); si no lo es, no se usa.
  * `TYCON_HARNESS_COPY_CACHE=0` apaga el molde; con una ruta, los moldes van a esa carpeta.
  */
+require('./loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

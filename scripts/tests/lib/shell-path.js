@@ -13,6 +13,7 @@
  * Sólo cambia las rutas absolutas de Windows (`C:\…`); el resto del comando y los demás valores quedan como están.
  */
 
+require('./loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const WIN = process.platform === 'win32';
 const WINDOWS_ABSOLUTE = /^[A-Za-z]:\\/;
 

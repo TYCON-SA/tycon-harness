@@ -4,6 +4,7 @@
 // the command-line helpers run with a toy HOME.
 // stable-data: every date comes in by argument or by --now.
 
+require('./loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');

@@ -7,6 +7,7 @@
  * acá, línea por línea, y se comprimen en la prueba. Máquinas, stories y rutas inventadas: nada habla con la red. Cada
  * caso dice la mutación que lo pone en rojo.
  */
+require('./lib/loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

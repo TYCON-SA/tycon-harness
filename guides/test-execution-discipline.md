@@ -410,8 +410,13 @@ al vigilante de archivos del sistema (fseventsd en macOS) con la máquina cargad
 - Una prueba de `node --test` que crea carpetas temporales carga, en su primera línea después de `'use strict'`,
   `skills/tycon-pipeline/scripts/tests/lib/own-tmp.js`. Le da al proceso su propia carpeta temporal (también a los
   hijos que heredan el ambiente) y la borra al salir. Va antes de cualquier `require` que lea `os.tmpdir()` al cargar.
-- Un proceso que muere por una señal no llega a borrarla: queda una carpeta y no cientos, y la levanta el barrido del
-  arranque (`scripts/hooks/temp-sweep.js`).
+- Los ayudantes que más pruebas usan (`window-passed.js`, `shell-path.js`, `path-forms.js`, `harness-copy.js`,
+  `office-fixtures.js`, `console-paths.js` y `public-copy.js`) ya la piden, por `scripts/tests/lib/loose-tmp.js`: la
+  prueba que carga uno arriba de todo no agrega nada. Esa pieza actúa sólo en una prueba corrida suelta; por un corredor
+  no cambia nada.
+- Un proceso que muere por una señal no llega a borrarla: queda una carpeta y no cientos. La borra la próxima prueba que
+  tenga la suya, sin tocar la de una que sigue corriendo; si no, el barrido del arranque
+  (`scripts/hooks/temp-sweep.js`).
 
 ## Una prueba no depende de un sha ni de una hora
 

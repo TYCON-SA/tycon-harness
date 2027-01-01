@@ -17,6 +17,7 @@
  * (`absentReviewers`).
  */
 
+require('../../../../../scripts/tests/lib/loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const fs = require('fs');
 const path = require('path');
 

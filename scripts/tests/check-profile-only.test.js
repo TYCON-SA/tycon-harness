@@ -2,6 +2,7 @@
 // Casos de scripts/ci/check-profile-only.js: con el filtro de la configuración sano no frena; si la máquina, una variable
 // o un perfil que no es el del árbol pisan una clave que vale sólo el perfil, frena; y lo que no puede medir no es verde.
 // Cada caso corre el control sobre una copia de laboratorio de scripts/lib, con una casa vacía.
+require('./lib/loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

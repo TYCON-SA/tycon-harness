@@ -26,6 +26,7 @@
  * native-path.sh: `slash_text` y `has_path`.
  */
 
+require('./loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const WIN = process.platform === 'win32';
 const isWin = (platform) => platform === 'win32';
 

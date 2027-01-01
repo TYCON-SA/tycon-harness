@@ -2,6 +2,7 @@
 // Un guion grande que vive en otra copia del arnés (una carpeta de trabajo aparte) no es del árbol del freno, pero si sus
 // bytes son los mismos que main tiene en esa misma ruta, es lo revisado: el freno lo trata como al de su propio árbol. Y
 // con `node --test` cada archivo nombrado es un guion que corre, no sólo el primero.
+require('../../../../scripts/tests/lib/loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

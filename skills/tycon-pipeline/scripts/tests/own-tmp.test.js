@@ -1,7 +1,8 @@
 'use strict';
 /**
  * own-tmp.test.js — la carpeta temporal propia de un archivo de prueba (lib/own-tmp.js): lo que el archivo y sus hijos
- * crean en la carpeta temporal queda adentro de ella, y al salir el proceso no queda nada.
+ * crean en la carpeta temporal queda adentro de ella, y al salir el proceso no queda nada. Y loose-tmp.js, que se la da a
+ * una prueba corrida suelta por cargar un ayudante común, sin que la pida.
  *
  * Cada caso lanza un proceso aparte con una carpeta temporal de juguete como TMPDIR, y mira qué quedó en ella.
  */
@@ -68,14 +69,15 @@ test('T2 LoDeUnHijo_TambienSeBorra', (t) => {
   assert.deepStrictEqual(fs.readdirSync(base), []);
 });
 
-/** Un proceso que carga el ayudante, deja algo en su carpeta y queda esperando: `{ hijo, dir }`. */
-async function enMarcha(t, base) {
-  const hijo = spawn(process.execPath, ['-e', `
+const QUE_ESPERA = `
     const { dir } = require(process.argv[1]);
     require('fs').writeFileSync(require('path').join(dir, 'x'), 'x');
     process.stdout.write(dir);
     setInterval(() => {}, 1000);
-  `, AYUDANTE], { env: { ...process.env, TMPDIR: base, TMP: base, TEMP: base }, stdio: ['ignore', 'pipe', 'inherit'] });
+  `;
+/** Un proceso que carga el ayudante (o el archivo de prueba de `args`), deja algo en su carpeta y queda esperando: `{ hijo, dir }`. */
+async function enMarcha(t, base, args = ['-e', QUE_ESPERA, AYUDANTE]) {
+  const hijo = spawn(process.execPath, args, { env: { ...process.env, TMPDIR: base, TMP: base, TEMP: base }, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   t.after(() => hijo.kill('SIGKILL'));
   const antes = once(hijo, 'exit').then(([codigo]) => { throw new Error(`el hijo salió (${codigo}) sin decir su carpeta`); });
   const [salida] = await Promise.race([once(hijo.stdout, 'data'), antes]);
@@ -153,4 +155,92 @@ test('T3 SinPoderCrearla_NoCambiaNada', (t) => {
   const { r } = correr(t, 'const o = require(process.argv[1]); console.log(JSON.stringify({ dir: o.dir, env: process.env.TMPDIR }));', { tmp: falta });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout), { dir: null, env: falta });
+});
+
+// ── loose-tmp.js: la misma carpeta para una prueba corrida suelta, sin que la pida ──────────────────────────────────
+
+const AYUDANTES = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tests', 'lib');
+const CON_LA_PIEZA = [
+  ...['shell-path', 'window-passed', 'harness-copy', 'path-forms', 'office-fixtures'].map((n) => path.join(AYUDANTES, `${n}.js`)),
+  ...['console-paths', 'public-copy'].map((n) => path.join(__dirname, 'lib', `${n}.js`)),
+];
+
+/** Una carpeta nueva que se borra al terminar el caso. */
+function carpeta(t, prefijo) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefijo)));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** Un archivo que sólo carga `ayudante`, arma un laboratorio en la carpeta temporal, dice dónde está y corre `despues`. */
+function archivoCon(t, ayudante, { nombre = 'una.test.js', despues = '' } = {}) {
+  const archivo = path.join(carpeta(t, 'own-tmp-archivo-'), nombre);
+  fs.writeFileSync(archivo, `
+    require(${JSON.stringify(ayudante)});
+    const fs = require('fs'), os = require('os'), path = require('path');
+    const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-'));
+    fs.writeFileSync(path.join(lab, 'x'), 'x');
+    process.stdout.write(lab);
+    ${despues}
+  `);
+  return archivo;
+}
+
+/** Corre el archivo con `base` de carpeta temporal y devuelve dónde quedó su laboratorio. */
+function laboratorioDe(archivo, env) {
+  const limpio = { ...env };
+  delete limpio.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, [archivo], { encoding: 'utf8', env: limpio, windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout;
+}
+const conTemporal = (base) => ({ ...process.env, TMPDIR: base, TMP: base, TEMP: base });
+
+// 🔴 Falla con: un ayudante de la lista deja de cargar loose-tmp.js, o loose-tmp.js no arma la carpeta.
+test('T7 PruebaSuelta_ConUnAyudanteComun_NoDejaNada', (t) => {
+  for (const ayudante of CON_LA_PIEZA) {
+    const base = carpeta(t, 'own-tmp-base-');
+    const lab = laboratorioDe(archivoCon(t, ayudante), conTemporal(base));
+    assert.match(path.basename(path.dirname(lab)), PROPIA, `${path.basename(ayudante)}: el laboratorio va en la carpeta propia`);
+    assert.deepStrictEqual(fs.readdirSync(base), [], `${path.basename(ayudante)}: al salir no queda nada`);
+  }
+});
+
+// Un programa que lanza la prueba puede dejarle algo para después: borrarlo cuando el programa termina la rompería.
+// 🔴 Falla con: la carpeta propia se arma en cualquier programa que carga un ayudante, y no sólo en una prueba.
+test('T8 UnProgramaQueNoEsUnaPrueba_NoCambiaNada', (t) => {
+  const base = carpeta(t, 'own-tmp-base-');
+  const lab = laboratorioDe(archivoCon(t, CON_LA_PIEZA[0], { nombre: 'programa.js' }), conTemporal(base));
+  assert.strictEqual(path.dirname(lab), base);
+  assert.ok(fs.existsSync(path.join(lab, 'x')), 'lo que dejó sigue ahí');
+});
+
+// 🔴 Falla con: bajo un corredor se arma otra carpeta adentro de la de la suite, que alarga cada ruta y tapa lo que deja.
+test('T9 BajoUnCorredor_NoCambiaNada', (t) => {
+  const { entornoDeSuite } = require('../../../../scripts/lib/lab-home.js');
+  const suite = path.join(carpeta(t, 'own-tmp-corredor-'), 'suite');
+  fs.mkdirSync(suite);
+  const env = { ...process.env };
+  delete env.TYCON_TEST_ACCOUNT_HOME;
+  const lab = laboratorioDe(archivoCon(t, CON_LA_PIEZA[0]), entornoDeSuite(env, suite));
+  assert.strictEqual(path.dirname(lab), suite);
+  assert.ok(fs.existsSync(path.join(lab, 'x')), 'el corredor mide lo que dejó la suite, y lo borra él');
+});
+
+// 🔴 Falla con: lo de una prueba cortada a la mitad queda para siempre, o la limpieza toca lo de otra que sigue corriendo.
+test('T10 PruebaCortadaALaMitad_LaLimpiaOtraPrueba_YLaVivaQuedaEntera', async (t) => {
+  const base = carpeta(t, 'own-tmp-base-');
+  const queSigue = { despues: 'setInterval(() => {}, 1000);' };
+  const cortada = await enMarcha(t, base, [archivoCon(t, CON_LA_PIEZA[0], { nombre: 'cortada.test.js', ...queSigue })]);
+  const viva = await enMarcha(t, base, [archivoCon(t, CON_LA_PIEZA[1], { nombre: 'viva.test.js', ...queSigue })]);
+  cortada.hijo.kill('SIGKILL');
+  await once(cortada.hijo, 'exit');
+  const suya = path.dirname(cortada.dir);
+  assert.ok(fs.existsSync(path.join(cortada.dir, 'x')), 'el corte deja lo que la prueba tenía armado');
+  // con un número que no existe seguro: el sistema puede darle el suyo a otro proceso enseguida
+  fs.renameSync(suya, path.join(base, path.basename(suya).replace(/p\d+-(\w+)$/, `p${deadPid()}-$1`)));
+
+  laboratorioDe(archivoCon(t, CON_LA_PIEZA[3], { nombre: 'otra.test.js' }), conTemporal(base));
+  assert.deepStrictEqual(fs.readdirSync(base), [path.basename(path.dirname(viva.dir))], 'sólo queda la de la prueba viva');
+  assert.ok(fs.existsSync(path.join(viva.dir, 'x')), 'y queda entera');
 });

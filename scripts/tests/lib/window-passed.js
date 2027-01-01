@@ -32,6 +32,7 @@
  *                       (pid 201), y el del guion que corre `cmd` (pid 301), con la consola de la plataforma: en Windows,
  *                       la Bash de Git medida
  */
+require('./loose-tmp.js'); // corrida suelta, la prueba borra su carpeta temporal al salir
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
