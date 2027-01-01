@@ -181,6 +181,104 @@ test('RamaDeSesionConNumero_NoEsHistoriaDeEsaEpica — un número de cuatro cifr
   assert.deepStrictEqual(lib.numbersOfBranch('story/4.123-x', 4), [123]);
 });
 
+// 🔴 Falla con: la fecha o la versión del nombre de una rama leída como una historia: cada rama fechada es una duda en la épica
+//    que coincide con su mes, y no sale número.
+test('FechaOVersionEnLaRama_NoEsUnaHistoria — la que nombra una historia sigue contando', () => {
+  for (const [rama, epica] of [['rescate/x-2026-12-14', 12], ['rescate/x-2026-12-14', 14], ['copia/2026.11.08-tarde', 11], ['wt/x-2026-12-14-3', 14],
+    ['dependabot/npm_and_yarn/axios-1.7.4', 1], ['renovate/axios-1.7', 1]]) {
+    assert.deepStrictEqual(lib.numbersOfBranch(rama, epica), [], `${rama} no nombra una historia de la ${epica}`);
+  }
+  for (const [rama, epica, n] of [['wt/12-14-algo', 12, 14], ['story/12.14-x', 12, 14], ['wt/x-2026-12-14-12.3', 12, 3], ['wt/12.3-2026-12-14', 12, 3],
+    ['release/1.4', 1, 4], ['story-1.4.1-subtarea', 1, 4], ['wt/1.4.2026-12-14', 1, 4],
+    // un pedido de trabajo con número de cuatro cifras no es un año
+    ['wt/ABC-2031-1-4-login', 1, 4], ['fix/2045-1-3', 1, 3], ['wt/2026-8-153', 8, 153]]) {
+    assert.deepStrictEqual(lib.numbersOfBranch(rama, epica), [n], `${rama} nombra la ${epica}.${n}`);
+  }
+  const { semilla, clon } = repos();
+  git(semilla, 'push', '-q', 'origin', 'main:rescate/x-2026-08-14', 'main:rescate/x-2026-08-15');
+  const r = correr(clon);
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.3');
+});
+
+test('SubcarpetaDeOtraCopia_Cuenta — una historia sin commitear en la carpeta de un tema, en otro worktree, reserva su número', () => {
+  const { base, clon } = repos();
+  const otro = path.join(base, 'otro-tema');
+  git(clon, 'worktree', 'add', '-q', '-b', 'story/tema', otro);
+  escribir(otro, 'specs/cobros/a/b/c/d/story-8.6-honda.md');
+  // en una subcarpeta sólo cuentan los .md: una captura o un .pyc no son una historia
+  escribir(otro, 'specs/evidence/8-30-captura.png');
+  const r = correr(clon, '--no-fetch');
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.7');
+});
+
+test('VariasCarpetas_UnSoloNumero — con una lista de carpetas, una rama que nombra la historia de cualquiera de ellas no es duda', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'story/8.5-otra');
+  escribir(semilla, '.specs/tema/story-8.5-otra.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'otra carpeta');
+  git(semilla, 'push', '-q', 'origin', 'story/8.5-otra');
+  git(clon, 'fetch', '-q', 'origin');
+  const r = lib.collect({ repo: clon, epic: 8, specs: ['.specs', 'specs', 'stories'], known: [{ n: 4, where: 'adentro de un .md' }], fetch: false });
+  assert.deepStrictEqual([r.next, r.doubts], ['8.6', []]);
+  assert.ok(r.used.some((u) => u.n === 4 && u.where === 'adentro de un .md'), JSON.stringify(r.used));
+});
+
+test('SinNingunRemoto_NoEsDuda — un repo que vive sólo en esta máquina no tiene ramas que traer', () => {
+  const { clon } = repos();
+  git(clon, 'remote', 'remove', 'origin');
+  const r = correr(clon);
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.3');
+});
+
+// 🔴 Falla con: un archivo que está y no se puede leer tomado por «no hay»: los números que reserva se dan como libres.
+test('EstadoDelSprintIlegible_EsDuda — el de otra copia que está y no se puede leer no es lo mismo que no tenerlo', () => {
+  const { base, clon } = repos();
+  const otro = path.join(base, 'otro-ilegible');
+  git(clon, 'worktree', 'add', '-q', '-b', 'story/ilegible', otro);
+  fs.rmSync(path.join(otro, 'specs', 'sprint-status.yaml'));
+  assert.strictEqual(correr(clon, '--no-fetch').status, 0, 'sin el archivo no hay duda');
+  // una carpeta con ese nombre: está, y leerla da error en los tres sistemas
+  fs.mkdirSync(path.join(otro, 'specs', 'sprint-status.yaml'));
+  const r = correr(clon, '--no-fetch');
+  assert.strictEqual(r.status, 3, JSON.stringify(r.json));
+  assert.ok(r.json.doubts.some((d) => /no pude leer .*sprint-status\.yaml/.test(d)), JSON.stringify(r.json.doubts));
+});
+
+// 🔴 Falla con: la ruta de un mapa con un salto de línea pegada al pedido a git: la respuesta de más corre las que siguen, el
+//    mapa de otra rama se lee mal y su número sale como libre.
+test('RutaDeMapaConSaltoDeLinea_NoCorreLasRespuestas', () => {
+  const { semilla, clon } = repos();
+  const conMapa = (rama, ruta, archivo) => {
+    git(semilla, 'checkout', '-q', '-b', rama, 'main');
+    if (archivo) escribir(semilla, archivo, '# x\n\n## Epic 8: Pagos\n\n### Story 8.5: Cobro\n');
+    escribir(semilla, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: ruta, sprint_status: null, stories_dir: 'specs' })}\n`);
+    git(semilla, 'add', '-A');
+    git(semilla, 'commit', '-q', '-m', rama);
+    git(semilla, 'push', '-q', 'origin', rama);
+  };
+  conMapa('wt/a-mala', 'specs/no-esta.md\norigin/main:specs/story-8.1-uno.md');
+  conMapa('wt/b-buena', 'specs/mapa.md', 'specs/mapa.md');
+  const r = correr(clon);
+  assert.strictEqual(r.json.next, '8.6', JSON.stringify(r.json));
+});
+
+test('RemotoConOtroNombre_TraeSusRamas — sin uno llamado origin, no es duda ni se pierde lo de otra máquina', () => {
+  const { semilla, clon } = repos();
+  git(clon, 'remote', 'rename', 'origin', 'upstream');
+  git(semilla, 'checkout', '-q', '-b', 'story/cola');
+  escribir(semilla, 'specs/story-8.7-cola.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'cola');
+  git(semilla, 'push', '-q', 'origin', 'story/cola');
+  const r = correr(clon);
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.8');
+});
+
 test('CarpetaQueNoExiste_EsDuda — `--specs` con una carpeta que no está en el clon no da un número callado', () => {
   const { clon } = repos();
   for (const specs of ['specs/historias-mal-escrita', path.join(path.parse(process.cwd()).root, 'otra-carpeta', 'specs'), 'specs\\stories']) {
