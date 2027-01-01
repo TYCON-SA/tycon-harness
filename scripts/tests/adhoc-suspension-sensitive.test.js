@@ -145,16 +145,40 @@ test('T7d ElGuion_LevantaElArnesSoloConElRegistroDeLaDelegacion — decisión 98
   const guion = require('fs').readFileSync(at('skills/tycon-pipeline/scripts/lib/marker-adhoc.js'), 'utf8');
   const def = guion.split('\n').filter((r) => /^\s*const delArnes = /.test(r));
   assert.strictEqual(def.length, 1, 'una sola medida del arnés en el guion');
-  assert.match(def[0], /viaPedida === 'delegacion' && Boolean\(registro\) && registro\.via === 'delegacion' && LISTA\.listaDelArnes\(/);
+  assert.match(def[0], /viaPedida === 'delegacion' && Boolean\(registro\) && registro\.via === 'delegacion' && LISTA\.listaDelArnes\(.*clave \}\)/);
+});
+
+// T7e CadaNegativa_MideElArnesConSuClave — decisión 98
+// 🔴 Falla con: levantar el tamaño o sacar una entrada con la medida de otra negativa (la del riesgo alto no mira si la
+//    lista toca producción o datos), o sin nombrar cuál: la coordinadora daría con 6 a 8 archivos lo de producción.
+test('T7e CadaNegativa_MideElArnesConSuClave — decisión 98', () => {
+  const textos = ['skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'scripts/lib/owner-window.js'].map((rel) => fs.readFileSync(at(rel), 'utf8'));
+  const medidas = new Set();
+  for (const texto of textos) {
+    for (const r of texto.split(/\r?\n/).filter((l) => /negativaDelegada\('[\w-]+'.*delArnes: /.test(l))) {
+      const clave = /negativaDelegada\('([\w-]+)'/.exec(r)[1];
+      const medida = /delArnes: (.*)$/.exec(r)[1];
+      // el tamaño, en el guion, se mide un renglón antes, porque también fija el cupo
+      const nombrada = /delArnes\('([\w-]+)'/.exec(medida) || (/^mayorDelArnes \}/.test(medida) && /const mayorDelArnes = .*delArnes\('([\w-]+)'\);/.exec(texto));
+      assert.ok(nombrada, `${clave}: no dice con qué clave mide el arnés: ${medida.slice(0, 80)}`);
+      assert.strictEqual(nombrada[1], clave);
+      medidas.add(clave);
+    }
+  }
+  const levantadas = Object.entries(list.NEGATIVAS_DELEGADAS).filter(([, n]) => n.enElArnes === 'coordinadora').map(([k]) => k).sort();
+  assert.deepStrictEqual([...medidas].sort(), levantadas, 'las que se levantan en el arnés, todas medidas');
+  assert.match(textos[1], /L\.listaDelArnes\(.*\{ arnes, riesgo, clave \}\)/, 'el freno le pasa la clave');
 });
 
 // T7b LaListaUnica_DiceQueLevantaElArnes — decisión 98, T-2195
-// 🔴 Falla con: que una lista de los repos del arnés levante otra negativa que el riesgo alto y la regla de fábrica (el
-//    motivo, otro carril, el tope delegado, pasar el tope sin el perfil, lo que no se midió, el aviso), que deje de
-//    levantar esas dos, o que algo que no es exactamente `true` cuente como del arnés.
+// 🔴 Falla con: que una lista de los repos del arnés levante otra negativa que el riesgo alto, la regla de fábrica, el
+//    tamaño y sacar una entrada (el motivo, otro carril, pasar el tope sin el perfil, lo que no se midió, el aviso), que
+//    deje de levantar esas cuatro, que el tamaño o sacar una entrada dejen de mirar producción y datos, o que algo que no
+//    es exactamente `true` cuente como del arnés.
 test('T7b LaListaUnica_DiceQueLevantaElArnes — decisión 98', () => {
   const delArnes = Object.entries(list.NEGATIVAS_DELEGADAS).filter(([, n]) => n.enElArnes === 'coordinadora').map(([k]) => k).sort();
-  assert.deepStrictEqual(delArnes, ['de-fabrica', 'riesgo-alto']);
+  assert.deepStrictEqual(delArnes, ['ampliar-sacando', 'de-fabrica', 'riesgo-alto', 'tope-delegado']);
+  assert.deepStrictEqual(Object.entries(list.NEGATIVAS_DELEGADAS).filter(([, n]) => n.salvoProduccion === true).map(([k]) => k).sort(), ['ampliar-sacando', 'tope-delegado']);
   for (const [clave, n] of Object.entries(list.NEGATIVAS_DELEGADAS)) {
     assert.ok(['coordinadora', 'persona'].includes(n.enElArnes), `${clave}: declara qué pasa en el arnés`);
     assert.strictEqual(list.negativaDelegada(clave, 'x', { delArnes: true }), n.enElArnes === 'persona' ? 'x' : null, clave);
@@ -195,6 +219,29 @@ test('T7c ListaDelArnes_SoloConTodosLosReposDelArnes — decisión 98', (t) => {
   assert.strictEqual(list.listaDelArnes([en(publico, 'a.js')], { arnes, riesgo: { regla: 'no-pude-saber' } }), false, 'un riesgo sin medir');
   assert.strictEqual(list.listaDelArnes([], { arnes }), false);
   assert.strictEqual(list.listaDelArnes(null, { arnes }), false);
+  // con la clave del tamaño o la de sacar una entrada, la misma lista no cuenta si toca producción o datos, en cualquiera
+  // de sus repos; con la del riesgo alto, sí, como siempre
+  const de = (clave, ...archivos) => list.listaDelArnes(archivos, { arnes, clave });
+  const quienVe = require(path.join(LIB, 'source-signals.js')).DEL_ARNES.find((s) => s.id === 'regla-de-quien-ve').files;
+  assert.ok(quienVe.length >= 2, 'la señal nombra sus archivos');
+  const deUnaPersona = ['scripts/production/x.sh', 'scripts/hooks/prod-access-guard.js', 'scripts/ci/deploy-plugin.sh', 'db/001.sql', 'drizzle/meta/_journal.json',
+    'src/auth/login.js', 'team-repos.json', ...quienVe].map((f) => en(publico, f));
+  for (const clave of ['tope-delegado', 'ampliar-sacando']) {
+    assert.strictEqual(de(clave, en(publico, 'a.js'), en(perfil, 'b.js')), true, clave);
+    assert.strictEqual(de(clave, en(publico, 'a.js'), en(publico, 'scripts/lib/signatures.js'), en(publico, 'scripts/setup/x.js')), true, `${clave}: los controles y el instalador`);
+    for (const f of deUnaPersona) {
+      assert.strictEqual(de(clave, en(publico, 'a.js'), f), false, `${clave}: ${f}`);
+      assert.strictEqual(de('riesgo-alto', en(publico, 'a.js'), f), true, `riesgo-alto: ${f}`);
+    }
+    // el de otro repo de la lista, aunque el primero sea de los controles
+    assert.strictEqual(de(clave, en(publico, 'scripts/lib/signatures.js'), en(perfil, 'scripts/production/x.sh')), false, `${clave}: el segundo repo`);
+    assert.strictEqual(de(clave, en(publico, 'a.js'), en(producto, 'b.js')), false, `${clave}: mezcla un producto`);
+    assert.strictEqual(list.listaDelArnes([en(publico, 'a.js')], { arnes: path.join(padre, 'sin-team-repos'), clave }), false, `${clave}: no se sabe qué repo es`);
+  }
+  // un riesgo que no se puede medir no levanta el tamaño
+  const medir = RP.riesgoDeArchivos;
+  RP.riesgoDeArchivos = () => { throw new Error('sin medir'); };
+  try { assert.strictEqual(de('tope-delegado', en(publico, 'a.js')), false, 'el riesgo no contesta'); } finally { RP.riesgoDeArchivos = medir; }
 });
 
 // T8 TodaNegativaDelCaminoDelegado_PasaPorLaListaUnica

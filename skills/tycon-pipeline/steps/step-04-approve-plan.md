@@ -119,7 +119,7 @@ instalador, una migración, la constancia de controles, o `sensible:` en el fron
 nivel 2: lo aprueba el dev con su click o su «aprobado», también de noche, y su maqueta lo mismo. La revisión corre
 sobre él, pero sólo ataca y avisa. No hay salida sin el dev: ni la coordinadora, ni la firma de trámite, ni la revisión
 de la propia sesión, aunque el perfil nombre `plan-approval:delicada`. La única excepción la escribe la organización:
-con `plan_review.delicate_approval: review` y sin modo de trabajo, lo aprueba su revisión si dio «aprobado».
+con `plan_review.delicate_approval: review`, sin modo de trabajo o en la nube de Claude, lo aprueba su revisión si dio «aprobado».
 `marker.js plan-review` te dice cuál de los dos es tu caso: seguí lo que dice
 (`guides/automatic-reviews.md`, «Dejar lo delicado a la revisión»).
 
@@ -245,6 +245,25 @@ compara lo construido contra ella.
 Si la maqueta cambia después (un arreglo de legibilidad cambió un texto), se le muestra de nuevo a quien la aprueba y
 `marker.js approve-mockup --approved "<cita>"`. Es el mismo comando si la story ganó una pantalla después de aprobar el
 plan: «Preparar el pull request» lo frena hasta que esté.
+
+## Si el plan o la maqueta cambian después de aprobados
+
+La aprobación vale para el plan y la maqueta que se aprobaron, por una persona o por la revisión automática. Si cualquiera
+de los dos cambia, el freno de código no deja programar y `pipeline.js next` vuelve a «Aprobar el plan» y dice qué cambió:
+
+- **Cambió el plan**: el paso queda pendiente otra vez, al cerrar de nuevo «Armar el plan» o al consultar `next`. Se
+  aprueba con el mismo `complete-step approve-plan`. Si el cambio sobra, se vuelve al texto aprobado antes de correr
+  cualquiera de los dos.
+- **Cambió sólo la maqueta**: alcanza con `marker.js approve-mockup --approved "<cita>"`. La aprobación del plan queda.
+- **No se pudo leer uno de los dos** (otra rama, un archivo borrado): no se borra ninguna aprobación. Cuando el archivo
+  vuelve igual, se sigue sin pedir nada. La excepción es cambiar de sesión con el plan ilegible: ahí se aprueba de nuevo.
+
+Se compara el texto entero del plan: una nota de avance agregada al plan también pide otra aprobación. **Las notas de
+avance van en la historia**, no en el plan. Cerrar «Armar el plan» otra vez sin cambios, o traer main, no pide nada.
+
+Un plan aprobado con una versión del arnés que no guardaba con qué compararlo sigue valiendo, y `next` lo dice. «Aprobar el
+plan» marcado como hecho sin ninguna aprobación anotada (una ejecución retomada a mano, con los pasos declarados) no vale:
+frena igual y se aprueba.
 
 ## Superficie visual del plan (opt-in — `visual_plan`)
 

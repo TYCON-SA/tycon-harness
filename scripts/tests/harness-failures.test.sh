@@ -23,6 +23,8 @@
 #   T11 · SuccessfulOps_CloseOlderOnlyWhenRewroteAll: sólo la operación que reescribió todo cierra la copia de un corte.
 #   T12 · FixedCopy_RefreshedAfterHealthyUpdate: la copia fija trae el código nuevo y su `rollback` cierra la copia.
 #   T13 · ReleaseMachine_Cut_StartupNamesOpenCopy: en una máquina con versión bajada, el arranque también avisa.
+#   T15 · CutProcess_NumberReused_NextOperationRuns: aunque el sistema le dé el número del cortado a otro programa, la
+#         operación que sigue al corte corre.
 #
 # Los cortes se eligen desde AFUERA, con testigos en el PATH del laboratorio o con el aplicador de juguete dormido:
 # nunca un gancho de prueba en el aplicador. El `kill -9` va al grupo de procesos entero (con `set -m`; macOS no trae
@@ -81,14 +83,33 @@ abierta() { [ "$(campo "$1" open)" = True ]; }
 espera_archivo() { local n=0 tope=$(( $2 * 5 )); while [ ! -e "$1" ] && [ "$n" -lt "$tope" ]; do sleep 0.2; n=$((n + 1)); done; [ -e "$1" ]; }
 # corta <pgid>: kill -9 al grupo entero, y espera a que no quede ninguno. En Windows el node que lanzó la subshell no es
 # del grupo de bash y puede seguir vivo: se corta con lo que lanzó, por el número que dejó en el candado, y primero (con
-# la raíz muerta, taskkill ya no encuentra a sus hijos)
+# la raíz muerta, taskkill ya no encuentra a sus hijos). El candado que dejó queda a nombre de un número que no existe,
+# después de confirmar que es del que se cortó y que murió: Windows le da ese número a otro programa en segundos, y la
+# operación siguiente lo vería vivo (lib/dead-process.js)
+MUERTO="$RAIZ/scripts/tests/lib/dead-process.js"
 corta() {
-  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*)
-    local duenio; duenio="$(head -1 "$(LOCK)/pid" 2>/dev/null | tr -d '\r')"
-    [ -n "$duenio" ] && MSYS2_ARG_CONV_EXCL='*' taskkill /T /F /PID "$duenio" >/dev/null 2>&1 ;;
+  local duenio toma="" falla grupo
+  duenio="$(node "$MUERTO" owner "$(LOCK)")"
+  [ -z "$duenio" ] || { toma="${duenio#* }"; duenio="${duenio%% *}"; }
+  case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) [ -n "$duenio" ] && MSYS2_ARG_CONV_EXCL='*' taskkill /T /F /PID "$duenio" >/dev/null 2>&1 ;;
+    *) grupo="$(ps -o pgid= -p "${duenio:-0}" 2>/dev/null | tr -d ' ')"
+      [ -z "$duenio" ] || [ "$grupo" = "$1" ] || mal "el corte: el candado es del proceso $duenio, del grupo ${grupo:-ninguno}, y se corta el grupo $1" ;;
   esac
   kill -9 -- "-$1" 2>/dev/null
   local n=0; while kill -0 -- "-$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+  [ -n "$duenio" ] || return 0   # se cortó antes de tomar el candado: no dejó ninguno
+  [ -z "$REUSO" ] || { reusa_numero; duenio="$REUSADO"; }
+  falla="$(node "$MUERTO" disown "$(LOCK)" "$duenio" "$toma" 2>&1 >/dev/null)" || mal "el corte: $falla"
+}
+# reusa_numero (T15): el número del cortado pasa a ser de un programa vivo, que arranca recién ahora (AJENO; REUSADO, su
+# número). El candado ya se había tomado: lo que tenga ese número no puede ser su dueño
+REUSO=""; AJENO=""; REUSADO=""
+reusa_numero() {
+  sleep 300 & AJENO=$!
+  sleep 0.5   # en Windows el número cambia cuando la copia de bash pasa a ser `sleep`
+  REUSADO="$AJENO"; case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) REUSADO="$(cat "/proc/$AJENO/winpid" 2>/dev/null)" ;; esac
+  sed "1s/.*/$REUSADO/" "$(LOCK)/pid" > "$BASE/pid.reusado" && cat "$BASE/pid.reusado" > "$(LOCK)/pid"
 }
 # un laboratorio con el arnés instalado y sano (el aplicador de juguete)
 instalado() { harness_lab_create "$1" >/dev/null; harness install --yes >/dev/null 2>&1; }
@@ -798,6 +819,21 @@ if suite_part 4 && corre T14; then
   else mal "T14 (armado) install --version salió $RC: $(printf '%s' "$SALIDA" | tail -5)"; fi
   [ -n "${LAB_RELEASE_PROCESS:-}" ] && kill "$LAB_RELEASE_PROCESS" 2>/dev/null
   unset TYCON_RELEASE_API TYCON_RELEASE_GIT TYCON_RELEASE_RAW TYCON_RELEASE_ARCHIVE   # el servidor ya no está
+fi
+
+# ═══ T15 · CutProcess_NumberReused_NextOperationRuns ════════════════════════════════════════════════════════════════
+if suite_part 4 && corre T15; then
+  # Windows le da enseguida a otro programa el número del proceso que se cortó, y el candado del muerto se ve de un vivo:
+  # la operación siguiente salía 3 «otra sesión está actualizando» sin que nada estuviera roto. Acá el número reusado no
+  # es azar: el candado queda a nombre de un programa vivo que arrancó después de que se tomó
+  instalado "$BASE/t15"
+  REUSO=1; corte_apply t15; REUSO=""
+  if [ -n "$CORTADA" ]; then
+    kill -0 "$AJENO" 2>/dev/null && ok "T15 (armado) el programa que tiene el número del cortado está vivo" || mal "T15 (armado) el programa ajeno no está vivo"
+    SALIDA="$(LAB_APPLIER_FAIL=1 harness apply 2>&1)"; RC=$?
+    [ "$RC" = 1 ] && ok "T15 la operación que sigue al corte corre (sale 1 por su aplicador en error), no 3" || mal "T15 la operación que sigue al corte: rc $RC: $(printf '%s' "$SALIDA" | tail -2)"
+  else mal "T15 el corte no dejó ninguna copia abierta"; fi
+  kill "$AJENO" 2>/dev/null; wait "$AJENO" 2>/dev/null
 fi
 
 suite_parts_end

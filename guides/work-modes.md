@@ -148,6 +148,9 @@ que no sea `true` o `false` siguen apagados, y la sesión lo dice al arrancar. E
 la versión 2026.12.30.4 del arnés o una más nueva: una anterior no la conoce y descarta el archivo entero. Si el producto
 tiene el portón del arnés en su CI, ese portón sigue con la fecha ([ci-gate.md](ci-gate.md), «Las tres fases»).
 
+En la nube, el programa que manda un pedido deja activo un solo modo, el que eligió la persona, y el arnés arranca sin volver a
+preguntar. Quién aprueba ahí el plan está en [automatic-reviews.md](automatic-reviews.md), «Dejar lo delicado a la revisión».
+
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
 modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un arreglo sin
 historia también pide los revisores, la revisión a fondo y la prueba en vivo que traiga su modo; y si trae «Aprobar el
@@ -164,7 +167,7 @@ Si ya usabas el arnés, esto es lo que cambia donde los modos están prendidos:
 | Camino corto o camino rápido | Se sigue abriendo igual, con su lista de archivos y su tope. Qué pasos lleva lo dice el modo; lo usual, «Cambio chico» o «Urgencia» |
 | Historia delicada o de riesgo alto | Se mide igual. Suma los revisores y la revisión a fondo en cualquier modo, y el pedido dice qué regla los pidió |
 | Quién aprueba un plan de rutina (`plan_review.routine_approval`) | Con `person`, siempre una persona. Con `review`, lo dice el modo |
-| Dejar un plan delicado a la revisión (`plan_review.delicate_approval`) | No vale con un modo: lo aprueba una persona |
+| Dejar un plan delicado a la revisión (`plan_review.delicate_approval`) | Con un modo vale sólo en la nube de Claude, y ahí alcanza también al plan de «Mejora». En una Mac o en Windows lo aprueba una persona |
 | Las lentes de la revisión del plan (`plan_review.lenses`) | Son controles del paso «Revisar el plan» de cada modo |
 | Cuándo corre la revisión a fondo (`deep_review`) | Primero el modo dice si la trae. Si la trae, o la suma algo delicado, esas opciones siguen igual |
 | El tope de vueltas (`review.max_rounds`) | El del repo sigue mandando. Sin él, vale el del modo y no el de la organización |

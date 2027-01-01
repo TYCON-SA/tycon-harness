@@ -2330,6 +2330,8 @@ test('T14d PrLine_LoSumado_ConElNombreDelPaso_YNoEntreLosQueNoTiene @story-9.10 
 test('T14e PorQueAprobo_LaOrganizacionPideUnaPersona @story-9.10 @ac-14', () => {
   assert.equal(WMC.porQueAprobo({ fuente: 'organizacion', aprobador: 'persona' }), 'la organización pide una persona');
   assert.equal(WMC.porQueAprobo({ fuente: 'maquina', aprobador: 'persona' }), 'esta máquina pide una persona');
+  assert.equal(WMC.porQueAprobo({ fuente: 'cloud', aprobador: 'revision' }), 'en la nube, la organización lo deja a la revisión');
+  assert.equal(WMC.porQueAprobo({ fuente: 'cloud', aprobador: 'persona' }), 'aprobó sin esperar la revisión, que en la nube la organización dejaba');
 });
 
 test('T14c PrLine_ElPlan_LoQueNoSeMideSeDice @story-9.10 @ac-14', () => {

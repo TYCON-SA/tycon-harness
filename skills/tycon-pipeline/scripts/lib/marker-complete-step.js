@@ -814,7 +814,8 @@ function cierreAprobarElPlan(c) {
       : rechazoVencido ? `rechazo vencido por decisión de la persona, con su click en el cuadro: la revisión del ${rechazoVencido.ts || 'sin fecha'}`
         + `${rechazoVencido.sesion ? ` (lanzada por la sesión ${rechazoVencido.sesion})` : ''} dijo ${rechazoVencido.veredicto}`
       : (approved || 'firmado en la terminal');
-    // la huella del plan aprobado: con ella, anotar la parte después no lo reabre si no cambió (set-batch)
+    // la huella del plan aprobado: con ella se ve después si el plan cambió (plan-review.js `approvedPlanChange`). Sin plan
+    // escrito queda `planNotWritten`: así no se confunde con una aprobación de una versión que no guardaba la huella
     const planSha = huellaDelPlan(marker).sha;
     // con modo, quién pedía approverOf se mide antes de anotar la aprobación: con ella anotada, el plan que volvió a una
     // persona al guardar ya no espera, y el pedido perdería por qué aprobó una persona
@@ -835,11 +836,12 @@ function cierreAprobarElPlan(c) {
         } catch (_e) { revisionCorrio = null; }
       }
     }
-    marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(planSha ? { planSha } : {}),
+    marker.planApproval = { mode: porRevision ? 'revision' : 'user', text: textoPlan, at: at3, ...(marker.startedAt ? { run: marker.startedAt } : {}), ...(planSha ? { planSha } : { planNotWritten: true }),
       ...(porRevision ? { revision: { id: revision.id, veredicto: revision.veredicto, modelo: revision.modelo, lanzo: revision.lanzo } } : {}),
       // un plan delicado que aprobó la coordinadora por delegación (`plan-approval:delicada`): el cierre no lo reabre por delicado
       ...(porRevision && revision.delicate && revision.delicate.value === true ? { delicada: true } : {}), ...firmaPlan.constancia,
       ...(reemplaza ? { reemplaza: reemplazada(planPrevia) } : {}) };
+    delete marker.planReopened;
     // con modo de trabajo, quién aprobó de verdad (la revisión, también firmada por la coordinadora, o una persona) y por
     // qué lo pedía approverOf: de acá sale el renglón del pedido (work-mode-choice.js prLine)
     let quienAprobo = {};
@@ -1941,6 +1943,23 @@ function cierreAccionesDeDespues(c) {
   if (nuevo) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'after', 'no-ok', n);
 }
 
+/**
+ * «Armar el plan» cerrado de nuevo con el plan cambiado desde que se aprobó: «Aprobar el plan» vuelve a quedar pendiente, y
+ * se dice qué cambió. Con sólo la maqueta cambiada, o algo que no se pudo leer, se dice y la aprobación del plan no se borra.
+ * Sin cambios, la aprobación sigue.
+ */
+function reopenIfPlanChanged(marker, ids, nuevo) {
+  if (!ids.includes(nuevo ? 'plan' : '2')) return;
+  const PR = require('./plan-review.js');
+  const change = PR.approvedPlanChange(marker);
+  if (!change) return;
+  if (PR.voidsPlanApproval(change)) {
+    PR.reopenPlanApproval(marker, change);
+    appendLog('gates.log', { name: 'plan-reopened', status: 'ok', story: marker.storyId || null, via: 'complete-step plan', plan: change.plan, mockup: change.mockup });
+  }
+  for (const l of [...PR.approvedPlanNotice(change), 'Se vuelve a «Aprobar el plan»: hasta entonces no se escribe código.']) console.error(l);
+}
+
 /** El paso hecho: el marcador, las horas del paso, las acciones del que sigue y su renglón. */
 function anotarElPasoHecho(c) {
   const { marker, ids, nuevo, n, paso } = c;
@@ -1968,6 +1987,7 @@ function anotarElPasoHecho(c) {
     }
   }
   if (ids.includes('approve-plan') && marker.planApproval) delete marker.planApproval.stepOpen;
+  reopenIfPlanChanged(marker, ids, nuevo);
   anotarOtraVuelta(marker);
   marker.lastTouch = nowIso();
   writeMarker(conHoraDelPaso(marker));
