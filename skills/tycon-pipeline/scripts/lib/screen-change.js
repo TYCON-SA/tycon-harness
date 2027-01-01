@@ -3,16 +3,16 @@
  * screen-change.js — ¿una pantalla cambió algo más que textos, colores o estilos? Si no, no pide maqueta.
  *
  * Parte el archivo de antes y el de después en piezas y las compara de a una. Todo tiene que ser igual, salvo:
- *   · un texto escrito en la etiqueta, si había uno y sigue habiendo uno que se ve. En un botón, un enlace, algo que hace
- *     algo al tocarlo o un componente del proyecto (no se sabe si es un botón), sólo mayúsculas, acentos, espacios y
- *     signos. También si el texto es todo lo que hay en el componente, o un renglón de una lista suya. No mira qué dice:
- *     vale igual en cualquier idioma;
+ *   · un texto escrito en la etiqueta, si había uno y sigue habiendo uno que se ve. Otras palabras, sólo en un título, un
+ *     párrafo o una celda (`FREE`), o en la ayuda de un campo o la descripción de una imagen, y si todo lo que lo envuelve es
+ *     conocido y no hace nada al tocarlo. En lo demás (un botón, un enlace, un componente del proyecto, un renglón de lista,
+ *     la etiqueta de un campo), sólo mayúsculas, acentos, espacios y puntuación. No mira qué dice: vale en cualquier idioma;
  *   · las clases de Tailwind de `LOOK_CLASS`, si el proyecto no las define en sus hojas de estilo;
  *   · las propiedades de `LOOK_STYLE` con un valor fijo, en `style={{…}}` o en un `.css`;
  *   · los comentarios y los espacios.
  * Lo que no conoce o no puede leer entero es un cambio de pantalla: ante la duda, la maqueta se pide.
- * Lo que no ve: una letra del color de su fondo, un texto que dice algo falso, y otra palabra en un componente que hace de
- * botón con algo más adentro de su etiqueta (un dibujo y un párrafo).
+ * Lo que no ve: una letra del color de su fondo, un texto que dice algo falso, un acento que cambia la palabra, y que algo se
+ * toca por lo que está escrito en otro lado (un párrafo que otra parte mete adentro de un botón, o un clic puesto por su id).
  *
  *   changeOf(rel, antes, despues, definida)  `{ problem, line }` o `{ texts, styles }` (cuántos cambiaron)
  *   screenChange([{ repo, rel, base }])      los archivos del disco contra el commit `base`: `{ problem, texts, styles }`
@@ -22,12 +22,19 @@ const path = require('path');
 const { spawnGit } = require('./path-resolver.js');
 
 const words = (s) => new Set(s.split(' '));
+// las etiquetas de letra; la primera, vacía, es el fragmento `<>`
 const INLINE = words(' span strong em b i small u mark code sub sup');
-const BLOCK = words('p h1 h2 h3 h4 h5 h6 li td th dt dd div section header footer main nav article aside blockquote figcaption caption legend label form');
-const TOUCH = words('button a summary');
+// donde otras palabras pasan, lo que los puede envolver, lo que se lee de un campo o una imagen, y dónde cambia sólo la forma
+const FREE = words('p h1 h2 h3 h4 h5 h6 td th dt dd blockquote figcaption caption legend');
+const AROUND = words('div section header footer main nav article aside form fieldset table thead tbody tfoot tr dl figure');
+const FIELD = words('input textarea select img');
+const SHAPED = words('button a summary li label');
 const READ_ATTRS = words('placeholder title alt aria-label aria-description');
 const COMPONENT = /^[A-Z]|\./;
-const ACTS = /^(?:on(?:Click|DoubleClick|Press|Mouse|Pointer|Touch|Key|Select)|(?:href|to|role)$)/;
+// los atributos que no dicen que algo se toca; en un campo o una imagen se mira al revés: los que dicen que sí
+const PLAIN = /^(?:class(?:Name)?|id|style|key|lang|dir|title|scope|colSpan|rowSpan|noValidate|onSubmit|data-testid|aria-(?:label|labelledby|description|describedby|live))$/;
+const ACTS = /^(?:on(?:Click|DoubleClick|Press|Mouse|Pointer|Touch|Key|Select)|role$)/;
+const TEXT_TYPE = /^(?:text|search|email|url|tel|number|password|date|time|month|week|datetime-local)$/;
 
 const HUE = '(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-(?:50|[1-9]00|950)|white|black)';
 const LOOK_CLASS = new RegExp(`^(?:(?:text|bg|border|ring|divide|placeholder)-${HUE}|text-(?:xs|sm|base|lg|[2-6]?xl)|font-(?:light|normal|medium|semibold|bold|extrabold)`
@@ -73,11 +80,6 @@ function readScript(src, push, jsx = true) {
   let i = 0;
   const take = (re) => { re.lastIndex = i; const m = re.exec(src); if (m) i = re.lastIndex; return m; };
   const skipSpace = () => { while (take(/\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y)); };
-  // un div y una etiqueta de letra no dicen qué son: manda lo que los envuelve
-  const isWrapper = (e) => e.tag === 'div' || INLINE.has(e.tag);
-  // cuántas cosas tiene adentro cada etiqueta, para saber si un texto es todo lo que hay en un componente; lo que arma un
-  // código entre llaves cuenta una sola vez
-  const count = () => { const e = chain.findLast((x) => !isWrapper(x)); if (e) e.items++; };
   // un tramo de código entre llaves, con las llaves como piezas
   const braces = (open = '{') => { push(open, i++); code('}'); push('}', i++); };
 
@@ -135,9 +137,10 @@ function readScript(src, push, jsx = true) {
       if (src[i] === '{') { el.acts = true; braces(); continue; }
       const name = (take(/[A-Za-z_$][\w$.:-]*/y) || [])[0];
       if (!name) throw unreadable('una etiqueta que no entiendo', at);
-      if (ACTS.test(name) || (name === 'type' && COMPONENT.test(el.tag))) el.acts = true;
+      if (FIELD.has(el.tag) ? ACTS.test(name) : !PLAIN.test(name)) el.acts = true;
       if (!take(/\s*=\s*/y)) { push(`@${name}`, at); continue; }
       const quoted = take(/"([^"]*)"|'([^']*)'/y) || take(LITERAL);
+      if (name === 'type' && !(quoted && TEXT_TYPE.test(literalOf(quoted)))) el.acts = true;
       const pairs = !quoted && name === 'style' && !style && take(STYLE);
       if (quoted && /^class(?:Name)?$/.test(name) && classes === null) classes = literalOf(quoted);
       else if (quoted && READ_ATTRS.has(name)) push(`@${name}`, at, { text: literalOf(quoted).trim(), chain: [...chain], attr: true });
@@ -151,25 +154,21 @@ function readScript(src, push, jsx = true) {
     }
   }
 
-  function element(direct) {
+  function element() {
     const start = i++;
     const tag = (take(/[A-Za-z][\w$.:-]*/y) || [''])[0];
     push(`<${tag}`, start);
-    const el = { tag, acts: false, items: 0 };
-    if (direct && !isWrapper(el)) count();
-    chain.push(el);
+    chain.push({ tag, acts: false });
     for (let open = attributes(chain[chain.length - 1], start) === '>'; open;) {
       const at = i;
       const raw = take(/[^<>{}]+/y);
       const text = raw && raw[0].replace(/\s+/g, ' ').trim();
-      if (text) count();
       if (raw && (text || !raw[0].includes('\n'))) push('texto', at + raw[0].search(/\S|$/), { text, chain: [...chain] });
       const here = i;
       const close = take(/<\/\s*([\w$.:-]*)\s*>/y);
       if (close ? close[1] !== tag : !src[i] || '>}'.includes(src[i])) throw unreadable(`la etiqueta <${tag}> no cierra bien`, start);
-      if (close) { push('</', here); open = false; } else if (src[i] === '<') element(true);
+      if (close) { push('</', here); open = false; } else if (src[i] === '<') element();
       else if (!take(/\{(?:\s|\/\*[\s\S]*?\*\/)*\}/y)) {
-        count();
         const said = take(LITERAL);
         if (said) push('texto', here, { text: literalOf(said).trim(), chain: [...chain] }); else braces();
       }
@@ -201,20 +200,16 @@ function readCss(src, push) {
 
 const READERS = { '.tsx': readScript, '.jsx': readScript, '.js': readScript, '.ts': (src, push) => readScript(src, push, false), '.css': readCss };
 
-/** ¿Qué puede cambiar de un texto? `any`: las palabras · `shape`: mayúsculas, acentos, espacios y signos · `none`: nada. */
+/** ¿Qué puede cambiar de un texto? `any`: las palabras · `shape`: mayúsculas, acentos, espacios y puntuación · `none`: nada. */
 function freedomOf({ chain, attr }) {
-  const up = [...chain].reverse();
-  // un div no dice qué es: manda lo que lo envuelve, si algo lo envuelve
-  const [named, outer] = up.filter((e) => e.tag !== 'div' && !INLINE.has(e.tag));
-  const near = attr ? up[0] : named || up.find((e) => e.tag === 'div');
-  if (!near || COMPONENT.test(near.tag)) return 'shape';
-  if (!attr && outer && COMPONENT.test(outer.tag) && (near.tag === 'li' || outer.items < 2)) return 'shape';
-  if (!attr && !BLOCK.has(near.tag) && !TOUCH.has(near.tag)) return 'none';
-  return chain.some((e) => e.acts || TOUCH.has(e.tag)) ? 'shape' : 'any';
+  const near = attr ? chain[chain.length - 1] : chain.findLast((e) => !INLINE.has(e.tag));
+  const known = (e) => [FREE, AROUND, INLINE].some((s) => s.has(e.tag)) || (attr && e === near && FIELD.has(e.tag));
+  if (near && (attr || FREE.has(near.tag)) && chain.every((e) => known(e) && !e.acts)) return 'any';
+  return attr || !near || COMPONENT.test(near.tag) || [FREE, AROUND, SHAPED].some((s) => s.has(near.tag)) ? 'shape' : 'none';
 }
 const canBeSeen = (s) => /[\p{L}\p{N}]/u.test(s.replace(/&[#\w]+;/g, ''));
-// las dos marcas del japonés que no se sacan hacen otra letra, no un acento
-const shapeOf = (s) => s.toLowerCase().normalize('NFD').replace(/(?![\u3099\u309a])\p{Script=Inherited}/gu, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+// sin la puntuación: una flecha, una marca o un dibujo dicen algo. Las dos marcas del japonés que quedan hacen otra letra
+const shapeOf = (s) => s.toLowerCase().normalize('NFD').replace(/(?![\u3099\u309a])\p{Script=Inherited}/gu, '').replace(/[\s.,;:!?¡¿…"'«»“”‘’()]/g, '');
 
 function textProblem(a, b) {
   const said = `el texto «${a.text}» pasó a «${b.text}»`;
@@ -222,7 +217,7 @@ function textProblem(a, b) {
   const freedom = [freedomOf(a), freedomOf(b)];
   if (freedom.every((f) => f === 'any')) return null;
   if (!freedom.includes('none') && shapeOf(a.text) === shapeOf(b.text) && !/\p{N}/u.test(a.text + b.text)) return null;
-  return `${said}, y es de un botón, de un enlace o de algo que no sé si se toca`;
+  return `${said}, y es de un botón, de un enlace o de algo que no sé si se toca (sólo en un título, un párrafo o una celda sueltos puede cambiar de palabras)`;
 }
 
 function classProblem(a, b, defined) {

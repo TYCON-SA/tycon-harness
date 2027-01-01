@@ -199,8 +199,9 @@ compara lo construido contra ella.
    **Tampoco corre si en la pantalla sólo cambian textos, colores o estilos.** Se dice en el plan, con un renglón que lee
    quien lo aprueba: `screen-change: text-and-style — <qué cambia>`. Con él, «Aprobar el plan» cierra sin maqueta, y
    «Preparar el pull request» lo comprueba contra `main`: si no es cierto, frena, dice el archivo y el renglón, y pide la
-   maqueta. Agregar, sacar, mover, esconder o agrandar algo no es estilo; en un botón o un enlace, otra palabra tampoco
-   es sólo texto. Ante la duda, armá la maqueta. Para mirarlo mientras programás:
+   maqueta. Agregar, sacar, mover, esconder o agrandar algo no es estilo. Otra palabra es sólo texto en un título, un
+   párrafo o una celda sueltos; en un botón, un enlace, un componente propio, una lista o la etiqueta de un campo, no. Ante la
+   duda, armá la maqueta. Para mirarlo mientras programás:
    `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js screen-change --repo <repo>` (0 no la pide, 1 sí).
 2. **Armarla**: el modelo (JSON) sale de la story y del plan: cada pantalla con su nombre y su estado, y cada
    elemento con su texto literal. La forma: `mockup.js schema`. La lee alguien que no programa, y tiene que entender

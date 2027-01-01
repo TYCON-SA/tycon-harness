@@ -139,10 +139,52 @@ test('T8 el texto de algo que se toca no cambia de palabras, esté como esté ar
   }
 });
 
-test('T22 lo que envuelve una página entera no vuelve botón a sus textos', () => {
-  for (const con of [(t) => `<Tema.Provider value={a}><section><p>${t}</p></section></Tema.Provider>`, (t) => `<Hoja value="cuenta"><h2>La cuenta</h2><p>${t}</p></Hoja>`, (t) => `<nav><div>${t}</div></nav>`,
-    (t) => `<form onSubmit={a}><label>${t}</label></form>`, (t) => `<Tarjeta><h2>${t}</h2><Tabla datos={a} /></Tarjeta>`,
-    (t) => `<Tarjeta><div><h2>${t}</h2>{a}</div></Tarjeta>`, (t) => `<Hoja><ul><li>${t}</li></ul></Hoja>`]) assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
+// 🔴 Falla con: otra palabra en algo que se puede tocar, adentro de lo que sea, que pasa como un texto cualquiera.
+test('T28 otra palabra adentro de un componente, una lista, la etiqueta de un campo o algo que no conoce pide', () => {
+  for (const con of [
+    (t) => `<Menu><ul><li>${t}</li><li>Editar</li></ul></Menu>`,
+    (t) => `<ul><li><p>${t}</p></li></ul>`,
+    (t) => `<li>${t}</li>`,
+    (t) => `<Opcion><li><p>${t}</p></li></Opcion>`,
+    (t) => `<Tarjeta><section><h3>${t}</h3></section></Tarjeta>`,
+    (t) => `<Tema.Provider value={a}><section><p>${t}</p></section></Tema.Provider>`,
+    (t) => `<Boton><Dibujo /><p>${t}</p></Boton>`,
+    (t) => `<label><input type="checkbox" /> ${t}</label>`,
+    (t) => `<label><p>${t}</p></label>`,
+    (t) => `<ion-item><p>${t}</p></ion-item>`,
+    (t) => `<section data-bs-toggle="tab"><p>${t}</p></section>`,
+    (t) => `<div tabIndex={0} onFocus={a}><p>${t}</p></div>`,
+    (t) => `<div onChange={a}><p>${t}</p></div>`,
+    (t) => `<section hidden><p>${t}</p></section>`,
+    (t) => `<p ref={a}>${t}</p>`,
+    (t) => `<nav><div>${t}</div></nav>`,
+    (t) => `<div>${t}</div>`,
+  ]) {
+    assert.ok(asks(con('Uno'), con('Otro')), con('Uno'));
+    assert.ok(!asks(con('Uno'), con('¿UNÓ?')), `mayúsculas, acentos y puntuación sí: ${con('Uno')}`);
+  }
+});
+
+test('T22 otra palabra en un título, un párrafo o una celda sueltos no pide', () => {
+  for (const con of [(t) => `<section id="x"><div className="p-4"><p>${t}</p></div></section>`, (t) => `<article><header><h1 className="a" data-testid="t"><b>${t}</b></h1></header></article>`,
+    (t) => `<form onSubmit={a} noValidate><h2>${t}</h2><Campo /></form>`, (t) => `<fieldset><legend>${t}</legend></fieldset>`, (t) => `<table><caption>x1</caption><thead><tr><th scope="col">${t}</th></tr></thead></table>`,
+    (t) => `<table><tbody>{a.map((x) => <tr key={x}><td colSpan="2">${t}</td></tr>)}</tbody></table>`, (t) => `<dl><dt>${t}</dt><dd>x1</dd></dl>`, (t) => `<figure><figcaption>${t}</figcaption></figure>`, (t) => `<><p>${t}</p></>`]) {
+    assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
+  }
+});
+
+// 🔴 Falla con: un botón que dice «✓» y pasa a decir «✗» como si fuera un signo de puntuación.
+test('T29 en algo que se toca se perdona la puntuación; una flecha, una marca o un dibujo es otra cosa', () => {
+  const boton = (t) => `<button>${t}</button>`;
+  for (const [de, a] of [['Guardar', 'Guardar…'], ['Guardar', '¿Guardar?'], ['Si, guardar', 'Sí: «guardar».'], ['GUARDAR  TODO', 'Guardar todo'], ['Guardar', '(Guardar)']]) assert.ok(!asks(boton(de), boton(a)), `${de} → ${a}`);
+  for (const [de, a] of [['← Seguir', 'Seguir →'], ['✓ Aceptar', '✗ Aceptar'], ['+ Agregar', '- Agregar'], ['👍 Enviar', '👎 Enviar'], ['Guardar', 'Guardar ★'], ['A / B', 'A & B']]) assert.ok(asks(boton(de), boton(a)), `${de} → ${a}`);
+});
+
+test('T30 lo que se lee de un campo o de una imagen cambia de palabras; lo que nombra una casilla o un botón, no', () => {
+  for (const con of [(t) => `<input placeholder="${t}" value={a} onChange={a} />`, (t) => `<input type="email" required placeholder="${t}" />`, (t) => `<textarea rows="3" placeholder="${t}" />`, (t) => `<img src="/x.png" alt="${t}" />`,
+    (t) => `<section aria-label="${t}">{a}</section>`, (t) => `<select name="x" aria-label="${t}">{a}</select>`]) assert.ok(!asks(con('Uno'), con('Otro')), con('Uno'));
+  for (const con of [(t) => `<input type="checkbox" aria-label="${t}" />`, (t) => `<input type="submit" title="${t}" />`, (t) => `<input type="image" alt="${t}" />`, (t) => `<input type={a} title="${t}" />`, (t) => `<img alt="${t}" onClick={a} />`,
+    (t) => `<label><input placeholder="${t}" /></label>`, (t) => `<button><img src="/x.png" alt="${t}" /></button>`, (t) => `<Campo><input placeholder="${t}" /></Campo>`, (t) => `<input {...a} placeholder="${t}" />`]) assert.ok(asks(con('Uno'), con('Otro')), con('Uno'));
 });
 
 test('T9 una regla que no sabe de idiomas: el mismo resultado en cualquier alfabeto', () => {
