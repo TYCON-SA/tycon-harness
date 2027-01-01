@@ -188,7 +188,12 @@ function readScript(src, push, jsx = true) {
 /** Las piezas de una hoja de estilos: cada selector y cada declaración que no es de aspecto, en su orden. */
 function readCss(src, push) {
   const blocks = [[]];
-  const clean = src.replace(/"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\/\*[\s\S]*?(?:\*\/|$)/g, (c) => (c[0] === '/' ? c.replace(/[^\n]/g, ' ') : c));
+  // un `/*` adentro de un texto, de una dirección o después de una barra invertida no empieza un comentario
+  const clean = src.replace(/"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|url\([^"')]*\)?|\\[\s\S]|\/\*[\s\S]*?(?:\*\/|$)/gi, (c, at) => {
+    if (!c.startsWith('/*')) return c;
+    if (c.length < 4 || !c.endsWith('*/')) throw unreadable('un comentario sin cerrar', at);
+    return c.replace(/[^\n]/g, ' ');
+  });
   for (const m of clean.matchAll(/([^{};]*)([{};]|$)/g)) {
     const at = m.index + m[1].search(/\S|$/);
     const head = m[1].trim().replace(/\s+/g, ' ');

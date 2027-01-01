@@ -116,7 +116,7 @@ test('T31 un texto largo, armado a propósito o no, se contesta enseguida', () =
   const largos = [
     ['.tsx', 'const r = <p style={{', 'a:11,', 8e4], ['.tsx', 'const r = <p style={{a:1', ' ', 4e5], ['.tsx', 'const r = <p style={{a:', '1', 4e5], ['.tsx', 'const r = <p style={{', 'a', 4e5], ['.tsx', 'const r = ', '/[', 2e5], ['.tsx', 'const r = /', '[]', 2e5],
     ['.tsx', '', '/* ', 13e4], ['.tsx', 'const r = <p>{', '/**/', 1e5, 'a</p>'], ['.tsx', 'const r = <p>', '{/* ', 1e5], ['.tsx', 'const r = "', '\\"', 2e5], ['.tsx', '', '`${', 13e4], ['.tsx', '', '(', 4e5], ['.tsx', 'const r = ', '<', 4e5],
-    ['.tsx', 'const r = <p>', ' ', 4e5, 'a</b>'], ['.tsx', 'const r = <p>', '&a', 2e5, '</p>'], ['.tsx', 'const r = <p></', ' ', 4e5, 'x'], ['.tsx', 'const r = <p a={', ' ', 4e5, 'x'], ['.css', '', '/* ', 13e4], ['.css', '"', '\\"', 2e5], ['.css', '', '{', 4e5], ['.css', 'a', ' ', 4e5, 'b'], ['.css', '.a{margin:', '1', 4e5, '}'],
+    ['.tsx', 'const r = <p>', ' ', 4e5, 'a</b>'], ['.tsx', 'const r = <p>', '&a', 2e5, '</p>'], ['.tsx', 'const r = <p></', ' ', 4e5, 'x'], ['.tsx', 'const r = <p a={', ' ', 4e5, 'x'], ['.css', '', '/* ', 13e4], ['.css', '', 'url(', 1e5], ['.css', '', '\\', 4e5], ['.css', '"', '\\"', 2e5], ['.css', '', '{', 4e5], ['.css', 'a', ' ', 4e5, 'b'], ['.css', '.a{margin:', '1', 4e5, '}'],
   ];
   const plan = put(tmp('largo-'), 'plan.md', `screen-change: text-and-style — a${' '.repeat(4e5)}b`);
   const program = `const { changeOf } = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'screen-change.js'))});
@@ -235,6 +235,17 @@ test('T11 un estilo que puede quedar tapado por otro, o que tapa a otro, pide', 
   assert.ok(css('.a::before { content: "/*"; } .b { color: #fff; } .c::after { content: "*/"; }', '.a::before { content: "/*"; } .b { display: none; } .c::after { content: "*/"; }'), 'un texto que parece un comentario no tapa lo que hay en el medio');
   assert.ok(!css('.a { font-size: 16px; border: 1px solid #ccc; }', '.a { font-size: 1.25rem; border: 2px dashed #ddd; }'));
   assert.ok(asks("<p style={{ font: a, color: '#333' }}>x1</p>", "<p style={{ font: a, color: '#444' }}>x1</p>"), 'con código en el estilo, todo el estilo se compara');
+});
+
+// 🔴 Falla con: algo que parece el principio de un comentario, no lo es, y tapa una regla que esconde o muestra.
+test('T33 en una hoja de estilos, sólo un comentario de verdad se saltea', () => {
+  const pide = (antes, despues = '') => Boolean(changeOf('a.css', `${antes}\n.a { display: none; }\n${despues}`, `${antes}\n.a { display: block; }\n${despues}`).problem);
+  for (const antes of ['@import url(/*.css);', '.b { background: url( /*/x.png ); }', '@import URL(//x/*.css);', '[title="a\\\n/* b"] { color: #fff; }', "[title='/*'] { color: #fff; }", '.w-1\\/* { color: #fff; }', '/* uno */', '/**/', '']) {
+    assert.ok(pide(antes), antes);
+    assert.ok(pide(antes, '/* un comentario después */'), `${antes}, con un comentario más abajo`);
+  }
+  for (const abierto of ['/* sin cerrar', '/*/']) assert.match(changeOf('a.css', '.a { color: #fff; }', `.a { color: #fff; } ${abierto}`).problem, /no lo pude leer entero/, abierto);
+  assert.ok(!changeOf('a.css', '.a { color: #fff; } /* uno */', '.a { color: #fff; } /* otro } */').problem, 'un comentario que cambia no pide');
 });
 
 // ── contra un repo ──────────────────────────────────────────────────────────────────────────────────────────────────
