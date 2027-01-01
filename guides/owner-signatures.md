@@ -1048,7 +1048,10 @@ nombraba, sin nada sensible ni de riesgo alto, y el resto del arreglo no cambia 
 le llega un aviso por los canales, y sin aviso entregado sigue la firma. En los repos del arnés, en vez del aviso, el
 renglón de `adhoc.log` y el parte del día, como al abrirlo. Si falta una condición, ampliarla es otra firma
 del mismo tipo; por delegación, la lista nueva contiene entera la firmada. Pasan sin nombrarlas la prueba de
-un archivo de la lista, la evidencia de `.advisors/` y la memoria de `.engram/`.
+un archivo de la lista, la evidencia de `.advisors/` y la memoria de `.engram/`; y lo que no es de ningún repo en la
+carpeta temporal, en la de trabajo de una sesión, en la memoria de Claude Code o en la Papelera, y las notas de Documentos
+(texto, parches, tablas, PDF e imágenes). El resto de la carpeta personal (la configuración, las claves, el estado del arnés,
+un guion o un archivo de instrucciones para un agente en Documentos) frena si el camino se abrió por delegación.
 
 Lo que no se delega (ni lo abre «hecho y avisado» una pestaña sin permisos), y entonces lo abre una persona:
 
