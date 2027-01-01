@@ -419,3 +419,21 @@ test('T8 GraceDeadlines_Clock_BehavesLikeDate — el reloj corrido se porta como
     "const fs = require('fs'); console.log(JSON.stringify([typeof Date(), new Date().getUTCFullYear(), fs.statSync('.').mtime instanceof Date, new Date(0).toISOString(), Date.UTC(2000, 0, 1)]))"], { encoding: 'utf8' });
   assert.deepStrictEqual(JSON.parse(out), ['string', 2031, true, '1970-01-01T00:00:00.000Z', 946684800000]);
 });
+
+// 🔴 mutación: buscar el diario en otro lugar cuando el árbol no es un repo de git.
+test('T15 GraceDeadlines_OutsideARepo_NoJournal — fuera de un repo de git no hay diario: no mide y no escribe ningún archivo', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-out-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const [root, temporal] = ['arbol', 'tmp'].map((n) => { const d = path.join(base, n); fs.mkdirSync(d); return d; });
+  const nota = path.join(base, 'nota.txt');
+  fs.writeFileSync(nota, 'como estaba\n');
+  const huella = require('crypto').createHash('sha1').update(path.resolve(root)).digest('hex').slice(0, 12);
+  const diario = path.join(temporal, `grace-deadlines-restore-${huella}.json`);
+  fs.writeFileSync(diario, JSON.stringify({ [nota]: 'otra cosa\n' }));
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'grace-deadlines.js'), 'check', '--root', root, '--today', '2030-01-05'], {
+    encoding: 'utf8', env: { ...process.env, TMPDIR: temporal, TMP: temporal, TEMP: temporal, GIT_CEILING_DIRECTORIES: `${base}${path.delimiter}${fs.realpathSync(base)}` } });
+  assert.strictEqual(fs.readFileSync(nota, 'utf8'), 'como estaba\n');
+  assert.ok(fs.existsSync(diario), 'lo que había en la temporal queda');
+  assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /no pude medir/);
+});
