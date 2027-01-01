@@ -5,55 +5,27 @@
  *
  * La página es scripts/site/tabs/work-modes-page.js (sus funciones viajan al navegador y acá corren en Node); lo que se
  * escribe, scripts/site/mode-changes.js; revisar y proponer, scripts/site/tabs/config.js. El repo del equipo, la
- * plataforma y el inicio de sesión son de esta máquina y de mentira. Nombres inventados.
+ * plataforma y el inicio de sesión son de esta máquina y de mentira (lib/site-modes-lab.js). Nombres inventados.
  */
 const test = require('node:test');
 const assert = require('node:assert');
-const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const vm = require('vm');
-const { execFile } = require('child_process');
 
-const ROOT = path.join(__dirname, '..', '..');
+const { ROOT, BASE, LEAD, DEV, T, words, copy, tmp, screenOf, stepOf, drawn, withSite, browser, answerOf } = require('./lib/site-modes-lab.js');
 const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
 const PAGE = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'work-modes-page.js'));
-const CONFIG = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'config.js'));
 const CHANGES = require(path.join(ROOT, 'scripts', 'site', 'mode-changes.js'));
 const TX = require(path.join(ROOT, 'scripts', 'site', 'texts.js'));
-const H = require('./lib/site-harness.js');
-const { arrancarEmisor } = require('./lib/fake-oidc.js');
-const { crearRepoHttp, hayHttpBackend } = require('./lib/git-http-repo.js');
-const { arrancarGithubFalso } = require('./lib/fake-github-api.js');
+const { hayHttpBackend } = require('./lib/git-http-repo.js');
 
-const { changeStep, changeCheck, settle, changesOf, issuesOf, drawReview, drawFields } = PAGE.SHIPPED;
+const { changeStep, changeCheck, settle, changesOf, issuesOf, drawReview } = PAGE.SHIPPED;
 const NO_BACKEND = !hayHttpBackend() && !process.env.CI && 'git http-backend no está en esta máquina: el repo por HTTP no se puede armar';
-const dirs = [];
-test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); dirs.push(d); return d; };
-const copy = (v) => JSON.parse(JSON.stringify(v));
-const T = (k, v, lang = 'es') => TX.t(lang, k, v);
-const words = (lang) => (k, v) => (TX.TEXTOS[k] ? TX.t(lang, k, v) : k);
-const LEAD = 'lead@acme.example';
-const DEV = 'dev.a@acme.example';
-const GH = (repo) => ({ platform: 'github', org: 'acme', repo });
-const BASE = { version: 1, public: GH('harness'), profile: GH('profile'), operations: GH('ops') };
 const FACTORY = ['new-feature', 'improvement', 'small-change', 'urgent'];
-
-/** Los modos dibujados de un team-repos.json, como los da «Editar». */
-function screenOf(section) {
-  const doc = section === undefined ? BASE : { ...BASE, work_modes: section };
-  const dir = tmp('mode-changes-');
-  fs.writeFileSync(path.join(dir, 'team-repos.json'), ORG.formatJson(doc));
-  const data = PAGE.editData({ profileDir: dir, doc });
-  return { ...data, doc, mode: (id) => data.modos.find((m) => m.key === id) };
-}
-const stepOf = (m, id) => m.steps.find((s) => s.id === id);
 const checkOf = (m, step, id) => stepOf(m, step).checks.find((c) => c.id === id).state;
 // lo que se ve de un modo, sin lo que la página recuerda para volver a prender un paso ni de dónde salió el modo
-const seen = (m) => { const x = copy(m); settle(x); for (const s of x.steps) { delete s.kept; delete s.fell; delete s.whenOn; } delete x.source; return x; };
+const seen = (m) => { const x = copy(m); settle(x); for (const s of x.steps) { delete s.kept; delete s.fell; delete s.whenOn; } delete x.source; delete x.original; return x; };
 /** Escribe lo tocado en `now` sobre la sección y devuelve la sección nueva y el modo releído de ahí. */
 function write(section, first, now) {
   const edit = changesOf(first, now);
@@ -120,9 +92,6 @@ test('T14 Editar_ApagarArrastraLoQueDepende @story-9.16 @ac-14 — apagar un pas
   assert.strictEqual(checkOf(now, 'prepare-commit', 'ci_fix'), 'si');
 });
 
-/** El dibujo en edición de un modo, con el paso `open` abierto. */
-const drawn = (screen, m, open = null, more = {}, lang = 'es') => PAGE.drawMode(m, { t: words(lang), open, loops: PAGE.VUELTAS, base: PAGE.BASE, editable: true, fields: drawFields,
-  levels: screen.levels, efforts: screen.efforts, cap: screen.cap, lastReviewers: false, ...more });
 const keyOf = (html, id) => (new RegExp(`<button[^>]*data-switch="${id}"[^>]*>`).exec(html) || [''])[0];
 
 test('T14b Editar_LlavesCandadosYPorQueNo @story-9.16 @ac-14 — cada tarjeta con su llave; el núcleo, con candado y sin llave; lo que no se puede, apagado y con su motivo', () => {
@@ -218,14 +187,15 @@ test('T18 Revisar_EscribeSoloLoQueCambia @story-9.16 @ac-18 — sólo lo tocado,
   assert.deepStrictEqual(written.section.improvement, { steps: { 'plan-review': { on: true, checks: { suposicion_falsa: true, demasiado_complicado: true } }, 'approve-plan': { checks: { by_person: true } } },
     purpose: 'Para mejorar algo que ya existe y ya se usa.' });
   assert.strictEqual(checkOf(written.reread, 'approve-plan', 'by_person'), 'si');
-  // un paso con una acción se apaga sin ella: la acción no puede quedar en un paso apagado
+  // un paso con una acción se apaga con ella puesta: el lector las acepta en cualquier paso y la de uno apagado corre
+  // cuando se prende (work-modes.js, `actionProblems`), así que sacarla sería perder un dato que nadie pidió borrar
   const action = { before: [{ action: 'acme-pagos/avisar', stop_on_fail: true }], after: [] };
   const withAction = { improvement: { steps: { plan: { on: true, actions: action } } } };
   const off = copy(screenOf(withAction).mode('improvement'));
   changeStep(off, 'plan', false);
   const cut = write(withAction, screenOf(withAction).mode('improvement'), off).section;
-  assert.deepStrictEqual(cut.improvement.steps.plan, { on: false });
-  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioSacaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', que: 'Armar el plan' })), 'y se dice');
+  assert.deepStrictEqual(cut.improvement.steps.plan, { on: false, actions: action });
+  assert.ok(CHANGES.describe({ ...BASE, work_modes: withAction }, { ...BASE, work_modes: cut }, 'es').lines.includes(T('editorModos.cambioGuardaAccion', { modo: 'Mejora', accion: 'acme-pagos/avisar', que: 'Armar el plan' })), 'y se dice');
 });
 
 test('T18b Revisar_IdaYVuelta @story-9.16 @ac-18 — cada paso y cada casilla de los cuatro modos, tocado, guardado y leído, da lo que se veía', () => {
@@ -262,7 +232,8 @@ test('T20c Juntar_NingunaDeLasDosPierdeLoSuyo @story-9.16 @ac-20 — cada par de
     const screen = screenOf();
     const first = screen.mode(id);
     // lo que toca una persona: un paso, una casilla o un valor (con dos distintos, para que también se pisen)
-    const touches = [['nombre', (m) => { m.name = 'Otro'; }], ['nombre distinto', (m) => { m.name = 'Otra'; }], ['prioridad', (m) => { m.priority = true; }]];
+    const touches = [['nombre', (m) => { m.name = 'Otro'; }], ['nombre distinto', (m) => { m.name = 'Otra'; }], ['prioridad', (m) => { m.priority = true; }],
+      ...(first.default ? [] : [['archivar', (m) => { m.archived = true; }], ['predeterminado', (m) => { m.default = true; }]])];
     for (const s of first.steps) {
       if (!s.core && !(s.needs && !stepOf(first, s.needs).on)) touches.push([s.id, (m) => changeStep(m, s.id, !s.on)]);
       if (s.on) for (const c of s.checks) if (!(c.needsCheck && checkOf(first, s.id, c.needsCheck) !== 'si')) touches.push([`${s.id}/${c.id}`, (m) => changeCheck(stepOf(m, s.id), c.id, c.state !== 'si')]);
@@ -295,10 +266,10 @@ test('T20c Juntar_NingunaDeLasDosPierdeLoSuyo @story-9.16 @ac-20 — cada par de
   }
 });
 
-test('T18c Revisar_NoTocaLoQueNoSabeCambiar @story-9.16 @ac-18 — la historia, el predeterminado, un paso inventado y un modo roto se rechazan sin escribir', () => {
+test('T18c Revisar_NoTocaLoQueNoSabeCambiar @story-9.16 @ac-18 — la historia, destildar el predeterminado, un paso inventado y un modo roto se rechazan sin escribir', () => {
   const bad = (edits, section) => CHANGES.applyEdits(section, edits).problems;
-  for (const [edit, what] of [[{ story: 'none' }, 'story'], [{ default: true }, 'default'], [{ steps: { inventado: { on: true } } }, 'inventado'], [{ steps: { plan: { actions: {} } } }, 'plan.actions'],
-    [{ steps: { plan: { checks: { mutation: true } } } }, 'plan.mutation'], [{ purpose: 'x'.repeat(161) }, 'purpose'], [{ purpose: 3 }, 'purpose']]) {
+  for (const [edit, what] of [[{ story: 'none' }, 'story'], [{ default: false }, 'default'], [{ archived: 'si' }, 'archived'], [{ factory: 1 }, 'factory'], [{ copy_of: 3 }, 'copy_of'], [{ steps: { inventado: { on: true } } }, 'inventado'], [{ steps: { plan: { actions: {} } } }, 'plan.actions'],
+    [{ steps: { plan: { checks: { mutation: true } } } }, 'plan.mutation'], [{ purpose: 'x'.repeat(161) }, 'purpose'], [{ purpose: 3 }, 'purpose'], [{ name: 5 }, 'name'], [{ copy_of: 'urgent', name: { toString: null } }, 'name']]) {
     assert.deepStrictEqual(bad({ improvement: edit }), [T('config.modoDatoRaro', { modo: 'improvement', dato: what })], JSON.stringify(edit).slice(0, 60));
   }
   assert.deepStrictEqual(bad({ nadie: { name: 'x' } }), [T('config.modoNoSeEdita', { modo: 'nadie' })]);
@@ -348,44 +319,15 @@ test('T17 Revisar_QueCambiaEnPalabras @story-9.16 @ac-17 — primero lo que saca
     const loses = T(x.id === 'reviewers' ? 'editorModos.pierde.reviewersConFondo' : `editorModos.pierde.${x.id}`, { paso: T('paso.adversarial-pass') });
     assert.ok(line.endsWith(`${loses}${x.id === 'adversarial-pass' ? ', salvo que toque algo delicado.' : '.'}`), line);
   }
-  // las casillas de «Preparar el pull request» no son un control
-  assert.strictEqual(CHANGES.describe(BASE, { ...BASE, work_modes: { improvement: { purpose: 'Para mejorar algo que ya existe y ya se usa.', steps: { 'prepare-commit': { checks: { ci_fix: false } } } } } }, 'es').removes, 0);
+  // las casillas de «Arranque» y de «Preparar el pull request» no son un control: el cambio se cuenta y no saca ninguno
+  for (const steps of [{ start: { checks: { time_tracking: false } } }, { 'prepare-commit': { checks: { ci_fix: false } } }]) {
+    const r = CHANGES.describe(BASE, { ...BASE, work_modes: { improvement: { purpose: 'Para mejorar algo que ya existe y ya se usa.', steps } } }, 'es');
+    assert.deepStrictEqual([r.lines.length, r.removes], [1, 0], r.lines.join('\n'));
+  }
 });
 
 // ════════════════════════════════════════ el sitio ════════════════════════════════════════
 
-const WRITE = `w-${crypto.randomBytes(6).toString('hex')}`;
-const HEADER = `Basic ${Buffer.from(`x-access-token:${WRITE}`).toString('base64')}`;
-
-/** El sitio con la página y Configuración sobre un repo del equipo servido por HTTP y una API de GitHub de mentira. */
-async function withSite({ section, live = true, layer = '>= 2026.12.28.1', repos = true, demo = false }, fn) {
-  let repo; let api; let issuer; let site;
-  try {
-    const root = tmp('mode-changes-site-');
-    repo = await crearRepoHttp({ raiz: root, nombre: 'perfil.git', cabecera: HEADER, archivos: { ...(repos ? { 'team-repos.json': section === undefined ? BASE : { ...BASE, work_modes: section } } : {}), 'team-layer.json': { requires: { harness: layer } } } });
-    const dir = path.join(root, 'clon');
-    // asíncrono: el repo vive en este proceso, y un git sincrónico lo dejaría sin contestar
-    await require('util').promisify(execFile)('git', ['-c', `http.extraheader=Authorization: ${HEADER}`, 'clone', '-q', '--depth', '1', '--branch', 'main', repo.url, dir], { env: require(path.join(ROOT, 'scripts', 'site', 'sources.js')).entornoDeGit() });
-    api = await arrancarGithubFalso({ owner: 'acme', repo: 'perfil' });
-    api.st.reglas = [{ type: 'pull_request', parameters: { required_approving_review_count: 1 } }];
-    issuer = await arrancarEmisor();
-    const env = H.envBase({ SITE_OIDC_ISSUER: issuer.issuer, SITE_PROFILE_REPO: 'https://git.acme.example/perfil.git', SITE_PROFILE_TOKEN: 't', SITE_PROFILE_WRITE_TOKEN: WRITE });
-    const cfg = require(path.join(H.SITE, 'server.js')).validarConfiguracion(env).cfg;
-    const sources = H.fuentesFijas({ config: { version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD] }, people: { machines: { 'maq-a': { person: DEV, reported_sha256: null, confirmed_by: LEAD, confirmed_on: '2026-10-01' } } } } });
-    sources.clones = () => ({ operaciones: null, perfil: { dir } });
-    const remotos = { perfil: { platform: 'github', org: 'acme', repo: 'perfil', web: 'https://github.example/acme/perfil' } };
-    const routes = [...CONFIG.crearRutas({ cfg, fuentes: sources, remotos, urlBase: { github: api.base }, liveModes: live, demo }), ...PAGE.crearRutas({ cfg, fuentes: sources, live })];
-    site = await H.arrancarSitio({ env, fuentes: sources, rutasExtra: routes });
-    const enter = async (email) => (await H.ingresar(site, issuer, { sub: `s-${email}`, email, email_verified: true })).sesion;
-    const lead = await enter(LEAD);
-    const page = (await site.pedir(PAGE.BASE, { cookie: lead })).texto;
-    const token = (/<meta name="site-token" content="([^"]+)">/.exec(page) || [])[1];
-    const post = (where, body, { cookie = lead, headers = {} } = {}) => site.pedir(`/api/config${where}`, { method: 'POST', cookie, body: JSON.stringify(body), headers: { origin: 'http://127.0.0.1', 'content-type': 'application/json', 'x-site-token': token || '', ...headers } });
-    const read = async () => (await site.pedir('/api/config', { cookie: lead })).json;
-    const modes = async () => (await read()).secciones.find((s) => s.id === 'modos');
-    await fn({ site, repo, api, enter, lead, page, post, read, modes });
-  } finally { await Promise.allSettled([site, issuer, api, repo].filter(Boolean).map((s) => s.cerrar())); }
-}
 const LIVE_ON = { improvement: { steps: { 'live-check': { on: true } } } };
 
 test('T19 Enviar_PedidoConQuienYDefensa @story-9.16 @ac-19 @ac-13 — un pull request con sólo ese dato y su título; un dev, 403; sin el origen del sitio, nada', { skip: NO_BACKEND }, async () => {
@@ -510,45 +452,6 @@ test('ModosSeccion_ApagadosYSinArchivo @story-9.16 @ac-22 @ac-28 — con los mod
 });
 
 // ════════════════════════════════════════ el guion en la página ════════════════════════════════════════
-
-/** Corre el guion con un documento de mentira: los elementos por id, los clicks y lo que contesta Configuración. */
-function browser({ screen, answers, lang = 'es', mode = 'improvement' }) {
-  const element = (extra = {}) => {
-    const attrs = {};
-    return { id: '', textContent: '', innerHTML: '', hidden: false, disabled: false, className: '', href: '', children: [], focused: 0, focus() { this.focused += 1; }, appendChild(x) { this.children.push(x); },
-      getAttribute(k) { return k === 'disabled' ? (this.disabled ? '' : null) : k in attrs ? attrs[k] : null; },
-      setAttribute(k, v) { if (k === 'disabled') this.disabled = true; else attrs[k] = v; },
-      removeAttribute(k) { if (k === 'disabled') this.disabled = false; else delete attrs[k]; }, ...extra };
-  };
-  const ids = Object.fromEntries(['wm-bar', 'wm-status', 'wm-said', 'wm-actions', 'wm-review', 'wm-discard', 'wm-stop', 'wm-edit', 'wm-modo-titulo'].map((id) => [id, element({ id })]));
-  const focus = [];
-  const view = element({ querySelector: (sel) => element({ focus: () => focus.push(sel) }), querySelectorAll: () => [] });
-  ids['wm-vista'] = view;
-  ids['wm-datos'] = element({ textContent: JSON.stringify({ modos: screen.modos, elegido: mode, abierto: null }) });
-  const nav = element(); const editBox = element({ hidden: true }); const listeners = {};
-  const root = element({ getAttribute: () => PAGE.BASE, addEventListener: (type, fn) => { listeners[type] = fn; }, querySelector: (sel) => (sel === '.wm-modos' ? nav : sel === '.wm-edit' ? editBox : element()) });
-  const requests = [];
-  const document = { querySelector: (sel) => (sel === '.wm' ? root : sel.startsWith('meta') ? { getAttribute: () => 'tok' } : null), getElementById: (id) => ids[id] || null, addEventListener: (type, fn) => { listeners[type] = fn; }, createElement: () => element(), createTextNode: (x) => x };
-  const fetch = async (url, o) => {
-    requests.push({ url, body: o.body && JSON.parse(o.body), headers: o.headers });
-    const a = answers.shift();
-    if (a === 'lost') throw new Error('sin red');
-    if (a.status) return { status: a.status, json: async () => { throw new Error('no es JSON'); } };
-    return { status: 200, json: async () => copy(typeof a === 'function' ? a(requests[requests.length - 1]) : a) };
-  };
-  const window = { document, history: { replaceState() {} }, addEventListener: (type, fn) => { listeners[type] = fn; } };
-  vm.runInNewContext(PAGE.guion(lang), { window, fetch, crypto: { getRandomValues: (b) => b.fill(7) }, Uint8Array, Promise, JSON, console, setTimeout, clearTimeout });
-  const wait = async () => { for (let i = 0; i < 12; i += 1) await new Promise((r) => setImmediate(r)); };
-  const node = (attrs, more = {}) => ({ id: attrs.id || '', getAttribute: (k) => (k in attrs ? attrs[k] : null), hasAttribute: (k) => k in attrs, ...more });
-  // un botón de la página, o uno del dibujo con sus atributos
-  const button = (attrs) => { if (ids[attrs.id]) return ids[attrs.id]; const x = element(); for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, v); return x; };
-  const click = async (tag, attrs) => { const x = tag === 'button' ? button(attrs) : node(attrs); listeners.click({ target: { closest: (t) => (t === tag ? x : null) }, preventDefault() {} }); await wait(); };
-  return { ids, view, nav, editBox, requests, focus, listeners, press: (attrs) => click('button', attrs), open: (attrs) => click('a', attrs),
-    toggle: (id, on) => click('button', { 'data-switch': id, 'aria-checked': String(on) }),
-    change: async (attrs, more) => { listeners.change({ target: node(attrs, more) }); await wait(); }, type: async (attrs, value) => { listeners.input({ target: node(attrs, { value }) }); await wait(); } };
-}
-const answerOf = (screen, more = {}) => ({ ok: true, secciones: [{ id: 'modos', archivo: 'team-repos.json', estado: 'cargado', soloLectura: false, problems: [], texto: ORG.formatJson(screen.doc), oid: 'b'.repeat(40), extras: { modos: screen.modos, levels: screen.levels, efforts: screen.efforts, cap: screen.cap } }],
-  proponer: { perfil: { habilitado: true, porArchivo: { 'team-repos.json': { habilitado: true, aplicaSolo: false } } } }, ...more });
 
 test('T13b Guion_EditarRevisarYEnviar @story-9.16 @ac-13 @ac-17 @ac-19 — de «Editar» al enlace del pull request, sólo con lo tocado', async () => {
   const screen = screenOf();

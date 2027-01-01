@@ -34,8 +34,9 @@ const MODELO = 'opus';
 
 /**
  * El modelo (y, con modo de trabajo, el esfuerzo) de la revisión del plan de la corrida de `marker`: `{ model }` como
- * siempre; con modo, el nivel y el esfuerzo del paso «Revisar el plan» (lib/step-runners.js), y `{ model }` de siempre si
- * la herramienta no los deja fijar. Con `runDir`, el lanzamiento queda en su `models-launched.jsonl`. Nunca tira.
+ * siempre; con modo, el nivel y el esfuerzo del paso «Revisar el plan» (lib/step-runners.js), y `{ model, disponible }`,
+ * con el modelo de siempre y el motivo, si la herramienta no los deja fijar. Con `runDir`, el lanzamiento queda en su
+ * `models-launched.jsonl`. Nunca tira.
  * opts: casa (la de la cuenta, para leer el registro del modo) · runDir · env.
  */
 function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
@@ -48,11 +49,11 @@ function modeloDeLaRevision(marker, { casa, runDir, env = process.env } = {}) {
     const warnings = [];
     const l = SR.resolveStep({ copia: modo.copia, step: 'plan-review', type: 'workflow', agent: 'adversarial-verify', tool: modo.tool,
       org: pm.orgModels({ env }).data, requests: pm.pedidosDeModelos(marker), effortRequest: modo.effortRequest, warnings });
-    // los avisos (el techo, el máximo sin pedido) se dicen: la revisión del plan no pasa por la salida de otro comando
-    for (const w of warnings) process.stderr.write(`⚠️  revisión del plan: ${w.message}\n`);
+    // los avisos (el techo, el máximo sin pedido) que la corrida no dijo todavía: no pasan por la salida de otro comando
+    for (const w of pm.avisosSinDecir(marker, warnings)) process.stderr.write(`⚠️  revisión del plan: ${w.message}\n`);
     const err = runDir ? SR.writeLaunches(runDir, [SR.launchRow(l)]) : null;
     if (err) process.stderr.write(`⚠️  no pude anotar el lanzamiento de la revisión del plan (${err}): el pedido no lo va a mostrar\n`);
-    return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO };
+    return l.disponible === true ? { model: l.model, ...(l.effort ? { effort: l.effort } : {}) } : { model: MODELO, disponible: l.disponible };
   } catch (e) {
     process.stderr.write(`⚠️  el modo de la ejecución está en el marcador, pero no pude resolver el modelo de la revisión del plan (${String((e && e.message) || e).split('\n')[0]}): va como hoy (${MODELO})\n`);
     return { model: MODELO };
@@ -547,7 +548,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
     if (pr.aplica) revalida = pr;
   } catch (_) { revalida = null; }
   // con modo de trabajo, el nivel y el esfuerzo del paso «Revisar el plan»; sin modo, el modelo de siempre
-  const delModo = sumada ? { model: MODELO } : modeloDeLaRevision(marker, { runDir: plan.runDir });
+  const { disponible, ...delModo } = sumada ? { model: MODELO } : modeloDeLaRevision(marker, { runDir: plan.runDir });
   const args = { modo: 'plan', repo: marker.repoPath || path.dirname(storyFile), storyTexto, planTexto: plan.texto, ...delModo, runDir: plan.runDir, pedido: numero,
     // el cambio de la historia va aparte: lo juzga su propia lente (`cambio-de-historia`), no se lee como parte de la historia
     ...(revalida ? { cambioDeHistoria: require('./story-revalidation.js').textoDelCambio(revalida.cambios) } : {}),
@@ -573,7 +574,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   };
   const argsFile = escribirElPedido({ estado, lanza, dest, pedido, args, ruta: rutaPedido(estado, lanza, dest),
     renglon: { name: LANZADA, status: 'ok', sesion: lanza, destino: dest, story: String(marker.storyId), historia: historiaDe(marker), corrida: pedido.corrida, pedido: numero } });
-  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, conModo: Boolean(marker.workMode), destino: dest, ...(delJuez ? { juez: delJuez } : {}) };
+  return { codigo: 0, args, argsFile, pedido: rutaPedido(estado, lanza, dest), delicate, informativa, aprobador, conModo: Boolean(marker.workMode), destino: dest, ...(disponible ? { disponible } : {}), ...(delJuez ? { juez: delJuez } : {}) };
 }
 
 /** Escribe el pedido, su renglón y los args del pase, y guarda con fecha lo de la revisión anterior. Devuelve los args. */
@@ -608,14 +609,15 @@ function prepararSinHistoria({ lanza, dest, estado, config, sh }) {
   const numero = crypto.randomBytes(16).toString('hex');
   const corte = cfg.review.blocking_severity;
   const storyTexto = `Cambio sin historia (camino corto): no hay historia ni criterios de aceptación. El motivo del cambio: ${sh.motivo}`;
-  const args = { modo: 'plan', repo: sh.repo, storyTexto, planTexto: sh.plan.texto, ...modeloDeLaRevision(delCarril, { runDir: sh.plan.runDir }), runDir: sh.plan.runDir,
+  const { disponible, ...delModo } = modeloDeLaRevision(delCarril, { runDir: sh.plan.runDir });
+  const args = { modo: 'plan', repo: sh.repo, storyTexto, planTexto: sh.plan.texto, ...delModo, runDir: sh.plan.runDir,
     pedido: numero, lenses, verifiers: cfg.review_runner.verifiers, blocking_severity: corte };
   const pedido = { numero, lanzo: lanza, destino: dest, informativa: true, corte, corrida: { storyId: null, startedAt: sh.firma, carril: sh.numero }, storyId: null,
     planFile: sh.plan.file, storyFile: null, planTexto: sh.plan.texto, huellas: { plan: sha(sh.plan.texto), story: null }, delicate: null, hora: new Date().toISOString(),
     sinHistoria: { carril: sh.numero, carrilFirmado: sh.firma, repo: sh.repo } };
   const argsFile = escribirElPedido({ estado, lanza, dest, pedido, args, ruta: rutaPedidoSinHistoria(estado, lanza, dest),
     renglon: { name: LANZADA_SIN_HISTORIA, status: 'ok', sesion: lanza, destino: dest, carril: sh.numero, pedido: numero } });
-  return { codigo: 0, args, argsFile, pedido: rutaPedidoSinHistoria(estado, lanza, dest), delicate: null, informativa: true, conModo: true, destino: dest, sinHistoria: true,
+  return { codigo: 0, args, argsFile, pedido: rutaPedidoSinHistoria(estado, lanza, dest), delicate: null, informativa: true, conModo: true, destino: dest, sinHistoria: true, ...(disponible ? { disponible } : {}),
     aprobador: { quien: 'persona', motivo: 'sin historia, el plan lo aprueba siempre una persona' } };
 }
 
@@ -1502,11 +1504,39 @@ const SIEMPRE_UNA_PERSONA = Object.freeze(['produccion', 'base-de-datos', 'permi
 const unaPersona = (fuente, motivo, extra = {}) => ({ quien: 'persona', fuente, motivo, ...extra });
 
 /**
+ * ¿La organización deja que el plan de una historia delicada lo apruebe su revisión (`plan_review.delicate_approval:
+ * review`)? Vale sólo sin modo de trabajo: es un puente hasta que lo decida una casilla del modo. De fábrica, con un valor
+ * malo en cualquier clave de `plan_review` o sin poder leer la configuración, no: lo aprueba una persona. Como afloja, los
+ * valores y sus problemas salen de una sola lectura, la del árbol de este arnés, igual que las listas de firmas:
+ * TYCON_GUIDES_DIR, que un comando puede poner delante de sí mismo, ni la prende ni tapa lo que está mal escrito.
+ */
+const delicadaPorSuRevision = (marker, opts) => claveDeLoDelicado(marker, opts).deja;
+
+/** Lo mismo, con el porqué: `{ deja, ignorada }`. `ignorada` dice qué problema la anula cuando la organización la escribió. */
+function claveDeLoDelicado(marker, { config } = {}) {
+  if (marker && marker.workMode) return { deja: false, ignorada: null };
+  try {
+    const { values, problems, raw = config } = config ? policy().normalize(config) : configDeLaOrganizacion({ arnes: RAIZ });
+    const malos = problems.filter(esProblemaDelAprobador);
+    if (malos.length) {
+      const escrita = (raw && raw.plan_review && raw.plan_review.delicate_approval === 'review') || malos.some((p) => p.path === 'plan_review.delicate_approval');
+      return { deja: false, ignorada: escrita ? `la configuración está mal escrita y plan_review.delicate_approval no se usó: ${malos[0].path} ${malos[0].message}` : null };
+    }
+    // la organización o la máquina que piden siempre una persona mandan sobre esta clave
+    return { deja: values.plan_review.delicate_approval === 'review' && values.plan_review.routine_approval === 'review', ignorada: null };
+  } catch (_) { return { deja: false, ignorada: null }; }
+}
+
+/** ¿El archivo existe y se puede leer? */
+const seLee = (f) => { try { return Boolean(f) && fs.readFileSync(f) !== null; } catch (_) { return false; } };
+
+/**
  * Quién aprueba el plan de la corrida de `marker`: `{ quien: 'persona' | 'revision', fuente, motivo }`. Es el único lugar
  * que lo decide; `preparar`, `antesDeAprobar`, `planParaDelegar` y `accionDelPlan` le preguntan a ella.
  *
- * Sin modo de trabajo, lo de hoy: una historia delicada (`delicada`), `plan_review.routine_approval: person` de la
- * organización (`organizacion`) o de la máquina (`maquina`), y si no la revisión. Con modo, el primero que aplica:
+ * Sin modo de trabajo: una historia delicada o que no se pudo medir (`delicada`), salvo que la organización la deje a su
+ * revisión (`claveDeLoDelicado`); `plan_review.routine_approval: person` de la organización (`organizacion`) o de la
+ * máquina (`maquina`), y si no la revisión. Con modo, el primero que aplica:
  *   0. el freno del cierre lo devolvió a una persona (el diff entero salió delicado) → persona (`cierre`)
  *   1. una regla que pide el plan de una persona, o sin medir       → persona (`regla:<id>` o `no-medido`); si el modo no
  *      tiene «Revisar el plan», con `sumaRevision` ({ regla, nombre, archivo, por }): la regla le suma la revisión
@@ -1528,12 +1558,24 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
         d = { value: true, reason: `no pude saber si es delicada (${String((e && e.message) || e).split('\n')[0]})` };
       }
     }
-    if (d.value) return unaPersona('delicada', d.reason || 'historia delicada');
+    const clave = d.value ? claveDeLoDelicado(marker, { config }) : { deja: false, ignorada: null };
+    // la clave alcanza también a lo que no se pudo saber si es delicado (`no-pude-saber`): lo mira una persona antes de
+    // publicarlo. Una historia o un plan que no se leen no son eso: no hay qué aprobar
+    const leidos = planText != null && seLee(storyFile);
+    const porSuRevision = clave.deja && leidos;
+    if (d.value && !porSuRevision) {
+      const porque = clave.ignorada || (clave.deja ? 'no pude leer la historia o el plan: no hay qué aprobar' : null);
+      return unaPersona('delicada', `${d.reason || 'historia delicada'}${porque ? ` — ${porque}` : ''}`, porque ? { porque } : {});
+    }
     const cfg = configUsada(config);
     if (cfg.plan_review.routine_approval !== 'review') {
       // la variable de la máquina sólo cuenta sin configuración inyectada: ahí la organización sola decía `review`
       const deLaOrg = config ? cfg : policy().normalize(configDeLaOrganizacion().raw || {}).values;
       return unaPersona(deLaOrg.plan_review.routine_approval !== 'review' ? 'organizacion' : 'maquina', PIDE_EL_CLICK(cfg));
+    }
+    if (porSuRevision) {
+      return { quien: 'revision', fuente: 'organizacion',
+        motivo: `plan delicado (${d.reason || 'historia delicada'}): la organización lo deja a la revisión automática (plan_review.delicate_approval: review)` };
     }
     return { quien: 'revision', fuente: 'organizacion', motivo: 'plan de rutina: lo aprueba el «aprobado» de la revisión automática' };
   }
@@ -1550,8 +1592,7 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
   }
   let res;
   try {
-    res = evaluar ? evaluar({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos })
-      : require('./rule-check.js').evaluate({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos });
+    res = (evaluar || require('./rule-check.js').evaluate)({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos, modeId: wm.id });
   } catch (e) {
     const por = String((e && e.message) || e).split('\n')[0];
     return unaPersona('no-medido', `no pude medir las reglas (${por}): el plan lo aprueba una persona`,
@@ -1630,6 +1671,7 @@ function planParaDelegar({ estado, destino } = {}) {
   if (m.plan.error) return sinSaber(`no pude leer su plan (${m.plan.error})`);
   // sin modo, como siempre: sólo la delicada no va a la coordinadora (la rutina con `person` la frena antesDeAprobar);
   // con modo, todo lo que approverOf manda a una persona, con su motivo
+  if (!marker.workMode && m.aprobador.porque) return no(`el plan lo aprueba una persona: ${m.aprobador.porque}`);
   if (!marker.workMode) return m.aprobador.fuente === 'delicada' ? no(`${PLAN_DE_UNA_PERSONA} (${m.aprobador.motivo})`) : null;
   return m.aprobador.quien === 'persona' ? no(`el plan lo aprueba una persona: ${m.aprobador.motivo}`) : null;
 }
@@ -1637,8 +1679,8 @@ function planParaDelegar({ estado, destino } = {}) {
 /**
  * Las condiciones de la aprobación del plan sin persona (la delegación, la firma de trámite, «hecho y avisado», la
  * revisión de la propia sesión): `{ codigo: 2, motivo }` para no firmar (el pedido no se gasta), o
- * `{ codigo: 0, via: 'revision', constancia }`. Primero si la story es delicada: entonces no, nunca, diga lo que diga el
- * perfil; después si el perfil deja que la coordinadora apruebe, y la constancia. Todo se vuelve a calcular ahora: el
+ * `{ codigo: 0, via: 'revision', constancia }`. Primero si el plan lo aprueba una persona (approverOf): entonces no, liste
+ * lo que liste `approvals`; después si el perfil deja que la coordinadora apruebe, y la constancia. Todo se vuelve a calcular ahora: el
  * plan, la story y si es delicada. `delegacion(o)` (opcional) mira la delegación del perfil; sin ella, la miró antes el
  * freno de la firma.
  */
@@ -1648,6 +1690,8 @@ function antesDeAprobar({ estado, firmante, destino, marker, config, delegacion,
   // propia sesión, ni la coordinadora por delegación, ni el arnés como trámite. El perfil no lo cambia:
   // `plan-approval:delicada` en approvals.delegated_signing no lo vuelve trámite ni lo delega
   if (aprobador.quien === 'persona') {
+    // lo que frena no es que sea delicado: no hay qué aprobar, o la configuración está mal escrita
+    if (aprobador.porque) return no(`${aprobador.porque}: ${ESPERA}`);
     if (aprobador.fuente === 'delicada') return no(`plan delicado (nivel 2): lo aprueba el dev con su click o su «aprobado», no la revisión ni la delegación (${aprobador.motivo})`);
     if (aprobador.fuente === 'organizacion' || (aprobador.fuente === 'maquina' && !marker.workMode)) return no(`${aprobador.motivo}: ${ESPERA}`);
     return no(`el plan lo aprueba una persona: ${aprobador.motivo}`);
@@ -1679,7 +1723,8 @@ function antesDeAprobar({ estado, firmante, destino, marker, config, delegacion,
   if (c.storyId !== hoy.storyId || c.corrida.storyId !== hoy.storyId || c.corrida.startedAt !== hoy.startedAt) return no(`la revisión es de otra corrida (${c.corrida.storyId}, ${c.corrida.startedAt}): ${ESPERA}`);
   if (!plan.texto || sha(plan.texto) !== c.huellas.plan) return no(`el plan cambió después de la revisión: ${ESPERA}`);
   if (!mismaHistoria(storyTexto, c.huellas)) return no(`la story cambió después de la revisión en lo que define la construcción: ${ESPERA}`);
-  if (c.delicate.value !== delicate.value) return no(`la story era delicada cuando se revisó y ya no lo es: ${ESPERA}`);
+  // con lo delicado en manos de la revisión da igual si lo era al revisarse: el plan y la historia son los mismos
+  if (c.delicate.value !== delicate.value && !delicadaPorSuRevision(marker, { config })) return no(`la story era delicada cuando se revisó y ya no lo es: ${ESPERA}`);
   // la coordinadora aprueba lo que se revisó: la misma parte, igual de válida y con la misma lista
   if (!mismaParte(c.parte, parte)) return no(`la parte o su lista cambiaron desde la revisión (${c.parte ? c.parte.nombre : 'sin parte'} → ${parte ? parte.nombre : 'sin parte'}): ${ESPERA}`);
   if (eligioSeguir({ estado, destino: destinos, huellaPlan: c.huellas.plan })) return no(`para este plan se eligió seguir sin revisión: lo firma una persona`);
@@ -1961,7 +2006,7 @@ module.exports = {
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
-  approverOf, aprobadorDe, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA,
+  approverOf, aprobadorDe, delicadaPorSuRevision, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
 };
 

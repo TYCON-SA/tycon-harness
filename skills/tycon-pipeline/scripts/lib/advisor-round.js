@@ -99,8 +99,8 @@ function rondaCompleta(lineas) {
   };
 }
 
-/** Exploración libre: no son revisores (mismo set que on-advisor-run.js y review-roster.js). */
-const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review']);
+/** Exploración libre y el ayudante que hace un paso: no son revisores (mismo set que review-roster.js). */
+const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude', 'tycon-adversarial-agent', 'tycon-single-review', 'tycon-step-helper']);
 /** Chequeadores de otras etapas: no son vueltas de revisión aunque corran después del sello. */
 const NO_REVISORES = new Set([
   'tycon-retrospective-capturer', 'tycon-dod-runtime-checker', 'tycon-ac-coverage-checker',

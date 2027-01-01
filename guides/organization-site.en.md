@@ -546,6 +546,19 @@ changed together.
   "Reviewers": the last one cannot be turned off.
 - "Fix the verification on its own" is shown and saved, but it does not work yet.
 
+**Creating, archiving and picking the default.** Also with "Edit", and sent together with everything else:
+
+- **"+ New"** asks for a name and which mode to copy. It is copied once, as it looks at that moment, with its actions;
+  after that, each one goes its own way. A rule that names the modes it applies to does not reach it: the page says which.
+- **"Use as the default"** picks the mode that comes first and the one that runs when nobody is there to pick. The previous
+  one stops being the default in the same change. If the new one has fewer controls, "Review" puts that first and says
+  which.
+- **"Archive"** stops offering a mode and does not delete it: it stays in the file, and what was already done with it still
+  counts. It is grayed out, with the reason, on the default, on the only one left and on the last one with "Reviewers".
+  Under "Archived", **"Offer it again"** brings it back; if another mode already uses its name, it asks you to change it.
+- **"Back to the built-in one"** shows on a factory mode your organization changed. It first shows what is lost, and only
+  then changes it. It stays the default if it was.
+
 "Review" says in words what changes. Whatever removes a control goes first and apart, with what is lost. "Send" opens a
 pull request in the profile repo, or applies it by itself if the organization chose so, with the same path and the same
 permissions as Configuration. Only what you changed is saved: the rest of the mode keeps improving with the harness.
@@ -904,7 +917,8 @@ The sections, in the order of the screen:
   applies"; otherwise it is the same as without a coordinator. \*\* The automatic review of the plan is launched by the
   coordinator or, without one, by the session itself, and it approves a routine plan only if it says "approved" (unless
   the organization asks for the click: option O4, `plan_review.routine_approval: person`); the plan of a sensitive story
-  is always approved by the dev. Why each routine is routine, and the notes, in
+  is always approved by the dev. On a change with a work mode, whether the review is enough is set by the mode, unless
+  O4 asks for a person: that one overrides it. Why each routine is routine, and the notes, in
   `guides/owner-signatures.md`.
 
   **Where it is configured**, all in this section:
@@ -1269,7 +1283,8 @@ tests fail, and the test gate counts that as broken code. Every story rediscover
   the automatic reviews, of the plan and of the code. When each one runs, who approves it, with what reviewer and when
   the owner counts as away; the whole guide is `guides/automatic-reviews.en.md`. They live in `team-repos.json` →
   `plan_review`, `review_runner`, `deep_review` and `review`, in the profile repo; a bad value falls back to the
-  built-in only in its key. A maintainer reviews it. The options:
+  built-in only in its key. A maintainer reviews it. On a change with a work mode, the mode says whether it has each
+  review, and replaces O18; O4 on `person` overrides the mode, and on `review` the mode decides; O15 applies only if neither the repo nor the mode sets the rounds. The options:
 
 | Option | What it does | Key | Values | Built-in | When to change it |
 |---|---|---|---|---|---|

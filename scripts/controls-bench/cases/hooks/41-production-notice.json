@@ -640,7 +640,7 @@
         {
           "id": "guard-library-that-could-not-be-compared-is-reported",
           "type": "must-emit",
-          "__doc": "Story 8.14 · arreglo de la revisión de la tanda A (punto 2, revisor de fallos silenciosos) · bibliotecas del freno instaladas que lo publicado del arnés ya NO tiene (acá la versión publicada sacó tycon-config.js y skills-dir.js): no se las pudo comparar. El aviso sólo miraba «vieja» y «alterada», así que «no pude comparar» se leía igual que «al día» — el mismo silencio que ya se había cerrado para origin/main ilegible. Ahora lo dice, nombrando cuáles. ROJO PREVIO: el arranque no decía nada.",
+          "__doc": "Story 8.14 · arreglo de la revisión de la tanda A (punto 2, revisor de fallos silenciosos) · bibliotecas del freno instaladas que lo publicado del arnés ya NO tiene (acá la versión publicada sacó tycon-config.js y repos-root.js, las dos que se comparan contra un archivo publicado): no se las pudo comparar. El aviso sólo miraba «vieja» y «alterada», así que «no pude comparar» se leía igual que «al día» — el mismo silencio que ya se había cerrado para origin/main ilegible. Ahora lo dice, nombrando cuáles. ROJO PREVIO: el arranque no decía nada.",
           "files": {
             "repos/backend-acme/.tycon/production.json": "{\"servers\": [{\"host\": \"acme-sql.database.windows.net\", \"environment\": \"produccion\", \"keychain\": \"tycon-prod-acme\"}]}"
           },
@@ -650,7 +650,7 @@
             "mkdir -p sys/usr/bin && printf '#!/usr/bin/env bash\\nexit ${SEC_RC:-44}\\n' > sys/usr/bin/security && chmod +x sys/usr/bin/security",
             "mkdir -p repos/backend-acme/.tycon && git -C repos/backend-acme init -q .",
             "mkdir -p sys/opt/tycon/bin sys/opt/tycon/hooks sys/opt/tycon/production 'sys/Library/Application Support/ClaudeCode/managed-settings.d' && cp tcg/scripts/hooks/prod-access-guard.js sys/opt/tycon/hooks/ && mkdir -p sys/opt/tycon/lib && cp $TCG/scripts/lib/shell-parse.js $TCG/scripts/production/guard-libs/lib/repos-root.js $TCG/scripts/production/guard-libs/lib/tycon-config.js $TCG/scripts/lib/skills-dir.js $TCG/scripts/lib/legacy-names.js sys/opt/tycon/lib/ && cp $TCG/scripts/lib/tycon-config.js $(ls $TCG/scripts/lib/profile-only.js 2>/dev/null) $TCG/scripts/lib/skills-dir.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/guard-record.js tcg/scripts/lib/ && git -C tcg add -A && git -C tcg -c user.email=t@t -c user.name=t commit -qm bibliotecas && git -C tcg update-ref refs/remotes/origin/main HEAD && cp $TCG/scripts/lib/guard-record.js sys/opt/tycon/lib/ && cp $TCG/scripts/lib/guard-record.js \"sys/opt/tycon/$(sed -n 's/^NOMBRE_VIEJO_CONSTANCIA=//p' $TCG/scripts/production/install-guard.sh)\" && cp $TCG/scripts/production/production-index.js sys/opt/tycon/production/ && cp tcg/scripts/production/tycon-prod-sql sys/opt/tycon/bin/ && cp tcg/scripts/production/node-shim.sh sys/opt/tycon/ && cp tcg/scripts/production/managed-settings.tycon-production.json.template 'sys/Library/Application Support/ClaudeCode/managed-settings.d/tycon-production.json' && cp $(command -v node) sys/opt/tycon/bin/node && printf '#!/bin/sh\\nexit 0\\n' > sys/opt/tycon/bin/sqlcmd && chmod +x sys/opt/tycon/bin/sqlcmd && node -e 'const c=require(\"crypto\"),f=require(\"fs\"),h=p=>c.createHash(\"sha256\").update(f.readFileSync(\"sys\"+p)).digest(\"hex\");const k=[\"/opt/tycon/bin/tycon-prod-sql\",\"/opt/tycon/bin/node\",\"/opt/tycon/bin/sqlcmd\",\"/opt/tycon/hooks/prod-access-guard.js\"];f.writeFileSync(\"sys/opt/tycon/huellas.json\",JSON.stringify(Object.fromEntries(k.map(x=>[x,h(x)]))))'",
-            "git -C tcg rm -q scripts/production/guard-libs/lib/tycon-config.js && git -C tcg -c user.email=t@t -c user.name=t commit -qm v2 && git -C tcg update-ref refs/remotes/origin/main HEAD"
+            "mkdir -p tcg/scripts/setup/harness sys/opt/tycon/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && cp $TCG/scripts/setup/harness/tycon-home.js sys/opt/tycon/setup/harness/ && git -C tcg add -A && git -C tcg rm -q scripts/production/guard-libs/lib/tycon-config.js scripts/production/guard-libs/lib/repos-root.js && git -C tcg -c user.email=t@t -c user.name=t commit -qm v2 && git -C tcg update-ref refs/remotes/origin/main HEAD"
           ],
           "stdin": {
             "hook_event_name": "SessionStart"
@@ -660,7 +660,7 @@
             "stdout_re": [
               "no pude comparar contra lo publicado",
               "tycon-config\\.js",
-              "skills-dir\\.js"
+              "repos-root\\.js"
             ],
             "stdout_not_re": [
               "NO coincide con ninguna versión publicada",

@@ -153,6 +153,7 @@ module.exports = { run };
 | `root` | la raíz del arnés: para reusar sus lectores (no la carpeta del conector, que puede ser otra) |
 | `repo` | la identidad del repo (`{ org, repo, … }`, o `{ namespace, repo, host? }` donde el repo vive en grupos) en las operaciones atadas a un repo |
 | `label` | el nombre de la plataforma para los mensajes |
+| `retenidoPorTitulo(pedido)` | por qué el título de un pedido lo retiene (`{ codigo, texto }`), o `null`: uno que ya está abierto y empieza con «No encolar» no se toca al abrir |
 | `secretState(clave)` | si un secreto está (`{ present, estado }`), nunca su valor |
 | `readSecret(clave)` | el valor, sólo cuando lo va a usar |
 | `configValue('sección.clave')` | un valor de la configuración de la máquina, o `undefined` |
@@ -226,7 +227,7 @@ declara en `capabilities.estimate`.
 |---|---|---|
 | `change-request.open` | `sourceBranch`, `targetBranch`, `text` (su primera línea es el título si no viene `title`), `deleteSourceBranch`, y opcionales `title`, `check`, `waitMinutes`, `pollSeconds`, `repoDir` | el número del pedido, cómo entra (`modo`) y si ya entró (`merged`); `conflict: true` si choca con su destino |
 | `change-request.vote` | el número y el voto | lo que la plataforma registró |
-| `change-request.list` | opcional `sourceBranch` (los de esa rama, cada uno leído entero), `queue: true` (con su lugar en la cola), `checks: false` | la lista de abiertos: número, autor, rama, si está en la cola (`inQueue`), si su CI corre (`ciRunning`: `null` si no se supo) |
+| `change-request.list` | opcional `sourceBranch` (los de esa rama, cada uno leído entero), `queue: true` (con su lugar en la cola), `checks: false` | la lista de abiertos: número, título (`title`: sin él no se encola ni se propone encolarlo), autor, rama, si está en la cola (`inQueue`), si su CI corre (`ciRunning`: `null` si no se supo) |
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` o `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title` y `commitMessages` (los mensajes de sus commits, sólo de uno que entró; `null` si no se leyeron enteros): ahí lee la oficina el «Cierra: T-n» que cierra una ficha; uno que no existe es `no_encontrado` |
 | `change-request.files` | `number` | las rutas de los archivos que cambia el pedido; lo lee el cuidador de pedidos para saber si lleva una constancia de cambio de control |
 | `change-request.update` | `number`, `expectedHead` | `updated`: trajo la rama destino a la del pedido en la plataforma, sólo si la punta sigue siendo `expectedHead`; con otra punta o con choque, `rechazado`. Lo pide el cuidador de pedidos |

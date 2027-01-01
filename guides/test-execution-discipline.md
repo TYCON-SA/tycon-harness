@@ -161,6 +161,19 @@ sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frena
   en el registro de tiempos, para no elegir de nuevo una larga. Un rojo no frena todavía: queda anotado en la sombra (`node scripts/lib/shadow-mode.js report`), y decide el dueño. Una
   prueba sin su renglón en `suites.json` o un guion sin la guarda del piso de Node frenan ya en el commit.
 
+- **Un rojo con `node --test <archivo>`: primero se repite con el corredor.** Con los modos de trabajo prendidos para los
+  productos, una suite suelta da rojos que la CI no da: `undeclared-changes` da 19 de 27 suelta y 27 de 27 con el
+  corredor. No es una falla del código: el corredor le arma a cada suite una casa de prueba donde la persona no está, y
+  suelta esa casa falta. Si con el corredor también da rojo, es de verdad. La ruta va como la nombra
+  `scripts/tests/suites.json`:
+
+  ```bash
+  TYCON_PORTABLE_ONLY=tycon-pipeline/scripts/tests/undeclared-changes.test.js bash scripts/tests/portable-suites.test.sh
+  ```
+
+  Las pocas que piden algo de la máquina no corren por ahí: el corredor dice que «no es una portable declarada», lo mismo
+  que con una ruta mal escrita.
+
 - **Para guardar un camino corto, las pruebas de lo tocado.** `marker.js adhoc test -- node
   scripts/tools/test-changed.js --lane` corre, de la lista del pedido, sólo las suites tocadas y las que nombran un
   archivo de código tocado. Lo tocado es lo que cambió desde la última ejecución en verde del camino corto en esa

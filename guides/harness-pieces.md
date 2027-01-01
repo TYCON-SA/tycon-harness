@@ -70,6 +70,7 @@ En [pieces/guides.md](pieces/guides.md):
 
 - [guides/harness-pieces.md](pieces/guides.md#guidesharness-piecesmd)
 - [guides/what-the-harness-does.md](pieces/guides.md#guideswhat-the-harness-doesmd)
+- [guides/work-modes.md](pieces/guides.md#guideswork-modesmd)
 - [artifacts/mapa-arnes.html](pieces/guides.md#artifactsmapa-arneshtml)
 - [story-format.md](pieces/guides.md#story-formatmd)
 - [guides/integrations/engram-workflow.md](pieces/guides.md#guidesintegrationsengram-workflowmd)

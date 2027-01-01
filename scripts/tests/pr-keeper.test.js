@@ -541,6 +541,39 @@ test('PrKeeper_Behind_FilesUnreadable_DoesNotBringIt', async () => {
   assert.match(K.takeNotices({ home: w.home })[0], /no lo traigo solo porque no pude ver si lleva constancia \(sin red\)/);
 });
 
+// 🔴 mutación: el cuidador que no mira el título le trae main solo a un pedido que alguien retiene, y corre su CI de nuevo.
+test('PrKeeper_HeldByTitle_NeverBringsMain @T-2749 — con «No encolar» al principio del título no se le trae main, atrasado ni antes de relanzar; su choque y su rojo se avisan igual', async () => {
+  const title = 'No encolar: espera la medición';
+  const w = mundo();
+  const a = opsDePrueba();
+  await pasar({ home: w.home, tree: w.tree, ops: a.ops, refresh: conFoto(w, [pr(46, { mergeStatus: 'BEHIND', title })]), readOne: sinLeer });
+  assert.deepStrictEqual(a.llamadas, [], 'atrasado: no lo toca');
+  assert.deepStrictEqual(K.takeNotices({ home: w.home }), [], 'ni pide traerle main');
+  // al soltarlo, con la misma punta, lo trae y lo dice
+  await pasar({ home: w.home, tree: w.tree, ops: a.ops, refresh: conFoto(w, [pr(46, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.strictEqual(a.llamadas.filter((l) => l.startsWith('update')).length, 1);
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 46 .*lo traje a su rama/);
+  // un rojo que la CI no explica: relanza sin traerle main antes
+  const w2 = mundo();
+  const b = opsDePrueba();
+  await pasar({ home: w2.home, tree: w2.tree, ops: b.ops, refresh: conFoto(w2, [pr(47, { ciState: 'FAILURE', title })]), readOne: sinLeer });
+  assert.deepStrictEqual(b.llamadas.map((l) => l.split(' ')[0]), ['why', 'rerun']);
+  assert.match(K.takeNotices({ home: w2.home })[0], /pedido 47 .*relancé lo que falló/);
+  // el rojo del pedido, el choque y el análisis, como siempre
+  const w3 = mundo();
+  const c = opsDePrueba({ why: { ok: true, value: { kind: 'suites', text: 'en rojo: x.test.js', jobs: [] } } });
+  await pasar({ home: w3.home, tree: w3.tree, ops: c.ops, readOne: sinLeer,
+    refresh: conFoto(w3, [pr(48, { ciState: 'FAILURE', mergeState: 'conflict', codeScanning: { estado: 'rojo', motivo: 'una alerta' }, title })]) });
+  const lineas = K.takeNotices({ home: w3.home }).join('\n');
+  for (const dice of [/pedido 48 .*choca con su destino/, /pedido 48 .*rojo del pedido: en rojo: x\.test\.js/, /pedido 48 .*CodeQL en rojo/]) assert.match(lineas, dice);
+  // sin poder leer el título no se sabe si está retenido: no se trae, y se dice
+  const w4 = mundo();
+  const d = opsDePrueba();
+  await pasar({ home: w4.home, tree: w4.tree, ops: d.ops, refresh: conFoto(w4, [pr(49, { mergeStatus: 'BEHIND', title: '' })]), readOne: sinLeer });
+  assert.ok(!d.llamadas.some((l) => l.startsWith('update')), d.llamadas.join('\n'));
+  assert.match(K.takeNotices({ home: w4.home })[0], /pedido 49 .*no lo traigo solo porque no pude leer su título/);
+});
+
 // lo que contesta GitHub al traer main a una rama que ya lo tiene (historia 10.9: antes de relanzar, el cuidador lo intenta)
 const YA_AL_DIA = { ok: false, reason: 'rechazado', detail: 'gh: There are no new commits on the base branch. (HTTP 422)' };
 

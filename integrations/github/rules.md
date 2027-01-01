@@ -26,7 +26,8 @@ Un pedido entra a la cola (por `gh pr merge --auto` o por la mutación `enqueueP
 en verde y sin alertas abiertas de CodeQL en su merge
 (`gh api repos/<dueño>/<repo>/code-scanning/alerts?ref=refs/pull/<n>/merge&state=open`). La constancia de un cambio de
 control se pide y se commitea antes: GitHub rechaza empujes a una rama que está en la cola, y un pedido encolado sin
-ella hay que sacarlo de la cola, empujar y volver a encolarlo.
+ella hay que sacarlo de la cola, empujar y volver a encolarlo. Un pedido cuyo título empieza con «No encolar» está
+retenido a propósito: no se encola, aunque esté en verde, hasta que quien lo retuvo le cambie el título.
 
 Los hallazgos de calidad de CodeQL no son alertas: no entran en ese cero y el control del análisis sale en verde con
 ellos. Los que caen en renglones que el pedido toca salen como anotación «CodeQL calidad (<regla>)» en el trabajo
@@ -58,3 +59,15 @@ ese id escrito a la vista:
 Con el id armado por la terminal (`-f id="$ID"`, o metido adentro de la consulta: `"…{id:\"$id\"}…"`), o en un bucle
 de varios pedidos, el freno de los merges no lo puede leer y la frena a propósito. Después se confirma con
 `isInMergeQueue` por GraphQL (regla 1).
+
+## 6. Donde `gh pr` no anda: la API
+
+`gh pr` y `gh issue` usan GraphQL. En la nube de Claude los dos contestan 403 («GitHub GraphQL is not available»), con
+cualquier credencial: repetirlos no sirve. Ahí el pedido se abre y se lee por la API, que sí anda en el repo conectado:
+
+    gh api repos/<dueño>/<repo>/pulls -f title='<título>' -f head='<rama>' -f base='<rama de destino>' -F body=@'<archivo del texto>' --jq '.number, .html_url'
+    gh api repos/<dueño>/<repo>/pulls/<n> --jq '.state, .head.sha, .merged'
+
+El dueño y el repo van escritos tal cual. El primero abre un pedido y pasa por la misma ventana de permiso que
+`gh pr create`; en un repo donde los pedidos nacen en borrador, suma `-F draft=true`. Sus controles se leen con `gh api repos/<dueño>/<repo>/commits/<sha>/check-runs`. Lo que existe sólo en
+GraphQL (la cola de merge, la entrada automática) desde ahí no se puede leer ni pedir: se dice, no se da por hecho.

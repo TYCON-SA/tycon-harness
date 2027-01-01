@@ -272,6 +272,60 @@ test('GhOpen_ReusesOpenRequest @story-8.85 @ac-13', async () => {
   assert.strictEqual(gh.estado().pulls['acme/widgets'][0].title, 'feat: algo [skip ci]');
 });
 
+test('GhOpen_HeldRequest_IsNotTouched @T-2752', async () => {
+  // «No encolar» al principio del título lo retiene a propósito: volver a publicar su rama no le escribe nada
+  const base = { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-'), pollSeconds: 0, waitMinutes: 0 };
+  const SHA = 'a'.repeat(40);
+  const retenido = (o = {}) => ({ 'acme/widgets': [pullGh(4, { head: { ref: 'feat/x', sha: SHA }, title: 'No encolar: espera al martes', body: 'el de antes', ...o })] });
+  const casos = [
+    ['con la entrada automática del repo', { allow_auto_merge: { 'acme/widgets': true }, autoMerge: 'funciona' }],
+    ['sin ella, que espera los controles y mergea', { merge_sin_git: true, shas: { 'feat/x': SHA }, checks: { [SHA]: [{ name: 'ci', status: 'completed', conclusion: 'success' }] } }],
+  ];
+  for (const [caso, estado] of casos) {
+    for (const draft of [false, true]) {
+      const m = mundo();
+      const gh = conGh(m, { ...estado, pulls: retenido({ draft }) });
+      const r = await abrir(m, base, GH);
+      assert.deepStrictEqual(gh.llamadas().filter((l) => l.method !== 'GET').map((l) => `${l.method} ${l.ruta}`), [], `${caso}: no escribe nada`);
+      assert.deepStrictEqual(gh.estado().pulls, retenido({ draft }), `${caso}: queda como estaba`);
+      assert.strictEqual(C().shapeProblem(r), null, JSON.stringify(r));
+      assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', 'pedido #4: su título dice «No encolar»: no lo toqué, sigue abierto'], caso);
+    }
+  }
+  // sin poder leer el título no se sabe si está retenido: tampoco se toca, y lo dice
+  const m = mundo();
+  const gh = conGh(m, { ...casos[0][1], pulls: retenido({ title: null }) });
+  const r = await abrir(m, base, GH);
+  assert.deepStrictEqual(gh.llamadas().filter((l) => l.method !== 'GET'), []);
+  assert.strictEqual(r.detail, 'pedido #4: no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo: no lo toqué, sigue abierto', JSON.stringify(r));
+});
+
+test('AzOpen_HeldRequest_IsNotTouched @T-2752', async () => {
+  const args = () => ({ sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') });
+  for (const [title, motivo] of [['No encolar: espera al martes', 'su título dice «No encolar»'], [null, 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo']]) {
+    const m = mundo();
+    const az = conAz(m, [pedidoAz(55, { title, isDraft: true })]);
+    const r = await abrir(m, args(), AZ);
+    assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar'], 'sólo lo lee');
+    assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', `pedido #55: ${motivo}: no lo toqué, sigue abierto`], JSON.stringify(r));
+  }
+});
+
+test('AzOpen_HeldRequest_OwnerRepo_LosesAutoComplete_KeepsTitle @T-2752', async () => {
+  // en un repo que entra sólo con el sí del dueño, uno retenido que alguien publicó con auto-completar entraría solo:
+  // vuelve a borrador y lo pierde, como cualquier otro, con su título y su texto como estaban
+  for (const title of ['No encolar: espera al martes', null]) {
+    const m = conMantenimiento(mundo(), AZ);
+    const az = conAz(m, [pedidoAz(55, { title, autoCompleteSetBy: { id: 'alguien' }, isDraft: false })]);
+    const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: tmp('repo-') }, AZ);
+    assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar', 'pr-actualizar', 'pr-ver']);
+    const { args } = az.llamadas()[1];
+    assert.deepStrictEqual([args[args.indexOf('--draft') + 1], args[args.indexOf('--auto-complete') + 1]], ['true', 'false'], args.join(' '));
+    assert.ok(!args.includes('--title') && !args.includes('--description'), args.join(' '));
+    assert.deepStrictEqual(r.value, { id: 55, url: 'https://dev.azure.com/acme/_apis/git/pullRequests/55', modo: 'borrador', draft: true, ownerApproval: true, reused: true }, JSON.stringify(r));
+  }
+});
+
 test('GhOpen_RepoNameWithLeadingDot_IsARepo @story-8.85 @ac-13', async () => {
   // `.github` es un nombre de repo válido en GitHub; «..», un dueño o un nombre que empiezan con «-» no lo son
   const m = mundo();

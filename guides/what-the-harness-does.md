@@ -159,13 +159,13 @@ Cada artefacto **se commitea al repo**, al lado del código: versionado, con his
 cada punto de revisión se puede lanzar una pasada adversarial que verifica la concordancia entre los
 tres niveles — que un cambio en una story no rompa la arquitectura ni el PRD, y al revés.
 
-No todo pasa por la ceremonia completa: para algo chico está el **camino rápido** (abajo). El papel lo decide
-el tamaño; quién aprueba, el riesgo.
+No todo pasa por la ceremonia completa: qué pasos lleva un trabajo lo dice su **modo de trabajo**, que elegís vos
+(abajo). El tamaño te dice si conviene una historia; el riesgo, quién aprueba.
 
 ### La medida justa: cuánto papel lleva cada cambio
 
-**El tamaño y el riesgo definen el flujo:** el tamaño decide si va por historia o por camino rápido; el riesgo decide
-quién aprueba.
+**El modo, el tamaño y el riesgo definen el flujo:** el modo dice qué pasos corren; el tamaño, si conviene una historia
+o alcanza con el camino rápido; el riesgo, quién aprueba.
 
 Lo que leíste arriba es SDD: la spec antes que el código. Nuestra opinión, después de usarlo, es que hace falta
 **exactamente cuando el resultado no se puede juzgar mirándolo**: cuando necesitás una lista de criterios para
@@ -179,14 +179,31 @@ Por eso lo hacemos en **dos etapas**. **Primero, una vez, al arrancar un product
 el documento de producto, la arquitectura, los épicos y las historias. Ahí sí es especificación completa. **Después,
 historia por historia, con la medida justa**: cada historia es su propia especificación; lo que cambia en el camino
 se escribe en la historia, y el documento de producto y la arquitectura no se vuelven a tocar salvo que una historia
-los cambie de verdad. Son **dos preguntas**, independientes, que se contestan **antes de tocar código**:
+los cambie de verdad. Son **tres preguntas**, que se contestan **antes de tocar código**:
 
-**1. ¿Historia o camino rápido? Lo decide el tamaño.** La pregunta es si es algo chico, un arreglo o una función nueva: lo pedís en una frase y,
+**1. ¿Con qué modo de trabajo? Lo elegís vos.** Un modo es la receta de pasos de un trabajo. El arnés muestra un cuadro
+con los modos, primero el que sugiere, con su porqué. Elegís uno con un click; el agente no puede elegir por vos. Vienen
+cuatro:
+
+| Modo | Para qué conviene | Qué trae |
+|---|---|---|
+| **Funcionalidad nueva** | algo nuevo que va a usar alguien | todos los pasos; es el que corre si no hay nadie para elegir |
+| **Mejora** | mejorar algo que ya existe y ya se usa | no trae la revisión del plan, la revisión a fondo ni la prueba en vivo |
+| **Cambio chico** | un arreglo chico que no necesita historia | implementar, correr las pruebas y preparar el pull request |
+| **Urgencia** | algo roto que no puede esperar | lo mismo que «Cambio chico», y pasa primero en la fila de la coordinadora |
+
+El cuadro ofrece los mismos modos con historia o sin ella; lo que necesita una historia no corre si no la hay, y queda
+dicho. Una sesión coordinadora propone un modo con su porqué, y elegís vos. Cada organización puede cambiar los modos o
+sumar los suyos. **Ningún modo apaga los frenos**, y si el cambio toca algo delicado se suman los revisores y la revisión
+a fondo aunque el modo no los traiga. Donde los modos no están prendidos, el cuadro no sale y una historia lleva todos los
+pasos. El detalle, y desde cuándo: [Los modos de trabajo](work-modes.md).
+
+**2. ¿Historia o camino rápido? Lo dice el tamaño.** La pregunta es si es algo chico, un arreglo o una función nueva: lo pedís en una frase y,
 al terminar, ves que quedó con sólo mirar el resultado y sus pruebas, sin una lista de criterios.
 
 - **Sí: camino rápido.** El papel es el motivo en una línea y la lista de archivos. Un motivo con varios temas no es
   un camino rápido: son varios, o es una historia.
-- **No: historia.** Lleva criterios, pruebas con nombre, el plan aprobado antes de programar y la revisión al cerrar.
+- **No: historia.** Lleva criterios, pruebas con nombre y los pasos que traiga el modo que elegiste.
   También va por historia lo que necesita varias sesiones o espera a alguien de afuera.
 - **Si el camino rápido crece**, se cierra el carril, el código queda en su rama y se escribe la historia que lo
   retoma.
@@ -197,7 +214,7 @@ al terminar, ves que quedó con sólo mirar el resultado y sus pruebas, sin una 
   Lo destraba sólo el click del dueño, en un cuadro «Sí, aprobar» (dejar pasar) o «No» (historia, o descartar). Ante la
   duda, historia.
 
-**2. ¿Quién aprueba? Lo decide el riesgo.**
+**3. ¿Quién aprueba? Lo decide el riesgo.**
 
 - **Riesgo alto** es cuando el cambio toca algo sensible del repo, como producción, una migración o seguridad. También
   cuando trae una decisión tuya o de tu organización: alcance, seguridad, una dependencia nueva, plata, clientes u otras
@@ -209,34 +226,38 @@ al terminar, ves que quedó con sólo mirar el resultado y sus pruebas, sin una 
 | | Riesgo normal | Riesgo alto |
 |---|---|---|
 | **Camino rápido** | Lo abre la sesión coordinadora, con la lista de archivos, y te avisa. Hasta 5 archivos por defecto; lo configura cada organización | Lo abrís vos. Si toca lo grave, corren los revisores que aplican y la revisión a fondo. Hasta 8 archivos por defecto; lo configura cada organización |
-| **Historia** | El plan lo aprueba la sesión coordinadora, sólo si la revisión automática del plan dio «aprobado» | El plan lo aprobás vos |
+| **El plan** (si el modo lo trae) | Lo dice el modo. En «Funcionalidad nueva» alcanza con que la revisión automática del plan dé «aprobado»; si hay sesión coordinadora, firma ella. En «Mejora», y siempre que no haya historia, lo aprobás vos. Tu organización puede pedir que lo apruebe siempre una persona, con cualquier modo | Lo aprobás vos |
 
-Sin sesión coordinadora, porque trabajás solo o tu equipo no la usa, lo de la sesión coordinadora lo aprobás vos. El plan
-nunca se aprueba solo.
+Sin sesión coordinadora, porque trabajás solo o tu equipo no la usa, el camino rápido lo abrís vos. Un plan que la
+revisión no aprobó, o que nadie revisó, espera a una persona.
 
-**3. Abrir el pull request.** Es un click en el cuadro de opciones o un «Aprobado» escrito, en los dos caminos. El
+**4. Abrir el pull request.** Es un click en el cuadro de opciones o un «Aprobado» escrito, en los dos caminos. El
 agente commitea y empuja su rama solo; la persona aprueba el pull request, y cada empuje a una rama compartida, con la
 evidencia de la ejecución adelante (las pruebas, los revisores, la revisión a fondo y los hallazgos). Si tu pestaña pide permisos, el
 sí va en la ventana de permiso. No hay firma ni comando. El pull request no sale sin preparar, ni con código que cambió
 después de prepararlo.
 
-**4. La revisión.** En una historia corren los revisores que elige un script según lo que toca el cambio, y la revisión
-a fondo. Ésta también corre en las partes chicas de una historia grande. No corre en una historia chica de
-riesgo bajo, de hasta 6 archivos, ni en un cambio que es sólo documentación o pruebas. En un camino rápido también
+**5. La revisión.** Si el modo los trae, corren los revisores que elige un script según lo que toca el cambio, y la revisión
+a fondo. Ésta también corre en las partes chicas de una historia grande. En una historia chica de riesgo bajo, de hasta
+6 archivos, primero te pregunta; en un cambio que es sólo documentación o pruebas no corre. En un camino rápido también
 hay pruebas: se escribe la prueba antes del código y se corren antes de guardar, porque para saber si quedó bien
-alcanza con mirar el resultado y sus pruebas. No hay revisores ni revisión a fondo, salvo en lo grave: producción (su freno, su
+alcanza con mirar el resultado y sus pruebas. Con un modo que no trae revisores ni revisión a fondo, corren igual en lo
+grave: producción (su freno, su
 configuración, una migración, un pipeline con paso a producción), las rutas de secretos y permisos, y
 las firmas del dueño (la lista de firmas, su ventana, las aprobaciones delegadas, la constancia y los ganchos que las
 cobran, entre ellos el freno de mano y lo que decide qué saltea la cola o la CI), el portón y el instalador. Lo que
 sigue vale sólo para el desarrollo del arnés: tocar otro freno o control (los otros frenos de comandos, el freno de
 guardar), la coordinación o los avisos no los pide: sigue pidiendo la revisión de Fable, la CI entera y la
 constancia del dueño cuando cambia un control. La historia no cambia: ahí cualquier control es riesgo alto. Las pruebas van antes del código: en una historia, el arnés frena el primer
-archivo de código si antes no se tocó una prueba; en un camino rápido, avisa al guardar si fue al revés.
+archivo de código si antes no se tocó una prueba, con «Funcionalidad nueva» y «Mejora»; en un camino rápido, avisa al guardar si fue al revés.
 
-**5. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los
+**6. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los
 textos reales de la pantalla y dónde va cada cosa. En una historia la aprueba quien aprueba el plan; en un camino rápido se
-anota al abrir el carril. En los dos, lo construido se valida contra la maqueta. Si en la pantalla sólo cambian textos, colores
-o estilos, no lleva maqueta: el arnés compara la pantalla de antes con la de después y, ante la duda, la pide.
+anota al abrir el carril. En los dos, lo construido se valida contra la maqueta. Una historia en un modo sin «Aprobar el
+plan», como «Cambio chico», no pide maqueta: si cambia una pantalla, elegí un modo que lo traiga.
+
+Si en la pantalla sólo cambian textos, colores o estilos, no lleva maqueta: el arnés compara la pantalla de antes con la de
+después y, ante la duda, la pide.
 
 Los frenos, los controles y las firmas de control del arnés son de quien lo mantiene.
 
@@ -347,8 +368,9 @@ nada, está todo bien."*
 Pasan dos cosas. La primera: te cobran el turno anterior — los dos medidores archivaron cuánto me
 fui de largo y cuánto te dejé esperando, y lo entregan ahora *(`turn-meter.js`)*.
 
-La segunda es la que gobierna el resto del día: se decide el **camino**. Hay dos, y cambian todo lo
-que sigue:
+La segunda es la que gobierna el resto del día: se decide si el trabajo tiene **historia** o va por el **camino
+rápido**, y elegís el **modo de trabajo** con un click. El modo dice qué pasos corren después; la historia, contra qué
+se verifica:
 
 - **Historia** — esto es trabajo de una story con spec. Se abre el **marcador** (un archivo
   de estado que dice *"hay una story en curso, es ésta"*), arranca el timer, y de ahí en más los
@@ -367,7 +389,7 @@ y su reporte contesta la pregunta que decide el futuro de la pieza — *si casi 
 modelo sobra y se saca*.
 
 **Cómo se cuenta**: *"antes de escribir una línea, el arnés ya sabe si esto es una story o un
-retoque, y me trata distinto según cuál sea."*
+retoque, y yo ya elegí con qué modo va."*
 
 ---
 
@@ -376,14 +398,16 @@ retoque, y me trata distinto según cuál sea."*
 La story ya existe: salió de la cadena de SDD de más arriba, con sus criterios de aceptación y su
 tabla de tests. **Eso es lo que hace verificable todo lo que sigue.**
 
-Once pasos y un cierre aparte, con vos decidiendo en tres puntos:
+Once pasos y un cierre aparte, con vos decidiendo en tres puntos. Es el recorrido de «Funcionalidad nueva», el modo que
+trae todo; los otros modos traen menos, y lo que no corre queda dicho en el pull request. Arranque, Implementar, Correr
+las pruebas y Preparar el pull request están en todos:
 
 ```
 Arranque               → ¿sesión fresca? ¿repo limpio? ¿qué esfuerzo pide esta story?
                          arranca el reloj y la tarea pasa a Activa en Azure DevOps
 Validar la historia    → ¿está bien escrita? ¿los ACs son verificables?
 Armar el plan          → la sesión escribe el plan de la implementación
-⏸ Aprobar el plan      → vos, o la sesión coordinadora con riesgo normal
+⏸ Aprobar el plan      → vos siempre en lo delicado; lo de rutina, quien diga el modo
 Implementar            → con portón de build
 Correr las pruebas
 Revisores              → en paralelo; el set se computa mecánicamente según qué tocó el diff
@@ -406,7 +430,7 @@ después permite contestar *"¿y cómo sabés que corrieron de verdad?"*.
 la cosa anda —un llamado real contra el backend, una matriz por cada criterio de aceptación— y
 verifica **contra qué backend corrió** y si ese commit está en el servidor.
 
-**Y hay un cuarto modo, opt-in**: `--autonomous`. No cambia quién aprueba (el plan, según el riesgo; guardar,
+**Y hay un agregado, opt-in**: `--autonomous`. No es un modo de trabajo ni cambia quién aprueba (el plan, según el riesgo y el modo; guardar,
 siempre tu sí; producción, de una persona): agrega un portón que **no deja que el turno termine** mientras el "listo" esté en rojo,
 obligando a iterar probar→arreglar→volver a probar. Con tres frenos para que no sea un loop infinito: tope de
 iteraciones, detección de no-progreso (los mismos fallos N veces → escala a humano) y un botón de
@@ -416,7 +440,7 @@ pánico. Sólo actúa si lo pediste explícitamente.
 saltear los otros tres **en silencio**. Si la lista canónica vive en un archivo, no siempre lo lee
 entero, y nada avisa. Por eso el set lo computa un script y un hook cuenta las invocaciones reales.
 
-**Cómo se cuenta**: *"pido una story, alguien aprueba el plan antes de programar, y con mi sí se guarda. Todo lo del medio lo
+**Cómo se cuenta**: *"pido una story, elijo el modo, el plan se aprueba antes de programar, y con mi sí se guarda. Todo lo del medio lo
 hace solo, y hay revisores especializados que miran el código antes que yo — y no los elige el
 modelo, los elige un script."*
 
@@ -708,7 +732,7 @@ Y si el que escucha es de negocio y no de tecnología, la charla ya está armada
 
 ## Qué NO hace el arnés — la pregunta que siempre sigue
 
-- **No decide por vos.** El plan lo aprobás vos, o la sesión coordinadora con riesgo normal; guardar pide tu sí; y las reglas
+- **No decide por vos.** El modo de trabajo lo elegís vos; el plan de lo delicado lo aprobás vos, y el de rutina, quien diga el modo; guardar pide tu sí; y las reglas
   que la minería propone se aprueban de a una.
 - **No garantiza que el código esté bien.** Garantiza que lo que aprendimos a la mala no se vuelva a
   olvidar, y que cuando algo sale mal quede el rastro de por dónde pasó.
@@ -753,7 +777,8 @@ frase.
 | **desvío** (*drift*) | cuando el código y la spec quedan desincronizados |
 | **SDD** | *spec-driven development*: la spec antes que el código, y el código la sirve |
 | **BMAD** | el framework de agentes que produce y mantiene las specs |
-| **sesión coordinadora** | una sesión de agente, no una persona, que tu equipo puede usar para aprobar lo de rutina: con riesgo normal abre el camino rápido (hasta 5 archivos por defecto, y te avisa) y aprueba el plan si la revisión automática dio «aprobado»; sin ella, lo aprobás vos. Lo delicado lo aprobás siempre vos |
+| **sesión coordinadora** | una sesión de agente, no una persona, que tu equipo puede usar para aprobar lo de rutina: con riesgo normal abre el camino rápido (hasta 5 archivos por defecto, y te avisa) y firma el plan si el modo lo permite y la revisión automática dio «aprobado». También propone el modo de cada trabajo. Lo delicado lo aprobás siempre vos |
+| **modo de trabajo** | la receta de pasos de un trabajo, que elegís con un click: Funcionalidad nueva, Mejora, Cambio chico o Urgencia, o uno de tu organización |
 | **camino rápido** | algo chico, sin historia: el motivo en una línea y la lista de archivos |
 | **ADO** | Azure DevOps, donde viven los work items |
 | **banco de pruebas** | los casos que disparan los controles reales para verificar que bloquean lo que dicen |

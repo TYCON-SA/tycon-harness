@@ -41,8 +41,16 @@ const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
-/** Un repo con `origin` local, la rama `wt/<rama>` desde main y el nombre del dev. */
-function repo({ rama = 'wt/a' } = {}) {
+/** `git` a la hora `hora`: la que anota en el commit y en el historial de la rama. */
+function gitA(hora, dir, ...args) {
+  const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...ENV_GIT, GIT_COMMITTER_DATE: `${Math.floor(hora / 1000)} +0000` } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+/** Crea `rama` en `dir` y se para en ella, nacida en `hora`. */
+const nacer = (dir, rama, hora) => gitA(hora, dir, 'checkout', '-q', '-b', rama);
+/** Un repo con `origin` local, la rama `wt/<rama>` desde main (nacida en `nace`, o ahora) y el nombre del dev. */
+function repo({ rama = 'wt/a', nace = null } = {}) {
   const origin = tmp('wmc-origin-');
   git(origin, 'init', '-q', '--bare', '-b', 'main');
   const dir = tmp('wmc-repo-');
@@ -55,7 +63,7 @@ function repo({ rama = 'wt/a' } = {}) {
   git(dir, 'commit', '-q', '-m', 'base');
   git(dir, 'remote', 'add', 'origin', origin);
   git(dir, 'push', '-q', 'origin', 'main');
-  git(dir, 'checkout', '-q', '-b', rama);
+  if (nace == null) git(dir, 'checkout', '-q', '-b', rama); else nacer(dir, rama, nace);
   return dir;
 }
 
@@ -697,8 +705,8 @@ test('T17 WorkModeChoice_PrLine @story-9.5 @ac-20', () => {
   assert.equal(elegir({ casa, dir, tree }).ok, true);
   const c = WMC.prLine({ repo: dir, casa });
   assert.equal(c.code, 0);
-  // la hora, en la zona que guardó el registro: la máquina que arma el pedido y la CI que lo compara pueden estar en otras
-  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
+  // la hora, en el huso que guardó el registro: la máquina que arma el pedido y la CI que lo compara pueden estar en otros
+  assert.match(c.lines[0], /^Modo de trabajo: Mejora · eligió Dev Uno \(click\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} (UTC|\([+-]\d{2}:\d{2}\))$/);
   // propuesta
   const casaP = tmp('wmc-casa-');
   const p = propuestaContestada({ casa: casaP, tree, respuestas: ['Mejora'] });
@@ -746,7 +754,8 @@ test('T18 WorkModeChoice_Apagado_NadaCambia @story-9.5 @ac-21', (t) => {
   // ninguna variable de la máquina lo prende
   const r = spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(CLI)}).LIVE))`], { encoding: 'utf8', env: { ...process.env, TYCON_WORK_MODES: '1', TYCON_WORK_MODE_LIVE: '1', LIVE: 'true', ...MR13().llave({ dir: casa, prendida: false }) } });
   assert.equal(r.stdout, 'false');
-  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`.
+  // las dos entradas que saben el repo no pasan `live`: decide la fecha de su grupo. La coordinadora, con `WMC.LIVE`,
+  // después de mirar la fecha del repo de la tarea (coordination-mode-choice.test.js).
   // Ninguna, con algo de la línea de comandos
   for (const rel of ['skills/tycon-pipeline/scripts/lib/pipeline-start.js', 'skills/tycon-pipeline/scripts/lib/marker-adhoc.js', 'scripts/tools/coordination.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -1009,6 +1018,22 @@ test('T26 WorkModeChoice_AtEntry_ModoYaElegido_NoPregunta', () => {
   assert.equal(vuelve.ok, true, vuelve.motivo);
   assert.equal(vuelve.registro.como, 'sin-persona');
   assert.equal(archivos(dir2).length, 1);
+});
+
+test('WorkModeChoice_ModoArchivadoDespues_ElRegistroSigueValiendo @story-9.16 @ac-26', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil(), respuesta: 'Mejora', ahora: hace(20) }).ok, true);
+  // quien mantiene lo archiva con el trabajo por la mitad: sigue con el modo de su día, y un trabajo nuevo no lo ofrece
+  const tree = perfil({ improvement: { archived: true } });
+  const sigue = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1' }));
+  assert.equal(sigue.ok, true, sigue.motivo);
+  assert.equal(sigue.registro.nombre, 'Mejora');
+  assert.equal(sigue.registro.copia.archived, false, 'la copia es la de su día');
+  const leido = WMC.read({ repo: dir, casa });
+  assert.deepEqual([leido.aceptados.length, leido.rechazados.length, leido.vigente.modo], [1, 0, 'improvement']);
+  const otra = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', cambio: 'wt/otra' }));
+  assert.ok(!otra.cuadro.questions[0].options.some((o) => o.label === 'Mejora'));
 });
 
 test('T27 WorkModeChoice_AtEntry_LaEleccionNuevaGana', () => {
@@ -1296,7 +1321,7 @@ test('RecordDelegado_DuenoAusente_ModoSinHistoria', () => {
   assert.deepEqual(Object.keys(reg).sort(), CLAVES.filter((k) => k !== 'cuadro').sort());
   assert.deepEqual([reg.modo, reg.como, reg.eligio, reg.propuso, reg.sin_persona_por, reg.sesion, reg.nota],
     ['small-change', 'sin-persona', null, 'coordinadora', 'delegacion', 'ses-trabajo', 'el freno lee mal una ruta']);
-  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-0[67] \d{2}:\d{2} (UTC|\(hora de [^)]+\))$/);
+  assert.match(WMC.prLine({ repo: dir, casa }).lines[0], /^Modo de trabajo: Cambio chico · lo abrió la coordinadora por tu delegación · 2026-12-0[67] \d{2}:\d{2} (UTC|\([+-]\d{2}:\d{2}\))$/);
   // el segundo arreglo de la rama usa el que ya está
   firmarCarril(casa, { ahora: AHORA + 59000 });
   const otra = abrirDelegado({ casa, repo: dir, tree, ahora: AHORA + 60000 });
@@ -1449,6 +1474,217 @@ test('CopyTo_DeUnRepoConNombresAUnoQueSePublica_LlegaSinElNombre', () => {
     assert.equal(archivos(hacia).length, 1, caso);
     assert.equal(fs.readFileSync(r.archivo, 'utf8'), original, 'el de la corrida no cambia');
   }
+});
+
+test('CopyTo_ElOtroRepoIgnoraLaCarpeta_QuedaEnElDiscoYSigue_YEnUnoQueNoSeCommitea', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  for (const ignora of [true, false]) {
+    const hacia = repo({ nace: hace(60) });
+    fs.writeFileSync(path.join(hacia, '.gitignore'), ignora ? '/.tycon/\n' : '*.log\n');
+    git(hacia, 'add', '.');
+    git(hacia, 'commit', '-q', '-m', 'lo propio de la rama');
+    const punta = git(hacia, 'rev-parse', 'HEAD');
+    // dos veces: la segunda no puede decir otra cosa que la primera
+    for (const vez of [1, 2]) {
+      const r = WMC.copyTo({ from: dir, repo: hacia, casa, fase: 'aviso' });
+      assert.equal(r.code, 0, `ignora ${ignora}, vez ${vez}: ${r.motivo}`);
+      if (ignora) assert.match(r.motivo, /ignora esa carpeta.*queda en el disco/);
+    }
+    // el arnés lo lee en los dos, y el texto del pedido lleva su renglón
+    assert.equal(WMC.read({ repo: hacia, casa }).aceptados.length, 1);
+    assert.match(WMC.prLine({ repo: hacia, casa }).lines[0], /^Modo de trabajo: Mejora · /);
+    assert.equal(git(hacia, 'ls-tree', '-r', '--name-only', 'HEAD', '--', '.tycon') === '', ignora, 'en el commit, sólo donde no se ignora');
+    assert.equal(git(hacia, 'rev-parse', 'HEAD') === punta, ignora);
+    assert.equal(git(hacia, 'status', '--porcelain'), '');
+  }
+});
+
+test('Read_CarpetaIgnorada_ElRegistroDeOtraRamaDeLaMismaCopiaNoCuenta', () => {
+  // ignorado, un registro queda en el disco al cambiar de rama: git no dice de cuál es, lo dice el registro
+  const casa = tmp('wmc-casa-');
+  const dir = repo({ nace: hace(60) });
+  fs.writeFileSync(path.join(dir, '.gitignore'), '/.tycon/\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'ignora la carpeta');
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  git(dir, 'checkout', '-q', '-b', 'wt/b');
+  fs.writeFileSync(path.join(dir, 'a.js'), 'x\n');
+  assert.equal(archivos(dir).length, 1, 'sigue en el disco');
+  assert.deepEqual(WMC.read({ repo: dir, casa }).aceptados, []);
+  assert.equal(WMC.prLine({ repo: dir, casa }).lines[0], 'Modo de trabajo: sin registro');
+  irse(casa);
+  assert.equal(WMC.delegacionNoBaja({ live: true, repo: dir, casa, sesion: 'ses-1', ahora: AHORA }), null, 'no frena una delegación por el modo de otra rama');
+  // uno que no se puede leer no se sabe de quién es: se dice
+  fs.writeFileSync(path.join(dir, '.tycon', 'work-mode-choices', 'roto.json'), '{');
+  assert.equal(WMC.read({ repo: dir, casa }).rechazados.length, 1);
+  // de vuelta en la suya, vale
+  git(dir, 'checkout', '-q', 'wt/a');
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  // con la cabeza suelta (un rebase a medias) no se sabe la rama: no se descarta ninguno
+  git(dir, 'checkout', '-q', '--detach');
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  // un proceso arma el pedido de una rama parado en otra: ve lo que una persona eligió para ésa, y no lo tapa
+  git(dir, 'checkout', '-q', 'wt/b');
+  const r = WMC.recordProcess({ fase: 'freno', repo: dir, casa, cambio: 'wt/a', destino: tmp('wmc-destino-'), ahora: AHORA });
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /una persona ya eligió «Mejora» para wt\/a/);
+  // la rama entró, se borró y nace otra con el mismo nombre: el trabajo nuevo no hereda el modo del viejo
+  git(dir, 'branch', '-q', '-D', 'wt/a');
+  nacer(dir, 'wt/a', AHORA + 60000);
+  assert.deepEqual(WMC.read({ repo: dir, casa }).aceptados, [], 'el registro es de antes de esta rama');
+  assert.equal(elegir({ casa, dir, tree: perfil(), ahora: AHORA + 180000 }).ok, true);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1, 'el que se elige en ella, sí');
+});
+
+test('Read_CarpetaIgnorada_ElModoValeHastaQueSuTrabajoEntra', () => {
+  const min = (n) => AHORA + n * 60000;
+  /** Una rama igual a main, con la carpeta ignorada o no, y el modo elegido. */
+  const armar = (ignora) => {
+    const casa = tmp('wmc-casa-');
+    const dir = repo({ nace: hace(60) });
+    fs.writeFileSync(path.join(dir, '.gitignore'), ignora ? '/.tycon/\n' : '*.log\n');
+    git(dir, 'add', '.');
+    gitA(hace(50), dir, 'commit', '-q', '-m', 'la base');
+    git(dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(dir, 'fetch', '-q', 'origin');
+    assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+    const cuantos = () => WMC.read({ repo: dir, casa }).aceptados.length;
+    const hacer = (hora, archivo) => { fs.writeFileSync(path.join(dir, archivo), 'x\n'); git(dir, 'add', '-A'); gitA(hora, dir, 'commit', '-q', '-m', archivo); };
+    /** Otra persona avanza main, y la rama lo trae. */
+    const traerMain = (hora, archivo) => {
+      git(dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+      hacer(hora, archivo);
+      git(dir, 'push', '-q', 'origin', 'HEAD:main');
+      git(dir, 'fetch', '-q', 'origin');
+      git(dir, 'checkout', '-q', 'wt/a');
+      gitA(hora + 1000, dir, 'merge', '-q', '--no-edit', 'origin/main');
+    };
+    return { casa, dir, cuantos, hacer, traerMain };
+  };
+  const A = armar(true);
+  assert.equal(A.cuantos(), 1, '1: recién elegido, sin commits');
+  A.traerMain(min(1), 'uno.md');
+  assert.equal(git(A.dir, 'rev-parse', 'HEAD'), git(A.dir, 'rev-parse', 'origin/main'), 'la rama quedó igual a main');
+  assert.equal(A.cuantos(), 1, '2: trajo main antes de su primer commit');
+  A.hacer(min(2), 'a.js');
+  assert.equal(A.cuantos(), 1, '3: con un commit sin entrar');
+  A.traerMain(min(3), 'dos.md');
+  assert.equal(A.cuantos(), 1, '3: y después de traer main');
+  // su trabajo entra a main, y se sigue en la misma rama
+  git(A.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(A.dir, 'fetch', '-q', 'origin');
+  assert.equal(A.cuantos(), 0, '4: ya entró');
+  assert.equal(WMC.prLine({ repo: A.dir, casa: A.casa }).lines[0], 'Modo de trabajo: sin registro');
+  const otro = WMC.atEntry(base({ casa: A.casa, repo: A.dir, tree: perfil(), sesion: 'ses-2', ahora: min(5) }));
+  assert.ok(otro.ok === false && otro.cuadro, 'el trabajo siguiente vuelve a preguntar');
+  A.hacer(min(6), 'b.js');
+  assert.equal(A.cuantos(), 0, '4: tampoco vuelve con un commit nuevo');
+  // git borra lo viejo del historial local de la rama (a los 90 días): un registro de antes de lo que queda no se da por bueno
+  const V = armar(true);
+  V.hacer(min(1), 'a.js');
+  git(V.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(V.dir, 'fetch', '-q', 'origin');
+  V.traerMain(min(200), 'uno.md');
+  git(V.dir, 'reflog', 'expire', `--expire=${new Date(min(100)).toISOString()}`, 'refs/heads/wt/a');
+  assert.ok(!/commit|Created/.test(git(V.dir, 'log', '-g', '--format=%gs', 'refs/heads/wt/a', '--')), 'no queda ni su commit ni su nacimiento');
+  assert.equal(V.cuantos(), 0);
+  // traer main con un rebase, sin nada propio, tampoco es trabajo: el modo sigue con el primer commit
+  const S = armar(true);
+  git(S.dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+  S.hacer(min(1), 'uno.md');
+  git(S.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(S.dir, 'fetch', '-q', 'origin');
+  git(S.dir, 'checkout', '-q', 'wt/a');
+  gitA(min(2), S.dir, 'rebase', '-q', 'origin/main');
+  assert.equal(S.cuantos(), 1, 'rebase sin commits propios');
+  S.hacer(min(3), 'a.js');
+  assert.equal(S.cuantos(), 1, 'y con el primero');
+  // elegido con el trabajo ya hecho: termina cuando ese trabajo entra con el merge de su pedido, aunque no haya otro commit
+  const M = armar(true);
+  M.hacer(hace(5), 'a.js');
+  assert.equal(M.cuantos(), 1);
+  git(M.dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+  gitA(min(4), M.dir, 'merge', '-q', '--no-ff', '--no-edit', 'wt/a');
+  git(M.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(M.dir, 'fetch', '-q', 'origin');
+  git(M.dir, 'checkout', '-q', 'wt/a');
+  assert.equal(M.cuantos(), 0, 'entró con el merge del pedido');
+  assert.equal(elegir({ casa: M.casa, dir: M.dir, tree: perfil(), ahora: min(8) }).ok, true);
+  assert.equal(M.cuantos(), 1, 'el del trabajo siguiente, solo');
+  // con un rebase en el medio, lo mismo: antes de entrar vale, después no
+  for (const orden of [['rebase', '-q', 'origin/main'], ['pull', '-q', '--rebase', 'origin', 'main']]) {
+    const R = armar(true);
+    R.hacer(min(1), 'a.js');
+    git(R.dir, 'checkout', '-q', '-B', 'de-otro', 'origin/main');
+    R.hacer(min(2), 'uno.md');
+    git(R.dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(R.dir, 'fetch', '-q', 'origin');
+    git(R.dir, 'checkout', '-q', 'wt/a');
+    gitA(min(3), R.dir, ...orden);
+    assert.equal(R.cuantos(), 1, `${orden[0]}: sin entrar`);
+    git(R.dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(R.dir, 'fetch', '-q', 'origin');
+    assert.equal(R.cuantos(), 0, `${orden[0]}: ya entró`);
+  }
+  // un repo que no la ignora, como un producto: el registro entra con el trabajo, también aplastado en un solo commit
+  const P = armar(false);
+  P.hacer(min(1), 'a.js');
+  assert.equal(P.cuantos(), 1);
+  git(P.dir, 'checkout', '-q', '-B', 'main', 'origin/main');
+  git(P.dir, 'merge', '-q', '--squash', 'wt/a');
+  gitA(min(2), P.dir, 'commit', '-q', '-m', 'aplastado');
+  git(P.dir, 'push', '-q', 'origin', 'HEAD:main');
+  git(P.dir, 'fetch', '-q', 'origin');
+  git(P.dir, 'checkout', '-q', 'wt/a');
+  assert.equal(P.cuantos(), 0);
+});
+
+// el renglón del modo va en el texto del pedido, que es público, y el nombre de una zona horaria trae una ciudad
+test('Record_LaZonaHoraria_GuardaElHusoYNuncaSuNombre', (t) => {
+  const deAntes = process.env.TZ;
+  t.after(() => { if (deAntes === undefined) delete process.env.TZ; else process.env.TZ = deAntes; });
+  const enJulio = Date.parse('2026-07-06T13:00:00Z');
+  for (const [nombre, ahora, huso, hora] of [
+    ['Asia/Kolkata', AHORA, '+05:30', '2026-12-06 18:30 (+05:30)'], ['America/St_Johns', AHORA, '-03:30', '2026-12-06 09:30 (-03:30)'],
+    ['Europe/Madrid', AHORA, '+01:00', '2026-12-06 14:00 (+01:00)'], ['Europe/Madrid', enJulio, '+02:00', '2026-07-06 15:00 (+02:00)'], ['UTC', AHORA, '+00:00', '2026-12-06 13:00 UTC'],
+    // vacía, Node informa una zona que él mismo no acepta: elegir el modo sigue andando
+    ['', AHORA, '+00:00', '2026-12-06 13:00 UTC'],
+  ]) {
+    process.env.TZ = nombre;
+    const casa = tmp('wmc-casa-');
+    const dir = repo();
+    const r = elegir({ casa, dir, tree: perfil(), ahora });
+    assert.equal(r.ok, true, r.motivo);
+    assert.equal(leerUno(dir).zona, huso, nombre);
+    assert.ok(!nombre.includes('/') || !fs.readFileSync(r.archivo, 'utf8').includes(nombre.split('/')[1]), nombre);
+    assert.ok(WMC.renglonDe(leerUno(dir)).endsWith(` · ${hora}`), WMC.renglonDe(leerUno(dir)));
+  }
+});
+
+test('PrLine_UnRegistroViejoConElNombreDeLaZona_ValeYDiceElHuso', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  assert.equal(elegir({ casa, dir, tree: perfil() }).ok, true);
+  // como los de antes: con el nombre de la zona, y la huella del cuadro sobre eso
+  const viejo = { ...leerUno(dir), zona: 'Asia/Kolkata' };
+  viejo.cuadro = { ...viejo.cuadro, huella: SRA.huella(viejo) };
+  const texto = JSON.stringify(viejo);
+  const carpeta = path.join(dir, '.tycon', 'work-mode-choices');
+  fs.rmSync(path.join(carpeta, archivos(dir)[0]));
+  fs.writeFileSync(path.join(carpeta, `${sha(texto)}.json`), `${texto}\n`);
+  assert.equal(WMC.read({ repo: dir, casa }).aceptados.length, 1);
+  assert.equal(require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js')).verificarRegistro({ texto }).ok, true);
+  const { lines } = WMC.prLine({ repo: dir, casa });
+  assert.match(lines[0], / · 2026-12-06 18:30 \(\+05:30\)$/);
+  assert.doesNotMatch(lines.join('\n'), /Asia|Kolkata/);
+  // en el borde de lo que una fecha puede decir, no tira
+  assert.match(WMC.renglonDe({ ...viejo, en: '+275760-09-13T00:00:00.000Z', zona: '+01:00' }), / · sin hora$/);
+  // una zona o un huso que no existen no valen
+  for (const zona of ['Marte/Olimpo', '+99:00', '+20:00', '-3', '', null, ['UTC']]) assert.match(WMC.malOpcional({ zona }) || '', /la zona horaria no es una que exista/, String(zona));
+  for (const zona of ['-03:00', '+05:30', 'UTC', 'Asia/Kolkata']) assert.equal(WMC.malOpcional({ zona }), null, zona);
 });
 
 test('Record_RepoQueSePublica_CambiarDeModoSigueSiendoDeUnaPersona', () => {
@@ -2362,6 +2598,8 @@ test('T39 WorkModeChoice_AtEntry_Codex_ElComandoDeLaTerminal @story-9.5 @ac-19',
     const { sello } = WMC.askFor(base({ casa, repo: dir, tree, sesion: 'codex-1' }));
     assert.ok(r.cuadro.comando.endsWith(`harness.js" sign work-mode --session codex-1 --seal "${sello}"`), r.cuadro.comando);
     assert.ok(r.motivo.includes(r.cuadro.comando), 'la frase que ve la persona trae el comando');
+    // y el modo sugerido, que la lista de la terminal no trae
+    assert.match(r.motivo, /Sugerido: «Funcionalidad nueva», todavía no se sabe qué archivos toca, conviene el que más controla\. En Codex/);
     // sigue siendo la pausa del arranque
     const RM = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'run-mode.js'));
     assert.equal(RM.modoAlArrancar({ eleccion: r }).id, 'modo-sin-elegir');

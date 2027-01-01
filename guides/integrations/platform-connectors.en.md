@@ -156,6 +156,7 @@ module.exports = { run };
 | `root` | the harness root: to reuse its readers (not the connector's folder, which can be a different one) |
 | `repo` | the repo's identity (`{ org, repo, … }`, or `{ namespace, repo, host? }` where the repo lives in groups) in the operations tied to a repo |
 | `label` | the platform's name for the messages |
+| `retenidoPorTitulo(pedido)` | why a pull request's title holds it (`{ codigo, texto }`), or `null`: one that is already open and starts with «No encolar» is not touched when opening |
 | `secretState(clave)` | whether a secret is there (`{ present, estado }`), never its value |
 | `readSecret(clave)` | the value, only when it is going to use it |
 | `configValue('sección.clave')` | a value from the machine's configuration, or `undefined` |
@@ -229,7 +230,7 @@ by the connector, which declares it in `capabilities.estimate`.
 |---|---|---|
 | `change-request.open` | `sourceBranch`, `targetBranch`, `text` (its first line is the title if `title` does not come), `deleteSourceBranch`, and optional `title`, `check`, `waitMinutes`, `pollSeconds`, `repoDir` | the pull request number, how it goes in (`modo`) and whether it already went in (`merged`); `conflict: true` if it conflicts with its target |
 | `change-request.vote` | the number and the vote | what the platform recorded |
-| `change-request.list` | optional `sourceBranch` (the ones from that branch, each one read in full), `queue: true` (with its place in the queue), `checks: false` | the list of open ones: number, author, branch, whether it is in the queue (`inQueue`), whether its CI is running (`ciRunning`: `null` if it was not known) |
+| `change-request.list` | optional `sourceBranch` (the ones from that branch, each one read in full), `queue: true` (with its place in the queue), `checks: false` | the list of open ones: number, title (`title`: without it, it is not queued and no notice suggests it), author, branch, whether it is in the queue (`inQueue`), whether its CI is running (`ciRunning`: `null` if it was not known) |
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` or `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title` and `commitMessages` (its commit messages, only for one that was merged; `null` if they were not read whole): the office reads there the «Closes: T-n» that closes a task; one that does not exist is `no_encontrado` |
 | `change-request.files` | `number` | the paths of the files the pull request changes; the pull request keeper reads it to know whether it carries a control change record |
 | `change-request.update` | `number`, `expectedHead` | `updated`: brought the target branch into the pull request branch on the platform, only if the head is still `expectedHead`; with another head or a conflict, `rechazado`. The pull request keeper asks for it |

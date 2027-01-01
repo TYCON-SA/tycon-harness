@@ -547,6 +547,18 @@ conviene (lo que lee el dev al elegirlo) y si pasa primero en la fila. Se pueden
   «Revisores»: al último no se le puede apagar.
 - «Arreglar la verificación sola» se ve y se guarda, pero todavía no funciona.
 
+**Crear, archivar y elegir el predeterminado.** También con «Editar», y se manda junto con lo demás:
+
+- **«+ Nuevo»** pide un nombre y de qué modo copiar. Se copia una vez, como se ve en ese momento, con sus acciones; después
+  cada uno va por su lado. Una regla que nombra los modos en que vale no lo alcanza: la página dice cuáles.
+- **«Usar como predeterminado»** elige el modo que sale primero y el que corre si no hay una persona para elegir. El que lo
+  era deja de serlo en el mismo cambio. Si el nuevo tiene menos controles, «Revisar» lo pone primero y dice cuáles.
+- **«Archivar»** deja de ofrecer un modo y no lo borra: sigue en el archivo, y lo que ya se hizo con él vale igual. Está
+  apagado, con el motivo, en el predeterminado, en el único que queda y en el último con «Revisores». En «Archivados»,
+  **«Volver a ofrecerlo»** lo trae de vuelta; si otro ya usa su nombre, pide cambiarlo.
+- **«Volver al de fábrica»** sale en un modo de fábrica que tu organización cambió. Primero muestra qué se pierde, y recién
+  después lo cambia. Sigue siendo el predeterminado si lo era.
+
 «Revisar» dice en palabras qué cambia. Lo que saca un control va primero y aparte, con lo que se pierde. «Enviar» abre un
 pull request en el repo del perfil, o lo aplica solo si la organización lo eligió, con el mismo camino y los mismos
 permisos que Configuración. Se guarda sólo lo que cambiaste: lo demás del modo sigue mejorando con el arnés.
@@ -896,7 +908,8 @@ Las secciones, en el orden de la pantalla:
   \* Sólo si esa firma está en «Delegada a la coordinadora» y tu máquina está en «En qué máquinas vale lo delegado»;
   si no, es igual que sin coordinadora. \*\* La revisión automática del plan la lanza la coordinadora o, sin ella, la
   propia sesión, y aprueba un plan de rutina sólo si dice «aprobado» (salvo que la organización pida el click: la opción
-  O4, `plan_review.routine_approval: person`); el de una historia delicada lo aprueba siempre el dev. Por qué cada rutina es rutina, y las notas, en `guides/owner-signatures.md`.
+  O4, `plan_review.routine_approval: person`); el de una historia delicada lo aprueba siempre el dev. En un cambio con
+  modo de trabajo, si alcanza con la revisión lo dice el modo, salvo que la O4 pida una persona: ésa manda. Por qué cada rutina es rutina, y las notas, en `guides/owner-signatures.md`.
 
   **Dónde se configura**, todo en esta sección:
   - **A · si hay coordinadora**: «¿Quién pasa la autorización para saltarse un control grave?», con «¿Cómo la llaman?»
@@ -1244,7 +1257,8 @@ base se saltean y las de navegador salen en rojo, y el portón lo cuenta como c�
   revisores**: las revisiones automáticas, del plan y del código. Cuándo corre cada una, quién la aprueba, con qué
   revisor y cuándo el dueño cuenta como ausente; la guía entera es `guides/automatic-reviews.md`. Quedan en
   `team-repos.json` → `plan_review`, `review_runner`, `deep_review` y `review`, en el repo del perfil; un valor malo cae
-  al de fábrica sólo en su clave. Lo revisa quien mantiene. Las opciones:
+  al de fábrica sólo en su clave. Lo revisa quien mantiene. En un cambio con modo de trabajo, el modo dice si lleva cada
+  revisión, y reemplaza a O18; O4 en `person` manda sobre el modo, y en `review` decide el modo; O15 vale sólo si ni el repo ni el modo fijan las vueltas. Las opciones:
 
 | Opción | Qué hace | Clave | Valores | De fábrica | Cuándo cambiarla |
 |---|---|---|---|---|---|
