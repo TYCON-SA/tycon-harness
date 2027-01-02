@@ -272,8 +272,8 @@ test('T26c AdhocClear_GitNoContesta_LoDiceYCorreLoDelCierre @story-9.14 @ac-26',
 
 // 🔴 Falla con: un arreglo abandonado que sólo trajo main y avisa «Terminado y guardado»; o uno guardado, ya en main, que no avisa.
 test('T26d LaneSaved_TraerMainNoEsGuardar @story-9.14 @ac-26', () => {
-  /** Otro pedido entra a main desde otra copia, y el arreglo lo trae de un salto. */
-  const traerMain = (e, antes = () => {}) => {
+  /** Otro pedido entra a main desde otra copia, y el arreglo lo trae: de un salto, o con una mezcla. */
+  const traerMain = (e, antes = () => {}, mezclar = ['--ff-only']) => {
     const otra = path.join(path.dirname(e.dir), 'otra');
     execFileSync('git', ['clone', '-q', path.join(path.dirname(e.dir), 'producto.git'), otra], { windowsHide: true });
     antes(otra);
@@ -282,7 +282,7 @@ test('T26d LaneSaved_TraerMainNoEsGuardar @story-9.14 @ac-26', () => {
     git(otra, 'commit', '-qm', 'otro pedido');
     git(otra, 'push', '-q', 'origin', 'main');
     git(e.dir, 'fetch', '-q', 'origin', 'main');
-    git(e.dir, 'merge', '-q', '--ff-only', 'origin/main');
+    git(e.dir, 'merge', '-q', ...mezclar, 'origin/main');
   };
   const e = arreglo({});
   traerMain(e);
@@ -290,6 +290,25 @@ test('T26d LaneSaved_TraerMainNoEsGuardar @story-9.14 @ac-26', () => {
   e.cambiar();
   git(e.dir, 'commit', '-qm', 'el arreglo');
   assert.equal(EA.laneSaved(e.carril), true, 'con algo propio encima');
+  // con una mezcla; y después, el trabajo de otra copia, que llega también por una mezcla
+  const m = arreglo({});
+  traerMain(m, (otra) => {
+    git(otra, 'checkout', '-q', '-b', 'wt/otra-copia');
+    escribir(otra, 'src/c.js', 'module.exports = 6;\n');
+    git(otra, 'add', '.');
+    git(otra, 'commit', '-qm', 'desde otra copia');
+    git(otra, 'push', '-q', 'origin', 'HEAD');
+    git(otra, 'checkout', '-q', 'main');
+  }, ['--no-ff', '--no-edit']);
+  assert.equal(EA.laneSaved(m.carril), false, 'sólo mezcló main');
+  git(m.dir, 'fetch', '-q', 'origin', 'wt/otra-copia');
+  git(m.dir, 'merge', '-q', '--no-ff', '--no-edit', 'FETCH_HEAD');
+  assert.equal(EA.laneSaved(m.carril), true, 'lo de otra copia es del arreglo');
+  // una mezcla guardada a mano puede llevar choques resueltos: cuenta
+  const h = arreglo({});
+  traerMain(h, undefined, ['--no-ff', '--no-commit']);
+  git(h.dir, 'commit', '-qm', 'trae main');
+  assert.equal(EA.laneSaved(h.carril), true, 'mezcla guardada a mano');
   // lo propio ya entró a main, y la rama quedó parada en él
   const f = arreglo({});
   f.cambiar();

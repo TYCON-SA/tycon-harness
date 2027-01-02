@@ -615,8 +615,8 @@ function laneOpened(carril, { tool = false } = {}) {
 
 /**
  * ¿Se guardó algo en el arreglo? Un commit propio en la rama de alguno de sus repos desde que se abrió. `null` si git no
- * contestó en alguno y en los demás no hay nada: no se sabe. Un repo cuya carpeta ya no está no cuenta. Traer main de un
- * salto no es guardar: nadie guardó desde esta copia y la rama quedó parada en la línea de main.
+ * contestó en alguno y en los demás no hay nada: no se sabe. Un repo cuya carpeta ya no está no cuenta. Traer main no es
+ * guardar: nadie guardó desde esta copia, y cada paso de la rama es un commit de la línea de main o una mezcla con uno.
  */
 function laneSaved(carril) {
   const guardado = Object.entries(carril.bases || {}).filter(([repo]) => fs.existsSync(repo)).map(([repo, b]) => {
@@ -626,8 +626,8 @@ function laneSaved(carril) {
     const ultimo = log('-1', '--no-merges', 'HEAD', ...fuera);
     const deAca = log('--walk-reflogs', '--grep-reflog=^commit', 'HEAD');
     if (!ultimo || deAca === null || deAca.split('\n').some((c) => c && c !== apertura)) return ultimo;
-    const deMain = log('--first-parent', `origin/${(b && b.rama) || 'main'}`, ...fuera) || '';
-    return deMain.split('\n').includes(cabezaDe(repo)) ? '' : ultimo;
+    const deMain = (log('--first-parent', `origin/${(b && b.rama) || 'main'}`, ...fuera) || '').split('\n').filter(Boolean);
+    return (log('--first-parent', '--format=%H %P', 'HEAD', ...fuera) || '').split('\n').map((l) => l.split(' ')).every(([c, , trajo, otro]) => deMain.includes(c) || (!otro && deMain.includes(trajo))) ? '' : ultimo;
   });
   return guardado.some(Boolean) || (guardado.includes(null) ? null : false);
 }
