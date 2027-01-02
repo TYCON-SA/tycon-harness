@@ -1023,8 +1023,8 @@ test('T13 RunSuites_PassCappedByJobDeadline — ninguna pasada pasa el plazo del
 });
 
 test('T14 RunSuites_CapsFromValidar_UsedOrFallback — usa los topes de Validar; sin ellos, los de peso y lo dice', { skip: NO_BASH }, () => {
-  // El juguete trae las dos suites con tope propio del juego pr: así el tope por peso se puede calcular.
-  const registry = ['clean-machine.test.sh', 'instinct-executor.test.sh'];
+  // El juguete trae la suite con tope propio del juego pr: así el tope por peso se puede calcular.
+  const registry = ['clean-machine.test.sh'];
   const withCaps = cutJob([['lab-x.test.sh', timed(3)]], { caps: { 'lab-x.test.sh': 2 }, extraRegistry: registry });
   const r = runShard(withCaps, 1, 1);
   assert.strictEqual(r.code, 0, r.out);
@@ -1669,11 +1669,9 @@ test('T48 PrShards_BenchThatHangs_IsCutByItsOwnCapAndTheJobGoesOn — un banco c
   if (SOLAS) assert.ok(BENCH_CAP <= 25 * 60, `el banco no entra en su trabajo: ${BENCH_CAP} s`);
   const worst = (SOLAS ? 0 : BENCH_CAP) + alone.reduce((sum, name) => sum + capOf.get(name), 0);
   assert.ok(worst <= 40 * 60, `el peor caso del trabajo del banco no entra en sus 40 min: ${(worst / 60).toFixed(1)} min (${BENCH_CAP} s del banco + ${alone.map((n) => `${n} ${capOf.get(n)}`).join(' + ')})`);
-  // las dos de tope propio: tardan 1 y 3 s en la validación, y 60 s les dejan margen de sobra (las dos viajan a la copia;
-  // si un día alguna no viajara, acá no hay nada que fijar para ella)
-  for (const name of ['clean-machine.test.sh', 'instinct-executor.test.sh']) {
-    if (alone.includes(name)) assert.strictEqual(capOf.get(name), 60, `${name} tiene su tope propio de 60 s`);
-  }
+  // la de tope propio: tarda 3 s en la validación, y 60 s le dejan margen de sobra (viaja a la copia; si un día no
+  // viajara, acá no hay nada que fijar para ella)
+  if (alone.includes('clean-machine.test.sh')) assert.strictEqual(capOf.get('clean-machine.test.sh'), 60, 'clean-machine.test.sh tiene su tope propio de 60 s');
   // el laboratorio de Windows, por partes: medido en Azure, la más lenta llegó a 582 s; el tope propio no baja de ahí
   for (const name of alone.filter((n) => /^windows-guided-lab\.p\d+\.test\.js$/.test(n))) {
     assert.ok(capOf.get(name) >= 700, `${name}: su tope (${capOf.get(name)} s) deja margen sobre los 582 s medidos`);
