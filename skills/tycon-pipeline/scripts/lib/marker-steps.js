@@ -12,7 +12,7 @@ const {
   VALID_PIPELINE_STATUSES, VALID_STATUSES, anotarAprobacion, anotarArranque,
   anotarSalteoEnElRegistro, antesDeLaRevision, appendLog,
   carpetaDeLaCorrida, conHoraDelPaso, dondeViveLaHistoria, estado,
-  firmaDelDueno, formasDeFirmarArchivo, fs, huellaDelPlan, nn, nowIso, os,
+  firmaDelDueno, formasDeFirmarArchivo, fs, nn, nowIso, os,
   ownerWindow, path, porDe, quitarSalteoDelRegistro,
   readMarker, readOwnMarkerRaw, resolveStoryPath, sellosDe, syncSessionState,
   trabajarSobreElDestino, vueltaCongeladaComprobada, writeMarker,
@@ -269,14 +269,11 @@ function planSigueAprobado(marker, parte = null) {
   const declarada = parte && parte.valid && !parte.derivada && Array.isArray(parte.files) && parte.files.length ? parte.files : null;
   if (deLaRevision && !declarada) return { mantener: false, caso: 'la aprobación fue de la revisión automática y la parte no declara una lista de archivos (files:) que valga: con la parte la da de nuevo quien la dio' };
   if (!ap.planSha) return { mantener: false, caso: 'la aprobación es de antes de guardar la huella del plan' };
-  const ahora = huellaDelPlan(marker);
-  if (!ahora.sha) return { mantener: false, caso: `no pude leer el plan de ahora (${ahora.motivo})` };
-  if (ahora.sha !== ap.planSha) return { mantener: false, caso: `el plan cambió desde que lo aprobó ${quien}` };
-  const maqueta = marker.mockupApproval;
-  if (maqueta) {
-    let sha = null;
-    try { sha = require('../mockup.js').mockupHash(fs.readFileSync(maqueta.file, 'utf8')); } catch (_) { sha = null; }
-    if (!sha || sha !== maqueta.sha256) return { mantener: false, caso: 'la maqueta aprobada cambió o no se puede leer' };
+  const change = require('./plan-review.js').approvedPlanChange(marker, { always: true });
+  if (change) {
+    return { mantener: false, caso: change.plan === 'unreadable' ? `no pude leer el plan de ahora (${change.detail})`
+      : change.plan === 'not-recorded' ? 'la aprobación anotada es de otra ejecución'
+        : change.plan ? `el plan cambió desde que lo aprobó ${quien}` : 'la maqueta aprobada cambió o no se puede leer' };
   }
   if (deLaRevision) return { mantener: true, caso: 'el plan no cambió desde que lo aprobó la revisión automática: el portón de la parte usa la lista de archivos que la historia le declara', lista: declarada };
   return { mantener: true, caso: 'el plan no cambió desde que lo aprobó una persona' };
@@ -393,10 +390,21 @@ function cmdSetBatch(nombre) {
 /**
  * `sync-mode`: el marcador de esta sesión con el modo de trabajo del registro de la rama y lo que sumó el núcleo
  * (lib/run-mode.js). Lo llama `pipeline.js next` antes de decir qué sigue. Sin marcador o sin cambios, no escribe nada.
+ * Con el plan cambiado desde que se aprobó, antes deja «Aprobar el plan» pendiente otra vez: así `next` no manda a programar
+ * lo que nadie aprobó.
  */
 function cmdSyncMode() {
   const marker = readMarker();
-  if (!marker || !marker.storyId || marker.stepScheme !== 2) return;
+  if (!marker || !marker.storyId) return;
+  const PR = require('./plan-review.js');
+  const change = PR.approvedPlanChange(marker);
+  if (PR.voidsPlanApproval(change)) {
+    PR.reopenPlanApproval(marker, change);
+    writeMarker(marker);
+    syncSessionState(estado.SID);
+    appendLog('gates.log', { name: 'plan-reopened', status: 'ok', story: marker.storyId, via: 'next', plan: change.plan, mockup: change.mockup });
+  }
+  if (marker.stepScheme !== 2) return;
   const RM = require('./run-mode.js');
   const log = (l) => appendLog('gates.log', l);
   let s = RM.sync(marker, { log }).marker;

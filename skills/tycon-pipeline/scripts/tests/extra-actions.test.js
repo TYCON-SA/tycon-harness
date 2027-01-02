@@ -219,7 +219,9 @@ function entorno(opts = {}) {
   const avanzar = (sid, hechos) => {
     const m = leer(sid);
     const pasos = m.workMode ? m.workMode.pasos : S.STEPS.map((s) => s.id);
-    escribir(sid, { ...m, stepsCompleted: hechos, stepsPending: pasos.filter((id) => !hechos.includes(id) && !S.byId(id).flag) });
+    // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+    const aprobado = hechos.includes('approve-plan') && !m.planApproval ? { planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' } } : {};
+    escribir(sid, { ...m, ...aprobado, stepsCompleted: hechos, stepsPending: pasos.filter((id) => !hechos.includes(id) && !S.byId(id).flag) });
   };
   return { casa, packsDir, cuenta, ...R, correr, leer, escribir, log, arrancar, corridas, resultados, avanzar, estado, env };
 }

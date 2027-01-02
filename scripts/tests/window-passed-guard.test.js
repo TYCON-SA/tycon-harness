@@ -260,7 +260,7 @@ const OTRAS_REFERENCIAS = {
     'exigir: (o) => ow.exigir(o),',
   ],
   'skills/tycon-pipeline/scripts/lib/marker-steps.js': [
-    'firmaDelDueno, formasDeFirmarArchivo, fs, huellaDelPlan, nn, nowIso, os,',
+    'firmaDelDueno, formasDeFirmarArchivo, fs, nn, nowIso, os,',
   ],
   'skills/tycon-pipeline/scripts/on-red-test-edit.js': [
     'const f = firmaDelDueno(event, sessionId, archivo, opts.casa);',
