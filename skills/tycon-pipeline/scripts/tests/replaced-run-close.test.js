@@ -190,7 +190,7 @@ test('StoryDone_SkipsReplacedRun (T26) @story-8.322 @ac-24', (t) => {
   assert.strictEqual(cerrar(c, '--replaced-by', c.enMain).status, 0);
   // otra ejecución de la historia, completa, se cierra como siempre
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify({ storyId: '2.4', storyPath: c.story, repoPath: c.repo, sessionId: SID, startedAt: hace(10),
-    checks: { tests: 'green', advisors: 'green' }, stepsCompleted: ['start', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers'], stepsPending: ['prepare-commit'] }));
+    checks: { tests: 'green', advisors: 'green' }, stepsCompleted: ['start', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit'], stepsPending: [] }));
   assert.deepStrictEqual(frena(c, `node ${MARKER_CMD} clear`), []);
   assert.strictEqual(cerrar(c).status, 0);
   // done pide además la matriz de evidencia en vivo en verde (DODRT-C6): la constancia que deja la corrida al pasarla
