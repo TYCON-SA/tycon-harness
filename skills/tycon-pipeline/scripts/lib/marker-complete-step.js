@@ -708,7 +708,7 @@ function cierreAprobarElPlan(c) {
       const visto = planTxt.trim() ? planVisto(marker, planTxt, { porElCuadro }) : null;
       if (!visto || !visto.legible || visto.mostrado) return null;
       let rc = null;
-      try { rc = require('../pipeline.js').computeRiskClass({ story: resolveStoryPath(marker.storyPath, marker) }); } catch (e) { rc = { error: e.message }; }
+      try { rc = require('./pipeline-risk.js').computeRiskClass({ story: resolveStoryPath(marker.storyPath, marker) }); } catch (e) { rc = { error: e.message }; }
       if (!rc || !rc.risk || rc.error) {
         // sin el riesgo no se sabe si este control aplica: no frena, pero queda anotado y se dice
         appendLog('gates.log', { name: 'plan-approval', status: 'skipped', story: marker.storyId, motivo: 'no pude calcular el riesgo', error: String((rc && rc.error) || 'sin riesgo').slice(0, 200) });
@@ -1287,7 +1287,7 @@ function cierreHallazgosCriticos(c) {
       } catch (_e) { lista = null; }
       let roster = null;
       try { roster = JSON.parse(fs.readFileSync(path.join(rd, 'review-roster.json'), 'utf8')); } catch (_e) { roster = null; }
-      const P = require('../pipeline.js');
+      const P = require('./pipeline-findings.js');
       const refutedHolds = (f) => {
         try { return P.normalizeFindingRecord(f, [], { roster, errores: [], runDir: rd }).disposition === 'refuted'; } catch (_e) { return false; }
       };
@@ -1477,7 +1477,7 @@ function bloqueoDelFindingsJson(c) {
     const storyPathF = resolveStoryPath(marker.storyPath, marker);
     let st = null;
     try {
-      const { computeFindingsStatus } = require('../pipeline.js');
+      const { computeFindingsStatus } = require('./pipeline-findings.js');
       if (storyPathF) st = computeFindingsStatus({ story: storyPathF, repo: marker.repoPath || process.cwd() });
     } catch (e) { st = { error: e.message }; }
     const anotar = (veredicto, motivo) => appendLog('gates.log', {
@@ -1549,8 +1549,8 @@ function bloqueoDeLasAprobaciones(c) {
     let r = null;
     let error = null;
     try {
-      const pl = require('../pipeline.js');
-      const runDir = storyAbs ? pl.resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
+      const pl = require('./pipeline-findings.js');
+      const runDir = storyAbs ? require('./pipeline-shared.js').resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
       r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval, marker });
       // el plan que viaja es la copia aprobada: si el borrador cambió después, se dice en una línea y no frena
       const planCambiado = runDir ? require('./approvals.js').avisoDelPlanCambiado(runDir) : null;
@@ -1602,6 +1602,11 @@ function bloqueoDeProbarEnVivo(c, isUi, previo) {
     const dodCheck = marker.checks && marker.checks.dod;
     const dodProv = marker.checksProvenance && marker.checksProvenance.dod;
     const okUi = dodCheck === 'green' && (dodProv === 'run-check' || dodProv === 'manual-forced');
+    // pasó y nadie la anotó con mark-dod-runtime-checked, que corre sus acciones extra: corren acá
+    if (okUi && marker.dodRuntimeChecked !== true) {
+      accionesExtra(marker, 'live-check', 'before', 'pendientes', n);
+      accionesExtra(marker, 'live-check', 'after', 'no-ok', n);
+    }
     // La prueba con navegador que la persona dejó pendiente (lib/browser-test.js): sólo con las dos marcas, la de la
     // historia y la constancia que escribió e2e-setup.js en gates.log. Se dice siempre.
     const bt = require('./browser-test.js');

@@ -852,6 +852,44 @@ test('T15 PasosDeControl_CorrenAntesYDespues @story-9.14 @ac-3 @ac-15', () => {
   assert.deepEqual(EA().momentsOf(vieja), {});
 });
 
+// 🔴 Falla con: una historia con pantalla que cierra «Preparar el pull request» sin correr las acciones de «Probar en vivo»,
+//    porque nadie anotó el paso con mark-dod-runtime-checked.
+test('T15b ProbarEnVivo_ConPantallaYSinAnotar_CorrenAlPreparar @story-9.14 @ac-15', () => {
+  const E = entorno();
+  const sid = 's-t15b';
+  fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', '  - src/a.js\n  - src/Pantalla.tsx'));
+  git(E.dir, 'commit', '-qam', 'la pantalla');
+  const sinCasillas = Object.fromEntries(Object.keys(fabrica('improvement').steps['live-check'].checks).map((c) => [c, false]));
+  elegir({ casa: E.casa, dir: E.dir, nombre: 'Con pantalla', tree: perfil({ 'con-pantalla': conAcciones('improvement', 'con-pantalla', 'Con pantalla',
+    { 'live-check.before': [a('exit-zero')], 'live-check.after': [a('flag-file', true)] }, { 'live-check': { on: true, checks: sinCasillas } }) }) });
+  assert.equal(E.arrancar(sid).status, 0);
+  E.avanzar(sid, ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'findings']);
+  const at = new Date().toISOString();
+  const enVerde = (dod) => E.escribir(sid, { ...E.leer(sid), checks: { tests: 'green', advisors: 'green', ...(dod ? { dod } : {}) },
+    checksProvenance: { tests: 'test-gate', advisors: 'run-check', ...(dod ? { dod: 'run-check' } : {}) }, checksAt: { tests: at, advisors: at, ...(dod ? { dod: at } : {}) } });
+  const corrieron = () => E.log('gates.log').filter((x) => ['extra-action-ok', 'extra-action-failed'].includes(x.name)).map((x) => `${x.paso}.${x.momento}`);
+  fs.writeFileSync(path.join(E.leer(sid).runDir, 'findings.json'), '[]\n');
+  enVerde(null);
+  assert.notEqual(E.correr('marker.js', ['complete-step', 'prepare-commit'], sid).status, 0, 'sin la prueba con navegador no cierra');
+  assert.deepEqual(corrieron(), [], 'ni corren las de un paso que no se hizo');
+  enVerde('green');
+  const r = E.correr('marker.js', ['complete-step', 'prepare-commit'], sid);
+  assert.equal(r.status, 5, r.stderr);
+  assert.match(r.stderr, /accion-extra-freno: la acción extra flag file/);
+  assert.deepEqual(corrieron(), ['live-check.before', 'live-check.after']);
+  assert.ok(!E.leer(sid).stepsCompleted.includes('prepare-commit'));
+  fs.writeFileSync(path.join(E.casa, 'bandera'), 'x');
+  E.correr('marker.js', ['complete-step', 'prepare-commit'], sid);
+  assert.deepEqual(corrieron(), ['live-check.before', 'live-check.after', 'live-check.after'], 'arreglada, corre sólo la que faltaba');
+  E.correr('marker.js', ['complete-step', 'prepare-commit'], sid);
+  assert.equal(corrieron().length, 3, 'y no se repite');
+  // con el paso anotado, sus acciones son de quien lo anotó: acá no se tocan, ni sin su resultado
+  fs.rmSync(path.join(E.leer(sid).runDir, 'extra-actions.json'));
+  E.escribir(sid, { ...E.leer(sid), dodRuntimeChecked: true });
+  E.correr('marker.js', ['complete-step', 'prepare-commit'], sid);
+  assert.equal(corrieron().length, 3);
+});
+
 test('T16 ComoCorre_ContextoYSalida @story-9.14 @ac-16', () => {
   const R = repoDePrueba();
   const packsDir = carpetaDePaquetes();
