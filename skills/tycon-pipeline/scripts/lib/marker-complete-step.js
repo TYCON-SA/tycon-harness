@@ -560,6 +560,8 @@ function valeLaGuardada(marker) {
     const sc = mk.screenStory(resolveStoryPath(marker.storyPath, marker) || marker.storyPath);
     if (!sc.screen) return true;
     const mq = marker.mockupApproval;
+    // sin maqueta: lo dice el mismo plan que se firmó, y se comprueba al preparar el pull request
+    if (!mq && marker.mockupDecision && marker.mockupDecision.textAndStyle) return true;
     const ahora = mk.mockupHash(fs.readFileSync(mk.mockupPaths(sc.story).mockup, 'utf8'));
     return Boolean(mq && mq.sha256 && aprobadaPorPersona(mq, ahora, 'sha256', ap));
   } catch (_) { return false; }
@@ -666,7 +668,11 @@ function cierreAprobarElPlan(c) {
       bloquear3(`no pude leer la story (${marker.storyPath}: ${e.code || e.message}): no pude saber si tiene pantalla, y con pantalla lleva maqueta.`);
     }
     let mockupPlan = null;
-    if (sc.screen) {
+    // sin maqueta si el plan dice que sólo cambian textos, colores o estilos: lo comprueba mockupStep8 al preparar el pedido
+    const textAndStyle = sc.screen && !citaDe(optVal('--mockup-approved')) ? mk.textAndStyleInPlan(planDeLaCorrida(marker).file, sc.story) : null;
+    if (textAndStyle && textAndStyle.problem) bloquear3(textAndStyle.problem);
+    if (textAndStyle) console.error(`ℹ️  sin maqueta: el plan dice que en la pantalla sólo cambian textos, colores o estilos (${textAndStyle.what}). Al preparar el pull request se comprueba.`);
+    if (sc.screen && !textAndStyle) {
       let p;
       try { p = mk.mockupPaths(sc.story); } catch (e) { bloquear3(`no pude calcular la clave de la story (${e.message}): no pude saber dónde va su maqueta.`); }
       let html = null;
@@ -674,6 +680,7 @@ function cierreAprobarElPlan(c) {
         bloquear3(`story con pantalla: falta su maqueta (${p.mockup}).`, [
           `Armala: node ${path.join(SCRIPTS_DIR, 'mockup.js')} render --data <modelo.json> --story ${sc.story}   (la forma: mockup.js schema)`,
           'Mostrásela a la persona que aprueba con el plan (la ruta y la lista de mockup.js texts) y cerrá con --mockup-approved "<cita>". Ver la guía del paso «Aprobar el plan».',
+          'Si en la pantalla sólo cambian textos, colores o estilos, no lleva maqueta: decilo en el plan con un renglón `screen-change: text-and-style — <qué cambia>`.',
         ]);
       }
       const v = mk.validateMockupHtml(html);
@@ -894,14 +901,14 @@ function cierreAprobarElPlan(c) {
         aprobacion: aprobacionPlan });
     }
     // La decisión se anota SIEMPRE, para que «Preparar el pull request» vea una pantalla que apareció después del plan.
-    marker.mockupDecision = { screen: sc.screen, signal: sc.signal || null, at: at3 };
+    marker.mockupDecision = { screen: sc.screen, signal: sc.signal || null, at: at3, ...(textAndStyle ? { textAndStyle: textAndStyle.what } : {}) };
     if (mockupPlan) {
       // `user` sólo con la vía de una persona (modoDeLaFirma); con la vía en la constancia
       marker.mockupApproval = { file: mockupPlan.p.mockup, sha256: mockupPlan.sha, mode: modoDeLaFirma(firmaPlan), text: mockupCita, at: at3, ...(firmaPlan.constancia || porDe(firmaPlan)),
         ...(reemplaza && maquetaPrevia ? { reemplaza: reemplazada(maquetaPrevia) } : {}) };
       appendLog('gates.log', { name: 'mockup-approval', status: 'ok', story: marker.storyId, sha256: mockupPlan.sha.slice(0, 12), reapproval: false });
     } else {
-      if (mockupCita) console.error('ℹ️  la story no tiene pantalla: no hay maqueta que aprobar (--mockup-approved no se usa).');
+      if (mockupCita && !textAndStyle) console.error('ℹ️  la story no tiene pantalla: no hay maqueta que aprobar (--mockup-approved no se usa).');
       // La baja de pantalla por prosa (7.18), con la raíz del repo de la story: la misma detección que decidió acá.
       const linea = require(path.join(SCRIPTS_DIR, 'lib', 'ui-signal.js')).proseDropNotice(sc.detail);
       if (linea) console.error(linea);
@@ -1451,6 +1458,8 @@ function bloqueoDeLaMaqueta(c) {
     console.error('ℹ️  la story tenía maqueta aprobada y ya no se detecta pantalla: no se compara');
     appendLog('gates.log', { name: 'mockup-compare', status: 'skipped', motivo: 'sin-pantalla', story: marker.storyId || null, step: 8 });
   }
+  if (maqueta.note) console.error(`ℹ️  ${maqueta.note}`);
+  if (maqueta.note) appendLog('gates.log', { name: 'mockup-text-and-style', status: 'ok', motivo: maqueta.note, story: marker.storyId || null, step: 8 });
   return { maqueta, bloqueoMaqueta };
 }
 

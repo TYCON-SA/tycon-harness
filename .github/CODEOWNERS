@@ -744,6 +744,7 @@
 /skills/tycon-pipeline/scripts/lib/same-test.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/save-brake.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/save-ok.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/screen-change.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/script-output.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/session-cut.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/session-id.js @TYCON-SA/harness-owners

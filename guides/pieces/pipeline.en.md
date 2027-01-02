@@ -160,6 +160,16 @@ A rule of the organization's own watches a folder, the screen or the size, and o
 
 **Where it is tested:** `rule-check.test.js` and `save-brake-rules.test.js`, in `skills/tycon-pipeline/scripts/tests/`
 
+## skills/tycon-pipeline/scripts/lib/screen-change.js — whether a screen asks for a mockup
+
+**What it is:** It compares the screen before and after. If only texts, colors or styles from a closed list change, it asks for no mockup; when in doubt it does, and names the file, the line and what changed. Another word passes only in a heading, a paragraph or a cell that is not in a component of the project, a list, the label of a field or something that is touched. It reads React and `.css`. It does not see a letter in the color of its background.
+
+**Why it exists:** So nobody approves a mockup for a text, without letting a change of the screen through.
+
+**Who uses it:** The screen of the short path (`adhoc-screen.js`) and `mockup.js`, when the pull request is prepared.
+
+**Where it is tested:** `screen-change.test.js` and `adhoc-screen.test.js` of the pipeline, and `78-camino-corto-maqueta.json` in the controls bench
+
 ## scripts/tools/risk-vs-topics.js — what today's rule marks and the topics do not
 
 **What it is:** A read-only measurement: in each clone's commits of the last days, the files that ask for controls today and that no topic with a factory rule marks, by case (permissions or payments by the path, a manifest or a .sql in tests, others). It looks at today's clone, not at each commit's tree; on a dozen repos it takes minutes.

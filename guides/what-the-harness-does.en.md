@@ -256,6 +256,9 @@ screen's real texts and where each thing goes. In a story whoever approves the p
 noted when the lane opens. On both, what was built is validated against the mockup. A story in a mode without «Aprobar el
 plan» (approve the plan), such as «Cambio chico», does not ask for a mockup: if it changes a screen, pick a mode that has it.
 
+If only texts, colors or styles change on the screen, there is no mockup: the harness compares the screen before and after
+and, when in doubt, asks for it.
+
 The harness's brakes, controls and control signatures belong to whoever maintains it.
 
 ### The story: the unit the harness knows how to read

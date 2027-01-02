@@ -256,6 +256,9 @@ textos reales de la pantalla y dónde va cada cosa. En una historia la aprueba q
 anota al abrir el carril. En los dos, lo construido se valida contra la maqueta. Una historia en un modo sin «Aprobar el
 plan», como «Cambio chico», no pide maqueta: si cambia una pantalla, elegí un modo que lo traiga.
 
+Si en la pantalla sólo cambian textos, colores o estilos, no lleva maqueta: el arnés compara la pantalla de antes con la de
+después y, ante la duda, la pide.
+
 Los frenos, los controles y las firmas de control del arnés son de quien lo mantiene.
 
 ### La story: la unidad que el arnés sabe leer
