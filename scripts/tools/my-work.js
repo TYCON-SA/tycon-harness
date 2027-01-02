@@ -86,7 +86,7 @@ async function askSite(comando, campos, { env = process.env, home = os.homedir()
 /** Por qué no hubo con quién hablar. */
 const UNREACHABLE = {
   sin_sitio: 'no hay un sitio configurado para tu organización (site.url)',
-  config: 'no pude leer la configuración de esta máquina: /tycon-harness dice qué le pasa',
+  config: 'no pude leer la configuración de esta máquina: está mal escrita, y por eso no sé cuál es el sitio',
   sin_aprobar: 'esta máquina no está aprobada en el sitio: la aprueba quien lo mantiene',
   sin_red: 'no pude hablar con el sitio: revisá la conexión y probá de nuevo',
   version_anterior: 'el sitio es de una versión anterior, que todavía no sabe hacer esto: falta actualizarlo',
