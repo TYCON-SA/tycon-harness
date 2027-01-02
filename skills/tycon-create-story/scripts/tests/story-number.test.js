@@ -185,11 +185,11 @@ test('RamaDeSesionConNumero_NoEsHistoriaDeEsaEpica — un número de cuatro cifr
 //    que coincide con su mes, y no sale número.
 test('FechaOVersionEnLaRama_NoEsUnaHistoria — la que nombra una historia sigue contando', () => {
   for (const [rama, epica] of [['rescate/x-2026-12-14', 12], ['rescate/x-2026-12-14', 14], ['copia/2026.11.08-tarde', 11], ['wt/x-2026-12-14-3', 14],
-    ['dependabot/npm_and_yarn/axios-1.7.4', 1], ['renovate/axios-1.7', 1]]) {
+    ['dependabot/npm_and_yarn/axios-1.7.4', 1], ['renovate/axios-1.7', 1], ['release/v1.5', 1], ['wt/app-V1.5.3-algo', 5]]) {
     assert.deepStrictEqual(lib.numbersOfBranch(rama, epica), [], `${rama} no nombra una historia de la ${epica}`);
   }
   for (const [rama, epica, n] of [['wt/12-14-algo', 12, 14], ['story/12.14-x', 12, 14], ['wt/x-2026-12-14-12.3', 12, 3], ['wt/12.3-2026-12-14', 12, 3],
-    ['release/1.4', 1, 4], ['story-1.4.1-subtarea', 1, 4], ['wt/1.4.2026-12-14', 1, 4],
+    ['release/1.4', 1, 4], ['wt/v2.1-historia-8.4', 8, 4], ['wt/rev1.4', 1, 4], ['story-1.4.1-subtarea', 1, 4], ['wt/1.4.2026-12-14', 1, 4],
     // un pedido de trabajo con número de cuatro cifras no es un año
     ['wt/ABC-2031-1-4-login', 1, 4], ['fix/2045-1-3', 1, 3], ['wt/2026-8-153', 8, 153]]) {
     assert.deepStrictEqual(lib.numbersOfBranch(rama, epica), [n], `${rama} nombra la ${epica}.${n}`);
@@ -211,6 +211,23 @@ test('SubcarpetaDeOtraCopia_Cuenta — una historia sin commitear en la carpeta 
   const r = correr(clon, '--no-fetch');
   assert.strictEqual(r.status, 0, JSON.stringify(r.json));
   assert.strictEqual(r.json.next, '8.7');
+});
+
+// 🔴 Falla con: leer el estado del sprint sólo en la carpeta de historias: un renglón sin archivo en el de una subcarpeta no
+//    reserva su número, y se da dos veces.
+test('EstadoDelSprintEnUnaSubcarpeta_Cuenta — el de otra rama y el de una copia en disco reservan sus números', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/planes');
+  escribir(semilla, 'specs/planes/a/sprint-status.yaml', 'development_status:\n  8-20-reservada: draft\n');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'planes');
+  git(semilla, 'push', '-q', 'origin', 'wt/planes');
+  const r = correr(clon);
+  assert.deepStrictEqual([r.status, r.json.next], [0, '8.21'], JSON.stringify(r.json));
+  // con otras mayúsculas es el mismo archivo en Mac y en Windows
+  escribir(clon, 'specs/planes/b/Sprint-Status.yaml', 'development_status:\n  8-30-reservada: draft\n');
+  const enDisco = correr(clon, '--no-fetch');
+  assert.deepStrictEqual([enDisco.status, enDisco.json.next], [0, '8.31'], JSON.stringify(enDisco.json));
 });
 
 test('VariasCarpetas_UnSoloNumero — con una lista de carpetas, una rama que nombra la historia de cualquiera de ellas no es duda', () => {
@@ -264,6 +281,25 @@ test('RutaDeMapaConSaltoDeLinea_NoCorreLasRespuestas', () => {
   conMapa('wt/b-buena', 'specs/mapa.md', 'specs/mapa.md');
   const r = correr(clon);
   assert.strictEqual(r.json.next, '8.6', JSON.stringify(r.json));
+  // tampoco la carpeta que se pasa con `--specs`
+  const conSalto = correr(clon, '--no-fetch', '--specs', 'specs\norigin/main:specs');
+  assert.strictEqual(conSalto.json.next, '8.6', JSON.stringify(conSalto.json));
+});
+
+// 🔴 Falla con: saltear callado un renglón roto del registro de mapas: los números de ese mapa se dan como libres.
+test('RenglonRotoDelRegistroDeMapas_EsDuda — el de una rama y el de este clon salen en una sola duda, y los demás renglones cuentan', () => {
+  const { semilla, clon } = repos();
+  const registro = `{"epic_map": "specs/otro.md", "sprint\n\n${JSON.stringify({ epic_map: 'specs/mapa.md' })}\n`;
+  git(semilla, 'checkout', '-q', '-b', 'wt/mapas');
+  escribir(semilla, 'specs/mapa.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.5: Cobro\n');
+  escribir(semilla, '.tycon/epic-maps.jsonl', registro);
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'mapas');
+  git(semilla, 'push', '-q', 'origin', 'wt/mapas');
+  escribir(clon, '.tycon/epic-maps.jsonl', registro);
+  const r = correr(clon);
+  assert.deepStrictEqual([r.status, r.json.next, r.json.doubts.length], [3, '8.6', 1], JSON.stringify(r.json));
+  assert.match(r.json.doubts[0], /un renglón de \.tycon\/epic-maps\.jsonl en origin\/wt\/mapas y 1 más/);
 });
 
 test('RemotoConOtroNombre_TraeSusRamas — sin uno llamado origin, no es duda ni se pierde lo de otra máquina', () => {

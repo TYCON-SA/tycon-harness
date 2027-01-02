@@ -18,7 +18,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const AREAS = require('./lib/repo-test-area.js');
+const { repoFiles, toyRepo } = require('./lib/repo-files.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CATALOGO = path.join(RAIZ, 'scripts', 'lib', 'signatures.js');
@@ -184,17 +184,8 @@ test('8.141 T7 Signatures_AdhocLane_FueraDeLosGrupos', () => {
   assert.deepStrictEqual(cat.expand('adhoc-lane'), ['adhoc-lane'], 'por su nombre sí');
 });
 
-// Los archivos de texto del repo (sin node_modules, .git ni lo local de cada máquina), con su ruta relativa.
-function archivosDelRepo(dir = RAIZ, rel = '') {
-  const out = [];
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', '.advisors', '.codegraph'].includes(e.name) || AREAS.isRepoArea(e.name)) continue;
-    const r = rel ? `${rel}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...archivosDelRepo(path.join(dir, e.name), r));
-    else if (/\.(js|sh|ps1|json|md|yaml|yml|html)$/.test(e.name)) out.push(r);
-  }
-  return out;
-}
+// Los archivos de texto del repo, con su ruta relativa.
+const archivosDelRepo = (dir = RAIZ) => repoFiles(dir).filter((f) => /\.(js|sh|ps1|json|md|yaml|yml|html)$/.test(f));
 
 // prod-saved-scripts.test.sh arma su repo de juguete en la raíz mientras corre, con archivos que no se pueden leer (las
 // carpetas de las pruebas en la copia: scripts/tests/lib/repo-test-area.js).
@@ -205,6 +196,7 @@ test('T-1198 ArchivosDelRepo_SalteaElJugueteDeProdSaved', () => {
     fs.mkdirSync(path.join(dir, '.prod-saved-AbC123', 'juguete', 'scripts'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.prod-saved-AbC123', 'juguete', 'scripts', 'cerrado.sh'), '');
     fs.writeFileSync(path.join(dir, 'queda.sh'), '');
+    toyRepo(dir);
     assert.deepStrictEqual(archivosDelRepo(dir), ['queda.sh']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

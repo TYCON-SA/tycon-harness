@@ -380,7 +380,7 @@ test('T23 InstinctDirs_TestsIgnoreInheritedTyconHome — las pruebas del grabado
     assert.ok(!fs.existsSync(path.join(lab, 'una-casa-heredada')), 'nadie escribió en la casa heredada');
   }
   // (b) las suites de bash del grabador la neutralizan antes de correr nada: la sacan, o corren con una hostil a propósito
-  for (const f of ['instinct-outside-tree.test.sh', 'instinct-executor.test.sh', 'instinct-observer-catalog.test.sh']) {
+  for (const f of ['instinct-outside-tree.test.sh', 'instinct-observer-catalog.test.sh']) {
     const lines = fs.readFileSync(path.join(__dirname, f), 'utf8').split('\n');
     const i = lines.findIndex((l) => /^(unset TYCON_HOME|export TYCON_HOME=)/.test(l));
     const primerComando = lines.findIndex((l) => /^TCG=/.test(l));

@@ -16,6 +16,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 // una ruta escrita de otra forma es la misma (en Windows el gancho anota el repo con `/`)
 const { samePath } = require('./lib/path-forms.js');
+const { fakeTool } = require('./lib/fake-tool.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FAKE_GLAB = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-glab.js');
@@ -65,9 +66,8 @@ function commit(dir, nombre) {
 }
 
 /** Un repo bajo el arnés con `origin` en `origen`, `main` y una rama `dev` con un commit más. */
-function repo(origen) {
-  const dir = path.join(tmp(), 'servicio');
-  fs.mkdirSync(dir);
+function repo(origen, dir = path.join(tmp(), 'servicio')) {
+  fs.mkdirSync(dir, { recursive: true });
   git(dir, ['init', '--quiet', '-b', 'main']);
   fs.mkdirSync(path.join(dir, '.tycon'));
   fs.writeFileSync(path.join(dir, '.tycon', 'advisors.yaml'), '');
@@ -79,8 +79,11 @@ function repo(origen) {
   return { dir, punta };
 }
 
-/** Una copia del gancho con sus bibliotecas y un HOME propio: el registro es el de esta prueba. */
-function laboratorio(m) {
+/**
+ * Una copia del gancho con sus bibliotecas y un HOME propio: el registro es el de esta prueba. Con `maquina`, esa es la
+ * carpeta de repos de la máquina, y el gancho lleva los lectores de `az` y de `gh`; `extra` se suma a su ambiente.
+ */
+function laboratorio(m, { maquina = null, extra = {} } = {}) {
   const base = tmp();
   const home = path.join(base, 'home');
   const arnes = path.join(base, 'arnes');
@@ -90,9 +93,11 @@ function laboratorio(m) {
   fs.copyFileSync(path.join(ROOT, 'scripts', 'hooks', 'retro-pending.js'), path.join(arnes, 'scripts', 'hooks', 'retro-pending.js'));
   fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(arnes, 'scripts', 'lib'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib'), path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'lib'), { recursive: true });   // la regla de rutas
+  if (maquina) fs.cpSync(path.join(ROOT, 'integrations'), path.join(arnes, 'integrations'), { recursive: true });
   const ledger = path.join(home, '.claude', '.tycon-pipeline', 'retro-pending.jsonl');
+  const ambiente = { ...env(home, m), ...(maquina ? { TYCON_REPOS_ROOT: maquina } : {}), ...extra };
   const correr = (evento) => {
-    const r = spawnSync(process.execPath, [path.join(arnes, 'scripts', 'hooks', 'retro-pending.js')], { input: JSON.stringify(evento), env: env(home, m), encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(arnes, 'scripts', 'hooks', 'retro-pending.js')], { input: JSON.stringify(evento), env: ambiente, encoding: 'utf8' });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
   };
   return {
@@ -263,4 +268,151 @@ test('T12 RetroPending_PedidoSoloDashboard_SeJuzgaCuandoLaCopiaTraeElMerge', () 
   assert.doesNotMatch(r.stdout + r.stderr, new RegExp(`--merge ${merge.slice(0, 12)}`), 'con el merge en la copia, no lo reclama');
   const ultimo = lab.renglones().filter((x) => x.tipo === 'pedido').pop();
   assert.strictEqual(ultimo.exento, 'solo-tests-docs', 'la exención queda anotada y se cuenta');
+});
+
+// ── el pedido abierto desde la carpeta de otro producto (T-2418) ───────────────────────────────────────────────────────
+
+const ORIGEN_AZ = 'https://dev.azure.com/acme/Prod/_git/servicio';
+const ORIGEN_GH = 'https://github.com/acme/servicio.git';
+const ABRIR_AZ = 'az repos pr create --org https://dev.azure.com/acme --project Prod --repository servicio --source-branch dev --target-branch main';
+const ABRIR_GH = 'gh pr create --repo acme/servicio --base main --head dev --title t --body b';
+/** Cómo se abre un pedido del repo `servicio`: por la capa, con `az` y con `gh`, y lo que contesta cada uno. */
+const FORMAS = [
+  ['la capa', ABRIR, ORIGEN_GL, RESPUESTA(7)],
+  ['az', ABRIR_AZ, ORIGEN_AZ, '{"pullRequestId": 7}'],
+  ['gh', ABRIR_GH, ORIGEN_GH, 'https://github.com/acme/servicio/pull/7'],
+];
+
+/** La carpeta de repos de una máquina: la sesión en `otro/historias`, y lejos de ella un repo por cada `[ruta, origin]`. */
+function maquinaCon(...lejanos) {
+  const raiz = tmp('maquina-');
+  const sesion = repo('https://github.com/acme/historias.git', path.join(raiz, 'otro', 'historias')).dir;
+  return { raiz, sesion, lejos: lejanos.map(([ruta, origen]) => repo(origen, path.join(raiz, ...ruta.split('/')))) };
+}
+/** El aviso que le llega al agente sin que el comando salga como error. */
+const avisado = (r) => { const h = JSON.parse(r.stdout || '{}').hookSpecificOutput || {}; return h.hookEventName === 'PostToolUse' ? h.additionalContext || '' : ''; };
+function quedaSinUbicar(lab, r, caso) {
+  assert.deepStrictEqual(lab.renglones(), [], `${caso}: no lo anota contra ningún repo`);
+  assert.deepStrictEqual([r.status, r.stderr], [0, ''], `${caso}: abrir un pedido no sale como error`);
+  assert.match(avisado(r), /no pude resolver a qué repo fue ese pedido/, `${caso}: lo dice`);
+  assert.match(avisado(r), /cuando entre[^]*retro-heartbeat\.js/, `${caso}: dice qué correr cuando entre`);
+}
+
+for (const [quien, comando, origen, respuesta] of FORMAS) {
+  test(`T13 PedidoConElClonLejos (${quien}): se anota en su repo, no en el de la sesión`, () => {
+    const { raiz, sesion, lejos: [{ dir, punta }] } = maquinaCon(['producto/servicio', origen]);
+    const lab = laboratorio(mundo(), { maquina: raiz });
+    const r = lab.pedido(comando, sesion, respuesta);
+    const [e, otra] = lab.renglones();
+    assert.ok(e, `el pedido deja su entrada (${r.stdout}${r.stderr})`);
+    assert.strictEqual(otra, undefined);
+    assert.ok(samePath(e.repoPath, dir), `vino ${e.repoPath}, esperaba ${dir}`);
+    assert.deepStrictEqual([e.sha, e.pr, e.estado], [punta.slice(0, 12), 7, 'esperando']);
+  });
+
+  test(`T14 PedidoSinClonEnLaMaquina (${quien}): avisa y sale 0`, () => {
+    const { raiz, sesion } = maquinaCon(['producto/otra-cosa', 'https://github.com/acme/otra-cosa.git']);
+    const lab = laboratorio(mundo(), { maquina: raiz });
+    quedaSinUbicar(lab, lab.pedido(comando, sesion, respuesta), quien);
+  });
+}
+
+test('T15 PedidoConElClonLejos_CuandoEntraPideSuRetro: la sesión que lo abrió no cierra sin el latido, parada en otro producto', () => {
+  const { raiz, sesion, lejos: [{ dir }] } = maquinaCon(['producto/servicio', ORIGEN_GL]);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'fusion del pedido 7', 'dev']);
+  const merge = git(dir, ['rev-parse', 'HEAD']);
+  const m = mundo({ mrs: { [PROYECTO]: [{ iid: 7, state: 'merged', title: 'pedido 7', source_branch: 'dev', target_branch: 'main', sha: 'a'.repeat(40),
+    author: 'ana', merged_at: '2026-11-24T10:00:00Z', merge_commit_sha: merge }] } });
+  const lab = laboratorio(m, { maquina: raiz });
+  lab.pedido(ABRIR, sesion, RESPUESTA(7));
+  const cierre = JSON.parse(lab.cierre(sesion).stdout || '{}');
+  assert.strictEqual(cierre.decision, 'block', 'el cierre pide la retrospectiva');
+  assert.match(cierre.reason, new RegExp(`servicio" --merge ${merge.slice(0, 12)}`));
+});
+
+test('T16 NuncaSeAtribuyeAOtroRepo: con un repo parecido, dos clones o sin la rama escrita, avisa y no anota', () => {
+  const capaGh = ABRIR.replace(JSON.stringify(GL), JSON.stringify(github('servicio')));
+  const casos = [
+    ['el mismo nombre en otro proyecto', ABRIR_AZ, [['producto/servicio', 'https://dev.azure.com/acme/Otro/_git/servicio']]],
+    ['el mismo nombre en otra organización', ABRIR_AZ, [['producto/servicio', 'https://dev.azure.com/otra/Prod/_git/servicio']]],
+    ['la misma ruta en otro servidor, con az', ABRIR_AZ, [['producto/servicio', `https://${HOST}/acme/prod/servicio.git`]]],
+    ['sin la organización escrita', ABRIR_AZ.replace('--org https://dev.azure.com/acme ', ''), [['producto/servicio', ORIGEN_AZ]]],
+    ['la rama de origen en una variable', ABRIR_AZ.replace('--source-branch dev', '--source-branch "$RAMA"'), [['producto/servicio', ORIGEN_AZ]]],
+    ['sin la rama de origen, con gh', ABRIR_GH.replace('--head dev ', ''), [['producto/servicio', ORIGEN_GH]]],
+    ['sin la rama de origen, con la capa', ABRIR.replace(',"sourceBranch":"dev"', ''), [['producto/servicio', ORIGEN_GL]]],
+    ['una rama que el único clon no tiene, con az', ABRIR_AZ.replace('--source-branch dev', '--source-branch de-otra-maquina'), [['producto/servicio', ORIGEN_AZ]]],
+    ['una rama que el único clon no tiene, con gh', ABRIR_GH.replace('--head dev', '--head de-otra-maquina'), [['producto/servicio', ORIGEN_GH]]],
+    ['una rama que el único clon no tiene, con la capa', ABRIR.replace('"sourceBranch":"dev"', '"sourceBranch":"de-otra-maquina"'), [['producto/servicio', ORIGEN_GL]]],
+    ['la misma ruta en otro servidor, con gh', ABRIR_GH, [['producto/servicio', `https://${HOST}/acme/servicio.git`]]],
+    ['la misma ruta en otra plataforma, con la capa', capaGh, [['producto/servicio', `https://${HOST}/acme/servicio.git`]]],
+    ['dos clones del mismo repo, los dos con la rama', ABRIR_GH, [['producto/servicio', ORIGEN_GH], ['copia/servicio', ORIGEN_GH]]],
+  ];
+  for (const [caso, comando, lejanos] of casos) {
+    const { raiz, sesion } = maquinaCon(...lejanos);
+    const lab = laboratorio(mundo(), { maquina: raiz });
+    quedaSinUbicar(lab, lab.pedido(comando, sesion, ''), caso);
+  }
+});
+
+test('T21 PedidoConDosClones_ValeElQueTieneLaRama: el repo clonado dos veces se anota en el único clon con la rama de origen', () => {
+  const { raiz, sesion, lejos: [sinRama, conRama] } = maquinaCon(['producto/servicio', ORIGEN_GH], ['copia/servicio', ORIGEN_GH]);
+  git(sinRama.dir, ['branch', '--quiet', '-D', 'dev']);
+  const lab = laboratorio(mundo(), { maquina: raiz });
+  lab.pedido(ABRIR_GH, sesion, '');
+  const [e] = lab.renglones();
+  assert.ok(e && samePath(e.repoPath, conRama.dir), `vino ${e && e.repoPath}, esperaba ${conRama.dir}`);
+});
+
+test('T17 PedidoConCdIncierto: con el repo y la rama escritos, el «cd» que puede fallar no impide ubicarlo', () => {
+  const { raiz, sesion, lejos: [{ dir }] } = maquinaCon(['producto/servicio', ORIGEN_GH]);
+  const lab = laboratorio(mundo(), { maquina: raiz });
+  lab.pedido(`cd '${sesion}'; ${ABRIR_GH}`, sesion, '');
+  const [e] = lab.renglones();
+  assert.ok(e && samePath(e.repoPath, dir), `vino ${e && e.repoPath}, esperaba ${dir}`);
+  // sin el repo escrito no se sabe de cuál es: avisa
+  const otro = laboratorio(mundo(), { maquina: raiz });
+  quedaSinUbicar(otro, otro.pedido(`cd '${sesion}'; ${ABRIR_GH.replace('--repo acme/servicio ', '')}`, sesion, ''), 'sin --repo');
+});
+
+test('T18 EmpujeSinUbicar_SigueSaliendoComoError: solo, y en el mismo comando que un pedido sin ubicar', () => {
+  const { raiz, sesion } = maquinaCon();
+  const EMPUJE = 'git -C "$DESTINO" push origin main';
+  for (const comando of [EMPUJE, `${EMPUJE} && ${ABRIR_AZ}`, `${EMPUJE} && ${ABRIR_GH}`, `${EMPUJE} && ${ABRIR}`]) {
+    const lab = laboratorio(mundo(), { maquina: raiz });
+    const r = lab.pedido(comando, sesion, '');
+    assert.deepStrictEqual(lab.renglones(), [], comando);
+    assert.strictEqual(r.status, 2, `${comando}: ahí sí entró algo`);
+    assert.match(r.stderr, /no pude resolver a qué repo fue ese push a main/, comando);
+    assert.strictEqual(/fue ese pedido/.test(r.stderr), comando !== EMPUJE, `${comando}: el pedido también se dice`);
+  }
+});
+
+test('T19 ElAvisoNoTapaLoAnotado: un pedido que se ubica y otro que no, en el mismo comando', () => {
+  const { raiz, sesion, lejos: [{ dir }] } = maquinaCon(['producto/servicio', ORIGEN_GH]);
+  const lab = laboratorio(mundo(), { maquina: raiz });
+  const r = lab.pedido(`${ABRIR_GH} && ${ABRIR_GH.replace('acme/servicio', 'acme/no-clonado')}`, sesion, '');
+  const [e, otra] = lab.renglones();
+  assert.ok(e && samePath(e.repoPath, dir), `vino ${e && e.repoPath}, esperaba ${dir}`);
+  assert.strictEqual(otra, undefined);
+  assert.match(r.stderr, /no pude leer el número del pedido/, 'lo anotado se dice');
+  assert.match(r.stderr, /no pude resolver a qué repo fue ese pedido/, 'y lo que no se pudo ubicar también');
+});
+
+test('T20 BuscarElClon_NoLePreguntaAGitPorCadaCopia: el origen de las copias se lee del disco, y un clon con sus copias es uno', () => {
+  const { raiz, sesion, lejos: [{ dir }, ajeno] } = maquinaCon(['producto/servicio', ORIGEN_GH], ['tercero/ajeno', 'https://github.com/acme/ajeno.git']);
+  const copias = ['una', 'dos', 'tres'].map((n) => path.join(raiz, 'tercero', `ajeno--wt-${n}`));
+  copias.forEach((c, i) => git(ajeno.dir, ['worktree', 'add', '--quiet', '-b', `copia-${i}`, c, 'main']));
+  git(dir, ['worktree', 'add', '--quiet', path.join(raiz, 'producto', 'servicio--wt-x'), 'dev']);
+  // `git` envuelto en el PATH: anota cada llamada y llama al de verdad
+  const bin = tmp('bin-');
+  const binSh = bin.split(path.sep).join('/');
+  const deVerdad = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+  fakeTool(bin, 'git', `#!/bin/sh\necho "git $*" >> "${binSh}/llamadas"\nexec "${deVerdad}" "$@"\n`);
+  const lab = laboratorio(mundo(), { maquina: raiz, extra: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+  lab.pedido(ABRIR_GH, sesion, '');
+  const [e] = lab.renglones();
+  assert.ok(e && samePath(e.repoPath, dir), `el clon principal: vino ${e && e.repoPath}, esperaba ${dir}`);
+  const llamadas = fs.readFileSync(path.join(bin, 'llamadas'), 'utf8').split('\n').filter(Boolean);
+  assert.ok(llamadas.some((l) => l.includes('servicio')), 'el envoltorio anota las llamadas');
+  assert.deepStrictEqual(llamadas.filter((l) => l.includes('ajeno')), [], 'ninguna llamada a git por las copias de otro repo');
 });
