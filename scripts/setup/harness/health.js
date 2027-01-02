@@ -32,8 +32,9 @@
 // del reporte, y si un `command` la nombra se saltea.
 //
 // Núcleo autónomo: corre desde la copia fija, así que sólo `require` dentro de `scripts/setup/harness/`. Nunca tira.
-// La única carga de afuera es `scripts/lib/git-bash.js` del árbol que se comprueba (`findGitBash`): por ruta absoluta,
-// sólo en Windows, y si no está es «no encontré el bash de Git» (aviso), nunca un error.
+// Las cargas de afuera son del árbol que se comprueba, por ruta absoluta (`treeLib`): `scripts/lib/git-bash.js`
+// (`findGitBash`), sólo en Windows, y `scripts/lib/legacy-names.js` (`scheduledTaskNotices`, que también usa `doctor`),
+// sólo en Mac. Si no están es un aviso, nunca un error.
 // Funciones puras respecto del HOME: reciben `home`/`env` en `ctx`.
 
 const fs = require('fs');
@@ -116,18 +117,117 @@ function hasCrlf(file) {
 }
 
 /**
+ * Una pieza de `scripts/lib` del ÁRBOL que se está comprobando, por su ruta absoluta: este archivo corre también desde la
+ * copia fija, donde `../../lib` no existe. Tira si el árbol no la trae.
+ */
+const treeLib = (tree, name) => require(path.join(tree, 'scripts', 'lib', name));
+
+/**
  * El bash de Git for Windows: `{ path, reason }` (`path` null si no está, con el motivo). Lo sabe buscar
- * `scripts/lib/git-bash.js`, y acá se carga el del ÁRBOL que se está comprobando, por su ruta absoluta: este archivo
- * corre también desde la copia fija, donde `../../lib` no existe. Un árbol que no lo trae = «no lo encontré». Nunca tira.
+ * `scripts/lib/git-bash.js` del árbol. Un árbol que no lo trae = «no lo encontré». Nunca tira.
  */
 function findGitBash({ tree, platform, env }) {
   try {
-    const found = require(path.join(tree, 'scripts', 'lib', 'git-bash.js')).findGitBash({ platform, env });
+    const found = treeLib(tree, 'git-bash.js').findGitBash({ platform, env });
     if (found && found.path) return { path: found.path, reason: null };
     return { path: null, reason: `no encontré el bash de Git for Windows: ${(found && found.reason) || 'sin motivo'}` };
   } catch (e) {
     return { path: null, reason: `no pude buscar el bash de Git for Windows: sin scripts/lib/git-bash.js en ${tree || 'el árbol'} (${(e && (e.code || e.message)) || e})` };
   }
+}
+
+// ── Las tareas programadas de la Mac ────────────────────────────────────────────────────────────────────────────────
+// Una tarea que quedó apuntando a un guion del arnés que se mudó o se borró falla callada en cada corrida. Se dice siempre
+// como AVISO, nunca como falla: no la trajo la versión que se comprueba, volver atrás no la arregla, y como falla se
+// repetiría en cada actualización. Una tarea ajena no se nombra, aunque esté rota. Las de Windows no se miran.
+const TASK_READ_TIMEOUT_MS = 5 * 1000;
+// Los topes de lo que se lee: una tarea pesa cerca de 1 KB y nombra unas diez palabras. Sin ellos, un archivo raro (miles de
+// `cd` seguidos) agota la memoria, y ese corte no se puede atajar. El largo es el máximo de una ruta en la Mac.
+const TASK_MAX_KB = 64;
+const TASK_WORDS_MAX = 2000;
+const TASK_PATH_MAX = 1024;
+const TASK_NOTICE_MAX = 700;
+// lo que una tarea corre: un guion (con las terminaciones de los del arnés), o un programa de una carpeta bin/ (su Node)
+const TASK_RUNS = /\.(?:sh|py|[cm]?js)$|\/bin\/[^/]+$/i;
+const XML_ENTITIES = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' };
+
+/**
+ * El texto XML del archivo de una tarea, sin sus comentarios; tira si no se pudo leer. Lo que no es XML llano (el formato
+ * binario, un texto en CDATA) lo pasa el `plutil` de la Mac, por su ruta fija y sin el ambiente de quien corre.
+ */
+function taskXml(file) {
+  const st = fs.statSync(file);
+  if (!st.isFile()) throw new Error('no es un archivo');
+  if (st.size > TASK_MAX_KB * 1024) throw new Error(`pesa más de ${TASK_MAX_KB} KB`);
+  let xml = fs.readFileSync(file, 'utf8');
+  if (!/^\s*</.test(xml) || !xml.includes('<plist') || xml.includes('<![CDATA[')) {
+    const r = spawnSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', file], { windowsHide: true, encoding: 'utf8', env: {}, timeout: TASK_READ_TIMEOUT_MS, maxBuffer: TASK_MAX_KB * 1024 });
+    if (r.error || r.status !== 0) throw new Error(`plutil no lo pudo pasar a texto: ${r.error ? r.error.code : `salió ${r.status}`}`);
+    xml = r.stdout;
+  }
+  return xml.split('<!--').map((part, i) => (i === 0 ? part : part.split('-->').slice(1).join('-->'))).join('');
+}
+
+/** Las palabras de un renglón de shell, sin sus comillas. */
+function shellWords(line) {
+  const words = line.match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\;&|()<>])+/g) || [];
+  return words.map((w) => w.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/g, (all, double, single, escaped) => [double, single, escaped].find((x) => x !== undefined)));
+}
+
+/** Las rutas que nombra lo que una tarea corre: cada argumento, y cada palabra del renglón que le pasa a un shell con `-c`. */
+function taskPaths(xml, home) {
+  const values = new Map([['Program', []], ['ProgramArguments', []], ['WorkingDirectory', []]]);
+  let key = null;
+  for (const m of xml.matchAll(/<key>([^<]*)<\/key>|<string>([^<]*)<\/string>/g)) {
+    if (m[1] !== undefined) key = m[1].trim();
+    else if (values.has(key)) values.get(key).push(m[2].replace(/&(?:lt|gt|quot|apos|amp);/g, (e) => XML_ENTITIES[e]));
+  }
+  const words = [...values.get('Program'), ...values.get('ProgramArguments')].flatMap((arg, i, all) => (/^-\w*c$/.test(all[i - 1] || '') ? shellWords(arg) : [arg]));
+  if (words.length > TASK_WORDS_MAX) throw new Error(`nombra más de ${TASK_WORDS_MAX} palabras`);
+  const full = (word) => word.replace(/^[\w-]+=/, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, () => home);
+  // una ruta suelta vale desde la carpeta de la tarea (la raíz, si no dice una) o desde la del último `cd`
+  let cwd = full(values.get('WorkingDirectory')[0] || '/').slice(0, TASK_PATH_MAX);
+  let entering = false;
+  return words.map((word) => {
+    const named = full(word);
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(named)) return '';   // una dirección de red no es una ruta
+    const p = path.posix.normalize(/^[/$]/.test(named) ? named : `${cwd}/${named}`);
+    if (entering && word.startsWith('-')) return '';   // `cd -P <carpeta>`: la opción no es la carpeta
+    if (entering) cwd = p.slice(0, TASK_PATH_MAX);
+    entering = word === 'cd' || word === 'pushd';
+    return p;
+  });
+}
+
+/** Los avisos de las tareas programadas que llaman a un guion del arnés que no está, o que no se pudieron mirar. Sólo lee; nunca tira. */
+function scheduledTaskNotices({ home, env, platform, tree }) {
+  if (platform !== 'darwin') return [];
+  const notices = [];
+  const why = (e) => (e && (e.code || e.message)) || e;
+  try {
+    const TH = require('./tycon-home.js');
+    const names = [TH.PLACE_NAME, TH.LEGACY_PLACE_NAME];
+    const roots = [TH.ownPathsOf({ home, env }).root, TH.installedSkillsDir(home), tree];
+    const ours = (p) => roots.some((r) => `${p}/`.startsWith(`${r}/`)) || p.split('/').some((s) => names.includes(s)) || /^\$\{?TYCON_/.test(p);
+    for (const f of treeLib(tree, 'legacy-names.js').rerootFiles({ home, env })) {
+      if (f.unreadable && f.label === 'LaunchAgents') notices.push(`tareas programadas: sin comprobar, no pude listar ${f.file} (${f.unreadable})`);
+      if (f.type !== 'plist') continue;
+      const task = `tarea programada ${path.basename(f.file, '.plist')}`;
+      let paths;
+      try { paths = taskPaths(taskXml(f.file), home); } catch (e) { notices.push(`${task}: sin comprobar, no pude leer ${f.file} (${why(e)})`); continue; }
+      // un guion detrás de una variable (`$RAIZ/x.sh`) cuenta sólo en una tarea que además nombra una carpeta del arnés
+      const mentions = paths.some(ours);
+      for (const p of new Set(paths.filter((x) => TASK_RUNS.test(x) && (ours(x) || (mentions && x.startsWith('$')))))) {
+        if (/[$`*?[{]/.test(p)) { notices.push(`${task}: sin comprobar ${p} (esa ruta la completa el shell)`); continue; }
+        try { fs.statSync(p); } catch (e) {
+          if (!['ENOENT', 'ENOTDIR'].includes(e.code)) notices.push(`${task}: sin comprobar, no pude mirar ${p} (${why(e)})`);
+          else notices.push(`${task}: llama a un guion del arnés que no existe (${p}) y falla callada cada vez que corre. No la toco: corregí esa ruta en ${f.file} y volvé a cargarla, o borrala`);
+        }
+      }
+    }
+  } catch (e) { notices.push(`tareas programadas: sin comprobar (${why(e)})`); }
+  // una tarea la escribe cualquier programa: lo que nombra sale en un renglón, sin caracteres que muevan la pantalla
+  return notices.map((t) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').slice(0, TASK_NOTICE_MAX));
 }
 
 /** El payload mínimo de cada evento (los campos comunes de Claude Code más los propios del evento). */
@@ -291,6 +391,8 @@ function check(ctx = {}, opts = {}) {
       const sn = (cmds.list || []).filter((c) => c.event === 'SessionStart').map((c) => [...c.command.matchAll(/"([^"]+)"/g)].map((m) => m[1]).find((q) => /startup-notices\.js$/.test(slash(q)))).find(Boolean);
       if (sn && fs.existsSync(sn)) startupCheck(sn, 'claude');
     }
+    // 2c. lo mismo con las tareas programadas de la Mac, siempre como aviso
+    for (const t of scheduledTaskNotices({ home, env, platform, tree })) warn(t);
     const firsts = HEALTH_EVENTS.map((ev) => hooks.find((h) => h.event === ev)).filter(Boolean);
     if (firsts.length) {
       if (!cmds.list) warn(`no pude leer ${cmds.file}: no lancé ningún hook`);
@@ -536,6 +638,6 @@ function registryCheck({ record, now = Date.now(), plan }) {
 }
 
 module.exports = {
-  HEALTH_EVENTS, HOOK_TIMEOUT_MS, SESSION_ID, HOOK_PREFIXES, hookFile, payloadFor, launchError, compiledInOneGo, check,
+  HEALTH_EVENTS, HOOK_TIMEOUT_MS, SESSION_ID, HOOK_PREFIXES, hookFile, payloadFor, launchError, compiledInOneGo, scheduledTaskNotices, check,
   REGISTRY_KINDS, REGISTRY_EVERY_MS, registryCheckDue, registryDrift, registryNoticeOf, stripRegistryNotice, registryCheck,
 };

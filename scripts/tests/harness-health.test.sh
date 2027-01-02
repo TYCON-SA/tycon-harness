@@ -23,6 +23,8 @@
 #   EPIPE · un hook que sale sin leer su payload corrió: el EPIPE que trae spawnSync con el código de salida no es «no pude
 #         lanzarlo» (sin esto, la salud da un aviso falso de a ratos y T99 sale rojo inestable en public-ci). Lo mismo con
 #         el EOF de Windows, también en el piso de Node y en el banco: el que no arrancó o que cortaron sigue en rojo.
+#   TASKS · una tarea programada de la Mac que llama a un guion del arnés que ya no está se dice, en la salud y en `doctor`,
+#         como aviso y nunca como falla; una ajena no se nombra y una que no se puede leer es «sin comprobar».
 #
 # Nota de laboratorio: con `chmod 000` git no puede ni mirar el archivo y el
 # merge falla con «would be overwritten by merge» (bloqueada, no interrumpida). El texto que decide `interrupted` («unable to unlink»)
@@ -35,7 +37,7 @@
 #         skills llega, se registra con la ruta fija ~/.claude/agent-skills y la salud pasa; y en la de dos copias, el
 #         aviso de doctor no tira abajo la salud (con un rojo, esa máquina volvería atrás cada versión).
 #
-# Uso: bash scripts/tests/harness-health.test.sh [--only T25|T25-DENY|T25-SYNTAX|T25-HARNESS|T25-SUITE|T25-SANA|T25-INTERRUPTED|UNIT|T38|T38-PROFILE|T99|EPIPE]
+# Uso: bash scripts/tests/harness-health.test.sh [--only T25|T25-DENY|T25-SYNTAX|T25-HARNESS|T25-SUITE|T25-SANA|T25-INTERRUPTED|UNIT|T38|T38-PROFILE|T99|EPIPE|TASKS]
 #   (T38 es la salud en las dos formas de máquina; T38-PROFILE, la salud en minimal, con eventos sin hooks)
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -747,6 +749,166 @@ JS
   [ "$(b "d['ran']")" = pass ] && ok "banco en Windows (EOF): el gancho que corrió se juzga por lo que hizo" || mal "banco, EOF con código: $(cat "$U/bench.json" "$U/bench.err" 2>/dev/null | head -c 300)"
   [ "$(b "'EOF' in d['notStarted'] and 'EOF' in d['cut']")" = True ] && ok "banco en Windows (EOF): el que no arrancó y el que cortó una señal salen en rojo" || mal "banco, EOF sin código o con señal: $(cat "$U/bench.json" "$U/bench.err" 2>/dev/null | head -c 300)"
   [ "$(e "' '.join(d['eofElsewhere'])")" = "error error" ] && ok "EPIPE: un EOF en Mac o Linux sigue siendo error" || mal "EPIPE: EOF fuera de Windows: $(e "d['eofElsewhere']")"
+fi
+
+# ═══ TASKS · una tarea programada de la Mac que llama a un guion del arnés que ya no está ═══════════════════════════════
+# Una tarea que quedó apuntando a un guion que se mudó falla callada en cada corrida. La salud la dice en su registro y
+# `doctor` en su lista (doctorItems de release.js), siempre como AVISO: volver atrás la versión no arregla una tarea vieja, y
+# como falla se repetiría en cada actualización. Una tarea ajena no se nombra aunque esté rota, una que no se puede leer es
+# «sin comprobar», y ningún archivo se toca. La plataforma se inyecta (en Linux no hay tareas de la Mac); las tareas son
+# de una carpeta de prueba (TYCON_LAUNCHAGENTS_DIR), nunca las de la máquina.
+# 🔴 Sin el arreglo, ninguna de las dos dice nada de la tarea rota.
+if corre TASKS; then
+  echo "· tasks"
+  if [ "$ES_WINDOWS" = 1 ]; then
+    ok "TASKS omitido: las tareas de la Mac no aplican en Windows"
+  else
+    # sin la barra doble que deja un TMPDIR terminado en «/»: el aviso dice la ruta en su forma corta
+    BASE_CLEAN="$(cd "$BASE" && pwd)"
+    TASK_HOME="$BASE_CLEAN/tasks/home"; TASK_DIR="$BASE_CLEAN/tasks/agents"; TASK_TREE="$TASK_HOME/.tycon/harness"
+    mkdir -p "$TASK_DIR" "$TASK_TREE/scripts/lib" "$TASK_TREE/scripts/setup/harness" "$TASK_TREE/scripts/ci"
+    cp "$RAIZ/scripts/lib/legacy-names.js" "$TASK_TREE/scripts/lib/"
+    cp "$RAIZ/scripts/setup/harness/tycon-home.js" "$TASK_TREE/scripts/setup/harness/"
+    printf '#!/bin/sh\nexit 0\n' > "$TASK_TREE/scripts/ci/present.sh"
+    printf 'process.stdout.write(JSON.stringify({mode:"managed",fail:[],warn:[],ok:[]}));\n' > "$BASE/tasks/doctor-green.js"
+    LEGACY_PLACE="$(node -e 'process.stdout.write(require(process.argv[1]).legacyPlacePath(process.argv[2]))' "$RAIZ/scripts/setup/harness/place.js" "$TASK_HOME")"
+    # task <nombre> <argumento>…: una tarea que corre eso; su registro nombra un archivo que todavía no existe
+    task() {
+      local name="$1" args="" a; shift
+      for a in "$@"; do args="$args<string>$a</string>"; done
+      printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n<key>Label</key><string>%s</string>\n<key>ProgramArguments</key><array>%s</array>\n<key>StandardOutPath</key><string>%s</string>\n</dict></plist>\n' \
+        "$name" "$args" "$TASK_HOME/.tycon/state/not-yet.sh" > "$TASK_DIR/$name.plist"
+    }
+    # check_tasks <salida> <plataforma> <PATH>: la salud y el doctor de la versión bajada, con la misma carpeta de prueba
+    cat > "$BASE/tasks/run.js" <<'JS'
+const path = require('path');
+const [root, home, agents, doctorJs, platform, searchPath] = process.argv.slice(2);
+const at = (f) => path.join(root, 'scripts', 'setup', 'harness', f);
+const env = { HOME: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_LAUNCHAGENTS_DIR: agents, PATH: searchPath };
+const tree = path.join(home, '.tycon', 'harness');
+const ctx = { home, env, platform, tree };
+const health = require(at('health.js')).check(ctx, { tree, skillsDir: home, report: [], applierOut: '', harnessJs: doctorJs });
+const state = { mode: 'managed', channel: 'latest', sources: [{ name: 'harness', kind: 'release', version: '1', ref: 'main', commit: 'a'.repeat(40), tree: 'b'.repeat(40), url: 'https://example.invalid' }] };
+const mine = (t) => /tareas? programadas?/.test(t);
+const doctor = require(at('release.js')).doctorItems(ctx, state, {}).filter((i) => mine(i.text));
+process.stdout.write(JSON.stringify({ ok: health.ok, failures: health.failures, health: health.warnings.filter(mine), doctor: doctor.map((i) => i.text), levels: [...new Set(doctor.map((i) => i.level))] }));
+JS
+    # shellcheck source=lib/fake-home.sh
+    source "$RAIZ/scripts/tests/lib/fake-home.sh"
+    check_tasks() { ( fake_home_create "$TASK_HOME" >/dev/null && node "$BASE/tasks/run.js" "$RAIZ" "$TASK_HOME" "$TASK_DIR" "$BASE/tasks/doctor-green.js" "$2" "$3" ) > "$1" 2> "$1.err"; }
+    k() { j "$OUT" "$1"; }
+    said() { cat "$OUT" "$OUT.err" 2>/dev/null | head -c 1500; }
+    # both <condición sobre una lista l>: se cumple en lo que dijo la salud y en lo que dijo doctor
+    both() { [ "$(k "all((lambda l: $1)(x) for x in (d['health'], d['doctor']))")" = True ]; }
+
+    # (a) rota, sana, ajena rota e ilegible
+    task lab.broken /bin/bash -lc "$TASK_TREE/scripts/ci/moved.sh"
+    task lab.healthy /bin/bash "$TASK_TREE/scripts/ci/present.sh"
+    task lab.foreign /bin/bash /opt/otra-cosa/no-esta.sh
+    task lab.locked /bin/bash "$TASK_TREE/scripts/ci/moved.sh"; chmod 000 "$TASK_DIR/lab.locked.plist"
+    # como root el permiso no frena: pasa a ser una carpeta
+    if [ -r "$TASK_DIR/lab.locked.plist" ]; then rm -f "$TASK_DIR/lab.locked.plist"; mkdir "$TASK_DIR/lab.locked.plist"; fi
+    BEFORE="$(ls -l "$TASK_DIR"; shasum -a 256 "$TASK_DIR"/*.plist 2>/dev/null)"
+    OUT="$BASE/tasks/a.json"; check_tasks "$OUT" darwin "$PATH"
+    both "sum('lab.broken' in t and '$TASK_TREE/scripts/ci/moved.sh' in t and 'no existe' in t for t in l) == 1" \
+      && ok "TASKS una tarea que llama a un guion del arnés que no está: la salud y doctor dicen cuál es y qué ruta busca" || mal "TASKS tarea rota: $(said)"
+    [ "$(k "d['ok']")" = True ] && [ "$(k "len(d['failures'])")" = 0 ] && [ "$(k "d['levels']")" = "['warn']" ] \
+      && ok "TASKS …como aviso, nunca una falla: la actualización no vuelve atrás" || mal "TASKS no es sólo un aviso: $(said)"
+    both "not any('lab.healthy' in t for t in l)" && ok "TASKS la tarea sana no sale (tampoco por su registro, que todavía no existe)" || mal "TASKS la tarea sana salió: $(said)"
+    both "not any('lab.foreign' in t or 'otra-cosa' in t for t in l)" && ok "TASKS una tarea ajena no se nombra, aunque esté rota" || mal "TASKS nombró la ajena: $(said)"
+    both "sum('lab.locked' in t and 'sin comprobar' in t for t in l) == 1" && ok "TASKS una que no se puede leer es «sin comprobar»" || mal "TASKS la ilegible: $(said)"
+    [ "$(ls -l "$TASK_DIR"; shasum -a 256 "$TASK_DIR"/*.plist 2>/dev/null)" = "$BEFORE" ] && ok "TASKS ninguna tarea se corrigió ni se borró" || mal "TASKS cambió la carpeta de las tareas: $(ls -l "$TASK_DIR")"
+    for PLAT in linux win32; do
+      OUT="$BASE/tasks/$PLAT.json"; check_tasks "$OUT" "$PLAT" "$PATH"
+      [ "$(k "d['health'] + d['doctor']")" = "[]" ] && ok "TASKS fuera de la Mac no se mira nada ($PLAT)" || mal "TASKS en $PLAT: $(said)"
+    done
+    if [ -d "$TASK_DIR/lab.locked.plist" ]; then rmdir "$TASK_DIR/lab.locked.plist"; else chmod 644 "$TASK_DIR/lab.locked.plist"; fi
+    rm -f "$TASK_DIR"/*.plist
+
+    # (b) las otras formas en que una tarea nombra un guion del arnés, y las que no se pueden leer (sin plutil en el PATH)
+    task form.legacy /bin/bash "$LEGACY_PLACE/scripts/ci/moved.sh"
+    task form.home /bin/sh -c '. ~/.profile; node "$HOME/.tycon/harness/scripts/ci/moved.js" --once &gt;&gt; "$HOME/x.log"'
+    task form.cd /bin/sh -c "cd $TASK_TREE &amp;&amp; bash scripts/ci/moved.sh"
+    task form.node "$TASK_HOME/.tycon/node/current/bin/node" "$TASK_TREE/scripts/ci/present.sh"
+    task form.option /usr/bin/env "--file=$TASK_TREE/scripts/ci/moved.sh"
+    task form.variable /bin/sh -c "$TASK_TREE/scripts/\$KIND/moved.sh"
+    printf '<plist version="1.0"><dict><key>Program</key><string>%s</string></dict></plist>\n' "$TASK_TREE/scripts/ci/moved.sh" > "$TASK_DIR/form.program.plist"
+    printf '<plist version="1.0"><dict><key>ProgramArguments</key><array><string>/bin/bash</string><string>scripts/ci/moved.sh</string></array><key>WorkingDirectory</key><string>%s</string></dict></plist>\n' \
+      "$TASK_TREE" > "$TASK_DIR/form.workdir.plist"
+    # un guion en una carpeta sin permiso no es «no existe» (como root el permiso no frena, y ahí sí se sabe que no está)
+    mkdir -p "$TASK_TREE/scripts/closed"; chmod 000 "$TASK_TREE/scripts/closed"; DENIED="sin comprobar"; [ -x "$TASK_TREE/scripts/closed" ] && DENIED="no existe"
+    task form.denied /bin/bash "$TASK_TREE/scripts/closed/any.sh"
+    task form.skills /bin/bash "$TASK_HOME/.claude/agent-skills/skills/moved.sh"
+    task form.infile /bin/bash "$TASK_TREE/scripts/ci/present.sh/moved.sh"
+    # una ruta que arma una variable: del arnés por su nombre, o en una tarea que además nombra una carpeta del arnés
+    task form.tyconvar /bin/sh -c '"${TYCON_HOME:-$HOME/.tycon}/harness/scripts/ci/moved.sh"'
+    task form.rootvar /bin/sh -c "ROOT=$TASK_TREE; bash \$ROOT/scripts/ci/moved.sh"
+    task form.flag /bin/sh -c "cd -P -- $TASK_TREE &amp;&amp; bash scripts/ci/moved.sh"
+    task form.pushd /bin/bash -c "pushd $TASK_TREE &amp;&amp; bash scripts/ci/moved.sh"
+    task form.glob /bin/sh -c "bash $TASK_TREE/scripts/*/moved.sh"
+    task form.twice /bin/sh -c "bash $TASK_TREE/scripts/ci/moved.sh || bash $TASK_TREE/scripts/ci/moved.sh"
+    task form.long /bin/bash "$TASK_TREE/scripts/$(node -e 'process.stdout.write("larga/".repeat(130))')moved.sh"
+    # lo que escribió otro programa: caracteres que mueven la pantalla, y un archivo enorme con comentarios sin cerrar
+    task form.control /bin/bash "$TASK_TREE/scripts/$(printf '\033c')"$'\n''renglon-falso/moved.sh'
+    node -e 'require("fs").writeFileSync(process.argv[1], "<plist>" + "<!--".repeat(1024 * 1024))' "$TASK_DIR/form.huge.plist"
+    printf 'esto no es una tarea\n' > "$TASK_DIR/form.garbage.plist"
+    printf 'bplist00\001' > "$TASK_DIR/form.binary.plist"
+    mkfifo "$TASK_DIR/form.pipe.plist"
+    task fine.command /bin/sh -c "cd '$TASK_TREE' &amp;&amp; bash scripts/ci/present.sh &amp;&amp; ~/.tycon/harness/scripts/ci/present.sh"
+    # ajenas: una carpeta que empieza igual, una ruta suelta sin carpeta de trabajo y una variable en una tarea sin nada del arnés
+    task fine.neighbour /bin/bash "$TASK_HOME/.claude/agent-skills-otro/moved.sh"
+    task fine.loose /bin/bash scripts/ci/moved.sh
+    # una dirección de red no es una ruta, tampoco con la carpeta de trabajo en el arnés
+    task fine.url /bin/sh -c "cd $TASK_TREE &amp;&amp; bash scripts/ci/present.sh https://example.invalid/app.js --from=https://example.invalid/b.js"
+    task fine.variable /bin/sh -c 'cd "$OTRO" &amp;&amp; bash $OTRO/moved.sh'
+    printf '<plist version="1.0"><dict><key>ProgramArguments</key><array><!-- <string>%s</string> --><string>%s</string></array></dict></plist>\n' \
+      "$TASK_TREE/scripts/ci/moved.sh" "$TASK_TREE/scripts/ci/present.sh" > "$TASK_DIR/fine.comment.plist"
+    OUT="$BASE/tasks/b.json"; check_tasks "$OUT" darwin /nonexistent
+    for want in "form.legacy|$LEGACY_PLACE/scripts/ci/moved.sh|no existe" "form.home|$TASK_TREE/scripts/ci/moved.js|no existe" \
+      "form.cd|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.node|$TASK_HOME/.tycon/node/current/bin/node|no existe" \
+      "form.option|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.variable|\$KIND|sin comprobar" \
+      "form.program|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.workdir|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.denied|$TASK_TREE/scripts/closed/any.sh|$DENIED" \
+      "form.skills|$TASK_HOME/.claude/agent-skills/skills/moved.sh|no existe" "form.infile|$TASK_TREE/scripts/ci/present.sh/moved.sh|no existe" \
+      "form.tyconvar|\${TYCON_HOME:-|sin comprobar" "form.rootvar|\$ROOT/scripts/ci/moved.sh|sin comprobar" \
+      "form.flag|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.pushd|$TASK_TREE/scripts/ci/moved.sh|no existe" \
+      "form.glob|$TASK_TREE/scripts/*/moved.sh|sin comprobar" "form.twice|$TASK_TREE/scripts/ci/moved.sh|no existe" "form.long|$TASK_TREE/scripts/larga/larga/|no existe" \
+      "form.control|renglon-falso/moved.sh|no existe" "form.huge|64 KB|sin comprobar" \
+      "form.garbage|form.garbage.plist|sin comprobar" "form.binary|plutil|sin comprobar" "form.pipe|form.pipe.plist|sin comprobar"; do
+      NAME="${want%%|*}"; REST="${want#*|}"
+      both "[('${REST%%|*}' in t and '${REST#*|}' in t) for t in l if '$NAME' in t] == [True]" && ok "TASKS $NAME: ${REST#*|}" || mal "TASKS $NAME (esperaba «${REST#*|}» con ${REST%%|*}): $(said)"
+    done
+    both "len(l) > 0 and not any('fine.' in t for t in l)" && [ "$(k "d['ok']")" = True ] && ok "TASKS lo sano, lo comentado y lo ajeno que se parece no salen" || mal "TASKS avisos de más: $(said)"
+    both "all(t.isprintable() and len(t) <= 700 for t in l)" && ok "TASKS cada aviso es un renglón corto, sin caracteres que muevan la pantalla" || mal "TASKS avisos con caracteres de control o larguísimos: $(said)"
+    chmod 755 "$TASK_TREE/scripts/closed"; rm -f "$TASK_DIR"/*.plist
+    # 🔴 sin el tope de palabras o el del largo de la ruta, la memoria se agota y ese corte no se puede atajar: doctor muere
+    task form.chain /bin/sh -c "$(node -e 'process.stdout.write("cd a; ".repeat(10000))')"
+    node -e 'require("fs").writeFileSync(process.argv[1], `<plist><dict><key>WorkingDirectory</key><string>${("/" + "b".repeat(99)).repeat(550)}</string><key>ProgramArguments</key><array><string>sh</string><string>-c</string><string>${"a ".repeat(1990)}</string></array></dict></plist>`)' "$TASK_DIR/fine.workdir.plist"
+    task fine.nested /bin/sh -c "$(node -e 'process.stdout.write(`cd ${"b".repeat(59)};`.repeat(990))')"
+    task lab.broken /bin/bash "$TASK_TREE/scripts/ci/moved.sh"
+    OUT="$BASE/tasks/chain.json"; NODE_OPTIONS=--max-old-space-size=48 check_tasks "$OUT" darwin "$PATH"
+    both "len(l) == 2 and 'form.chain: sin comprobar' in l[0] and '2000 palabras' in l[0] and 'lab.broken' in l[1]" \
+      && ok "TASKS una tarea hecha para agotar la memoria no corta nada, y las demás se miran igual" || mal "TASKS memoria: $(said)"
+    rm -f "$TASK_DIR"/*.plist
+
+    # (c) una tarea en formato binario o con CDATA se lee con el plutil de la Mac, aunque no esté en el PATH
+    if [ -x /usr/bin/plutil ]; then
+      task form.converted /bin/bash "$TASK_TREE/scripts/ci/moved.sh"; /usr/bin/plutil -convert binary1 "$TASK_DIR/form.converted.plist"
+      printf '<plist version="1.0"><dict><key>Program</key><string><![CDATA[%s]]></string></dict></plist>\n' "$TASK_TREE/scripts/ci/moved.sh" > "$TASK_DIR/form.cdata.plist"
+      OUT="$BASE/tasks/c.json"; check_tasks "$OUT" darwin /nonexistent
+      both "[('$TASK_TREE/scripts/ci/moved.sh' in t and 'no existe' in t) for t in l] == [True, True]" && ok "TASKS una tarea en formato binario, y una con CDATA, se leen igual" || mal "TASKS binaria o con CDATA: $(said)"
+      rm -f "$TASK_DIR"/*.plist
+    fi
+
+    # (d) la carpeta que no se puede listar, y un árbol sin la pieza que las busca: se dice, y nada se corta
+    chmod 000 "$TASK_DIR"
+    if ls "$TASK_DIR" >/dev/null 2>&1; then ok "TASKS carpeta sin permiso: omitido (este usuario la lee igual)"; else
+      OUT="$BASE/tasks/d.json"; check_tasks "$OUT" darwin "$PATH"
+      both "len(l) == 1 and 'sin comprobar' in l[0] and '$TASK_DIR' in l[0]" && [ "$(k "d['ok']")" = True ] && ok "TASKS una carpeta que no se puede listar es «sin comprobar», y la salud sigue en verde" || mal "TASKS carpeta sin permiso: $(said)"
+    fi
+    chmod 755 "$TASK_DIR"; rm -f "$TASK_TREE/scripts/lib/legacy-names.js"
+    OUT="$BASE/tasks/e.json"; check_tasks "$OUT" darwin "$PATH"
+    both "len(l) == 1 and 'sin comprobar' in l[0]" && [ "$(k "d['ok']")" = True ] && ok "TASKS un árbol sin la pieza que las busca avisa «sin comprobar»: ni la salud ni doctor se cortan" || mal "TASKS sin legacy-names.js: $(said)"
+  fi
 fi
 
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-health: todo verde"; exit 0; fi

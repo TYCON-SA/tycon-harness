@@ -845,6 +845,9 @@ Windows registra los mismos controles que el de bash, y lo que queda afuera est�
 - **La salud y el bash.** En Windows revisa la sintaxis de un hook `.sh` con el bash de Git (el primero del PATH puede ser
   el lanzador de WSL); si no lo encuentra avisa «sin comprobar» y no falla. Un `.sh` con `\r\n` es un AVISO de la salud,
   no un rojo: el `\r\n` está en el disco del clon y volver atrás la actualización no lo arregla.
+- **Las tareas programadas, sólo en Mac.** En la versión bajada, `doctor` avisa si una tarea de `~/Library/LaunchAgents`
+  llama a un guion del arnés que ya no existe: qué tarea es y qué ruta busca. Nunca es un rojo, no la corrige, y una ajena
+  no se nombra. Las tareas de Windows no se miran, y en una máquina con clon el aviso queda en `startup.log`.
 - **La primera actualización que trae esto.** La juzga la salud de la versión anterior, que no sabía usar el bash de Git.
   Por eso `harness.js` le pasa al aplicador `TYCON_HARNESS_GIT_BASH_HEALTH=1`; sin ella (lo lanzó un `harness.js` de
   antes), el `.ps1` deja los hooks `.sh` para la corrida siguiente y lo dice. Hasta el arranque siguiente, en Windows

@@ -3001,6 +3001,8 @@ function doctorItems(ctx, state, { fetch = false, channel = null } = {}) {
     try { for (const it of teamDoctorItems(ctx, state, own.harness)) add(it.level, it.text); } catch (e) { add('warn', `capa del equipo: no pude revisarla (${e.message})`); }
     for (const it of sd.items) add(it.level === 'fail' ? 'warn' : it.level, it.text);
   }
+  // las tareas programadas de la Mac que llaman a un guion del arnés que ya no está: siempre `warn`, sin tirar nunca
+  for (const t of require('./health.js').scheduledTaskNotices({ home: ctx.home || os.homedir(), env: ctx.env || process.env, platform: ctx.platform || process.platform, tree: own.harness })) add('warn', t);
   // la espera del tope de la API: hasta qué hora, y que se baja sola después
   { const until = Date.parse(state.api_limited_until || '') || null; if (until && Date.now() < until) add('warn', `${limitText({ token: GA.readToken({ env: ctx.env }).token }, until)}: la versión nueva se baja sola en el primer arranque después de esa hora`); }
   if (fetch) {
