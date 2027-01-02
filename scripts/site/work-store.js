@@ -13,7 +13,8 @@
  * Y quien escribe uno vuelve a mirar antes de contestar que sí: si ve otro vigente, suelta el suyo. Si los dos se ven, los
  * dos lo sueltan y se vuelve a pedir.
  *
- * LÍMITES. Entre dos copias del sitio con la hora corrida, o sobre un disco de red que muestra tarde lo que escribió la otra,
+ * LÍMITES. De quién es una tarjeta lo dice la máquina de esa persona, con la lista que manda: alcanza entre compañeros, y no es
+ * una barrera contra quien cambie su arnés. De cada tarjeta que se tomó alguna vez queda su último número. Entre dos copias del sitio con la hora corrida, o sobre un disco de red que muestra tarde lo que escribió la otra,
  * una renovación justo al vencer puede cruzarse con un pedido. Y dos tarjetas de la misma herramienta con el mismo número, en
  * dos organizaciones, comparten el turno.
  *
@@ -31,6 +32,8 @@ const RENEW_MS = 5 * MIN;
 const LOOK_MS = 100;
 const LOOKS = 20;
 const KEEP_MS = 30 * DAY;
+// los números que quedan de cada tarjeta: una máquina que pide y suelta sin parar no llena el disco
+const KEEP_TURNS = 20;
 // una lectura vale tres intervalos de la máquina que pide
 const READS = 3;
 const TEXT_MAX = 200;
@@ -72,6 +75,9 @@ function createWorkStore({ dataDir = null, now = Date.now, sleep = (ms) => new P
       throw e;
     }
   };
+  const short = (folder) => path.basename(folder).slice(0, 12);
+  /** Borra lo que sobra. Si no se puede, queda en el registro y quien lo pidió sigue. */
+  const drop = async (f) => { try { await fsp.rm(f, { recursive: true, force: true }); } catch (e) { log(`turnos: no pude borrar ${path.relative(turnsFolder(dataDir), f)} (${e.code || e.message})`); } };
   const isMe = (who, me) => Boolean(who) && who.session === me.session && who.machine === me.machine;
   const holder = (t) => (t && t.who ? { person: t.who.person, machine: t.who.machine, until: t.until } : {});
 
@@ -92,19 +98,30 @@ function createWorkStore({ dataDir = null, now = Date.now, sleep = (ms) => new P
       const until = untils.length ? Math.max(...untils) : null;
       const released = files.includes('released');
       const live = !released && until > now();
-      return { n: Number(x), until, untils, released, live, who: live ? await whoOf(folder, x) : null };
+      const who = live ? await whoOf(folder, x) : null;
+      if (live && !who) log(`turnos: el ${x} de la tarjeta ${short(folder)} está vigente y su who.json falta o no se entiende`);
+      return { n: Number(x), until, untils, released, live, who };
     }));
     return turns.sort((a, b) => b.n - a.n);
   }
 
-  /** Le pone la hora al número `n` y vuelve a mirar: `{ until }`, o `{ lost }` con otro que le gana, después de soltar el suyo. */
+  /**
+   * Le pone la hora al número `n` y vuelve a mirar: `{ until }`, o `{ lost }` con otro que le gana, después de soltar el suyo.
+   * Si el disco falla en el medio, saca esa hora: quien lee «disco» no puede quedar con un turno que no sabe que tiene.
+   */
   async function extend(folder, n, beats) {
     const until = now() + TURN_MS;
-    await put(folder, n, `until-${until}`);
-    const others = (await read(folder)).filter((t) => t.n !== n);
-    if (!others.some(beats)) return { until };
-    await put(folder, n, 'released');
-    return { lost: others.find((t) => t.live) || null };
+    const mark = `until-${until}`;
+    try {
+      await put(folder, n, mark);
+      const others = (await read(folder)).filter((t) => t.n !== n);
+      if (!others.some(beats)) return { until };
+      await put(folder, n, 'released');
+      return { lost: others.find((t) => t.live) || null };
+    } catch (e) {
+      await drop(path.join(folder, String(n), mark));
+      throw e;
+    }
   }
   const isLive = (t) => t.live;
   const given = (n, until) => ok({ n, until, renew_every_ms: RENEW_MS });
@@ -142,6 +159,7 @@ function createWorkStore({ dataDir = null, now = Date.now, sleep = (ms) => new P
       turns = await read(folder);
     }
     const n = (turns.length ? turns[0].n : 0) + 1;
+    for (const t of turns.slice(KEEP_TURNS - 1)) await drop(path.join(folder, String(t.n)));
     await fsp.mkdir(folder, { recursive: true, mode: 0o700 });
     try { await fsp.mkdir(path.join(folder, String(n)), { mode: 0o700 }); } catch (e) {
       if (e.code !== 'EEXIST') throw e;
@@ -166,18 +184,21 @@ function createWorkStore({ dataDir = null, now = Date.now, sleep = (ms) => new P
     return r.until ? given(n, r.until) : old(r.lost);
   }
 
-  /** De cada tarjeta quedan su número más alto, los de los últimos 30 días y, de cada uno, su última renovación. */
+  /**
+   * De cada tarjeta quedan su número más alto, los de los últimos 30 días y, de cada uno, su última renovación. Una tarjeta
+   * que no se puede limpiar queda en el registro, y sigue con las demás.
+   */
   async function clean() {
-    for (const card of await names(turnsFolder(dataDir))) {
+    for (const card of (await names(turnsFolder(dataDir))).filter((x) => /^[0-9a-f]{64}$/.test(x))) {
       const folder = path.join(turnsFolder(dataDir), card);
       await inLine(folder, async () => {
         for (const [i, t] of (await read(folder)).entries()) {
           const dir = path.join(folder, String(t.n));
           const last = t.until === null ? (await fsp.stat(dir)).mtimeMs : t.until;
-          if (i && last < now() - KEEP_MS) await fsp.rm(dir, { recursive: true, force: true });
-          else for (const u of t.untils) if (u !== t.until) await fsp.rm(path.join(dir, `until-${u}`), { force: true });
+          if (i && last < now() - KEEP_MS) await drop(dir);
+          else for (const u of t.untils) if (u !== t.until) await drop(path.join(dir, `until-${u}`));
         }
-      });
+      }).catch((e) => log(`turnos: no pude limpiar la tarjeta ${short(folder)} (${e.code || e.message})`));
     }
   }
   // con el primer pedido de cada día, que no la espera
