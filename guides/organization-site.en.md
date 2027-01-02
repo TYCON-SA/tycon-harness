@@ -727,6 +727,12 @@ is not keeps sending the board rows in its photo, and the site draws it as today
   lives on the site's disk (`SITE_DATA_DIR/board/`), with the history of who changed what. Without `SITE_DATA_DIR`, the
   site answers that it does not keep the board. Its own limit, per address and per key, uses the same numbers as the
   offices.
+- **One turn per card.** Through the same door, the site gives a card to one session at a time, so that two do not do the
+  same work. The turn lasts 30 minutes and is renewed; if the machine goes off, it expires on its own and another session
+  can carry on. Only a card assigned to that person is given, and someone it is not assigned to is not told who has it.
+  On the disk (`SITE_DATA_DIR/work/`) there is a hash of the card and who had the turn: the person, the machine and the
+  session. Its title and its text, never. Without `SITE_DATA_DIR` there are no turns, because a restart would give them out
+  again.
 
 <!-- /maintainers-only -->
 
@@ -1779,7 +1785,7 @@ are not kept: each one is downloaded once, summarized and deleted, and a pass do
 at a time. The repos' clones and the change texts go to the container's disk, never to the volume (a network disk
 mounted over SMB does not allow the `chmod` git does when cloning). Measured with a 6.9 GB mailbox: without
 the conversations it takes 163 MB, plus the summaries (a few kilobytes per run) and, while a pass lasts, up to 300 MB of
-conversations waiting to be summarized. **2 GB is enough**, with room to grow. **Without a volume the site still works**: it uses a temporary folder and says so. But what comes from the conversations in the Runs tab stays "not
+conversations waiting to be summarized. **2 GB is enough**, with room to grow. **Without a volume the site still works**: it uses a temporary folder and says so. But it gives no turns per card, what comes from the conversations in the Runs tab stays "not
 measured", every restart downloads everything again, and a restart resets the 24-hour window a broken configuration has
 before the site stops (and lifts the stop until it expires again).
 
