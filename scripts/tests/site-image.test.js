@@ -19,11 +19,12 @@ const ROOT = path.join(__dirname, '..', '..');
 const docker = (args, opts = {}) => spawnSync('docker', args, { cwd: ROOT, encoding: 'utf8', timeout: 600000, ...opts });
 // la base del Dockerfile baja antes por la pieza común (T-1959): de public.ecr.aws o, si ése corta, de un respaldo con la
 // misma huella; cada build arma con la copia del Dockerfile (y su .dockerignore) que nombra la fuente que la dio, ya en la
-// máquina. Una vez por corrida: las pruebas arman la misma imagen
+// máquina. Una vez por corrida: las pruebas arman la misma imagen. La copia se borra al salir, también con una prueba en rojo
 let dockerfileFijado = null;
 function dockerfileDelSitio() {
   if (dockerfileFijado) return dockerfileFijado;
   const dir = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'site-base-'));
+  process.on('exit', () => require('fs').rmSync(dir, { recursive: true, force: true }));
   const copia = path.join(dir, 'Dockerfile');
   const r = spawnSync('bash', [path.join(ROOT, 'scripts', 'ci', 'pull-pinned-image.sh'), '--file', path.join(ROOT, 'scripts', 'site', 'Dockerfile'), copia],
     { cwd: ROOT, encoding: 'utf8', timeout: 600000, windowsHide: true });
