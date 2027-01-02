@@ -207,20 +207,24 @@ test('T4 WorkModeChoice_MasDeCuatroModos_Other @story-9.5 @ac-3', () => {
   const c = WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' }));
   const opciones = c.questions[0].options;
   assert.equal(opciones.length, 4);
-  assert.deepEqual(opciones.map((o) => o.label), ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Urgencia']);
-  assert.ok(opciones.some((o) => /«Other»/.test(o.description)), 'la descripción dice que otro modo se escribe en «Other»');
+  // la cuarta da la lista entera (work-mode-list.test.js); el nombre exacto se puede escribir sin pedirla
+  assert.deepEqual(opciones.map((o) => o.label), ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Ver los demás (3)']);
   // un nombre exacto que no está entre las opciones, escrito en «Other», sin distinguir mayúsculas
   const dir = repo();
   const r = elegir({ casa, dir, tree, respuesta: 'hotfix NOCTURNO' });
   assert.equal(r.ok, true, r.motivo);
   assert.equal(leerUno(dir).modo, 'hotfix-nocturno');
-  // un nombre que no existe: no escribe y dice qué nombres valen
+  // un nombre que no existe: no escribe, lo dice y vuelve el cuadro, que tiene la lista entera a un click
   const dir2 = repo();
-  const no = elegir({ casa, dir: dir2, tree, sesion: 'ses-2', respuesta: 'Rapidito' });
+  const entrar = () => WMC.atEntry(base({ casa, repo: dir2, tree, sesion: 'ses-2', cambio: 'wt/a' }));
+  clickear(casa, 'ses-2', entrar().cuadro.pregunta, 'Rapidito', { ahora: AHORA - 60000 });
+  const no = WMC.record(base({ casa, repo: dir2, tree, sesion: 'ses-2', cambio: 'wt/a' }));
   assert.equal(no.ok, false);
   assert.equal(no.sinClick, true, 'vuelve a preguntar');
-  assert.match(no.motivo, /Rapidito/);
-  assert.match(no.motivo, /Documentación/);
+  assert.match(no.motivo, /En la lista no hay un modo «Rapidito»/);
+  const otra = entrar();
+  assert.match(otra.motivo, /«Rapidito»\. Mostrá este cuadro/);
+  assert.equal(otra.cuadro.questions[0].options[3].label, 'Ver los demás (3)');
   assert.equal(archivos(dir2).length, 0);
 });
 

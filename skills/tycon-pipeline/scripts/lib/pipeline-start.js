@@ -720,7 +720,7 @@ function computeStart(args) {
   let modoVigente = null;
   if (!pauses.length) {
     const nombreTanda = tanda && tanda.nombre ? tanda.nombre : null;
-    const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId, storyPath: path.resolve(storyPath) });
+    const elegida = eleccionDelModo({ repo, sesion: resolveSessionId(), tanda: nombreTanda, historia: storyId, storyPath: path.resolve(storyPath), pedido: fm.title });
     modo = elegida ? elegida.linea : null;
     const RMODE = require('./run-mode.js');
     modoVigente = RMODE.modeOf({ repo, tanda: nombreTanda, historia: String(storyId), arranca: !propioDeEstaStory });

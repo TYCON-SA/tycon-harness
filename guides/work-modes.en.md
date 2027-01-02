@@ -105,10 +105,18 @@ fewer steps or more: one click is enough, and nothing asks you again. A mode wit
 suggested: you are the one who knows that something cannot wait. If the reason says something is broken, the suggested
 option reminds you of it.
 
+**With more than four modes,** the box shows three and, in the fourth place, «Ver los demás (17)» (see the others), with how
+many are left. The suggested one goes first. Then come the ones that share a word with your request, and the box tells you
+which word. The default is always among the three. If you click «Ver los demás», the whole list comes out in the chat,
+numbered and with no limit. You type the number or the name, and a box shows you that mode so you can confirm it with a
+click. What you type chooses nothing: the click does. If the number does not exist, it tells you how far the list goes. If
+the name is incomplete, it shows you the ones that look like it.
+
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
-  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number. The session tells you the
-  suggested one, next to the command: the list in the terminal marks the default.
+  `harness.js sign work-mode --session <session> --seal "<seal>"`. The whole list comes out and you type the mode's number
+  or name: that already chooses it. If you make a mistake, it asks you again. The session tells you the suggested one, next
+  to the command: the list in the terminal marks the default and, with more than four modes, the suggested one too.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
   `coordination.js propose-modes --task "<task>" --repo <folder> --mode <id> --why "<reason>"`. You see the box with the
   proposed one first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If

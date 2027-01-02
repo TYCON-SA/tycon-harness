@@ -5400,7 +5400,7 @@ function openNow(opts) {
   // la elección pendiente de la sesión nueva, antes de lanzarla: su primera entrada la consume
   if (WMC && opts.modeChoice != null) {
     const mc = WMC.openChoice({ live: WMC.LIVE, casa: home, tarea: opts.modeChoice, coordinadora: sessionOf({ ...opts, env }), designada: esLaDesignada, name, cwd: where, ahora: now });
-    if (!mc.ok) return fail(`--mode-choice: ${mc.motivo}: no la abrí.`);
+    if (!mc.ok) { const r = fail(`--mode-choice: ${mc.cuadro ? 'falta elegir el modo' : mc.motivo}: no la abrí.`); return mc.cuadro ? { ...r, message: `${r.message}\n${mc.motivo}${mc.cuadro.questions ? `\n${JSON.stringify({ questions: mc.cuadro.questions })}` : ''}` } : r; }
     pendienteAbierta = mc.pendiente || null;
   }
   if (WMC && opts.proposal != null) {
