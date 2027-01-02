@@ -2988,6 +2988,18 @@
       "requiere": []
     },
     {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/branch-files.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el freno de escrituras lee entera la cadena de archivos que cargan coordination.js, marker.js y heavy-turn.js: mide su profundidad en el árbol real y nombra al que pasa del tope y a quién lo carga; en repos de juguete, una historia o una constancia escritas por un archivo hondo siguen frenadas. Unos segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-walk-depth.test.js",
+      "requiere": [],
+      "census": true
+    },
+    {
       "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
@@ -3156,6 +3168,12 @@
       "__nota": "story 8.167 (T1-T11, T19-T23, T29, T30, T32, T33): el humo comparado con main, en dos clones locales sin remoto, con casas vacías y la red cortada por capas. Repos de juguete con su origin desnudo, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/compare-previous.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Cómo se ve una página antes de un cambio y cómo se ve ahora (lib/live-example.js): la forma del archivo que lee otro programa, los números de las dos versiones, sólo lo que se ve, las personas inventadas, la duda por alguien de verdad, y el motivo de lo que no se pudo armar. Proyectos de juguete con su origin desnudo, sin red. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/live-example.test.js",
       "requiere": []
     },
     {
@@ -3557,8 +3575,27 @@
       "requiere": []
     },
     {
+      "__nota": "Parte 1 de 4 de tests/prod-access-guard.test.sh (en Windows llegaba a su tope de 600 s; el archivo entero no se registra, scripts/tests/lib/suite-parts.sh): el índice, las formas de nombrar un servidor y la forma canónica de la puerta.",
       "raiz": "arnes",
-      "ruta": "tests/prod-access-guard.test.sh",
+      "ruta": "tests/prod-access-guard.p1.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 2 de 4 de tests/prod-access-guard.test.sh: el secuestro de la puerta, las fallas propias del freno, los nombres como los lee el shell y el contenido que sólo se escribe a un archivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p2.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 3 de 4 de tests/prod-access-guard.test.sh: los casos del pase adversarial, el cuadro que muestra la consulta, los lectores que corren otro programa, lo que dice la guía y la puerta de fondo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p3.test.sh",
+      "requiere": []
+    },
+    {
+      "__nota": "Parte 4 de 4 de tests/prod-access-guard.test.sh: los agujeros y los frenos falsos, cada uno con su par inofensivo.",
+      "raiz": "arnes",
+      "ruta": "tests/prod-access-guard.p4.test.sh",
       "requiere": []
     },
     {
@@ -4036,6 +4073,12 @@
       "requiere": []
     },
     {
+      "__nota": "el candado del arnés que deja un proceso cortado a propósito (disownCutLock de scripts/tests/lib/dead-process.js): queda a nombre de un número que no existe sólo si es del que se cortó y ése murió, también cuando el sistema ya le dio su número a otro programa; con el cortado vivo o el candado de otro, falla y no lo toca. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dead-process.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/harness-copy.test.js",
@@ -4468,6 +4511,12 @@
       "__nota": "T-1822: la medida de las pruebas de crecimiento por tiempo (scripts/tests/lib/growth-ratio.js), con medidas armadas a mano: un arranque medido en un rato cargado no achica el divisor y lo cuadrático sigue dando rojo.",
       "raiz": "arnes",
       "ruta": "tests/growth-ratio.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El reloj más lento con que una prueba corre un programa (scripts/tests/lib/slow-clock.js): el que tiene un tope corto llega a leer a uno que tarda, y a uno que no contesta lo sigue cortando.",
+      "raiz": "arnes",
+      "ruta": "tests/slow-clock.test.js",
       "requiere": []
     },
     {
@@ -5477,6 +5526,12 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: lo que no cambia con la fecha de los modos de trabajo: abrir un trabajo y la matriz de un producto de prueba, el freno de producción y el de lo que no se deshace, los revisores de lo que cambia quién ve qué dato o borra datos, y la CI. Cada uno antes de la fecha, en los días de aviso y con la fecha cumplida. Unos 40 s.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-phases.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.24: el texto del modo en el pedido: sin renglones vacíos, la hora en la zona de quien eligió, los nombres simples, los dos modos de una rama que cambió y la revisión a fondo que no corrió. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-mode-pr-text.test.js",
@@ -5489,6 +5544,19 @@
       "requiere": []
     },
     {
+      "__nota": "Historia 9.24: actualizar desde una versión de antes de los modos de trabajo, con los modos ya prendidos, no deja ningún gancho ni aviso doble, y con un modo elegido las vueltas y el nivel de los revisores son los del modo, no los de las opciones viejas de la organización. Instala con git de verdad en un laboratorio, con el perfil mínimo y con el completo. Pide la historia completa del repo: sin ella dice que no midió. Unos 5 minutos.",
+      "raiz": "arnes",
+      "ruta": "tests/modes-launch-update.test.sh",
+      "requiere": [],
+      "gate_only_when_touching": [
+        "scripts/setup/**",
+        "scripts/lib/**",
+        "scripts/hooks/**",
+        "scripts/tests/lib/**",
+        "skills/tycon-pipeline/scripts/**"
+      ]
+    },
+    {
       "__nota": "Historia 9.9, tanda a: las reglas que suman controles como dato (scripts/lib/work-rules.js): las nueve de fábrica (sin tamano, decisión 353), la forma de una regla (una rota cae sola), las sugeridas y las borradas, la conversión de las carpetas de hoy y la línea de comandos; los cinco temas nuevos de topics.js; y el bloque «T8 lo de hoy», que fija el veredicto de riesgoDeArchivos, computeDelicate y computeRiskClass. Apagado hasta la salida de los modos (9.24). Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-rules.test.js",
@@ -5498,6 +5566,12 @@
       "__nota": "Historia 9.9, tanda b (la versión corta): rule-check.js le pone nombre al riesgo alto de hoy (computeDelicate con historia, riesgoDeArchivos sin ella), dice qué controles le faltan al modo y anota aparte lo que los detectores verían de más, que nunca se suma; lo sumado sobrevive a un cambio de modo sin duplicarse con el núcleo; el cierre mide el diff real. Repos y estado en temporales. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/rule-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-2684: lo delicado frena igual en cualquiera de los repos que toca una historia, al guardar (batch-scope.js) y al cerrar «Preparar» con un modo de trabajo (rule-check.js): diez casos en los dos repos, el segundo que no se puede medir, el que nadie declaró (cuenta y se avisa) y el que quedó en la rama de otra tarea; y la nota de lo delicado para el final, que no sale vacía si el plan lo aprobó una persona. Repos con remoto local en temporales. Medio minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/second-repo-delicate.test.js",
       "requiere": []
     },
     {
@@ -5609,15 +5683,33 @@
       "requiere": []
     },
     {
+      "__nota": "El modo de trabajo que sugiere el cuadro (tycon-pipeline/scripts/lib/mode-suggestion.js): los cuatro cuadros de ejemplo letra por letra, la regla entera, los modos de una organización, lo que no se pudo medir y el recordatorio de la urgencia; el click de un cuadro sin sugerencia sigue valiendo, elegir menos pasos que el sugerido no pregunta de nuevo y sin nadie corre el predeterminado. Unos 25 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-suggestion.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«Preparar el pull request» pide la aprobación del plan según el modo de trabajo (tycon-pipeline/scripts/lib/pipeline-findings.js aprobacionesEnElRepoDeLaStory): sin el paso del plan no la pide; con el plan en el modo o sumado, sin modo, con un registro ilegible o en una corrida vieja, frena; y contesta lo mismo que el portón de la CI sobre el mismo caso. Con los guiones reales en una casa de prueba, alrededor de un minuto.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approval-by-mode.test.js",
       "requiere": []
     },
     {
+      "__nota": "La corrida abierta lleva un modo sin plan y el portón de la CI pide igual su aprobación (al modo no lo eligió una persona, u otra parte de la historia sí lleva plan): el cierre (tycon-pipeline/scripts/lib/pipeline-findings.js porQueElPortonPideElPlan) frena por lo mismo, dice por qué, y las salidas que nombra andan. Con los guiones reales en una casa de prueba, entre uno y dos minutos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/close-and-gate-plan.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La corrida leída (tycon-pipeline/scripts/lib/run-facts.js): lo que se lee de una corrida sin decidir nada. steps.js, run-mode.js y work-modes.js devuelven los mismos objetos, run-facts.js no carga otro archivo de código, y checkOn pide dónde anotar. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-facts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Las integraciones según el modo de trabajo: las horas, la tarjeta, el aviso de cierre y el comentario del pedido corren igual sin modo y con un modo de fábrica con historia, y ninguna con sus casillas apagadas (tycon-pipeline/scripts/lib/run-facts.js, pipeline-next.js, marker-lifecycle.js, status-comment-writer.js). Ejecuciones de verdad en una casa de prueba. Cerca de un minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/integrations-by-mode.test.js",
       "requiere": []
     },
     {
@@ -5843,6 +5935,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 12.1: leer una tarjeta entera por la capa de plataforma (título, texto en markdown, enlace, asignados y proyecto) en las cuatro herramientas: igual que su fila de lo asignado, con el HTML pasado a markdown, un conector viejo que no trae los campos nuevos, el texto sólo si se pide, y el borrador de card-intake.js con el conector de verdad. Sin red: fake-gh.js, fake-glab.js, fake-az.sh y fake-clickup.js.",
+      "raiz": "arnes",
+      "ruta": "tests/platform-cards.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el lector del repo de la capa.",
       "raiz": "arnes",
       "ruta": "tests/platform-gitlab.test.js",
@@ -5876,6 +5974,12 @@
       "__nota": "La regla de aprobación de main: la lectura de la capa (branch-rules.read), el conector de Azure DevOps contra el az de mentira, el comando que la juzga (scripts/tools/branch-approval.js: sirve, falta, no sirve con cada falta, no medido) y el aviso de harness.js doctor con y sin --fetch, nunca en rojo. Y el alta de un producto (integrations/azure-devops/scripts/ensure-branch-approval.js): la pone donde falta en todos los repos del proyecto, no toca la que sirve ni la floja, y sin main o sin respuesta de Azure no es verde.",
       "raiz": "arnes",
       "ruta": "tests/branch-approval.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Publicar y votar con una sola firma un pedido del repo que entra sólo con el sí del dueño (integrations/azure-devops/scripts/publish-private-pr.js), contra el az de mentira: vota sólo si la regla de la rama lo pide, sin el prefijo no toca nada, no borra una rama compartida; y el cuadro de la firma (signature-sources.js): el repo, el número, el título y el riesgo escrito, sin cuadro si falta el riesgo o no se lee el pedido, y otro cuadro con otro commit.",
+      "raiz": "arnes",
+      "ruta": "tests/private-pr-publish.test.js",
       "requiere": []
     },
     {
@@ -6412,6 +6516,12 @@
       "__nota": "story 9.16: cambiar un modo de trabajo desde el sitio. Lo que arrastra cada paso y cada casilla, por qué algo no se puede tocar, lo que se escribe en team-repos.json (sólo lo tocado, con los comentarios, los modos rotos y lo que esta versión no conoce) y que leerlo de nuevo da lo que se veía; las palabras de «Revisar», con lo que se pierde; el envío por Configuración con dos personas a la vez, siempre un modo con Revisores y un dev afuera; y el guion corrido sobre un documento de mentira. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-mode-changes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.16: lo que se hace con un modo de trabajo entero desde el sitio. Uno nuevo copiado de otro, escrito entero, con su id y su nombre; archivar sin borrar y volver a ofrecerlo; siempre un solo predeterminado, de cualquier punto de partida; volver uno al de fábrica con lo que se pierde dicho antes; por qué no se archiva el predeterminado, el único que queda ni el último con Revisores; las palabras de «Revisar» en los dos idiomas; dos personas a la vez; el guion corrido sobre un documento de mentira, y que el cuadro donde elige el dev no trae el archivado. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-lifecycle.test.js",
       "requiere": []
     },
     {
@@ -7836,6 +7946,12 @@
       "__nota": "Las pruebas y herramientas que abren un navegador usan la versión fija de Playwright del arnés (scripts/lib/pinned-playwright.js), nunca la primera que encuentren subiendo carpetas (2026-10-27): un `require('playwright')` suelto tomaba uno viejo de la carpeta personal cuyo Chromium no arranca. Mira que nada en scripts/ pida Playwright por nombre, y con una carpeta personal de juguete que el módulo de ahí no se toma, que la caché con otra versión tampoco, y que TYCON_PLAYWRIGHT sigue siendo la salida explícita; sin red. Viaja.",
       "raiz": "arnes",
       "ruta": "tests/pinned-playwright.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El Google Chrome que ya está en la máquina, manejado sin bajar nada (scripts/lib/machine-chrome.js): dónde lo busca en cada sistema, que abre, lee y captura con un perfil que se borra, que la página no sale a la red por ningún camino, y que una página que no termina o un Chrome que no arranca dan su motivo. Donde no hay Chrome, las que lo abren se saltean con constancia.",
+      "raiz": "arnes",
+      "ruta": "tests/machine-chrome.test.js",
       "requiere": []
     },
     {

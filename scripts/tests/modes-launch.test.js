@@ -53,6 +53,34 @@ test('ModesLaunch_LasFechasDelArchivo_EstanBienYEnOrden', () => {
   assert.deepEqual(ML.problems(FACTORY), []);
 });
 
+test('ModesLaunch_ElArnes_SePrendeALas0UTCDeSuFecha_YNingunProducto', (t) => withDates({ harness: ML.MODES_FROM_HARNESS }, () => {
+  // con la fecha del arnés del archivo, cualquiera que sea, y los productos sin fecha, que la fija la prueba: el día
+  // empieza a las 00:00 UTC, en Buenos Aires las 21:00 del anterior
+  const start = Date.parse(`${ML.MODES_FROM_HARNESS}T00:00:00Z`);
+  const states = (when) => {
+    t.mock.timers.enable({ apis: ['Date'], now: when });
+    try { return { harness: ML.live(HARNESS), product: ML.live(PRODUCT), unknown: ML.live(null), any: ML.anyLive() }; } finally { t.mock.timers.reset(); }
+  };
+  const off = { harness: false, product: false, unknown: false, any: false };
+  const on = { harness: true, product: false, unknown: false, any: true };
+  assert.deepEqual(states(start - 1000), off, 'un segundo antes, apagados');
+  assert.deepEqual(states(start), on, 'a esa hora, prendidos sólo en el arnés');
+  for (const days of [0.5, 1, 180]) assert.deepEqual(states(start + days * 86400000), on, `${days} días después`);
+}));
+
+test('ModesLaunch_LaFechaPrevistaDeLosProductos_SoloAnuncia', () => {
+  // con la fecha del arnés del archivo, una prevista a los siete días y sin la que los prende, que fija la prueba: los
+  // productos la ven anunciada y no se prenden
+  const start = Date.parse(`${ML.MODES_FROM_HARNESS}T00:00:00Z`);
+  const day = (n) => new Date(start + n * 86400000).toISOString().slice(0, 10);
+  withDates({ harness: ML.MODES_FROM_HARNESS, planned: day(7) }, () => {
+    for (const n of [0, 6, 7, 8, 180]) assert.deepEqual([ML.phase(PRODUCT, day(n)), ML.live(PRODUCT, day(n))], ['antes', false], day(n));
+    // el aviso sale en un producto desde que se prende el arnés, más de tres días antes, y dice que se puede correr
+    assert.equal(ML.notice(PRODUCT, start - 1000), null);
+    for (const n of [0, 6]) assert.match(ML.notice(PRODUCT, start + n * 86400000).text, /prevista y se puede correr/, day(n));
+  });
+});
+
 test('ModesLaunch_Problems_FrenaUnaFechaMalPuesta', () => {
   const bad = (d) => ML.problems({ MODES_FROM_HARNESS: null, MODES_FROM_PRODUCTS: null, MODES_PLANNED_PRODUCTS: null, ...d }).join('\n');
   assert.match(bad({ MODES_FROM_HARNESS: '31/12/2026' }), /MODES_FROM_HARNESS/);
@@ -115,10 +143,10 @@ test('ModesLaunch_VersionInstalada_ReconoceLosDosRepos', () => withDates({ harne
 }));
 
 test('ModesLaunch_NingunaVariableCambiaLaFase', () => {
-  // el entorno sólo se usa para vaciar las variables que cambian el grupo; que ninguna cambia nada lo prueba
-  // modes-launch-switch.test.js
+  // el entorno se usa para vaciar las variables que cambian el grupo y para saber si la sesión corre en la nube, que sola
+  // no prende nada; que ninguna cambia nada lo prueba modes-launch-switch.test.js
   const src = fs.readFileSync(LIB, 'utf8');
-  assert.deepEqual(src.match(/process\.env[^}]*/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined "]);
+  assert.deepEqual(src.match(/process\.env(\.\w+|[^}]*)/g), ["process.env, [HR.ENV_IDENTIDADES]: '', TYCON_SKILLS_DIR: '', TYCON_HOME: undefined ", 'process.env.CLAUDE_CODE_REMOTE']);
 });
 
 test('Notice_Arnes_ElDiaYLosTresSiguientes', () => withDates({ harness: '2026-12-31' }, () => {
@@ -233,6 +261,26 @@ test('Hook_ConLaFecha_LoVeLaPersonaUnaVezPorDia', () => {
   const background = runHook({ dates, cwd: PRODUCT, env: { CLAUDE_JOB_DIR: first.home } });
   assert.doesNotMatch(background.out, /modo/);
   assert.match(runHook({ dates, cwd: PRODUCT, home: background.home }).out, /prevista/);
+});
+
+test('Hook_EnLaNubeConElPerfilMalEscrito_LoDice', () => {
+  const file = path.join(tmp('modes-team-'), 'team-repos.json');
+  const repoOf = (name) => ({ platform: 'github', org: 'acme', repo: name });
+  const team = { version: 1, public: repoOf('harness'), profile: repoOf('profile'), operations: repoOf('operations') };
+  const says = (extra, env = { CLAUDE_CODE_REMOTE: 'true' }) => {
+    fs.writeFileSync(file, typeof extra === 'string' ? extra : JSON.stringify({ ...team, ...extra }));
+    return runHook({ cwd: PRODUCT, pre: `require(${JSON.stringify(LIB)}).TEAM_REPOS = ${JSON.stringify(file)};\n`, env }).out;
+  };
+  const bad = { modes_in_cloud: 'si' };
+  const json = JSON.parse(says(bad));
+  assert.match(json.systemMessage, /en la nube quedan apagados.*modes_in_cloud: tiene que ser true o false \(es "si"\)/);
+  assert.ok(json.hookSpecificOutput.additionalContext.includes(json.systemMessage), 'lo sabe también el asistente');
+  assert.match(says({ modes_in_clud: true }), /modes_in_clud: clave desconocida/);
+  assert.match(says('{'), /\(no es JSON válido/);
+  // la nube no entra por la terminal ni por el editor: se dice igual
+  assert.match(says(bad, { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_ENTRYPOINT: 'remote' }), /quedan apagados/);
+  // bien escrito, sin la clave o en una máquina, el arranque no dice nada
+  for (const [extra, env] of [[{ modes_in_cloud: true }], [{ modes_in_cloud: false }], [{}], [bad, {}]]) assert.doesNotMatch(says(extra, env), /[Mm]odo/, JSON.stringify([extra, env]));
 });
 
 test('Hook_FueraDeUnRepoODespuesDeUnComando_Calla', () => {

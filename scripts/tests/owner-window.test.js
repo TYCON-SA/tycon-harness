@@ -227,10 +227,24 @@ test('OwnerWindow_ConsolaConOtraForma_LoDiceYQuedaAnotado @aviso-consola', (t) =
   assert.doesNotMatch(v.motivo, CAMBIO);
   assert.doesNotMatch(leer(), CAMBIO);
   // la consola de la herramienta con otra forma: el click no vale, se dice por qué y queda anotado sin la línea de comando
-  v = ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA });
+  // y nombra la versión de la herramienta, que es la que hay que medir; si no la puede leer, lo dice
+  const conAgente = (agente) => {
+    const antes = process.env.AI_AGENT;
+    if (agente) process.env.AI_AGENT = agente; else delete process.env.AI_AGENT;
+    try { return ow.verificar({ plataforma: 'darwin', firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA }); } finally {
+      if (antes === undefined) delete process.env.AI_AGENT; else process.env.AI_AGENT = antes;
+    }
+  };
+  v = conAgente(null);
   assert.strictEqual(v.ok, false);
+  assert.match(v.motivo, /no pude leer qué versión de Claude Code/);
+  v = conAgente('claude-code_9-8-7_agent');
+  assert.strictEqual(v.ok, false);
+  assert.match(v.motivo, /Claude Code 9\.8\.7;/);
   assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(v.motivo, /terminal/, 'no le da la terminal a la sesión (T-453)');
+  assert.match(v.motivo, /sí vale un click en el cuadro de opciones/, 'dice la vía que no mira la consola');
+  assert.doesNotMatch(v.motivo, /Pedila de nuevo/, 'pedirla otra vez por la misma vía da lo mismo');
   assert.match(leer(), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(leer(), /approve-plan|CLAUDE_NUEVO|dale, seguí/, 'sin la línea de comando');
   assert.strictEqual(vigentes(casa).length, 1, 'nada lo consumió');
@@ -4770,6 +4784,172 @@ test('OwnerNext_DaElCuadro_LaSesionRepite (T11) — @story-8.153 @ac-11', (t) =>
   const propia = pasada(casa, 'ses-a');
   assert.strictEqual(propia.tipo, 'firma');
   assert.strictEqual(propia.destino, 'ses-a');
+});
+
+// --- un cambio de control se completa en la pestaña donde la persona hizo el click (T-2482) ---------------------------
+
+const CONTROL_T = ({ root = '/r', blob = 'b1' } = {}) => `bash ${CONTROLES} approve${root ? ` --root ${root}` : ''} --out .github/control-changes/ --entries '[{"path":"scripts/a.js","blob":"${blob}"}]'`;
+// el freno en la pestaña de la coordinadora: su herramienta es la misma que anotó el click
+const DESDE_COORD = [...ARBOL_DE_FONDO.filter((p) => p.pid < 200), COORD_VIVA,
+  { pid: 200, ppid: process.pid, inicio: INICIO, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' },
+  { pid: 201, ppid: 200, inicio: INICIO, comando: 'node /h/scripts/lib/owner-window.js gate' }];
+const enLaCoordinadora = (casa, cmd, o = {}) => pedirConLista(casa, cmd, { arbol: DESDE_COORD, aprobaciones: aprobacionesDeLaLista(casa), ...o, evento: { session_id: 'ses-coord', cwd: '/r/coord', permission_mode: 'auto', ...o.evento } });
+const repiteLaSesion = (casa, cmd = CONTROL_T(), o = {}) => pedirConLista(casa, cmd, { arbol: CON_COORD, aprobaciones: aprobacionesDeLaLista(casa), ...o });
+const clicksUsados = (casa) => { try { return fs.readdirSync(path.join(oaReal.carpeta(casa), 'usadas')).length; } catch { return 0; } };
+/** El pedido de ses-a en la lista y el cuadro que pasa la coordinadora, con el click ya dado si se pide. */
+function controlEnLaLista(t, { click = true } = {}) {
+  const casa = casaDeLista(t);
+  const neg = repiteLaSesion(casa);
+  const r = pasada(casa, 'ses-coord');
+  if (click) clickEnLaCoordinadora(casa, r.pregunta);
+  return { casa, neg, r };
+}
+
+test('ControlChange_LoCompletaLaCoordinadora_YLaSesionSoloGuarda (T-2482)', (t) => {
+  const { casa, neg, r } = controlEnLaLista(t, { click: false });
+  // a la sesión: que no repita. El cuadro es el mismo, lo arme el freno o la lista
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  assert.match(neg.texto, /No repitas el comando: la firma la completa la coordinadora/);
+  assert.doesNotMatch(neg.texto, AVISAN);
+  assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+  assert.strictEqual(r.pregunta, neg.cuadro.pregunta);
+  // a la coordinadora: el comando entero para su pestaña; a la sesión, sólo guardar
+  assert.match(r.complete, /approve.*'--root' '\/r'.*--for-session 'ses-a'$/);
+  assert.match(r.aviso, /Guardá en un commit la constancia nueva \(en \.github\/control-changes\/\) de \/r/);
+  assert.doesNotMatch(r.aviso, /approve/);
+  // sin click, tampoco ella
+  assert.strictEqual(enLaCoordinadora(casa, r.complete).decision, 'deny');
+  clickEnLaCoordinadora(casa, r.pregunta);
+  const falta = pasada(casa, 'ses-coord');
+  assert.strictEqual(falta.tipo, 'nada', JSON.stringify(falta));
+  assert.deepStrictEqual(falta.faltaRepetir.map((x) => [x.id, x.complete]), [[r.id, r.complete]]);
+  const fin = enLaCoordinadora(casa, r.complete);
+  assert.deepStrictEqual([fin.decision, fin.via], ['allow', 'click'], fin.texto);
+  const reg = registroVigente(casa);
+  assert.deepStrictEqual([reg.firma, reg.destino, reg.sesion, reg.aprobada_en], ['control-change', 'ses-a', 'ses-coord', 'ses-coord']);
+  // un click, una firma: el guion consumió el pedido, y la segunda vez el mismo click no vale
+  fs.rmSync(path.join(ow.carpeta(casa), 'control-change--ses-a--ses-coord.json'));
+  assert.strictEqual(enLaCoordinadora(casa, r.complete).decision, 'deny');
+});
+
+test('ControlChange_ElClickDeLaCoordinadora_NoFirmaEnOtraPestana (T-2482)', (t) => {
+  const { casa, r } = controlEnLaLista(t);
+  // la sesión que la pidió y una tercera, con el click sin usar en la coordinadora
+  const suya = repiteLaSesion(casa);
+  assert.strictEqual(suya.decision, 'deny', 'la sesión completó con el click de otra pestaña');
+  assert.match(suya.texto, /No repitas el comando/);
+  // el motivo habla de su pestaña: el click existe, y está en la otra
+  assert.match(suya.texto, /no hay un click del dueño sin usar en el cuadro de esta pestaña\./);
+  const tercera = pedirConLista(casa, r.complete, { arbol: CON_COORD, aprobaciones: aprobacionesDeLaLista(casa), evento: { session_id: 'ses-b' } });
+  assert.strictEqual(tercera.decision, 'deny', 'una tercera sesión completó con ese click');
+  assert.strictEqual(clicksUsados(casa), 0, 'las negativas no gastan el click');
+  // al revés: el click dado en la pestaña de la sesión no le sirve a la coordinadora, y a la sesión sí
+  const casa2 = casaDeLista(t);
+  const q = repiteLaSesion(casa2).cuadro;
+  oaReal.anotar(casa2, { tipo: 'click', sesion: 'ses-a', ts: new Date(AHORA - 60000).toISOString(), tool_use_id: 'toolu_a', pregunta: q.pregunta, respuesta: 'Sí, aprobar', herramienta: { pid: 100, inicio: INICIO } });
+  const aprobaciones = { ...oaReal, buscar: (o) => oaReal.buscar({ ...o, validar: () => ({ ok: true }) }) };
+  const enLista = pasada(casa2, 'ses-coord');
+  assert.strictEqual(enLaCoordinadora(casa2, enLista.complete, { aprobaciones }).decision, 'deny');
+  assert.strictEqual(repiteLaSesion(casa2, CONTROL_T(), { aprobaciones }).decision, 'allow');
+  // y el «No» que anota la coordinadora también anula el «Sí» dado en la pestaña de la sesión
+  ow.vencerPedidos(casa2, 'ses-a', AHORA);
+  assert.ok(sl.rechazar({ casa: casa2, id: enLista.id, sesion: 'ses-coord', ahora: AHORA }).ok);
+  assert.strictEqual(repiteLaSesion(casa2, CONTROL_T(), { aprobaciones, ahora: AHORA + 1000 }).decision, 'deny');
+  // también si después ya no hay coordinadora
+  const sinCoordinadora = { ...aprobaciones, coordinadoraConfirmada: () => null };
+  assert.strictEqual(repiteLaSesion(casa2, CONTROL_T(), { aprobaciones: sinCoordinadora, ahora: AHORA + 1000 }).decision, 'deny');
+});
+
+test('ControlChange_ClaudeCodeLoNiegaEnLaCoordinadora_ElClickSigueSoloAhi (T-2482)', (t) => {
+  const { casa, r } = controlEnLaLista(t);
+  // el freno ya gastó el click; Claude Code niega el comando y el guion no corre. El comando siguiente lo devuelve
+  assert.strictEqual(enLaCoordinadora(casa, r.complete).decision, 'allow');
+  ow.vencerPedidos(casa, 'ses-coord', AHORA + 1000);
+  assert.strictEqual(clicksUsados(casa), 0, 'el click no volvió');
+  assert.strictEqual(repiteLaSesion(casa).decision, 'deny', 'la sesión completó lo que se negó en la coordinadora');
+  // sigue en la lista, y la pasada da el mismo comando para esa pestaña
+  assert.deepStrictEqual(pasada(casa, 'ses-coord').faltaRepetir.map((x) => x.complete), [r.complete]);
+  assert.strictEqual(enLaCoordinadora(casa, r.complete).decision, 'allow', 'con la persona ahí, el mismo click sirve');
+});
+
+test('ControlChange_UnNoDespuesDelSi_LoAnula (T-2482)', (t) => {
+  for (const devuelto of [false, true]) {
+    const { casa, r } = controlEnLaLista(t);
+    if (devuelto) {
+      assert.strictEqual(enLaCoordinadora(casa, r.complete).decision, 'allow');
+      assert.strictEqual(ow.vencerPedidos(casa, 'ses-coord', AHORA), 1);
+      assert.strictEqual(clicksUsados(casa), 0);
+    }
+    const no = sl.rechazar({ casa, id: r.id, sesion: 'ses-coord', ahora: AHORA });
+    assert.ok(no.ok, no.mensaje);
+    assert.match(no.mensaje, /quedó anulado/);
+    const despues = enLaCoordinadora(casa, r.complete, { ahora: AHORA + 1000 });
+    assert.strictEqual(despues.decision, 'deny', 'el «Sí» de antes del «No» firmó');
+    assert.match(despues.texto, /no hay un click del dueño sin usar en el cuadro de esta pestaña, posterior a su último «No» a un cambio de control de la sesión/);
+    // un click nuevo, sí
+    clickEnLaCoordinadora(casa, r.pregunta, { ts: AHORA + 60000 });
+    assert.strictEqual(enLaCoordinadora(casa, r.complete, { ahora: AHORA + 120000 }).decision, 'allow');
+  }
+  // un «No» con la hora ilegible no se pasa por alto: no se sabe qué «Sí» anuló, y no se firma
+  const rota = controlEnLaLista(t);
+  oaReal.anotar(rota.casa, { tipo: 'no', sesion: 'ses-a', by: 'ses-coord', firma: 'control-change', ts: 'ayer' });
+  const ilegible = enLaCoordinadora(rota.casa, rota.r.complete);
+  assert.strictEqual(ilegible.decision, 'deny');
+  assert.match(ilegible.texto, /no pude leer la hora de un «No» del dueño/);
+  // sin poder anotar el «No», el renglón no sale: no se dice que se anuló algo que sigue valiendo
+  const { casa, r } = controlEnLaLista(t, { click: false });
+  fs.mkdirSync(path.join(oaReal.carpeta(casa), 'ses-a.jsonl'), { recursive: true });
+  assert.strictEqual(sl.rechazar({ casa, id: r.id, sesion: 'ses-coord', ahora: AHORA }).ok, false);
+  assert.deepStrictEqual(renglones(casa).map((x) => x.id), [r.id]);
+  // las demás firmas, como siempre: su «No» no anota nada en el registro de las aprobaciones
+  const otra = casaDeLista(t);
+  pedirConLista(otra, MANUAL_T, { arbol: CON_COORD });
+  assert.doesNotMatch(sl.rechazar({ casa: otra, id: renglones(otra)[0].id, sesion: 'ses-coord', ahora: AHORA }).mensaje, /anulado/);
+  assert.deepStrictEqual(oaReal.leerSesion(otra, 'ses-a'), []);
+});
+
+test('ControlChange_EnUnaCoordinadoraQuePidePermisos_UnSoloClick (T-2482)', (t) => {
+  const pide = { evento: { permission_mode: 'default' } };
+  const { casa, r } = controlEnLaLista(t, { click: false });
+  // sin click en el cuadro, la ventana de siempre
+  assert.strictEqual(enLaCoordinadora(casa, r.complete, pide).decision, 'ask');
+  clickEnLaCoordinadora(casa, r.pregunta);
+  const fin = enLaCoordinadora(casa, r.complete, pide);
+  assert.deepStrictEqual([fin.decision, fin.via], ['allow', 'click'], 'con el click ya dado, la ventana le pediría otro');
+  // gastado, no vuelve a valer; el «No» tampoco lo deja pasar
+  fs.rmSync(path.join(ow.carpeta(casa), 'control-change--ses-a--ses-coord.json'));
+  assert.strictEqual(enLaCoordinadora(casa, r.complete, pide).decision, 'ask');
+  const dicho = controlEnLaLista(t);
+  sl.rechazar({ casa: dicho.casa, id: dicho.r.id, sesion: 'ses-coord', ahora: AHORA });
+  assert.strictEqual(enLaCoordinadora(dicho.casa, dicho.r.complete, pide).decision, 'ask');
+});
+
+test('ControlChange_LaCarpetaDelComando_EsLaDeLaSesion (T-2482)', (t) => {
+  // con `--root` relativo, el comando de la coordinadora lleva la carpeta entera: en la suya sería otro repo
+  const casa = casaDeLista(t);
+  const carpeta = path.join(casa, 'copia');
+  fs.mkdirSync(carpeta);
+  repiteLaSesion(casa, CONTROL_T({ root: '.' }), { evento: { cwd: carpeta } });
+  const r = pasada(casa, 'ses-coord');
+  assert.ok(r.complete && r.complete.includes(`'--root' '${carpeta}'`), JSON.stringify(r));
+  clickEnLaCoordinadora(casa, r.pregunta);
+  assert.strictEqual(enLaCoordinadora(casa, r.complete).decision, 'allow');
+  // sin `--root` no hay comando para su pestaña: el cuadro no sale, y se dice cómo pedirla de nuevo
+  // (vacío es lo mismo: el guion tomaría la carpeta donde corre, la de la coordinadora)
+  for (const sinCarpeta of [CONTROL_T({ root: null }), CONTROL_T({ root: "''" })]) {
+    const otra = casaDeLista(t);
+    sl.anotarFirma({ casa: otra, firma: 'control-change', titulo: 'un cambio de control', sesion: 'ses-a', destino: 'ses-a', comando: sinCarpeta, palabras: ow.canonica(sinCarpeta), cwd: '/r', ahora: AHORA });
+    const sin = pasada(otra, 'ses-coord');
+    assert.strictEqual(sin.tipo, 'nada', JSON.stringify(sin));
+    assert.match(sin.texto, /que su sesión la pida de nuevo con el comando que da «run-base-controls\.sh pending»/);
+  }
+  // sin coordinadora, igual que siempre: la sesión muestra su cuadro y repite ella
+  const sola = casaDeLista(t, { coord: null });
+  const neg = pedirConLista(sola, CONTROL_T());
+  assert.match(neg.texto, /AskUserQuestion/);
+  const suya = pasada(sola, 'ses-a');
+  assert.deepStrictEqual([suya.tipo, suya.complete], ['firma', undefined]);
+  assert.match(suya.aviso, /Repetí este comando solo/);
 });
 
 // El freno gasta el click al dejar el pedido, antes de saber si el comando va a correr y firmar. Si el pedido vence sin que

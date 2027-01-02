@@ -383,6 +383,12 @@ criterion the rest of the harness uses. A repo without a remote, a remote that c
 resolve stop as in the harness. Writing a signature or an exemption by hand still stops in every repo, and the records that git brings from another
 branch, when bringing in main or switching branches, are still checked in the products too.
 
+A script that joins two changes builds the version while it runs (`git read-tree`, `git update-ref`), so it cannot be
+checked beforehand. It passes only where git keeps no record, no other signature and no control that uses them, in any
+branch or in the history: neither in the repo it writes to nor in the session's. The folder has to be in plain sight (`cd
+<folder> && bash <script>`), the script cannot download anything, and in `git read-tree` the version goes after `--`. If
+any of that cannot be known, it stops.
+
 ### The story's status and the marker
 
 When the brake denies closing a run in red, an agent may look for another path: writing the story's status by hand and

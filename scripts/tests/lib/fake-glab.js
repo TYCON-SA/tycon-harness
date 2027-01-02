@@ -11,7 +11,8 @@
 //     "mrs":      { "<ruta del proyecto>": [ { iid, state: "opened"|"merged"|"closed", title, description, source_branch,
 //                                             target_branch, sha, has_conflicts, draft, merge_when_pipeline_succeeds,
 //                                             merged_at, merge_commit_sha, author, assignees: [usuarios],
-//                                             head_pipeline: { status }, force_remove_source_branch, approved } ] },
+//                                             head_pipeline: { status }, force_remove_source_branch, approved,
+//                                             source_project_id, target_project_id } ] },
 //     "statuses": { "<ruta del proyecto>@<commit>": [ { id, name, status, created_at, allow_failure } ] }
 //                 (por commit, como GitLab: pedidos con el nombre de una rama, la lista sale vacía y sin error),
 //     "shas":     { "<rama>": "<sha>" }   (la punta de cada rama: la de un merge request que se crea, y la que
@@ -20,11 +21,13 @@
 //     "pipelines": { "<rama>": "<estado>" }   (el pipeline de la punta de un merge request que se crea),
 //     "sinEtiquetas": true   (crear un issue descarta sus etiquetas, como con una cuenta de permiso bajo),
 //     "notes":    { "<ruta del proyecto>#<iid>": [ textos ] },
-//     "fail": { "<MÉTODO> <prefijo de ruta>": { "status": 500, "message": "…", "page": 2 } | { "red": true } | { "raw": "…" } } }
+//     "fail":{ "<MÉTODO> <prefijo de ruta>": { "status": 500, "message": "…", "page": 2 } | { "red": true } | { "raw": "…" } } }
 // Una ruta con fallo declarado responde como glab: el cuerpo del error por la salida, «glab: … (HTTP n)» por stderr,
 // sale 1. Con `page`, falla sólo esa página. `red` es la red caída (true, o el texto del error de glab); `raw` sale 0
 // con ese texto, que no es JSON.
-// La ruta del proyecto llega codificada entera (`projects/grupo%2Fsub%2Frepo/…`), como la pide la API.
+// La ruta del proyecto llega codificada entera (`projects/grupo%2Fsub%2Frepo/…`), como la pide la API. Un proyecto pedido
+// con otras mayúsculas es el mismo, y contesta con su nombre como está escrito en el estado (`references.full`).
+// GET issues?scope=assigned_to_me&state=opened: lo asignado al usuario del token en todos los proyectos del servidor.
 const fs = require('fs');
 
 const argv = process.argv.slice(2);
@@ -73,16 +76,18 @@ if (method === 'GET' && base === 'users') {
   const id = (st.users || {})[q.username];
   out(id ? [{ id, username: q.username }] : []);
 }
-if (!m) err(404, '404 Not found');
-const proyecto = decodeURIComponent(m[1]);
-const resto = m[2] || '';
-const web = (tipo, iid) => `https://${host}/${proyecto}/-/${tipo}/${iid}`;
+if (!m && base !== 'issues') err(404, '404 Not found');
+const pedido = m ? decodeURIComponent(m[1]) : '';
+const comoSeEscribe = (de) => (Object.hasOwn(de || {}, pedido) ? pedido : Object.keys(de || {}).find((k) => k.toLowerCase() === pedido.toLowerCase()));
+const proyecto = comoSeEscribe(st.issues) || comoSeEscribe(st.mrs) || pedido;
+const resto = (m && m[2]) || '';
+const web = (tipo, iid, de = proyecto) => `https://${host}/${de}/-/${tipo}/${iid}`;
 const persona = (u) => ({ id: (st.users || {})[u] || 0, username: u });
 const deUsuarios = (ids) => (Array.isArray(ids) ? ids : []).map((id) => Object.keys(st.users || {}).find((u) => st.users[u] === id)).filter(Boolean);
 const etiquetas = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map((s) => String(s).trim()).filter(Boolean);
-const issueApi = (i) => ({
-  iid: i.iid, state: i.state || 'opened', title: i.title || '', description: i.description || '', labels: i.labels || [],
-  assignees: (i.assignees || []).map(persona), web_url: web('issues', i.iid),
+const issueApi = (i, de = proyecto) => ({
+  iid: i.iid, state: i.state || 'opened', title: i.title || '', description: i.description === undefined ? '' : i.description, labels: i.labels || [],
+  assignees: (i.assignees || []).map(persona), web_url: web('issues', i.iid, de), references: { full: `${de}#${i.iid}` },
   time_stats: { time_estimate: i.time_estimate || 0, total_time_spent: i.total_time_spent || 0 },
 });
 const mrApi = (x) => ({
@@ -93,6 +98,9 @@ const mrApi = (x) => ({
   merge_commit_sha: x.merge_commit_sha || null, author: persona(x.author || st.user || 'arnes-bot'),
   assignees: (x.assignees || []).map(persona), head_pipeline: x.head_pipeline || null,
   force_remove_source_branch: x.force_remove_source_branch === true, web_url: web('merge_requests', x.iid),
+  // el proyecto del que sale y al que va: el mismo, salvo que el estado diga otro (una copia ajena) o null (no se sabe)
+  source_project_id: x.source_project_id === undefined ? 1 : x.source_project_id,
+  target_project_id: x.target_project_id === undefined ? 1 : x.target_project_id,
 });
 // una duración como la escribe el conector («180m», «16h», «2d») en segundos; un día de GitLab son ocho horas
 const segundos = (d) => { const x = String(d || '').match(/^(\d+(?:\.\d+)?)(m|h|d)$/); return x ? Math.round(Number(x[1]) * { m: 60, h: 3600, d: 28800 }[x[2]]) : null; };
@@ -101,13 +109,18 @@ const mrs = () => ((st.mrs = st.mrs || {})[proyecto] = st.mrs[proyecto] || []);
 const siguiente = () => Math.max(0, ...issues().map((i) => i.iid), ...mrs().map((x) => x.iid)) + 1;
 let x;
 
+if (!m) {
+  if (method !== 'GET' || q.scope !== 'assigned_to_me') err(404, '404 Not found');
+  const mio = (i) => (i.assignees || []).some((a) => a.toLowerCase() === String(st.user || 'arnes-bot').toLowerCase());
+  out(pag(Object.entries(st.issues || {}).flatMap(([de, lista]) => lista.filter((i) => mio(i) && (!q.state || q.state === 'all' || (i.state || 'opened') === q.state)).map((i) => issueApi(i, de)))));
+}
 if (method === 'GET' && resto === '') out({ path_with_namespace: proyecto, default_branch: 'main' });
 
 // ── issues ──
 if (resto === 'issues' && method === 'GET') {
   const pedidas = etiquetas(q.labels).map((l) => l.toLowerCase());
   out(pag(issues().filter((i) => (!q.state || q.state === 'all' || (i.state || 'opened') === q.state)
-    && pedidas.every((l) => (i.labels || []).some((n) => n.toLowerCase() === l))).map(issueApi)));
+    && pedidas.every((l) => (i.labels || []).some((n) => n.toLowerCase() === l))).map((i) => issueApi(i))));
 }
 if (resto === 'issues' && method === 'POST') {
   // `sinEtiquetas`: una cuenta con permiso bajo crea el issue y GitLab descarta las etiquetas, callado

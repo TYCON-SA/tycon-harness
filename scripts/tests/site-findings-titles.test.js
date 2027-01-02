@@ -1,7 +1,7 @@
 'use strict';
 // site-findings-titles.test.js — los títulos de las fichas de ejecuciones de Mantenimiento, en los dos idiomas.
 //
-// El nombre de una causa lo escribe la noche en minúscula («pase adversarial salteado») y el inglés sale del código de la
+// El nombre de una causa lo escribe la noche en minúscula («revisión a fondo salteada») y el inglés sale del código de la
 // causa («adversarial pass skipped»): como título de una ficha, arranca con mayúscula. Y una causa que el catálogo no
 // conoce no tiene inglés: en inglés quedaba la frase en castellano junto al enlace en inglés («Las pruebas quedaron en
 // rojo al cerrar Work item 5001», recorrido del sitio del 27/11). El demo inventaba una causa así.
@@ -17,7 +17,7 @@ const CN = require(path.join(ROOT, 'scripts', 'nightly', 'findings', 'cause-name
 // 🔴 Falla con: el título tal como lo escribe la noche, en minúscula.
 test('F1 TituloDeEjecucion_ArrancaConMayuscula — en castellano y en inglés', () => {
   assert.strictEqual(typeof FINDINGS.conMayuscula, 'function', 'la pestaña exporta conMayuscula');
-  assert.strictEqual(FINDINGS.conMayuscula('pase adversarial salteado'), 'Pase adversarial salteado');
+  assert.strictEqual(FINDINGS.conMayuscula('revisión a fondo salteada'), 'Revisión a fondo salteada');
   assert.strictEqual(FINDINGS.conMayuscula('adversarial pass skipped'), 'Adversarial pass skipped');
   assert.strictEqual(FINDINGS.conMayuscula('ñandú'), 'Ñandú');
   assert.strictEqual(FINDINGS.conMayuscula(''), '');

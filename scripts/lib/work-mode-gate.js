@@ -199,26 +199,41 @@ function verificarRegistro({ texto, aprobacionesDeLaBase = new Set(), delPedido 
 /** El vigente de cada tanda (el de `en` más reciente), en el orden del renglón del pedido. */
 const vigentes = (aceptados) => wmc().vigentesDe(aceptados);
 
-/** Lo que el modo no tuvo: sus pasos apagados y las casillas que «Funcionalidad nueva» prende, ya deciden algo y él apaga. */
+/** Lo que el modo no tuvo: sus pasos apagados y los controles que «Funcionalidad nueva» prende, ya deciden algo y él apaga. */
 function noTuvo(reg) {
   const { MODE_STEPS, MODE_CHECKS, FACTORY_MODES, DEFAULT_ID } = wm();
   const pasos = (reg.copia && reg.copia.steps) || {};
   const completo = FACTORY_MODES.find((m) => m.id === DEFAULT_ID);
   const fuera = MODE_STEPS.filter((s) => !(pasos[s.id] && pasos[s.id].on === true)).map((s) => s.name);
-  const casillas = MODE_CHECKS.filter((c) => !c.onlyData && completo.steps[c.step].checks[c.id] === true && pasos[c.step] && pasos[c.step].on === true
+  const casillas = MODE_CHECKS.filter((c) => !c.onlyData && !c.integration && completo.steps[c.step].checks[c.id] === true && pasos[c.step] && pasos[c.step].on === true
     && !(pasos[c.step].checks && pasos[c.step].checks[c.id] === true)).map((c) => c.name);
   const todo = [...fuera, ...casillas];
   return `No tuvo: ${todo.length ? todo.join(', ') : 'nada'}`;
 }
 
+// el renglón que da `work-mode-choice.js pr-line` cuando no hay ninguno
+const SIN_REGISTRO = 'Modo de trabajo: sin registro';
+/**
+ * ¿El renglón habla de los modos sin afirmar uno? El de «sin registro», o prosa: sigue en minúscula, sin dos puntos (tampoco
+ * los anchos), « · », «=» ni flecha, y sin el nombre ni el id de un modo de fábrica. Ante la duda, afirma uno: también el
+ * renglón pelado, que puede ser el título de uno escrito abajo.
+ */
+function noAfirmaUnModo(linea) {
+  if (linea === SIN_REGISTRO) return true;
+  const palabras = (t) => ` ${t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  return /^Modo de trabajo \p{Ll}[^:\uFF1A·=>→]*$/u.test(linea)
+    && !wm().FACTORY_MODES.some((m) => [m.name, m.id].some((x) => palabras(linea).includes(palabras(x))));
+}
+
 /**
  * Los renglones «Modo de trabajo…» del texto del pedido contra los del registro (sin espacios al principio ni al
  * final). `deAntes` son los de un modo que la rama tuvo y cambió, `[{ linea, vigente }]`: valen sólo al lado del renglón del
- * modo que los reemplazó. `{ estado: 'igual' | 'distinta' | 'sin-linea', distintas: [{ linea, esperado }] }`.
+ * modo que los reemplazó. `sinRegistro`: el pedido no trae ni toca ninguno, y cuentan sólo los que afirman un modo.
+ * `{ estado: 'igual' | 'distinta' | 'sin-linea', distintas: [{ linea, esperado }] }`.
  */
-function compararLinea(cuerpo, esperados, deAntes = []) {
+function compararLinea(cuerpo, esperados, deAntes = [], { sinRegistro = false } = {}) {
   const validos = new Set(esperados.map((e) => e.trim()));
-  const lineas = String(cuerpo || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => /^Modo de trabajo/.test(l));
+  const lineas = String(cuerpo || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => /^Modo de trabajo/.test(l) && !(sinRegistro && noAfirmaUnModo(l)));
   if (!lineas.length) return { estado: 'sin-linea', distintas: [] };
   for (const a of deAntes) if (lineas.includes(a.vigente.trim())) validos.add(a.linea.trim());
   const distintas = lineas.filter((l) => !validos.has(l)).map((linea) => ({ linea, esperado: esperados.join(' / ') }));
@@ -361,7 +376,8 @@ function revisarModo({ repo, base, staged, fase, prBody = null, deAfuera = false
     let cuerpo = null;
     try { cuerpo = fs.readFileSync(prBody, 'utf8'); } catch (_) { cuerpo = null; }
     if (cuerpo !== null) {
-      const c = compararLinea(cuerpo, renglones, wmc().anterioresDe(aceptados).map((x) => ({ linea: wmc().renglonDe(x.registro), vigente: wmc().renglonDe(x.vigente) })));
+      const c = compararLinea(cuerpo, renglones, wmc().anterioresDe(aceptados).map((x) => ({ linea: wmc().renglonDe(x.registro), vigente: wmc().renglonDe(x.vigente) })),
+        { sinRegistro: !p.error && !p.agregados.length && !p.cambiados.length });
       linea = c.estado;
       for (const d of c.distintas) decir('modo-linea-distinta', '(texto del pedido)', `el texto del pedido dice «${d.linea}» y el registro dice «${d.esperado || 'sin registro'}». Corregí el renglón con el que da \`node <arnés>/scripts/lib/work-mode-choice.js pr-line --repo <repo>\`.`);
     }

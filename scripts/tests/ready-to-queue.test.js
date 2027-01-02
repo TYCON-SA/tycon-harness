@@ -8,6 +8,7 @@
  *   T13 Requeue_UsesVerdict — el re-encolado de fondo dice el motivo del mismo veredicto
  *   T14 Approval_OnlyOfThisHead — la constancia del dueño: la de la punta, la de otra, ninguna y la que no se pudo saber
  *   T15 MeasureApproval_FromTheClone — la mide el guion de la CI con el clon de la máquina, y no le mueve ninguna rama
+ *   T16 HeldByTitle_NoAndNamed — «No encolar» al principio del título, o un título que no se pudo leer: nunca «sí»
  *
  * 🔴 Falla con: un pedido con el análisis sin correr, en rojo o con calidad nueva dado por listo; main con un hallazgo
  *    abierto y el pedido listo igual; una lectura fallida leída como «sí»; o dos decisiones distintas para lo mismo.
@@ -30,7 +31,7 @@ const PUNTA = 'a'.repeat(40);
 const listo = (o = {}) => ({
   number: 7, draft: false, inQueue: false, mergeState: 'clean', mergeStatus: 'CLEAN', reviewDecision: null,
   ciState: 'SUCCESS', codeScanning: { estado: 'verde', motivo: null }, nodeId: 'PR_kw7', sourceCommit: PUNTA,
-  sourceBranch: 'fix/7', author: 'quien', constancia: { estado: 'no-hace-falta', punta: o.sourceCommit || PUNTA, archivos: [], exige: true }, ...o,
+  title: 'fix: un arreglo', sourceBranch: 'fix/7', author: 'quien', constancia: { estado: 'no-hace-falta', punta: o.sourceCommit || PUNTA, archivos: [], exige: true }, ...o,
 });
 const sinMedir = () => ({ estado: 'no-hace-falta', punta: PUNTA, archivos: [], exige: true });
 const CERO = { ok: true, value: [] };
@@ -157,7 +158,25 @@ test('T14 Approval_OnlyOfThisHead — sin la constancia de esta punta, o sin sab
   assert.match(r.out, /no sé si le falta la constancia del dueño \(se cayó\).*\[constancia\]/);
 });
 
-test('T15 MeasureApproval_FromTheClone — mide la punta con el clon de la máquina, sin moverle ramas; lo que no puede, lo dice', (t) => {
+// 🔴 mutación: el veredicto sin mirar el título da por listo un pedido que alguien retiene a propósito.
+test('T16 HeldByTitle_NoAndNamed @T-2749 — «No encolar» al principio del título, o sin poder leerlo, nunca es «sí»', async () => {
+  const codigos = (title, o = {}) => RTQ.veredicto(listo({ ...o, title }), { calidad: CERO }).motivos.map((m) => m.codigo);
+  for (const title of ['No encolar: espera la medición', 'No encolar, espera a otro', 'NO ENCOLAR — espera', 'no encolar', '  No   encolar todavía', `No${String.fromCharCode(0xa0)}encolar: x`, `${String.fromCharCode(0x200b)}No encolar: x`]) {
+    assert.deepStrictEqual(codigos(title), ['no-encolar'], JSON.stringify(title));
+  }
+  for (const title of ['fix: respeta «No encolar» en el título', 'Encolar: no es lo mismo', 'docs: No encolar', 'Noencolar: x']) assert.deepStrictEqual(codigos(title), [], title);
+  for (const title of [undefined, null, '', '   ', 42]) assert.deepStrictEqual(codigos(title), ['sin-titulo'], JSON.stringify(title));
+  // lo que hay que arreglar va primero: el rojo se sigue viendo
+  assert.deepStrictEqual(codigos('No encolar: x', { ciState: 'FAILURE' }), ['ci', 'no-encolar']);
+  assert.match(RTQ.porQueNoEncolar(listo({ title: 'No encolar: x' })), /^su título dice «No encolar»$/);
+  assert.match(RTQ.porQueNoEncolar(listo({ title: '' })), /^no pude leer su título/);
+  assert.equal(RTQ.porQueNoEncolar(listo()), null);
+  const r = await CLI.main(['--repo', 'acme/harness', '--number', '7'], { repos: [ghRepo], medir: sinMedir, run: correr({ 'change-request.list': { ok: true, value: [listo({ title: 'No encolar: x' })] }, 'quality-findings.list': CERO }) });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /listo para encolar el pedido 7\? no:\n {2}· su título dice «No encolar» \[no-encolar\]$/);
+});
+
+test('T15 MeasureApproval_FromTheClone— mide la punta con el clon de la máquina, sin moverle ramas; lo que no puede, lo dice', (t) => {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'rtq-'));
   t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
   const env = { ...require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js')).sinGitDelPadre(), GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@example.invalid', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@example.invalid' };

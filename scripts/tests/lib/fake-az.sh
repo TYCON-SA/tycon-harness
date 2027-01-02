@@ -30,7 +30,7 @@
 #   TYCON_AZ_GARBAGE=<paso>[:<patrón>][,…]  ese paso sale 0 con texto que no es JSON
 # Pasos: version identidad wiql wi revisiones estados categorias campos grupo miembros equipo iteracion crear comentario actualizar prs lote
 #        grupos-agentes pedidos-agentes (la cola de la organización)
-#        pr-listar pr-crear pr-actualizar pr-ver (los pedidos de cambio de un repo: `repos pr list|create|update|show`;
+#        pr-listar pr-crear pr-actualizar pr-ver pr-votar (los pedidos de cambio de un repo: `repos pr list|create|update|show|set-vote`;
 #        `--draft` en create y update deja el pedido en borrador, `--auto-complete false` le saca el auto-completar)
 #        repo-ver politicas (la regla de aprobación de una rama: `repos show` y `repos policy list`)
 #
@@ -170,6 +170,7 @@ else if (tiene('repos', 'pr', 'list')) paso = 'pr-listar';
 else if (tiene('repos', 'pr', 'create')) paso = 'pr-crear';
 else if (tiene('repos', 'pr', 'update')) paso = 'pr-actualizar';
 else if (tiene('repos', 'pr', 'show')) paso = 'pr-ver';
+else if (tiene('repos', 'pr', 'set-vote')) paso = 'pr-votar';
 else if (tiene('repos', 'policy', 'list')) paso = 'politicas';
 else if (tiene('repos', 'policy', 'approver-count', 'create')) paso = 'politica-crear';
 else if (args[0] === 'repos' && args[1] === 'show') paso = 'repo-ver';
@@ -339,6 +340,8 @@ if (familia) {
 // autoCompleteSetBy, completionOptions}]`; una suite lo siembra con uno ya abierto o en conflicto). `update` y `show`
 // van sin `--org`, como el az de verdad dentro del clon (la organización sale del remoto); `list` y `create`, con ella.
 //   TYCON_AZ_PR_WITHOUT_AUTO=1   `update` no deja el auto-completar puesto (la verificación con `show` lo ve)
+//   TYCON_AZ_PR_COMPLETES=1      con todas las políticas ya aprobadas, el pedido entra apenas `update` lo publica con el
+//                                auto-completar: queda `completed` y sin auto-completar
 if (/^pr-/.test(paso)) {
   const EST = path.join(FIX, 'repos-pr.json');
   const pedidos = (() => { try { return JSON.parse(fs.readFileSync(EST, 'utf8')); } catch { return []; } })();
@@ -368,7 +371,16 @@ if (/^pr-/.test(paso)) {
     if (arg('--auto-complete') === 'false') p.autoCompleteSetBy = null;
     // `TYCON_AZ_PR_DRAFT_IGNORED=1`: la plataforma no lo deja en borrador (para probar que el paso lo verifica)
     if (arg('--draft') !== undefined && process.env.TYCON_AZ_PR_DRAFT_IGNORED !== '1') p.isDraft = arg('--draft') === 'true';
+    if (process.env.TYCON_AZ_PR_COMPLETES === '1' && arg('--auto-complete') === 'true' && !p.isDraft) { p.status = 'completed'; p.mergeStatus = 'succeeded'; p.autoCompleteSetBy = null; }
     guardar(); out(conUrl(p));
+  }
+  // `set-vote`: anota el voto en el pedido
+  // (y en `reviewers`, como lo devuelve `show`: quien vota con su voto, 10 a favor)
+  if (paso === 'pr-votar') {
+    const voto = arg('--vote') === 'approve' ? 10 : 0;
+    p.votos = [...(p.votos || []), arg('--vote')];
+    p.reviewers = [...(p.reviewers || []).filter((r) => r.id !== 'quien-vota'), { id: 'quien-vota', vote: voto }];
+    guardar(); out({ vote: voto });
   }
   // `show --query "{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage}"`: lo que verifica el paso
   if (/ac:autoCompleteSetBy\.id/.test(String(arg('--query') || ''))) {

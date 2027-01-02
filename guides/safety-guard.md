@@ -393,6 +393,12 @@ criterio que usa el resto del arnés. Un repo sin remoto, un remoto que no se le
 como en el arnés. Escribir a mano una firma o una exención sigue frenando en todos los repos, y las constancias que git trae de otra rama
 al traer main o al cambiar de rama se siguen mirando también en los productos.
 
+Un guion que junta dos cambios arma la versión mientras corre (`git read-tree`, `git update-ref`), y no se puede mirar
+antes. Pasa sólo donde git no guarda ninguna constancia, ninguna otra firma ni el control que las usa, en ninguna rama ni
+en la historia: ni en el repo donde escribe ni en el de la sesión. La carpeta tiene que estar a la vista (`cd <carpeta> &&
+bash <guion>`), el guion no puede bajar nada, y en `git read-tree` la versión va detrás de `--`. Si algo de eso no se puede
+saber, frena.
+
 ### El estado de la historia y el marcador
 
 Cuando el freno le niega cerrar una ejecución en rojo, un agente puede buscar otro camino: escribir el estado de la

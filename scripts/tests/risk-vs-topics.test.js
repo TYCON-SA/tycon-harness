@@ -274,3 +274,59 @@ test('T20 RiskVsTopics_UnaPreguntaPorArchivo_NoPorRenglon @T-819', () => {
     for (const [k, v] of Object.entries(previas)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+
+/**
+ * Lo que midió la herramienta en `dir`, con todo medido: la cuenta de commits y `[caso, archivo, commit]` de cada caso.
+ * Corre con los modos apagados y con los modos prendidos, con las fechas puestas acá, y tiene que dar lo mismo.
+ */
+function medido(dir, env = {}) {
+  const { llave } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
+  const [apagados, prendidos] = [false, true].map((prendida) => {
+    const r = cli(['--repo', dir, '--json'], { ...env, ...llave({ dir: tmp('risk-vs-topics-modos-'), prendida }) });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = JSON.parse(r.stdout);
+    return { commits: out.repos[0].commits, casos: out.casos.map((c) => [c.caso, c.archivo, c.commit]).sort() };
+  });
+  assert.deepEqual(prendidos, apagados, 'la medición no depende de los modos');
+  return apagados;
+}
+
+// 🔴 Falla con: un renombrado contado por la ruta que dejó, o por las dos.
+test('T1b RiskVsTopics_Renombrado_PorSuRutaNueva @story-9.26 @ac-1', () => {
+  const dir = repo('app');
+  const alta = commit(dir, { 'src/cobro.ts': 'export const cobro = 1;\n', 'src/AuthorCard.tsx': 'export const A = 1;\n' });
+  // uno entra a una ruta que la regla de hoy marca y el otro sale de una
+  fs.mkdirSync(path.join(dir, 'src', 'payment'));
+  git(dir, 'mv', 'src/cobro.ts', 'src/payment/cobro.ts');
+  git(dir, 'mv', 'src/AuthorCard.tsx', 'src/Tarjeta.tsx');
+  git(dir, 'commit', '-q', '-m', 'renombra');
+  const renombra = git(dir, 'rev-parse', 'HEAD');
+  assert.match(git(dir, 'show', '--format=', '--name-status', '-M', renombra), /^R100\tsrc\/AuthorCard\.tsx\tsrc\/Tarjeta\.tsx\nR100\tsrc\/cobro\.ts\tsrc\/payment\/cobro\.ts$/, 'para git son dos renombrados');
+  assert.deepEqual(medido(dir).casos, [['A', 'src/AuthorCard.tsx', alta], ['B', 'src/payment/cobro.ts', renombra]]);
+});
+
+// 🔴 Falla con: sacar los archivos de los renglones del cambio. Un binario no trae ninguno, y se perdería sin decirlo.
+test('T1c RiskVsTopics_Binario_PorSuRuta @story-9.26 @ac-1', () => {
+  const dir = repo('app');
+  const binario = (n) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, n, 0, 0xff]);
+  const alta = commit(dir, { 'src/payment/logo.png': binario(1), 'docs/foto.png': binario(1) });
+  const cambio = commit(dir, { 'src/payment/logo.png': binario(2) });
+  assert.match(git(dir, 'show', '--format=', '--numstat', cambio), /^-\t-\tsrc\/payment\/logo\.png$/, 'para git es un binario');
+  assert.deepEqual(medido(dir).casos, [['B', 'src/payment/logo.png', alta], ['B', 'src/payment/logo.png', cambio]].sort());
+});
+
+// 🔴 Falla con: saltear el primer commit, o compararlo con un padre que no tiene: sus archivos y sus renglones salen de
+// compararlo contra el árbol vacío. También con perderlos, sin decirlo, donde git no muestra el primer commit.
+test('T1d RiskVsTopics_PrimerCommit_ContraElArbolVacio @story-9.26 @ac-1', () => {
+  const dir = path.join(tmp('risk-vs-topics-'), 'app');
+  fs.mkdirSync(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  // la regla de hoy marca los dos por su ruta; al segundo lo marca un tema del paquete go, por un renglón
+  const primero = commit(dir, { 'src/auth/vacio.go': 'var x = 1\n', 'src/auth/consulta.go': 'q := "SELECT name FROM users WHERE user_id = 1"\n' });
+  assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '1');
+  // con log.showroot en false, git no muestra los archivos del primer commit: la medición da lo mismo
+  for (const muestra of ['true', 'false']) {
+    git(dir, 'config', 'log.showroot', muestra);
+    assert.deepEqual(medido(dir, { TYCON_PACKS_DIR: path.join(ROOT, 'packs'), TYCON_PACKS_DEFAULT: 'go' }), { commits: 1, casos: [['A', 'src/auth/vacio.go', primero]] }, `log.showroot=${muestra}`);
+  }
+});

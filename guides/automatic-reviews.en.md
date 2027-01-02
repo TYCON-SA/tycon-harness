@@ -8,6 +8,12 @@ Everything is configured on the organization site, Configuration tab, «How Clau
 **What runs the review**, **Adversarial pass**, which is the deep review, and **Reviewer rounds**), and it lives in `team-repos.json` of the
 profile repo. A bad value falls back to the built-in only in its key, and it is said.
 
+**The work mode rules first** ([Work modes](work-modes.en.md)): it says whether the change has the plan review and the deep
+review, and who approves the plan; there your organization can ask for more: that a person always approves it
+(`plan_review.routine_approval: person`). If the mode brings them, the matrices below say when they run. If it does not, they do
+not run, unless the change touches something delicate or cannot be measured: then the deep review is added anyway and a
+person approves the plan.
+
 ## Delicate or routine
 
 A story is **delicate** if `pipeline.js risk-class` marks it so: it touches security, data, brakes, signatures, the
@@ -52,15 +58,53 @@ large. The results:
 | «no verdict» | It reaches the owner with «could not review: <reason>». If the plan or the story changed while it ran, it is retried only once, with all the changes together. From the story, what defines the build counts: its later record, «Ajustes después de la firma» and the `status` do not change it; when in doubt, the whole story counts |
 | Chose not to review | The owner approves, and the box says «no review» |
 
+### Leaving delicate plans to the review
+
+In some teams a person looks at every change before it is published, somewhere the harness does not see. For them the
+click on the plan comes before there is anything to look at. With `plan_review.delicate_approval: review` in
+`team-repos.json`, the plan of a delicate story is approved by its review, if it said «approved», and the closing check
+does not send it back to a person. Nor does it if the harness could not tell whether the story is delicate.
+
+- **Turn it on only where Claude cannot reach a database other people use.** It covers everything delicate, tables too.
+  Where Claude works in the cloud, it is for projects with no database connected, or with a disposable one for that
+  request. A project with a database connected, or a person's own machine, has to wait until running a migration against a
+  shared database asks for a click. The harness does not check that: whoever writes this configuration does, and in the
+  cloud that is the program that sends each request.
+- **Turn it on only if someone looks at the change before it is published.** The harness does not check that either:
+  without that person, a delicate change reaches the end with nobody having seen it. For them, on saving it measures the
+  whole change, in every repository of the story, and records what it touches, in words: the last `delicate-to-look-at`
+  line of `gates.log`, field `toca` (empty, nothing delicate). If that line is missing, what it touches is not known:
+  whoever shows it says so, and does not take it for an ordinary change.
+- **Built-in, it is off** (`person`): the owner approves, as the table above says.
+- **Two things still stop it, and the message says which:** a story or a plan that cannot be read, because there is
+  nothing to approve; and something misspelled in `plan_review`, because then the setting is not on.
+- **It changes nothing else.** A rejected plan still does not pass, `plan_review.routine_approval: person` overrides it,
+  the reviewers and the deep review run just the same, and the brakes on production and on deleting stay as they are.
+- **With a work mode it applies only in the Claude cloud.** There the review also approves the plan of a mode that asks
+  for a person («Mejora», improvement) and one that a rule sends to a person; if the mode has no «Revisar el plan», the
+  review is added. On a Mac or on Windows, with a mode, the option does nothing. Without a mode it applies on any machine.
+- **In the cloud it covers everyone:** the requests a program sends and whoever works there by hand. If someone works by hand, the
+  organization that turns it on has to make sure a person looks at the change before it is published.
+- **A story with a screen still asks for a person:** they approve the mockup and the plan together, in the cloud too.
+- **In the cloud, the harness's database brake is not there:** it exists only on Macs. What keeps Claude away from a
+  database there is the environment's network, when it is set to limited. With full network access, do not turn this on.
+- **In the cloud, also set `plan_review.routine: always`.** The built-in value asks whether to review a routine plan, and
+  there nobody answers.
+
 ### With a work mode
 
-With a work mode, who approves the plan and which lenses run are set by the mode, not by `plan_review.routine_approval`
-or `plan_review.lenses`. It goes to a person, in this order, if: the mode has no «Revisar el plan»; a rule asks for the
-plan to be approved by a person, or could not be measured; the mode has «lo aprueba una persona» on; or the machine asks
-for it (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Otherwise the review's «approved» approves it. A change that touches
+With a work mode, the mode says who approves the plan, and the organization overrides it to ask for more: with
+`plan_review.routine_approval: person`, a person always approves the plan, even if the mode leaves it to the review. Not
+the other way round: `review` does not remove the click from a mode that asks for it. With or without a mode, it is enough
+that the running harness or the one installed on the machine asks for it, and if either cannot be read a person approves
+too. The plan goes to a person, in this order, if: a rule asks for a person to approve it, or could not be measured; the
+mode has no «Revisar el plan»; the mode has «lo aprueba una persona» on; the organization asks for it, or what it asks for
+could not be read; or the machine asks for it (`TYCON_PLAN_ROUTINE_APPROVAL=person`). Otherwise the review's «approved» approves it. A change that touches
 production, the database or who sees what always goes to a person: no mode checkbox and no edited rule changes that. The
-lenses are the mode's «Revisar el plan» checkboxes. The rejection cap follows the same order as the reviewer rounds: the
-repo, the mode, the organization and the built-in value. Without a mode, everything as above, until release day.
+only exception is the Claude cloud with `plan_review.delicate_approval: review` ("Leaving delicate plans to the review"). The
+lenses are the mode's «Revisar el plan» checkboxes, not `plan_review.lenses`; those run only if a rule adds the review to a
+mode that does not bring it. The rejection cap follows the same order as the reviewer rounds: the
+repo, the mode, the organization and the built-in value. A change with no mode chosen follows everything as above.
 
 ### What the review the session launches itself guarantees
 
@@ -98,8 +142,8 @@ guarantees:
   Workflow tool the result goes through the session, does not reach that path, and the plan waits for a person.
 - **The session cannot remove the click**: the `TYCON_PLAN_ROUTINE_APPROVAL` variable only tightens (`person`); set to
   `review` it does not remove the one the organization asks for. A misspelled approver key, or an organization
-  configuration that cannot be read or that the harness variable hides, does not approve on its own: the plan waits
-  for a person, with the problem in the reason.
+  configuration that cannot be read, or a harness place with no harness in it, does not approve on its own: the plan
+  waits for a person, with the problem in the reason.
 
 What it does **not** guarantee: that the plan is what the owner wanted. The review looks for bugs about the code, not
 for intentions. That is why it only counts for routine: the owner sees it in the request (the run's approvals) and can
@@ -117,6 +161,10 @@ only from the runner), not a coordinated forgery of the record and of the logs.
 The session itself launches it; the coordinator only gives the turn. A small but dense change, or one of NORMAL risk
 for a reason other than size, counts as large. What always won still wins: the signed skip record, the repo's or the
 organization's `always`, the flags that force it and the shared surface. A documentation-only run has no deep review.
+
+The first round of reviewers does not wait for it. The second one does wait for its result, when it is already known to
+run: what it finds is fixed together with the first round's findings. A run that already did its second round goes on as it
+was, and a round that launches no reviewers does not wait.
 
 ## Matrix 3: what runs the review (both)
 
@@ -180,6 +228,9 @@ base. The rest stays open, and it says so; also when the base or the diff cannot
 recorded as a critical and a person decides it at the close.
 
 ## The options
+
+On a change with a work mode, O4 on `person` overrides the mode; on `review`, the mode decides. The mode sets O18. O15
+applies only if neither the repo nor the mode sets the rounds.
 
 | Option | What it does | Key | Values | Built-in | When to change it |
 |---|---|---|---|---|---|

@@ -1,4 +1,5 @@
 'use strict';
+require('../../skills/tycon-pipeline/scripts/tests/lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // stable-data: las horas de estas pruebas son relativas al reloj de quien las corre (turnos recién dados).
 /**
  * turn-coordination-fixes.test.js — tres fallas del turno de tarea pesada y de la coordinación del 14/12.
@@ -9,6 +10,7 @@
  *         (frena la ejecución grande y sale en holders), y al terminar el proceso deja de contar.
  *   TCF4  la exención sin respuesta de su chequeo (T-1208): no se le manda a la coordinadora, y su chequeo tiene su
  *         plazo propio, más largo que el de las demás.
+ *   TCF5  holders y el estado muestran todo lo que corre, de cualquier tamaño (T-1584, T-1590), sin frenar nada más.
  * 🔴 Nada toca el HOME real: la máquina de juguete vive en una carpeta temporal.
  */
 const test = require('node:test');
@@ -157,6 +159,67 @@ test('TCF2 workflow-lite.js anota el pase en el turno y lo suelta al terminar', 
   assert.match(src, /anotarPaseEnElTurno\(\)/);
   assert.match(src, /finally \{ if \(turno\) turno\.soltar\(\); \}/);
   assert.strictEqual(typeof require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'workflow-lite.js')).anotarPaseEnElTurno, 'function');
+});
+
+// 🔴 mutación: holders que lee sólo los lugares del turno (45 y 91 suites corriendo, y decía «nadie»).
+test('TCF5 holders y el estado muestran lo que corre sin ocupar el turno, y eso no frena nada (T-1584, T-1590)', (t) => {
+  const m = toy(t);
+  // casa-de-prueba: la consola tiene que ver la misma máquina de juguete donde corren las pruebas (toy())
+  const holders = (...a) => spawnSync(process.execPath, [HT_FILE, 'holders', ...a], { env: { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_HOME: '' }, encoding: 'utf8', windowsHide: true }).stdout.trim();
+  const base = { home: m.home, arnes: m.arnes };
+  const [chica, liviana] = [proc(t), proc(t)];
+  assert.ok(HT.gateStarted({ ...base, env: envOf('s-ana'), pid: chica, what: 'test-changed: 45 suite(s)', suites: 45 }).file);
+  assert.match(holders(), /^Ana \(test-changed: 45 suite\(s\), desde las \d\d:\d\d\), sin ocupar el turno$/);
+  HT.gateEnded({ home: m.home, pid: chica });
+  assert.strictEqual(holders(), 'nadie');
+  assert.ok(HT.lightStarted({ ...base, env: envOf('s-ana'), pid: liviana, what: 'test-changed: 163 suite(s)' }).file);
+  assert.match(holders(), /^Ana \(test-changed: 163 suite\(s\), desde las \d\d:\d\d\), sin ocupar el turno$/);
+  assert.deepStrictEqual(JSON.parse(holders('--json')), [], 'el --json sigue siendo la lista de ejecuciones grandes');
+  const s = C.status({ home: m.home, arnes: m.arnes, env: envOf(COORD), sessionId: COORD });
+  assert.match(C.statusText(s), /Pruebas en curso sin ocupar el turno: Ana \(test-changed: 163 suite\(s\), desde las \d\d:\d\d\)/);
+  // sólo se muestra: el turno se reparte igual que sin ella
+  assert.strictEqual(C.turnIsFree({ home: m.home, env: envOf(COORD), now: Date.now(), s }), true);
+  assert.strictEqual(takeAs(m, 's-uma', proc(t)).taken, true);
+  // la de un proceso que ya no vive no sale, y se borra
+  HT.lightEnded({ home: m.home, pid: liviana });
+  const muerta = path.join(m.state, 'coordination', 'light', `${deadPid()}.json`);
+  fs.writeFileSync(muerta, JSON.stringify({ pid: Number(path.basename(muerta, '.json')), sid: 's-ana', session: 'Ana', what: 'vieja', at: Date.now() }));
+  assert.doesNotMatch(holders(), /vieja/);
+  assert.strictEqual(fs.existsSync(muerta), false);
+  // 🔴 mutación: callar la anotación rota de un proceso vivo, o la carpeta que no se lee, dice «nadie» con algo en marcha
+  const rota = path.join(path.dirname(muerta), `${process.pid}.json`);
+  fs.writeFileSync(rota, '{ rota');
+  assert.match(holders(), new RegExp(`no medido: las suites livianas en curso: ${process.pid}\\.json no se puede leer`));
+  assert.strictEqual(fs.existsSync(rota), true, 'no se borra: su proceso vive');
+  // la rota de un proceso que ya no vive se borra callada. 🔴 mutación: no mirar si vive la deja para siempre
+  fs.writeFileSync(muerta, '{ rota');
+  assert.doesNotMatch(holders(), new RegExp(path.basename(muerta)));
+  assert.strictEqual(fs.existsSync(muerta), false);
+  // el estado lo dice sin sumarlo a `problems`, que apaga los frenos de la coordinadora
+  const conRota = C.status({ home: m.home, arnes: m.arnes, env: envOf(COORD), sessionId: COORD });
+  assert.match(conRota.unread.join('\n'), /las suites livianas en curso: \d+\.json no se puede leer/);
+  assert.match(C.statusText(conRota), /No se pudo mostrar: las suites livianas en curso/);
+  assert.doesNotMatch(conRota.problems.join('\n'), /las suites livianas en curso/);
+  fs.rmSync(path.dirname(muerta), { recursive: true });
+  fs.writeFileSync(path.dirname(muerta), 'no es una carpeta');
+  assert.match(holders(), /no medido: las suites livianas en curso .* no se pueden leer/);
+});
+
+// 🔴 mutación: sin `lightStarted` o `lightEnded` en las conexiones reales de test-changed.js, la corrida suspendida se cae.
+test('TCF6 test-changed.js anota y borra de verdad la corrida grande con el modo suspendido (T-1590)', (t) => {
+  const m = toy(t);
+  const guion = `
+    const d = require(${JSON.stringify(path.join(ROOT, 'scripts', 'tools', 'test-changed.js'))}).realDeps(${JSON.stringify(ROOT)}, process.env);
+    require('fs').rmSync(d.tmpRoot, { recursive: true, force: true });
+    const ver = () => require(${JSON.stringify(HT_FILE)}).lightRunning().map((g) => [g.sid, g.what, g.pid === process.pid]);
+    const r = d.turn.lightStarted({ what: 'test-changed: 163 suite(s)' });
+    const antes = ver();
+    d.turn.lightEnded({});
+    console.log(JSON.stringify({ error: r.error, antes, despues: ver() }));`;
+  // casa-de-prueba: el proceso hijo tiene que anotar en la máquina de juguete (toy()), no en la real
+  const r = spawnSync(process.execPath, ['-e', guion], { env: { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_HOME: '', TYCON_SUITE_TURN: '1', CLAUDE_CODE_SESSION_ID: 's-ana' }, encoding: 'utf8', windowsHide: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), { error: null, antes: [['s-ana', 'test-changed: 163 suite(s)', true]], despues: [] });
 });
 
 test('TCF4 la exención sin respuesta de su chequeo no va a la coordinadora, y su chequeo tiene plazo propio (T-1208)', () => {

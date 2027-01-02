@@ -106,7 +106,9 @@ function has(marker, paso) {
  * también en el camino corto. `cuida`: cómo entra en un modo inventado por la organización que no la escribe: prendida,
  * salvo una casilla que afloje; en un modo con el id de uno de fábrica entra como en ése (work-modes.js `completeMode`).
  * `lens`: la mirada de la revisión del plan que prende (`PLAN_LENSES` de review-policy.js). `onlyData`: el modo la guarda y
- * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva).
+ * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva). `integration`:
+ * prende una integración, no un control: no cuenta para subir o bajar de modo ni se dice como un control que falta.
+ * `withoutStory`: la integración que entra prendida también en un modo sin historia; las demás, ahí, entran apagadas.
  */
 const MODE_CHECKS = Object.freeze([
   { id: 'story_review', name: 'segunda revisión de la historia', step: 'validate-story', needsStory: true, cuida: true },
@@ -127,6 +129,11 @@ const MODE_CHECKS = Object.freeze([
   // las dos de «Guardar el cambio» no piden historia: un modo sin historia también guarda, y también le llega un rojo
   { id: 'ci_fix', name: 'arreglar la verificación sola', step: 'prepare-commit', cuida: true },
   { id: 'final_summary', name: 'resumen con lo difícil de deshacer', step: 'prepare-commit', cuida: true },
+  // si una de estas cuatro falla, el trabajo sigue y se cierra igual; lo que apaga la máquina sigue apagado
+  { id: 'time_tracking', name: 'abrir el registro de horas', step: 'start', integration: true, withoutStory: true, cuida: true },
+  { id: 'card_active', name: 'pasar la tarjeta a activa', step: 'start', integration: true, cuida: true },
+  { id: 'close_notice', name: 'avisar el cierre', step: 'prepare-commit', integration: true, cuida: true },
+  { id: 'status_comment', name: 'comentario con el estado en el pull request', step: 'prepare-commit', integration: true, cuida: true },
 ].map(Object.freeze));
 
 const checkDef = (id) => MODE_CHECKS.find((c) => c.id === id);

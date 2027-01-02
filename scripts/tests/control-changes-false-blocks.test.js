@@ -125,3 +125,126 @@ test('Constancias_TraerMainARamaPropia_NoFrena', () => {
   const afuera = correrEn(casa, path.join(casa, 'estado'));
   assert.ok(afuera(sh`GIT_DIR=${w}/.git git merge --no-commit con-firma`).block, 'frena con GIT_DIR desde afuera');
 });
+
+// proyectos de juguete con `main` y `otra`, y los guiones que juntan dos cambios: arman la versión mientras corren
+function proyectos(t) {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'constancias-juntar-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true, maxRetries: 5 }));
+  const git = (w, ...a) => execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=prueba', '-c', 'user.email=prueba@ejemplo.test', ...a], { cwd: w, env, stdio: 'ignore' });
+  const guarda = (w, archivo) => {
+    fs.mkdirSync(path.dirname(path.join(w, archivo)), { recursive: true });
+    fs.writeFileSync(path.join(w, archivo), '{}\n');
+    git(w, 'add', '-A');
+    git(w, 'commit', '-q', '-m', archivo);
+  };
+  const molde = path.join(casa, 'molde');
+  fs.mkdirSync(molde);
+  git(molde, 'init', '-q', '-b', 'main');
+  guarda(molde, 'src/a.txt');
+  git(molde, 'checkout', '-q', '-b', 'otra');
+  guarda(molde, 'b.txt');
+  // una copia del molde; `cambiar` corre parado en `otra`, y queda en `main`
+  const repo = (nombre, cambiar = () => {}) => {
+    const w = path.join(casa, nombre);
+    fs.cpSync(molde, w, { recursive: true });
+    cambiar(w);
+    git(w, 'checkout', '-q', 'main');
+    return w;
+  };
+  const guion = (nombre, ...renglones) => { fs.writeFileSync(path.join(casa, nombre), `${renglones.join('\n')}\n`); return path.join(casa, nombre); };
+  const juntar = guion('juntar.sh', 'set -e', 'rama="$(git symbolic-ref --short HEAD)"', 'arbol="$(git merge-tree --write-tree HEAD otra)"', 'git read-tree -m -u -- HEAD "$arbol"',
+    'git update-ref "refs/heads/$rama" "$(GIT_AUTHOR_DATE=@0 git commit-tree "$arbol" -p HEAD -m junto)"');
+  const mover = guion('mover.sh', 'git update-ref "refs/heads/$rama" "$version"');
+  const frena = (w, comando) => correrEn(w, path.join(casa, 'estado'))(comando).block || '';
+  return { git, guarda, repo, guion, juntar, mover, frena };
+}
+const NO_PUDE = /no pude ver qué constancias trae/;
+
+// 🔴 Falla con: «git read-tree -m -u -- HEAD "$arbol" (no pude ver qué constancias trae $arbol)» en un proyecto que no
+// tiene constancias: el guion que junta dos cambios arma la versión mientras corre, y antes no se puede mirar. Pasa sólo
+// si en ese repo no hay de dónde traer una. Lo demás sigue frenando: un repo que las tiene, aunque hoy no se vean, y un
+// comando que no deja saber en qué repo corre o que trae algo de afuera.
+test('Constancias_JuntarEnUnProyectoSinConstancias_NoFrena @T-2745', (t) => {
+  const { git, guarda, repo, guion, juntar, mover, frena } = proyectos(t);
+  const cliente = repo('cliente');
+  const cuaderno = repo('cuaderno');
+  const ir = guion('ir.sh', 'version="$1"', 'cuantos=$(( $(git rev-list --count HEAD) + 1 ))', 'git read-tree --reset -u -- "$version"', 'git read-tree --reset -u HEAD');
+
+  for (const g of [juntar, ir, mover]) {
+    assert.equal(frena(cliente, sh`bash ${g} 12`), '', `parado en el proyecto: ${path.basename(g)}`);
+    assert.equal(frena(cuaderno, sh`cd ${cliente} && bash ${g} 12`), '', `con el cd a la vista: ${path.basename(g)}`);
+  }
+
+  // el mismo guion, en un repo que tiene constancias o el control que las usa, o del que no se sabe
+  const enOtra = repo('en-otra', (w) => guarda(w, '.github/control-changes/c.json'));
+  const roto = repo('roto');
+  fs.writeFileSync(path.join(roto, '.git', 'config'), '[');
+  for (const [cual, w] of [
+    ['en otra rama', enOtra],
+    ['sacada, sólo en la historia', repo('sacada', (w) => { guarda(w, '.tycon/control-changes.jsonl'); git(w, 'rm', '-q', '.tycon/control-changes.jsonl'); git(w, 'commit', '-q', '-m', 'sale'); })],
+    ['en ninguna rama', repo('sin-rama', (w) => { guarda(w, '.github/control-changes/c.json'); git(w, 'reset', '-q', '--hard', 'HEAD~1'); })],
+    ['prestada de otro repo', repo('prestada', (w) => fs.writeFileSync(path.join(w, '.git', 'objects', 'info', 'alternates'), `${path.join(enOtra, '.git', 'objects').replace(/\\/g, '/')}\n`))],
+    ['sólo el control que las usa', repo('control', (w) => guarda(w, 'scripts/ci/run-base-controls.sh'))],
+    ['bajado a medias', repo('a-medias', (w) => git(w, 'config', 'remote.origin.promisor', 'true'))],
+    ['git no contesta', roto],
+  ]) {
+    assert.match(frena(w, sh`bash ${juntar}`), NO_PUDE, `parado ahí: ${cual}`);
+    assert.match(frena(cuaderno, sh`cd ${w} && bash ${mover}`), NO_PUDE, `con cd, sólo la rama: ${cual}`);
+  }
+  assert.match(frena(enOtra, sh`cd ${cliente} && bash ${juntar}`), NO_PUDE, 'la sesión parada en un repo con constancias');
+  assert.match(frena(cuaderno, sh`cd ${enOtra}/src && bash ${juntar}`), NO_PUDE, 'parado en una subcarpeta del repo que las tiene');
+  // el `cd` va a un proyecto sin constancias, y el guion escribe en otro repo que las tiene
+  for (const orden of ['read-tree -m -u -- HEAD "$arbol"', 'update-ref "refs/heads/$rama" "$version"']) {
+    const enOtro = guion('en-otro.sh', `git -C ../en-otra ${orden}`);
+    assert.match(frena(cuaderno, sh`cd ${cliente} && bash ${enOtro}`), NO_PUDE, `escribe en otro repo: ${orden}`);
+  }
+
+  // en el proyecto sin constancias, lo que no deja saber qué se trae o en qué repo
+  const PONER = 'git read-tree -m -u -- HEAD "$arbol"';
+  for (const [cual, ...renglones] of [
+    ['la carpeta en una variable', 'copia=.', 'git -C "$copia" read-tree -m -u HEAD "$arbol"'],
+    ['un cd con una variable', 'cd "$1"', PONER],
+    ['un cd adentro de una sustitución', 'lugar="$(cd "$(dirname "$0")" && pwd)"', PONER],
+    ['un programa en una variable', '$IR ../en-otra', PONER],
+    ['un programa que sale de una sustitución', '$(cat orden.txt) ../en-otra', PONER],
+    ['otro guion en el mismo shell', '. ./otro.sh', PONER],
+    ['baja algo antes', 'git fetch -q ../en-otra otra', PONER],
+    ['un subcomando armado', 'git "$@"', PONER],
+    ['otro repo por una variable de git', 'export GIT_DIR=../en-otra/.git', PONER],
+    ['otro repo por una opción', 'git --git-dir=../en-otra/.git read-tree -m -u -- HEAD "$arbol"'],
+    ['objetos prestados en el momento', 'echo ../../en-otra/.git/objects > .git/objects/info/alternates', PONER],
+    ['la versión donde podría ir una opción', 'git read-tree -m -u HEAD "$arbol"'],
+    ['la rama que mueve, en una variable', 'git update-ref "$rama" "$version"'],
+  ]) assert.match(frena(cliente, sh`bash ${guion('dudoso.sh', ...renglones)}`), NO_PUDE, cual);
+});
+
+// 🔴 Falla con: buscar en el repo sólo las constancias de control. El freno cuida también las otras firmas (las
+// exenciones, los modos elegidos…), y un repo que tenía sólo de ésas dejaba pasar el guion. Los tipos salen del código:
+// uno nuevo pide acá su ruta. Las aprobaciones de una ejecución no cuentan: viajan en cada pedido, y ningún git las frena.
+test('Constancias_JuntarDondeHayOtraFirma_Frena @T-2745', (t) => {
+  const { signedRecordKind } = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate.js'));
+  const { guarda, repo, juntar, frena } = proyectos(t);
+  const RUTAS = {
+    'adversarial-skip-record': 'notas/adversarial-skips.jsonl',
+    'advisor-runs': '.tycon/state/advisor-runs/x.json',
+    'control-approvals': 'sub/.github/control-changes/x.json',
+    'exemptions': '.tycon/exemptions/x.json',
+    'extra-action-results': '.advisors/pipeline-runs/1-1/extra-actions.json',
+    'launched-sessions': '.tycon/state/coordination/launched.json',
+    'office-mailbox': '.tycon/state/office/inbox/x.json',
+    'owner-approvals': '.claude/.tycon-pipeline/owner-approvals/x.json',
+    'plan-review': '.tycon/state/plan-review/x.json',
+    'reported-criticals': '.tycon/state/reported-criticals/x.json',
+    'run-approvals': '.advisors/pipeline-runs/1-1/approvals.jsonl',
+    'runtime-waivers': '.tycon/runtime-waivers.jsonl',
+    'terminal-acknowledgments': '.tycon/state/terminal-acknowledgments/x.json',
+    'work-mode-choices': '.tycon/work-mode-choices/x.json',
+  };
+  const tipos = [...new Set([...signedRecordKind.toString().matchAll(/'([a-z-]+)'/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(Object.keys(RUTAS), tipos, 'una ruta por cada tipo de firma de signedRecordKind');
+  for (const [tipo, ruta] of Object.entries(RUTAS)) {
+    assert.equal(signedRecordKind(ruta), tipo);
+    const dice = frena(repo(tipo, (w) => guarda(w, ruta)), sh`bash ${juntar}`);
+    if (tipo === 'run-approvals') assert.equal(dice, '', ruta); else assert.match(dice, NO_PUDE, ruta);
+  }
+});
