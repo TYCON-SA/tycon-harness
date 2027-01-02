@@ -87,7 +87,7 @@ const ACTION_REF_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 // Los controles de adentro de un paso (las casillas) viven con lo que lee una corrida, en run-facts.js: el freno
 // que pregunta si una casilla corre los necesita sin subir hasta acá. Es el mismo objeto.
-const { MODE_CHECKS } = require(path.join(PIPELINE_LIB, 'run-facts.js'));
+const { MODE_CHECKS, asksMockup } = require(path.join(PIPELINE_LIB, 'run-facts.js'));
 const checksOfStep = (stepId) => MODE_CHECKS.filter((c) => c.step === stepId).map((c) => c.id);
 
 const deepFreeze = (o) => {
@@ -97,14 +97,15 @@ const deepFreeze = (o) => {
 
 // las integraciones entran prendidas en un modo con historia, como en una ejecución sin modo; sin historia, sólo las horas
 const integrationsOf = (story) => MODE_CHECKS.filter((c) => c.integration && (story !== 'none' || c.withoutStory)).map((c) => c.id);
-/** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas. */
+const EVERY_FACTORY = MODE_CHECKS.filter((c) => c.everyFactory).map((c) => c.id);
+/** Un modo de fábrica: `on` es la lista de pasos que no son del núcleo y van prendidos; `checks`, las casillas prendidas además de las de todos. */
 function factoryMode({ id, name, purpose, isDefault = false, story, delegate, priority = false, on, checks, rounds = 3, tuned = {} }) {
   const steps = {};
   for (const s of MODE_STEPS) {
     const t = tuned[s.id] || {};
     steps[s.id] = {
       on: Boolean(s.core || on.includes(s.id)),
-      checks: Object.fromEntries(checksOfStep(s.id).map((c) => [c, checks.includes(c) || integrationsOf(story).includes(c)])),
+      checks: Object.fromEntries(checksOfStep(s.id).map((c) => [c, EVERY_FACTORY.includes(c) || checks.includes(c) || integrationsOf(story).includes(c)])),
       max_rounds: rounds,
       level: t.level || 'balanced',
       effort: t.effort || 'medium',
@@ -545,7 +546,7 @@ function main(argv) {
 module.exports = {
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
   CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
-  completeMode, validateMode, readModes, stepsOf, priceLine, layerRequires,
+  completeMode, validateMode, readModes, stepsOf, priceLine, layerRequires, asksMockup,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

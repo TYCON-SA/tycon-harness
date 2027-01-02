@@ -102,13 +102,15 @@ function has(marker, paso) {
 
 /**
  * Los controles de adentro de un paso: la casilla, su paso, si necesita historia y, si necesita otra casilla prendida,
- * cuál del mismo paso, escrita antes (`needsCheck`). Sin historia sólo queda la cobertura mínima, que mide lo tocado
- * también en el camino corto. `cuida`: cómo entra en un modo inventado por la organización que no la escribe: prendida,
- * salvo una casilla que afloje; en un modo con el id de uno de fábrica entra como en ése (work-modes.js `completeMode`).
+ * cuál del mismo paso, escrita antes (`needsCheck`). Sin historia quedan la cobertura mínima, que mide lo tocado también
+ * en el camino corto, la maqueta de la pantalla y las dos de «Guardar el cambio». `cuida`: cómo entra en un modo inventado
+ * por la organización que no la escribe: prendida, salvo una casilla que afloje; en un modo con el id de uno de fábrica
+ * entra como en ése (work-modes.js `completeMode`).
  * `lens`: la mirada de la revisión del plan que prende (`PLAN_LENSES` de review-policy.js). `onlyData`: el modo la guarda y
  * todavía no decide nada, así que no se muestra ni cuenta para subir o bajar de modo (hoy ninguna la lleva). `integration`:
  * prende una integración, no un control: no cuenta para subir o bajar de modo ni se dice como un control que falta.
  * `withoutStory`: la integración que entra prendida también en un modo sin historia; las demás, ahí, entran apagadas.
+ * `everyFactory`: viene prendida en los cuatro modos de fábrica, sin nombrarla en cada uno.
  */
 const MODE_CHECKS = Object.freeze([
   { id: 'story_review', name: 'segunda revisión de la historia', step: 'validate-story', needsStory: true, cuida: true },
@@ -121,6 +123,8 @@ const MODE_CHECKS = Object.freeze([
   // un plan de rutina lo apruebe la revisión automática
   { id: 'by_person', name: 'lo aprueba una persona', step: 'approve-plan', cuida: true },
   { id: 'tests_first', name: 'pruebas antes del código', step: 'implement', needsStory: true, cuida: true },
+  // en un paso que ningún modo apaga y sin pedir historia: también la pide un modo sin plan, y un arreglo sin historia
+  { id: 'screen_mockup', name: 'maqueta aprobada de la pantalla', step: 'implement', everyFactory: true, cuida: true },
   { id: 'mutation', name: 'chequeo de mutantes', step: 'run-tests', needsStory: true, cuida: true },
   { id: 'coverage_min', name: 'un mínimo de código probado', step: 'run-tests', cuida: true },
   { id: 'criteria_matrix', name: 'matriz por criterio', step: 'live-check', needsStory: true, cuida: true },
@@ -172,7 +176,23 @@ function checkOn(marker, casilla, { log } = {}) {
   return wm.checks[casilla];
 }
 
+/**
+ * ¿El modo pide `casilla`, una de un paso que ningún modo apaga? Siempre `true` o `false`, y `false` sólo si está escrita
+ * apagada: sin modo, sin la casilla o con un modo que no se entiende, la pide. Con `{ mode }`, un modo del perfil o la
+ * copia que guarda un registro: mira sólo ese objeto, sin disco ni registro. Con `{ marker }`, una corrida o un camino
+ * corto con su `workMode`; `log` recibe la casilla que falta.
+ */
+function modeAsks(casilla, { mode, marker, log = () => {} } = {}) {
+  exigirCasilla(casilla);
+  if (marker !== undefined) return checkOn(marker, casilla, { log }) !== false;
+  const step = mode && mode.steps && mode.steps[checkDef(casilla).step];
+  return !(step && step.checks && step.checks[casilla] === false);
+}
+
+/** ¿El modo pide la maqueta si el cambio toca una pantalla? (`modeAsks`). Si la toca lo dice mockup.js `screenStory`. */
+const asksMockup = (q) => modeAsks('screen_mockup', q);
+
 module.exports = {
   SCHEME, STEPS, CLOSE_STEP, OLD_IDS, OLD_FLAG, byId, schemeOf, isDone, isPending, pendingSteps, reviewersClose,
-  capOf, has, MODE_CHECKS, checkDef, exigirCasilla, checkOn,
+  capOf, has, MODE_CHECKS, checkDef, exigirCasilla, checkOn, modeAsks, asksMockup,
 };

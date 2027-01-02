@@ -262,6 +262,16 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 **Dónde se prueba:** `mode-owed.test.js` del pipeline, y `mode-owed-save.json` en el banco de controles
 
+## skills/tycon-pipeline/scripts/lib/screen-change.js — si una pantalla pide maqueta
+
+**Qué es:** Compara la pantalla de antes con la de después. Si sólo cambian textos, colores o estilos de una lista cerrada, no pide maqueta; ante la duda, la pide y dice el archivo, el renglón y qué cambió. Otra palabra pasa sólo en un título, un párrafo o una celda que no estén en un componente propio, una lista, la etiqueta de un campo o algo que se toca. Lee React y `.css`. No ve una letra del color de su fondo.
+
+**Por qué existe:** Para no aprobar una maqueta por un texto, sin que se cuele un cambio de la pantalla.
+
+**Quién la usa:** la pantalla del camino corto (`adhoc-screen.js`) y `mockup.js`, al preparar el pull request.
+
+**Dónde se prueba:** `screen-change.test.js` y `adhoc-screen.test.js` del pipeline, y `78-camino-corto-maqueta.json` en el banco de controles
+
 ## skills/tycon-pipeline/scripts/lib/step-runners.js — quién hace cada paso y con qué
 
 **Qué es:** Quién hace cada paso del modo (la máquina, una persona, un agente o la sesión) y con qué nivel y esfuerzo se lanza cada agente del arnés, con el techo y sin máximos automáticos. **Apagada hasta la fecha del grupo del repo (`modes-launch.js`).**

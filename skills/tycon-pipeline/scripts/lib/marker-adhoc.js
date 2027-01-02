@@ -1271,13 +1271,18 @@ function cmdAdhoc(sub, payloadJson) {
     let pantallasSinMaqueta = [];
     const conservaMaqueta = actual && actual.mockup && !require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles);
     if (!maqueta && !conservaMaqueta && payload.ciRojo === undefined) {
-      try { pantallasSinMaqueta = require('./adhoc-screen.js').pantallasDeLaLista(allowedFiles); } catch (e) {
+      try {
+        pantallasSinMaqueta = require('./adhoc-screen.js').pantallasDeLaLista(allowedFiles);
+        // el modo que va a llevar el carril, si ya se sabe: con la casilla de la maqueta apagada no hay qué avisar
+        const modo = pantallasSinMaqueta.length ? modoParaAbrir({ actual, otraCopia: !!require('./adhoc-base.js').copiasQueSeReemplazan(actual, allowedFiles), leer: () => modoDeLaRama(carpetaDeLaLista) }) : null;
+        if (llevaElModo(modo) && !require('./run-mode.js').asksMockup({ marker: modo })) pantallasSinMaqueta = [];
+      } catch (e) {
         console.error(`⚠ marker.js adhoc set: no pude ver si la lista toca una pantalla (${String(e && e.message || e).split('\n')[0]}): si la toca, al guardar se pide la maqueta aprobada y una captura.`);
       }
     }
     if (pantallasSinMaqueta.length) {
       const nombradas = pantallasSinMaqueta.map((f) => enUnRenglon(LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)));
-      console.error(`⚠ marker.js adhoc set: la lista toca una pantalla (${nombradas.slice(0, 3).join(', ')}${nombradas.length > 3 ? ', …' : ''}) y no anota la maqueta: al guardar, el freno pide la maqueta aprobada y una captura de lo construido. Si la maqueta ya está aprobada, sumala a este mismo pedido ("mockup": "<ruta>", "mockupApproved": "<quién y por qué vía>") y entra en esta firma; anotarla después pide firmar de nuevo. El motivo, entero: «${enUnRenglon(reason)}».`);
+      console.error(`⚠ marker.js adhoc set: la lista toca una pantalla (${nombradas.slice(0, 3).join(', ')}${nombradas.length > 3 ? ', …' : ''}) y no anota la maqueta: al guardar, el freno pide la maqueta aprobada y una captura de lo construido (la maqueta no, si sólo cambian textos, colores o estilos). Si la maqueta ya está aprobada, sumala a este mismo pedido ("mockup": "<ruta>", "mockupApproved": "<quién y por qué vía>") y entra en esta firma; anotarla después pide firmar de nuevo. El motivo, entero: «${enUnRenglon(reason)}».`);
     }
     const conMaqueta = `${maqueta ? `, maqueta ${maqueta.file} aprobada por «${maqueta.approval}»` : ''}${pantallasSinMaqueta.length ? ', pantalla sin maqueta' : ''}${DATOS_TEXTO[datosDelCarril] ? `, ${DATOS_TEXTO[datosDelCarril]}` : ''}`;
     if (maqueta) console.error(`marker.js adhoc set: anota la maqueta ${enUnRenglon(maqueta.file)}, aprobada por «${enUnRenglon(maqueta.approval)}», con el motivo «${enUnRenglon(reason)}».`);

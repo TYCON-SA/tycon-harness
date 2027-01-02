@@ -444,8 +444,10 @@ function cmdExtraActions(sub) {
 // declarados en las listas de archivos, campos estructurados y tandas; la prosa sólo de respaldo;
 // escenarios de navegador en el spec). Acá no se copia ninguna regla ni ningún nombre de producto.
 // Volver a aprobar la maqueta (cambió después de aprobada, o un arreglo de legibilidad cambió un
-// texto), o aprobarla por primera vez si la story ganó una pantalla después de aprobar el plan. La aprueba quien aprueba
-// el plan: el dueño, o quien tenga su delegación en modo autónomo; la cita dice quién y por qué vía.
+// texto), o aprobarla por primera vez si la story ganó una pantalla después de aprobar el plan o si el modo de trabajo de
+// la corrida no trae «Aprobar el plan» (mockup.js `approvedAlone`). La aprueba quien aprueba el plan: el dueño, o quien
+// tenga su delegación en modo autónomo, con el plan ya revisado; sin plan escrito, una persona. La cita dice quién y por
+// qué vía.
 function cmdApproveMockup(flags) {
   const marker = readMarker();
   if (!marker) { console.error('marker.js approve-mockup: no hay marker activo para esta sesión'); process.exit(1); }
@@ -456,7 +458,7 @@ function cmdApproveMockup(flags) {
   // a este pedido, o en su terminal (`soloLaPersona`); con cualquier otra vía sale sin escribir nada
   const reemplaza = opts.includes('--replace-delegated');
   const maquetaPrevia = marker.mockupApproval || null;
-  if (!STEPS_LIB.isDone(marker, 'approve-plan')) {
+  if (!STEPS_LIB.isDone(marker, 'approve-plan') && !require('../mockup.js').approvedAlone(marker)) {
     console.error(`marker.js approve-mockup: la maqueta se aprueba con el plan: complete-step ${STEPS_LIB.schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<cita>" --mockup-approved "<cita>"`);
     process.exit(2);
   }
@@ -502,7 +504,9 @@ function cmdApproveMockup(flags) {
     if (PROPIA === estado.SID) return { codigo: 1, motivo: 'la maqueta de una pantalla la reaprueba una persona o la coordinadora: la revisión que lanzó la propia sesión no cuenta para una pantalla' };
     return porLaRevision(via);
   };
-  const firma = firmaDelDueno('plan-approval', `maqueta de ${marker.storyId}: ${cita}`, { antes: antesDeLaMaqueta });
+  // con su comando de la terminal: el del catálogo de firmas es el del plan, que un modo puede no traer. Lleva la sesión,
+  // que la terminal de la persona no tiene
+  const firma = firmaDelDueno('plan-approval', `maqueta de ${marker.storyId}: ${cita}`, { antes: antesDeLaMaqueta, terminal: `marker.js approve-mockup --terminal --for-session ${estado.SID}` });
   // lo comprobó el control previo; si igual llegara otra vía, no se escribe una firma de persona sin ella
   if (reemplaza && !conPersona(firma.via)) no(`--replace-delegated: la firma llegó por ${firma.via || 'otra vía'}, no de la persona. No se escribió nada.`);
   if (deLaPersona.length && !conPersona(firma.via)) {
@@ -517,7 +521,8 @@ function cmdApproveMockup(flags) {
   // `user` sólo con la vía de una persona (modoDeLaFirma); con la vía en la constancia
   marker.mockupApproval = { file: p.mockup, sha256: sha, mode: modoDeLaFirma(firma), text: cita, at, ...firma.constancia,
     ...(reemplaza && maquetaPrevia ? { reemplaza: reemplazada(maquetaPrevia) } : {}) };
-  if (!marker.mockupDecision || marker.mockupDecision.screen !== true) marker.mockupDecision = { screen: true, signal: sc.signal || null, at };
+  // se miró ahora: no queda un «no se pidió» ni un «sólo textos» de antes (mockup.js `approvalVoided` los lee)
+  marker.mockupDecision = { screen: true, signal: sc.signal || null, at };
   appendLog('gates.log', { name: 'mockup-approval', status: 'ok', story: marker.storyId, sha256: sha.slice(0, 12), reapproval: !!prev, ...(prev ? { previous: prev.slice(0, 12) } : {}),
     ...(reemplaza ? { replaced: maquetaPrevia.via || maquetaPrevia.mode || null } : {}) });
   {

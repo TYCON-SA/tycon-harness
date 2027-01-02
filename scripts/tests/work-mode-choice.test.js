@@ -2161,6 +2161,26 @@ test('T21 WorkModeGate_CopiaCompletada_MismaDecision @story-9.10 @ac-21', () => 
   assert.equal(WMC.sube(fabrica('new-feature'), nuevo.copia), false);
 });
 
+// 🔴 Falla con: un registro guardado antes de la casilla de la maqueta que deja de valer o pide otro click; o pasar a un modo
+// que la apaga contado como subir.
+test('WorkModeChoice_Maqueta_RegistroDeAntes_ValeYCuentaPrendida', () => {
+  const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  const r = elegir({ casa: tmp('wmc-casa-'), dir: repo(), tree: perfil(), respuesta: 'Cambio chico' });
+  assert.equal(r.ok, true, r.motivo);
+  const viejo = deOtraVersion(r.registro, (c) => { delete c.steps.implement.checks.screen_mockup; });
+  const v = WMG.verificarRegistro({ texto: JSON.stringify(viejo) });
+  assert.equal(v.ok, true, v.motivo);
+  const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+  assert.deepEqual([viejo.copia, v.registro.copia].map((mode) => WM.asksMockup({ mode })), [true, true]);
+  assert.equal(WMG.noTuvo(v.registro), WMG.noTuvo(r.registro));
+  const sinMaqueta = fabrica('small-change');
+  sinMaqueta.steps.implement.checks.screen_mockup = false;
+  assert.deepEqual([WMC.sube(viejo.copia, r.registro.copia), WMC.sube(r.registro.copia, viejo.copia)], [true, true], 'la de antes y la de ahora piden lo mismo');
+  assert.equal(WMC.sube(viejo.copia, sinMaqueta), false, 'apagarla es pedir menos');
+  assert.equal(WMC.pideMas(sinMaqueta, viejo.copia), true, 'prenderla es pedir más');
+  assert.match(WMG.noTuvo({ ...r.registro, copia: sinMaqueta }), /maqueta aprobada de la pantalla/);
+});
+
 test('T21 WorkModeGate_LoCompletadoPrendido_CuentaYSeMuestra @story-9.10 @ac-21', () => {
   const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
   const casa = tmp('wmc-casa-');

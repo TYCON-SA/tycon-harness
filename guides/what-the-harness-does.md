@@ -254,7 +254,12 @@ archivo de código si antes no se tocó una prueba, con «Funcionalidad nueva» 
 **6. Si el cambio tiene pantalla.** En los dos caminos se aprueba una maqueta antes de construir: un archivo con los
 textos reales de la pantalla y dónde va cada cosa. En una historia la aprueba quien aprueba el plan; en un camino rápido se
 anota al abrir el carril. En los dos, lo construido se valida contra la maqueta. Una historia en un modo sin «Aprobar el
-plan», como «Cambio chico», no pide maqueta: si cambia una pantalla, elegí un modo que lo traiga.
+plan», como «Cambio chico», también la pide: se aprueba sola, con un click, y sin ella no se prepara el pedido.
+Pedirla es una casilla de cada modo: viene prendida en los cuatro, y la organización la puede apagar. Con la casilla
+apagada, un camino rápido sigue pidiendo la captura de lo construido.
+
+Si en la pantalla sólo cambian textos, colores o estilos, no lleva maqueta: el arnés compara la pantalla de antes con la de
+después y, ante la duda, la pide.
 
 Los frenos, los controles y las firmas de control del arnés son de quien lo mantiene.
 

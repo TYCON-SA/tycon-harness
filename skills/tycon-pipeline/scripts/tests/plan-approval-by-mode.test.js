@@ -82,6 +82,7 @@ const MODOS = {
   // «Funcionalidad nueva» de fábrica, y la misma con la casilla «lo aprueba una persona» prendida: las dos revisan el plan
   rutina: modo('new-feature', 'rutina', 'Rutina'),
   'rutina-con-persona': modo('new-feature', 'rutina-con-persona', 'Rutina con persona', { 'approve-plan': { checks: { by_person: true } } }),
+  'rutina-sin-maqueta': modo('new-feature', 'rutina-sin-maqueta', 'Rutina sin dibujo', { implement: { checks: { tests_first: true, screen_mockup: false } } }),
 };
 const COORD = 's-coord';
 const SIN_DELEGAR = process.platform === 'win32' && 'NO MEDIDO en Windows: en Windows no se delega (firman el click o el «aprobado»), y la lista mira el sistema en que corre';
@@ -418,6 +419,24 @@ function cierraSoloConElAprobado(sid, firma, via = null) {
   assert.ok(lineas.some((l) => l === 'Aprobó el plan: la revisión automática (aprobado) · lo elige el modo'), lineas.join('\n'));
 }
 test('T10 LaPropiaSesion_CierraSoloConElAprobadoDeLaRevision @story-9.10 @ac-9 @ac-10', () => cierraSoloConElAprobado('s-pm10', 's-pm10'));
+
+// 🔴 Falla con: un modo que apagó la casilla de la maqueta deja que la revisión de la propia sesión apruebe sola el plan de
+// una pantalla, o su mensaje manda a aprobar una maqueta que nadie pide.
+test('PlanConPantalla_SinPedirLaMaqueta_LaPropiaSesionNoLoApruebaSola', () => {
+  for (const [nombre, dice, calla] of [['Rutina sin dibujo', /la historia tiene pantalla: el plan lo aprueba una persona \(--approved\)/, /maqueta/],
+    ['Rutina', /la historia tiene pantalla: la maqueta la aprueba una persona/, null]]) {
+    const E = conCoordinadora(nombre);
+    fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', '  - src/components/Lista.tsx'));
+    conPlan(E, 's-pantalla', nombre);
+    const rev = revisar(E, 's-pantalla', 's-pantalla', APROBADO);
+    assert.equal(rev.informativa, false, rev.motivo);
+    const r = aprobar(E, 's-pantalla', 's-pantalla');
+    assert.notEqual(r.status, 0, nombre);
+    assert.match(r.stderr, dice);
+    if (calla) assert.doesNotMatch(r.stderr, calla);
+    assert.deepEqual([aprobado(E, 's-pantalla'), aprobados(E)], [false, []], nombre);
+  }
+});
 test('T11 LaCoordinadora_CierraSoloConElAprobadoYElPermisoDelPerfil_YElPedidoLoDice @story-9.10 @ac-9 @ac-10 @ac-14', () => {
   for (const via of ['automatica', 'delegacion']) cierraSoloConElAprobado(`s-pm11-${via}`, COORD, via);
 });

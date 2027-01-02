@@ -161,6 +161,9 @@ function checkOn(marker, casilla, { log = gatesLog } = {}) {
   return RF.checkOn(marker, casilla, { log });
 }
 
+/** ¿Se pide la maqueta? La respuesta es la de run-facts.js `asksMockup`; acá, la casilla que le falta a una corrida se anota en `gates.log`. */
+const asksMockup = (q) => RF.asksMockup({ log: gatesLog, ...q });
+
 /**
  * La casilla al pasar una historia a `done`: la corrida viva de esa historia manda; si no, la constancia del modo de
  * cada tanda. `false` sólo si está apagada en todas; `true` si alguna la tiene prendida; `null` si falta o no vale una
@@ -308,9 +311,18 @@ function paraLaHistoria(todos, { historia, corrida, arranca }) {
   return conHistoria.length || !arranca ? conHistoria : valen;
 }
 
+/** Lo que lee la persona cuando la corrida pierde su modo `nombre`: por qué pide todos los pasos y cómo recuperarlo. */
+function avisoDeModoPerdido(nombre, rama) {
+  const conRama = rama && rama !== 'HEAD';
+  const porque = conRama ? `no encuentro su registro en la rama «${WMC().una(rama, 120)}»` : 'la copia no está en una rama';
+  const vuelta = conRama ? 'Si la rama cambió de nombre, devolvele el de antes (git branch -m <nombre de antes>)' : 'Volvé a la rama de la ejecución';
+  return `MODO: esta ejecución perdió su modo («${WMC().una(nombre, 60)}»): ${porque}, y ahora pide todos los pasos. ${vuelta} y corré \`pipeline.js next\`: si pregunta el modo, elegilo de nuevo. Con código ya escrito puede no aceptar uno que pida menos.`;
+}
+
 /**
  * El marcador con el modo del registro vigente: `workMode`, `stepsPending` = los pasos del modo que no están hechos (sin
- * los de bandera), y la constancia al día. Sin registro, un marcador que tenía modo vuelve a los pasos de hoy.
+ * los de bandera), y la constancia al día. Sin registro, un marcador que tenía modo vuelve a los pasos de hoy, y se dice
+ * por la salida de errores; una parte nueva de la historia que todavía no eligió el suyo no lo perdió.
  */
 function sync(marker, o = {}) {
   if (!marker || marker.stepScheme !== S.SCHEME || !marker.repoPath) return { marker, entraron: [], salieron: [] };
@@ -332,6 +344,7 @@ function sync(marker, o = {}) {
       entraron = S.STEPS.filter((s) => !s.flag && !hechos.has(s.id) && !actuales.includes(s.id)).map((s) => s.id);
       out.stepsPending = ordered([...actuales, ...entraron]);
       log({ name: 'mode-changed', status: 'ok', ...donde, de: antes.id, a: null, entraron, salieron: [] });
+      if (corrida) console.error(avisoDeModoPerdido(antes.nombre, donde.rama));
     }
     writeStamp(out, null, { log });
     return { marker: out, entraron, salieron: [] };
@@ -848,7 +861,7 @@ function modoQuePide({ marker, storyPath, regla }) {
 
 module.exports = {
   CORE, STAMP_DIR, STAMP_KEYS, stepsFor, requiresFor, requiresIn, topesOf, workModeOf, capOf, has, modeOf, sync, modoAlArrancar, pideModo,
-  checkOn, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
+  checkOn, asksMockup, checkOnStamp, checksOf, flagCheck, qaGuideModeFor, branchOf,
   buscarEnCorrida, addCore, nucleo, runBase, stampPath, stampAdded, stampedSteps, checkStamp, leerTandasDe, tandasDe, liveCheckOff, gatesLog, bypassLog,
   stepName, paraLaHistoria,
   modoQuePide,

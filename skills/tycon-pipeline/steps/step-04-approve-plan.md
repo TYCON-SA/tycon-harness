@@ -194,8 +194,18 @@ los textos reales de la pantalla. Se aprueba junto con el plan, y la revisión d
 compara lo construido contra ella.
 
 1. **¿Corre?** `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js status --story <spec> --json`. Con
-   `screen: false` este apartado no corre. Usa la misma detección que la revisión de la pantalla; si no puede leer la
-   story, sale 2 (no es «sin pantalla»).
+   `screen: false` este apartado no corre. Usa la misma detección que la revisión de la pantalla, sin contar las pruebas
+   de sus listas de archivos (una prueba no es una pantalla); si no puede leer la story, sale 2 (no es «sin pantalla»).
+   **Tampoco corre si el modo de trabajo tiene apagada su casilla** (`workMode.checks.screen_mockup` en `marker.js get`):
+   `risk-class` no trae `mockup_required`, y el plan de una historia con pantalla lo aprueba quien lo aprobaba: nunca la
+   revisión de la propia sesión.
+   **Tampoco corre si en la pantalla sólo cambian textos, colores o estilos.** Se dice en el plan, con un renglón que lee
+   quien lo aprueba: `screen-change: text-and-style — <qué cambia>`. Con él, «Aprobar el plan» cierra sin maqueta, y
+   «Preparar el pull request» lo comprueba contra `main`: si no es cierto, frena, dice el archivo y el renglón, y pide la
+   maqueta. Agregar, sacar, mover, esconder o agrandar algo no es estilo. Otra palabra es sólo texto en un título, un
+   párrafo o una celda sueltos; en un botón, un enlace, un componente propio, una lista o la etiqueta de un campo, no. Ante la
+   duda, armá la maqueta. Para mirarlo mientras programás:
+   `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js screen-change --repo <repo>` (0 no la pide, 1 sí).
 2. **Armarla**: el modelo (JSON) sale de la story y del plan: cada pantalla con su nombre y su estado, y cada
    elemento con su texto literal. La forma: `mockup.js schema`. La lee alguien que no programa, y tiene que entender
    en diez segundos qué cambia: arriba va `summary`, una frase llana con lo que cambia; lo que la pantalla ya tiene va
@@ -241,6 +251,12 @@ compara lo construido contra ella.
    `mockup.js check`, sin su revisión con navegador limpia (`mockup.js shots`), o sin `--mockup-approved`, «Aprobar el
    plan» no cierra. Queda la huella en el marcador y en
    `<clave>-mockup-approval.json` (sin la cita), que va en el commit con la maqueta.
+
+**En un modo de trabajo sin «Aprobar el plan»** («Cambio chico», «Urgencia» o uno de la organización) la maqueta se pide
+igual, antes de escribir código: los puntos 1 a 3 son los mismos, se presenta sola y se aprueba con
+`marker.js approve-mockup --approved "<cita>"`, un solo cuadro. No hace falta un plan. `pipeline.js next` lo avisa al
+empezar «Implementar», y «Preparar el pull request» frena sin ella, salvo que mida que sólo cambiaron textos, colores o estilos: sin plan no hay
+renglón que escribir. Sin un plan escrito la aprueba siempre una persona.
 
 Si la maqueta cambia después (un arreglo de legibilidad cambió un texto), se le muestra de nuevo a quien la aprueba y
 `marker.js approve-mockup --approved "<cita>"`. Es el mismo comando si la story ganó una pantalla después de aprobar el

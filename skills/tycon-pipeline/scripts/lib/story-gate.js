@@ -594,17 +594,6 @@ function computeStoryGate({
  * @param {object} r            veredicto de computeStoryGate
  * @param {object} ctx          { filePath, repoRoot, marker, adhoc, otherMarkers: [{sessionId, storyId, repoPath}], via }
  */
-// ¿La story del marcador lleva maqueta? (mockup.screenStory, perezoso). Ante un error, el mensaje común.
-function storyNeedsMockup(marker) {
-  try {
-    const sp = marker && marker.storyPath;
-    if (!sp) return false;
-    // una ruta relativa se resuelve contra el repo del marcador, como hace marker.js
-    const abs = path.isAbsolute(sp) ? sp : path.join(marker.repoPath || process.cwd(), sp);
-    return require('../mockup.js').screenStory(abs).screen === true;
-  } catch { return false; }
-}
-
 // La pregunta a la persona cuando el código no tiene carril, con el texto que aprobó el dueño: la misma en cada sesión.
 const PREGUNTA_SIN_CARRIL = [
   'Este cambio no tiene historia. ¿Cómo sigo?',
@@ -1018,7 +1007,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '   2. Si ya le mostraste el plan → corré esto solo, sin preguntar antes: el cuadro del freno es la pregunta.',
       // el paso como lo acepta el marcador de esta ejecución: por nombre en el nuevo, por número en el viejo
       `        ${signatureCommand(MARKER_REL)} complete-step ${require('./run-facts.js').schemeOf(marker) === 2 ? 'approve-plan' : '3'} --approved "<qué se aprueba, en una línea>"`,
-      ...(storyNeedsMockup(marker) ? ['        --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"   (story con pantalla: la maqueta la ve una persona)'] : []),
+      ...(require('../mockup.js').storyNeedsMockup(marker) ? ['        --mockup-approved "<cita: quién aprobó la maqueta y por qué vía>"   (story con pantalla: la maqueta la ve una persona)'] : []),
       '      (un plan de rutina lo aprueba el «aprobado» de su revisión automática, con o sin coordinadora;',
       '      uno delicado, o con plan_review.routine_approval: person, el user).',
       '   3. Si estás retomando un pipeline (sesión nueva / compactación) → `pipeline.js next` +',
