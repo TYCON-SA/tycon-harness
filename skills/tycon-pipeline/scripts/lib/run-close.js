@@ -4,9 +4,11 @@
  * run-close — cómo termina una ejecución del pipeline (`cierre`) y si cerrarla ahora la deja a medias.
  *
  * Una ejecución está «abierta» si tiene un control registrado en rojo (`marker.checks` que empieza con `red`), pruebas
- * que no corrieron por falta de turno (`sin-turno`), pasos sin correr (alguno de los que `prepare-commit` exige, directa o
- * indirectamente, en `ORDER_REQUIRES`) o el pase adversarial lanzado sin cerrar (`veredictoPaseAdversarial` no da
+ * que no corrieron por falta de turno (`sin-turno`), pasos sin correr (`prepare-commit` o alguno de los que exige, directa
+ * o indirectamente, en `ORDER_REQUIRES`) o el pase adversarial lanzado sin cerrar (`veredictoPaseAdversarial` no da
  * `paso`). Los controles que el pipeline acepta diciéndolo (`sin-medir`, `sin-acotar`) no la abren: se nombran en el motivo.
+ * Con `prepare-commit` como lo único pendiente, el freno pide la firma para cerrarla, no para pasar la historia a
+ * revisión o a terminada: eso va alrededor de ese paso.
  *
  * `cierre` es la marca única de cómo terminó: `completa` (no estaba abierta), `abortada` (se cerró abierta), `deuda` (la
  * escribe `marker.js close-as-debt`; la ejecución sigue hasta el commit, y el `clear` del final la conserva) y
@@ -61,7 +63,8 @@ function estado(marker) {
     : requeridos();
   // con modo, el Arranque abierto (una acción extra de después que frenó) también es sin correr: ningún paso lo pide
   if (m.workMode && !lista.includes('start')) lista.unshift('start');
-  const sinCorrer = lista.filter((p) => pendientes.includes(p) || isPending(m, p));
+  // y «Preparar el pull request» mismo: lo que frena al cerrarlo queda en gates.log, no en `checks`
+  const sinCorrer = [...lista, 'prepare-commit'].filter((p) => pendientes.includes(p) || isPending(m, p));
   const paseSinCerrar = !!m.adversarial && veredictoPaseAdversarial(m).veredicto !== 'paso';
   // el control de cierre la detuvo y espera la decisión del dueño (lib/autonomy-decision.js): no es un rojo, pero
   // cerrarla sin él tampoco es una salida
@@ -147,7 +150,9 @@ function consulta(sid, home) {
     const e = estado(m);
     // una reemplazada ya terminó: su arreglo está en main
     const cerrada = !!(m.cierre && m.cierre.estado === 'reemplazada');
-    return { hay: true, autonomo: m.autonomous === true, abierta: !cerrada && abierta(e), detenida: !cerrada && !!e.detenida, motivo: motivoDe(e), desde: m.startedAt };
+    // lo único que falta es «Preparar el pull request»
+    const soloPreparar = abierta(e) && !abierta({ ...e, sinCorrer: e.sinCorrer.filter((p) => p !== 'prepare-commit') });
+    return { hay: true, autonomo: m.autonomous === true, abierta: !cerrada && abierta(e), detenida: !cerrada && !!e.detenida, soloPreparar, motivo: motivoDe(e), desde: m.startedAt };
   } catch (err) {
     return { hay: '?', motivo: `no pude leer el estado del marcador (${err.message})` };
   }
@@ -228,7 +233,8 @@ if (require.main === module) {
     let rr = r;
     if (objetivo) { try { rr = consulta(objetivo); } catch (e) { rr = { hay: '?' }; } }
     const hayDe = rr.hay === '?' ? '?' : rr.hay ? 1 : 0;
-    const abiertaDe = !!(rr.abierta || rr.detenida);
+    // pasar la historia a revisión con sólo «Preparar el pull request» pendiente no es cerrarla
+    const abiertaDe = !!((rr.abierta && !(rr.soloPreparar && l.sub === 'update-story-status')) || rr.detenida);
     // la salida de una ejecución perdida: además, desde cuándo vale la firma (nunca vacía: el freno parte el renglón por
     // tabuladores y dos seguidos se juntan)
     if (perdida) {

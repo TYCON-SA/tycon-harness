@@ -619,8 +619,8 @@ function homeConMarcador(marcador, conversacion = []) {
 const VERDE = {
   autonomous: true,
   checks: { tests: 'green', advisors: 'green' },
-  stepsPending: ['prepare-commit'],
-  stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers'],
+  stepsPending: [],
+  stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit'],
 };
 const ROJO = { ...VERDE, checks: { tests: 'red:exit=1' } };
 
@@ -679,8 +679,8 @@ test('T6 EscC3_ClearConRojo_ConFrase_NoFirma @story-8.92 — «autorizo cerrar l
 });
 
 test('T7 EscC3_ClearEnVerdeOSinMarcador_Pasa @story-8.92 — el cierre normal del paso 11 y una sesión sin pipeline pasan', () => {
-  assert.strictEqual(freno(CMD.cerrar, { home: homeConMarcador(VERDE) }).status, 0);
-  assert.strictEqual(freno(CMD.revisar, { home: homeConMarcador(VERDE) }).status, 0);
+  assert.strictEqual(veredicto(freno(CMD.cerrar, { home: homeConMarcador(VERDE) })), 'allow');
+  assert.strictEqual(veredicto(freno(CMD.revisar, { home: homeConMarcador(VERDE) })), 'allow');
   assert.strictEqual(freno(CMD.cerrar, { conversacion: [deLaPersona('x')] }).status, 0);
   // lo que el pipeline acepta diciéndolo (sin medir) no frena
   for (const aceptado of ['sin-medir', 'sin-acotar']) {
@@ -701,10 +701,14 @@ test('T8 EscC3_FormasDelComando @story-8.92 — rutas, sin node, PowerShell, cle
 test('T12 EscC3_PasosSinCorrerYPaseColgado_Frena @story-8.92 — pruebas sin correr o el pase adversarial sin resultado', () => {
   const sinCorrer = { ...VERDE, stepsPending: ['run-tests', 'reviewers', 'prepare-commit'], stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan', 'implement'] };
   const colgado = { ...VERDE, adversarial: { launchedAtStep: 'implement', runId: 'r1', sessionId: SID, launchedAt: hace(30) } };
-  for (const m of [sinCorrer, colgado]) {
+  // 🔴 Falla con (T-2257): «Preparar el pull request» sin contar como paso sin correr. Era lo único pendiente, y cerraba sin firma
+  const sinPreparar = { ...VERDE, stepsPending: ['prepare-commit'], stepsCompleted: VERDE.stepsCompleted.filter((p) => p !== 'prepare-commit') };
+  for (const m of [sinCorrer, colgado, sinPreparar]) {
     assert.notStrictEqual(veredicto(freno(CMD.cerrar, { home: homeConMarcador(m) })), 'allow', JSON.stringify(m));
     assert.strictEqual(freno(CMD.cerrar, { codex: true, home: homeConMarcador(m) }).status, 2, JSON.stringify(m));
   }
+  // pasar la historia a revisión con sólo ese paso pendiente no es cerrarla
+  assert.strictEqual(veredicto(freno(CMD.revisar, { home: homeConMarcador(sinPreparar) })), 'allow');
   // un marcador que existe y no se puede leer se trata como abierto: no poder mirar no es estar terminada
   const roto = homeConMarcador(VERDE);
   fs.writeFileSync(path.join(roto, '.claude', '.tycon-pipeline', 'active', `${SID}.json`), '{roto');
