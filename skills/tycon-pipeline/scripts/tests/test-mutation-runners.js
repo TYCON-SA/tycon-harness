@@ -5,8 +5,8 @@
  * `node --test`, más las de la organización que dicen cómo correr sólo algunas pruebas (`scoped`).
  *
  * Lo que sostiene: la receta se elige por estructura (nunca leyendo una prueba), corre sólo las pruebas declaradas, el
- * portón de pruebas no cambia, C# y Python se mutan con su catálogo, los topes cierran entre sí, y las recetas nuevas
- * avisan dos semanas antes de frenar.
+ * portón de pruebas no cambia, C# y Python se mutan con su catálogo, los topes cierran entre sí, y todas las
+ * recetas frenan si ningún mutante murió.
  *
  * Correr: node --test skills/tycon-pipeline/scripts/tests/test-mutation-runners.js
  */
@@ -611,24 +611,14 @@ test('@story-8.204 @ac-21 T25 GatesLog_TraeLaReceta', () => {
   assert.equal(entradas[0].runner, 'desconocido');
 });
 
-test('@story-8.204 @ac-22 T26 PeriodoDeAviso_AntesAvisaDespuesFrena', () => {
-  assert.match(gate.MUTATION_NOTICE_UNTIL, /^\d{4}-\d{2}-\d{2}$/);
-  const hasta = new Date(`${gate.MUTATION_NOTICE_UNTIL}T12:00:00Z`);
-  const antes = new Date(hasta.getTime() - 86400000);
-  const despues = new Date(hasta.getTime() + 86400000);
-  const correr = (runner, today) => {
-    const lineas = [];
+test('@story-8.204 @ac-22 @story-8.279 @ac-20 T26 NingunMutanteMuerto_FrenaConCualquierReceta', () => {
+  for (const runner of ['vitest', 'jest', 'dotnet', 'pytest', 'bash', 'node-test']) {
     const g = gate.runMutationGate({
-      marker: { storyId: 'X', repoPath: '/r', storyPath: 's.md' }, appendLog: () => {}, log: (l) => lineas.push(l), today,
+      marker: { storyId: 'X', repoPath: '/r', storyPath: 's.md' }, appendLog: () => {}, log: () => {},
       invokeCheck: () => ({ code: 1, result: { total: 3, killed: 0, survived: [{ file: 'a', line: 1, operator: 'x', before: 'a', after: 'b' }], skipped: [], verdict: 'TESTS_NO_EJERCEN_EL_CODIGO', runner, mutants: 3 } }),
     });
-    return { g, texto: lineas.join('\n') };
-  };
-  const a = correr('vitest', antes);
-  assert.equal(a.g.block, false);
-  assert.ok(a.texto.includes(`entra frenando el ${gate.MUTATION_NOTICE_UNTIL}`), a.texto);
-  assert.equal(correr('vitest', despues).g.block, true);
-  assert.equal(correr('node-test', antes).g.block, true, 'node --test frena como hoy');
+    assert.equal(g.block, true, runner);
+  }
 });
 
 // ── Guías y no-regresión ─────────────────────────────────────────────────────
@@ -757,27 +747,4 @@ test('@story-8.279 @ac-19 T11 Mutation_BashBaseFails_NotMeasured', async () => {
   assert.equal(r.exitCode, 2);
   assert.match(r.result.motivo, /no medido: la base ya falla/);
   assert.equal(mutantes, 0, 'sin base verde no se juzga ningún mutante');
-});
-
-test('@story-8.279 @ac-20 T11 Mutation_BashNoticeDate_Own', () => {
-  assert.equal(gate.MUTATION_NOTICE_UNTIL, '2026-11-18', 'la fecha de las demás recetas nuevas no se mueve');
-  assert.match(gate.MUTATION_BASH_NOTICE_UNTIL, /^\d{4}-\d{2}-\d{2}$/);
-  assert.ok(gate.MUTATION_BASH_NOTICE_UNTIL > gate.MUTATION_NOTICE_UNTIL, 'bash entra después: tiene su propia fecha');
-  const hasta = new Date(`${gate.MUTATION_BASH_NOTICE_UNTIL}T12:00:00Z`);
-  const correr = (runner, today) => {
-    const lineas = [];
-    const g = gate.runMutationGate({
-      marker: { storyId: 'X', repoPath: '/r', storyPath: 's.md' }, appendLog: () => {}, log: (l) => lineas.push(l), today,
-      invokeCheck: () => ({ code: 1, result: { total: 2, killed: 0, survived: [{ file: 'a', line: 1, operator: 'x', before: 'a', after: 'b' }], skipped: [], verdict: 'TESTS_NO_EJERCEN_EL_CODIGO', runner, mutants: 2 } }),
-    });
-    return { g, texto: lineas.join('\n') };
-  };
-  const antes = correr('bash', new Date(hasta.getTime() - 86400000));
-  assert.equal(antes.g.block, false, 'antes de su fecha avisa y deja pasar');
-  assert.ok(antes.texto.includes(`entra frenando el ${gate.MUTATION_BASH_NOTICE_UNTIL}`), antes.texto);
-  assert.equal(correr('bash', new Date(hasta.getTime() + 86400000)).g.block, true, 'después de su fecha frena');
-  // entre las dos fechas: bash todavía avisa, las demás recetas nuevas ya frenan
-  const entre = new Date(`${gate.MUTATION_NOTICE_UNTIL}T12:00:00Z`).getTime() + 86400000;
-  assert.equal(correr('bash', new Date(entre)).g.block, false);
-  assert.equal(correr('vitest', new Date(entre)).g.block, true);
 });

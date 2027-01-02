@@ -1749,7 +1749,7 @@ conversaciones por vez. Los clones de los repos y los textos de los cambios van 
 (un disco de red montado por SMB no admite el `chmod` que git hace al clonar). Medido con un buzón de 6,9 GB: sin
 las conversaciones, ocupa 163 MB, a los que se suman los resúmenes (unos kilobytes por ejecución) y, mientras dura una
 pasada, hasta 300 MB de conversaciones por resumir. **2 GB alcanzan**, con lugar para crecer. **Sin volumen el sitio igual anda**: usa
-una carpeta temporal y lo dice. Pero no da turnos por tarjeta, lo que sale de las conversaciones en la pestaña Ejecuciones queda «no medido», cada
+una carpeta temporal y lo dice. Pero lo que sale de las conversaciones en la pestaña Ejecuciones queda «no medido», cada
 reinicio vuelve a bajar todo, y un reinicio reinicia el plazo de 24 horas que tiene una configuración rota antes de que
 el sitio se frene (y levanta el freno hasta que vuelva a vencer).
 

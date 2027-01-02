@@ -155,7 +155,6 @@
     "scripts/tests/installer-shared-pieces.test.sh",
     "scripts/tests/installer-shell-matcher.test.sh",
     "scripts/tests/instinct-dirs.test.js",
-    "scripts/tests/instinct-executor.test.sh",
     "scripts/tests/instinct-nightly.test.js",
     "scripts/tests/instinct-observe.test.js",
     "scripts/tests/instinct-observer-catalog.test.sh",

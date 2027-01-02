@@ -60,29 +60,6 @@ function hasta({ home } = {}) {
   return p ? Date.parse(p.until) : NaN;
 }
 
-// un latido más viejo que esto es de un cuidador que ya no late: dos vueltas largas y cinco minutos (pr-keeper.js vencidoMs)
-const LATIDO_VIEJO_MS = (2 * 540 + 300) * 1000;
-
-/**
- * ¿La consola `consola` (un número de proceso del árbol `arbol`, `{ pid, ppid }`) corre el cuidador que mira la pausa? Sí
- * con el latido del cuidador (`keeper.json`) reciente, de un proceso vivo que es esa consola o cuelga de ella, y con
- * `respetaPausa` igual a su número: uno de una versión anterior no lo anota, y otra consola con el mismo nombre no es el
- * proceso del latido. Sin ver el árbol hasta él (en Windows se leen sólo los procesos cercanos), no: la firma frena.
- */
-function cuidadorLaRespeta({ home, consola, arbol, vivo = procesoVivo, now = Date.now() } = {}) {
-  let k;
-  try { k = leer(path.join(carpeta(home), 'keeper.json')); } catch { return false; }
-  if (!(k && Number.isInteger(k.pid) && k.pid > 0 && k.respetaPausa === k.pid && vivo(k.pid))) return false;
-  const latido = Date.parse(k.beatAt);
-  if (!(Number.isFinite(latido) && now - latido >= 0 && now - latido <= LATIDO_VIEJO_MS)) return false;
-  if (!Number.isInteger(consola) || !Array.isArray(arbol)) return false;
-  const padre = new Map(arbol.map((p) => [Number(p.pid), Number(p.ppid)]));
-  for (let pid = k.pid, pasos = 0; Number.isInteger(pid) && pid > 1 && pasos < 32; pid = padre.get(pid), pasos += 1) {
-    if (pid === consola) return true;
-  }
-  return false;
-}
-
 /** ¿Hay una pausa vigente? Un archivo roto no es pausa: el cuidador sigue, del lado de siempre. */
 function vigente({ home, now = Date.now() } = {}) {
   const p = leer(pausaDe(home));
@@ -119,4 +96,4 @@ function enVuelta({ home, vivo = procesoVivo } = {}) {
   return !(v && Number.isInteger(v.pid) && v.pid > 0) || vivo(v.pid);
 }
 
-module.exports = { PAUSA_MS, pedir, vigente, hasta, cuidadorLaRespeta, entrar, salir, enVuelta, pausaDe, vueltaDe };
+module.exports = { PAUSA_MS, pedir, vigente, hasta, entrar, salir, enVuelta, pausaDe, vueltaDe };

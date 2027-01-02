@@ -410,7 +410,84 @@ test('T13 Limpieza_YTopes @story-12.2 @ac-13: quedan los de 30 días, el último
   } finally { remove(dir); }
 });
 
+test('T13 Limpieza_YTopes @story-12.2 @ac-13: una tarjeta que no se puede limpiar no frena a las demás, y se dice cuál', async () => {
+  // mutación: un solo intento para toda la carpeta
+  const dir = tmp();
+  try {
+    const k = open(dir, { fsp: { ...fs.promises, rm: async (f, ...rest) => { if (f.startsWith(store().cardFolder(dir, ref(7)))) throw Object.assign(new Error('no'), { code: 'EPERM' }); return fs.promises.rm(f, ...rest); } } });
+    for (const id of [7, 8, 9]) for (const n of [1, 2]) arm(dir, ref(id), n, { who: S1, untils: [NOW - 40 * DAY] });
+    fs.writeFileSync(path.join(path.dirname(store().cardFolder(dir, ref(7))), '.DS_Store'), '');
+    await k.s.clean();
+    const numbers = (id) => fs.readdirSync(store().cardFolder(dir, ref(id))).sort();
+    assert.deepStrictEqual([numbers(7), numbers(8), numbers(9)], [['1', '2'], ['2'], ['2']]);
+    const name = path.basename(store().cardFolder(dir, ref(7))).slice(0, 12);
+    assert.deepStrictEqual(k.log.filter((l) => l.includes('EPERM') && l.includes(name)).length, 1, k.log.join('\n'));
+    assert.strictEqual(k.log.length, 1, 'un archivo suelto en la carpeta no es una tarjeta');
+  } finally { remove(dir); }
+});
+
+test('T13 Limpieza_YTopes @story-12.2 @ac-13: pedir y soltar sin parar no llena el disco, y los números siguen para adelante', async () => {
+  // mutación: no borrar los viejos al pedir
+  const dir = tmp();
+  try {
+    const k = open(dir, { lists: both(7) });
+    arm(dir, ref(7), 1, { who: SB, untils: [NOW - MIN] });
+    for (let n = 2; n <= 60; n += 1) { granted(await k.ask('take', S1, 7), n); granted(await k.ask('release', S1, 7, { n })); }
+    const numbers = () => fs.readdirSync(store().cardFolder(dir, ref(7))).map(Number).sort((a, b) => a - b);
+    assert.deepStrictEqual(numbers(), Array.from({ length: 20 }, (_, i) => 41 + i));
+    // a quien tuvo uno ya borrado se le dice que no vale, como a cualquiera
+    namesNobody(refused(await k.ask('check', SB, 7, { n: 1 }), 'turno_viejo'));
+  } finally { remove(dir); }
+});
+
 // ── El disco que falla ───────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T14 Disco_SinLugarNoDaTurno @story-12.2 @ac-14: si falla al volver a mirar, no queda un turno que nadie sabe que tiene', async () => {
+  // mutación: no deshacer la hora escrita
+  const dir = tmp();
+  try {
+    let written = false;
+    const fsp = {
+      ...fs.promises,
+      writeFile: async (f, ...rest) => { await fs.promises.writeFile(f, ...rest); if (path.basename(f).startsWith('until-')) written = true; },
+      readdir: async (f, ...rest) => { if (written) { written = false; throw Object.assign(new Error('i/o error'), { code: 'EIO' }); } return fs.promises.readdir(f, ...rest); },
+    };
+    const a = open(dir, { lists: both(7), fsp });
+    const r = await a.ask('take', S1, 7);
+    assert.deepStrictEqual([r.status, r.cuerpo.codigo], [500, 'disco']);
+    const b = open(dir, { lists: both(7), sleep: async () => {} });
+    const given = granted(await b.ask('take', SB, 7), 2);
+    // al renovar, lo mismo: contesta disco y queda la hora de antes
+    const c = open(dir, { clock: { t: NOW + 10 * MIN }, lists: both(7), fsp });
+    assert.strictEqual((await c.ask('renew', SB, 7, { n: 2 })).cuerpo.codigo, 'disco');
+    assert.strictEqual(granted(await b.ask('check', SB, 7, { n: 2 }), 2).until, given.until);
+  } finally { remove(dir); }
+});
+
+test('T14 Disco_SinLugarNoDaTurno @story-12.2 @ac-14: si al retroceder no puede soltar el suyo, tampoco le quita el turno al otro', async () => {
+  const dir = tmp();
+  try {
+    const slow = stoppedBefore('writeFile', /^until-/);
+    const a = open(dir, { lists: both(7), fsp: { ...slow.fsp, writeFile: async (f, ...rest) => { if (path.basename(f) === 'released') throw Object.assign(new Error('no'), { code: 'EACCES' }); return slow.fsp.writeFile(f, ...rest); } } });
+    const b = open(dir, { lists: both(7), sleep: async () => {} });
+    const ra = a.ask('take', S1, 7);
+    await slow.reached;
+    granted(await b.ask('take', SB, 7), 2);
+    slow.go();
+    assert.strictEqual((await ra).cuerpo.codigo, 'disco');
+    granted(await b.ask('renew', SB, 7, { n: 2 }), 2);
+  } finally { remove(dir); }
+});
+
+test('T14 Disco_SinLugarNoDaTurno @story-12.2 @ac-14: un turno vigente sin quién lo tiene legible queda en el registro', async () => {
+  const dir = tmp();
+  try {
+    const k = open(dir, { lists: both(7) });
+    fs.writeFileSync(path.join(arm(dir, ref(7), 1, { untils: [NOW + 10 * MIN] }), 'who.json'), '{"person":');
+    namesNobody(refused(await k.ask('take', S1, 7), 'tomada'));
+    assert.ok(k.log.some((l) => l.includes('who.json')), k.log.join('\n'));
+  } finally { remove(dir); }
+});
 
 test('T14 Disco_SinLugarNoDaTurno @story-12.2 @ac-14: si no se puede crear la carpeta contesta disco, y la tarjeta queda libre', async () => {
   // mutación: contestar «tomada» ante cualquier falla
@@ -609,6 +686,8 @@ test('T10 Turno_SinLectura @story-12.2 @ac-10: sin una lectura buena reciente no
     await h.sends('maquina-a', list([card(41), card(43)], { readAt: h.clock.t - 60 * MIN }));
     refused(await h.asks('maquina-a', 'take', { ref: ref(43) }), 'sin_leer');
     await keeps('después de reiniciar');
+    granted(await h.asks('maquina-a', 'check', { ref: ref(41), n: 1 }), 1);
+    granted(await h.asks('maquina-a', 'release', { ref: ref(41), n: 1 }));
     // y dos segundos después, la recién leída. Mutación: descartar toda lista que llega antes de 30 segundos
     h.clock.t += 2000;
     await h.sends('maquina-a', list([card(41), card(43)], { readAt: h.clock.t }));

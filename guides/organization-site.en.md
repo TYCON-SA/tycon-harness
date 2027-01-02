@@ -1785,7 +1785,7 @@ are not kept: each one is downloaded once, summarized and deleted, and a pass do
 at a time. The repos' clones and the change texts go to the container's disk, never to the volume (a network disk
 mounted over SMB does not allow the `chmod` git does when cloning). Measured with a 6.9 GB mailbox: without
 the conversations it takes 163 MB, plus the summaries (a few kilobytes per run) and, while a pass lasts, up to 300 MB of
-conversations waiting to be summarized. **2 GB is enough**, with room to grow. **Without a volume the site still works**: it uses a temporary folder and says so. But it gives no turns per card, what comes from the conversations in the Runs tab stays "not
+conversations waiting to be summarized. **2 GB is enough**, with room to grow. **Without a volume the site still works**: it uses a temporary folder and says so. But what comes from the conversations in the Runs tab stays "not
 measured", every restart downloads everything again, and a restart resets the 24-hour window a broken configuration has
 before the site stops (and lifts the stop until it expires again).
 
