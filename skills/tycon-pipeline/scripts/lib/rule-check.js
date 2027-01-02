@@ -9,9 +9,10 @@
  * (se anota para decidir a los 30 días del estreno). Sin modo nadie la llama, y todo sigue como hoy.
  *
  *   evaluate(o)                 { hits, adds, noAplica, unmeasured, sombra, hoy }
- *       o: { story, repo, files, planText, batch, base, pasos, modeId, tree }. Con `story`, mide como la historia; sin
- *       ella, como el camino corto. `pasos`: los del modo (`workMode.pasos`). `modeId`, su id: con él suman también las
- *       reglas propias de la organización (work-rules.js `ownHits`); `tree`, su perfil, para las pruebas. `hits`:
+ *       o: { story, repo, files, planText, batch, base, pasos, modeId, choice, tree }. Con `story`, mide como la historia;
+ *       sin ella, como el camino corto. `pasos`: los del modo (`workMode.pasos`). `modeId`, su id: con él suman también las
+ *       reglas propias de la organización (work-rules.js `ownHits`), salvo las que una persona salteó en el cambio de
+ *       `choice`, el `workMode`; `tree`, su perfil, para las pruebas. `hits`:
  *       [{ regla, nombre, tema, archivo, por, adds }], uno por regla; `adds`: los controles que pide alguna regla y el
  *       modo no tiene (`reviewers`, `adversarial-pass`, `live-check`, `human-plan`); `noAplica`: los que no aplican (el
  *       plan en un modo sin plan); `unmeasured`: lo que no se pudo medir o usar;
@@ -22,6 +23,8 @@
  *   sumar(marker, res, o)       el marcador con lo que falta en `workMode.sumados` y en `pasos` (sólo de `adds`)
  *   sumarRevisionDelPlan(m, s, o) la revisión del plan que una regla suma a un modo sin «Revisar el plan», en `sumados`
  *   alCerrar(marker, o)         `sumar` sobre lo declarado (al cerrar el arranque) o sobre el diff real (al cerrar «Preparar»)
+ *   addedBy(marker, regla, o)   lo que una regla propia le pide a la corrida y falta: { marker, rule, adds, file }
+ *   withoutRule(marker, regla, o) la corrida sin lo que le sumó esa regla, ya salteada (work-mode-choice.js `skipRule`)
  *   renglones(marker)           los renglones de lo sumado, para una pantalla: [{ paso, regla, archivo, texto }]
  *   delCarril(carril, o)        la sombra del camino corto en `adhoc test`: al carril y una vez por regla al registro
  *
@@ -166,7 +169,7 @@ function declarados(story) {
   } catch (_) { return []; }
 }
 
-function evaluate({ story = null, repo = null, files = null, planText = '', batch = null, base = null, pasos = null, modeId = null, tree } = {}) {
+function evaluate({ story = null, repo = null, files = null, planText = '', batch = null, base = null, pasos = null, modeId = null, choice = null, tree } = {}) {
   let hoy;
   try {
     hoy = story
@@ -179,7 +182,7 @@ function evaluate({ story = null, repo = null, files = null, planText = '', batc
   const deHoy = nombrar(hoy, { story, repo, files });
   const delModo = new Set(pasos || []);
   const conPlan = delModo.has('approve-plan');
-  const own = WR().ownHits({ files: repoMedido ? relativas(crudos, repoMedido, { outside: true }) : [], repo: repoMedido, modeId, tree, hasPlan: conPlan });
+  const own = WR().ownHits({ files: repoMedido ? relativas(crudos, repoMedido, { outside: true }) : [], repo: repoMedido, modeId, choice, tree, hasPlan: conPlan });
   const hits = [...deHoy, ...own.hits];
   const pedidos = [...new Set(hits.flatMap((h) => h.adds))];
   const adds = pedidos.filter((c) => (c === 'human-plan' ? conPlan : !delModo.has(c)));
@@ -317,7 +320,7 @@ function archivosDeLaCorrida(marker, story) {
  * configuración y sin usar la red. El archivo dice su repo: «(formularios) src/pagos.js». Uno que no se pudo medir cuenta
  * como el de la corrida sin medir: `sinMedir(motivo)` da su resultado.
  */
-function conLosOtrosRepos(res, { marker, story, pasos, modeId, tree, sinMedir }) {
+function conLosOtrosRepos(res, { marker, story, pasos, org, sinMedir }) {
   let otros;
   try { otros = require('./batch-scope.js').cambiosDeLosOtros({ marker, story, traer: false }); } catch (e) {
     otros = [{ nombre: null, problema: `no pude saber qué otros repositorios cambió la historia (${String((e && e.message) || e).split('\n')[0]})` }];
@@ -326,7 +329,7 @@ function conLosOtrosRepos(res, { marker, story, pasos, modeId, tree, sinMedir })
   for (const o of otros) {
     if (!o.problema && !o.archivos.length) continue;
     const suyo = o.problema ? sinMedir(o.nombre ? `${o.nombre}: ${o.problema}` : o.problema)
-      : evaluate({ story, repo: o.repo, files: o.archivos, pasos, modeId, tree });
+      : evaluate({ story, repo: o.repo, files: o.archivos, pasos, ...org });
     for (const h of suyo.hits) {
       const archivo = h.archivo ? `(${o.nombre}) ${h.archivo}` : null;
       if (!out.hits.some((x) => x.regla === h.regla && x.archivo === archivo && x.por === h.por)) out.hits.push({ ...h, archivo });
@@ -347,13 +350,15 @@ function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
   // si no se puede medir queda «no medido»; nunca un motivo inventado
   const sinMotivo = huerfanos(marker.workMode);
   const pasos = (marker.workMode.pasos || []).filter((p) => !sinMotivo.includes(p));
-  const modeId = marker.workMode.id;
+  // las reglas de la organización: las de este modo, sin las que una persona salteó en este cambio
+  const org = { modeId: marker.workMode.id, choice: marker.workMode, tree };
+  const propias = () => WR().ownRules(org.modeId, org).rules;
   let res;
   if (paso === 'prepare-commit') {
     const d = archivosDeLaCorrida(marker, story);
     // sin medir no hay verde: las reglas cuentan como disparadas, también las propias que valen en este modo
     const sinMedir = (motivo) => {
-      const todo = [...new Set([...FULL, ...WR().ownRules(modeId, { tree }).rules.flatMap((r) => r.adds)])];
+      const todo = [...new Set([...FULL, ...propias().flatMap((r) => r.adds)])];
       return { hits: [{ regla: null, nombre: 'no medido', archivo: null, por: `no pude saber: ${motivo}`, adds: todo }],
         adds: todo.filter((c) => c !== 'human-plan' && !pasos.includes(c)) };
     };
@@ -361,12 +366,12 @@ function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
     const sinCambios = !d.error && !d.files.length && !d.historiaCambio;
     if (d.error) res = sinMedir(d.error);
     else if (sinCambios) res = { hits: [], adds: [], unmeasured: [], hoy: { reason: null } };
-    else res = evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos, modeId, tree });
+    else res = evaluate({ story, repo: marker.repoPath, files: d.files.length ? d.files : null, pasos, ...org });
     // la historia puede tocar más de un repo: lo delicado cuenta igual en cualquiera
-    if (!d.error) res = conLosOtrosRepos(res, { marker, story, pasos, modeId, tree, sinMedir });
+    if (!d.error) res = conLosOtrosRepos(res, { marker, story, pasos, org, sinMedir });
     if (sinCambios && !res.hits.length && !res.unmeasured.length) return marker;
   } else {
-    res = evaluate({ story, repo: marker.repoPath, pasos, modeId, tree });
+    res = evaluate({ story, repo: marker.repoPath, pasos, ...org });
   }
   // una regla propia que no se puede usar o medir se dice, al arrancar y con el diff real: quien la escribió cree que vale.
   // Lo que no se pudo medir del riesgo de hoy ya va en su renglón
@@ -375,7 +380,58 @@ function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
   // lo que sumó una regla y falta hacer, con la regla y el archivo: el orden, que frena después, sólo nombra el paso
   const faltan = paso === 'prepare-commit' ? renglones(out).filter((r) => !require('./run-facts.js').isDone(out, r.paso)) : [];
   for (const t of new Set(faltan.map((r) => r.texto))) process.stderr.write(`ℹ️  falta hacer ${t}\n`);
+  const piden = new Set((out.workMode.sumados || []).map((s) => s.regla));
+  for (const r of piden.size ? propias().filter((x) => piden.has(x.id) && soloDe(out, x.id).length) : []) {
+    process.stderr.write(`ℹ️  la regla «${r.name}» es de tu organización. Si la persona no la quiere en este cambio: node ${require('./story-gate.js').MARKER_JS} skip-rule ${r.id}   → arma el cuadro donde lo decide\n`);
+  }
   return out;
+}
+
+/**
+ * Los pasos que la regla `regla` le sumó a la corrida y falta hacer, sin los que el modo de ahora ya trae (los de su
+ * constancia). «Hallazgos» va con los revisores: si ya corrieron, lo que encontraron se resuelve igual. La revisión del plan
+ * que sumó una regla no es un paso.
+ */
+function soloDe(marker, regla) {
+  const done = (paso) => require('./run-facts.js').isDone(marker, paso);
+  const s = require('./run-mode.js').stampedSteps({ storyPath: marker.storyPath, tanda: marker.batch == null ? null : marker.batch });
+  return (marker.workMode.sumados || []).filter((x) => x.regla === regla && S.byId(x.paso) && !done(x.paso) && !(x.paso === 'findings' && done('reviewers'))
+    && !(s.ok && s.pasos.includes(x.paso)));
+}
+
+/**
+ * Lo que la regla propia `regla` le pide a la corrida y falta: `{ marker, rule, adds, file }`, con `adds` vacío si nada. Que
+ * una persona apruebe el plan va sólo al lado de un paso, y si el modo lo deja a la revisión: sola, se contesta aprobando el
+ * plan. «Preparar» frena sin guardar el marcador: si lo sumado no está anotado, se vuelve a medir el diff, y `marker` lo trae.
+ */
+function addedBy(marker, regla, { log = gatesLog, tree } = {}) {
+  const RM = require('./run-mode.js');
+  const rule = WR().ownRules(marker.workMode.id, { choice: marker.workMode, tree }).rules.find((r) => r.id === regla);
+  if (!rule) return { adds: [] };
+  const m = soloDe(marker, regla).length ? marker : alCerrar(RM.sync(marker, { log }).marker, { paso: 'prepare-commit', log, tree });
+  // sin el registro del modo, la corrida dejó de tener uno: ninguna regla propia le pide nada
+  if (!m.workMode) return { adds: [] };
+  const suyos = soloDe(m, regla);
+  const plan = m.workMode.pasos.includes('approve-plan') && !require('./run-facts.js').isDone(m, 'approve-plan') && !require('./plan-review.js').sinRevisionDelModo(m)
+    && RM.checkOn(m, 'by_person', { log }) === false;
+  return { marker: m, rule, adds: suyos.length ? rule.adds.filter((a) => (a === 'human-plan' ? plan : suyos.some((s) => s.paso === a))) : [], file: suyos.length ? suyos[0].archivo : null };
+}
+
+/**
+ * La corrida sin lo que le sumó la regla `regla`, ya salteada, y falta hacer. Lo del núcleo queda, los pasos del modo los
+ * rearma `sync`, y se vuelve a medir: un paso que también pide otra regla vuelve, con el nombre de ésa.
+ */
+function withoutRule(marker, regla, { log = gatesLog, tree } = {}) {
+  const RM = require('./run-mode.js');
+  const wm = marker.workMode;
+  const suyos = soloDe(marker, regla);
+  if (!suyos.length) return marker;
+  const fuera =suyos.map((s) => s.paso).filter((p) => !(wm.delNucleo || []).includes(p));
+  const quedan = (ids) => (ids || []).filter((p) => !fuera.includes(p));
+  const sin = { ...marker, workMode: { ...wm, sumados: wm.sumados.filter((s) => !suyos.includes(s)), nucleo: quedan(wm.nucleo), pasos: quedan(wm.pasos) } };
+  // la constancia primero: `sync` vuelve a tomar los pasos que ella dice que se sumaron
+  const m = RM.sync(RM.stampAdded(sin, { log }), { log }).marker;
+  return alCerrar(m, { paso: suyos[0].por, log, tree });
 }
 
 /**
@@ -466,4 +522,4 @@ function alProbarElCarril(carril, { huella = null, sesion = null } = {}) {
   return delCarril(carril, { huella, porRepo, sesion, sinMedida: fallas.length ? fallas.join('; ') : null });
 }
 
-module.exports = { evaluate, nombrar, renglon, delicada, sumar, sumarRevisionDelPlan, alCerrar, renglones, delCarril, alProbarElCarril, MOTIVOS, DE_LO_DECLARADO };
+module.exports = { evaluate, nombrar, renglon, delicada, sumar, sumarRevisionDelPlan, alCerrar, addedBy, withoutRule, renglones, delCarril, alProbarElCarril, MOTIVOS, DE_LO_DECLARADO };

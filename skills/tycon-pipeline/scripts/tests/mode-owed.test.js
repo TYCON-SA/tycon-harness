@@ -20,6 +20,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T14  con el modo suspendido, el portón del carril corre el pase que pide el modo; sin él, lo saltea y lo anota
  *   T15 a T18  lo que suman las reglas propias de la organización: se pide y se dice qué regla, aparte de lo del modo; el
  *        papeleo no cuenta para el tamaño; lo que no se puede medir se dice; y el portón del carril también las lee
+ *   T19  la persona saltea una regla propia con su click: guarda sin lo que pedía sólo esa regla, sólo en ese cambio, y el
+ *        pedido lo dice
  *
  * stable-data: crea repos de git, casas y perfiles en carpetas temporales; el reloj es el de la máquina porque el click
  * del modo se mira contra él; nunca toca el repo real.
@@ -403,7 +405,7 @@ function withRules(t, e, ...rules) {
   escribir(tree, 'team-repos.json', JSON.stringify({ version: 1, public: at('harness'), profile: at('team-profile'), operations: at('team-operations'),
     work_rules: Object.fromEntries([...WR.FACTORY_RULES, ...rules].map((r) => [r.id, r])), work_rules_factory_baseline: [...WR.FACTORY_IDS] }));
   const real = WR.ownHits;
-  WR.ownHits = (o) => real({ ...o, tree });
+  WR.ownHits = (o) => real({ ...o, tree, home: e.casa.home });
   t.after(() => { WR.ownHits = real; });
   const slash = (p) => p.replace(/\\/g, '/');
   const stub = escribir(tree, 'stub.js', `const WR = require(${JSON.stringify(slash(compartida('work-rules.js')))});\nconst real = WR.ownHits;\nWR.ownHits = (o) => real({ ...o, tree: __dirname });\n`);
@@ -470,6 +472,53 @@ test('T18 Porton_ConLaSuspension_CorreElPaseQuePideUnaReglaPropia @story-9.17', 
   assert.match(gate({}).reason, /modo suspendido/);
   const env = withRules(t, e, ownRule('cobros', 'folder', [{ repo: 'tycon-harness', glob: 'src/**' }], ['adversarial-pass']));
   assert.doesNotMatch(gate(env).reason, /modo suspendido/, 'el comando también lee lo que piden las reglas propias');
+});
+
+// 🔴 Falla con: el freno pide los revisores por una regla de la organización y la persona no tiene cómo decir que no; o lo
+//    que dijo vale en otro cambio, o no queda en el pedido.
+test('T19 Guardar_ReglaPropiaSalteadaConElClick @story-9.17', (t) => {
+  const e = escenario(t, 't19', undefined);
+  elegir(e.casa, e.dir, deFabrica('small-change'));
+  const choice = WMC.read({ repo: e.dir, casa: e.casa.home }).vigente;
+  e.escribirCarril({ ...e.leer(), workMode: RM.workModeOf(choice, { log() {} }) });
+  const env = withRules(t, e, ownRule('cobros', 'folder', [{ repo: 'producto', glob: 'src/**' }], ['reviewers']), ownRule('otra', 'folder', [{ repo: 'producto', glob: '**' }], ['live-check']));
+  assert.match(e.texto() || '', /Si la persona no quiere la regla en este cambio: node "\$HOME\/[^"]*marker\.js" skip-rule cobros {3}→/);
+  const temporal = Object.fromEntries(['TMPDIR', 'TMP', 'TEMP'].map((k) => [k, require('os').tmpdir()]));
+  const skip = (cwd = e.dir, ...extra) => spawnSync(process.execPath, [path.join(SCRIPTS, 'marker.js'), 'skip-rule', 'cobros', ...extra], { cwd, encoding: 'utf8', input: '', windowsHide: true,
+    env: { ...e.casa.env, ...temporal, CLAUDE_CODE_SESSION_ID: e.sid, TYCON_GUIDES_DIR: RAIZ, TYCON_TEST_ACCOUNT_HOME: e.casa.home, NODE_OPTIONS: `--require ${CUENTA} ${env.NODE_OPTIONS}` } });
+  const asked = skip();
+  assert.equal(asked.status, 3, asked.stderr);
+  const [q] = JSON.parse(asked.stdout).questions;
+  assert.match(q.question, /^Este cambio toca src\/a\.js\. La regla «Regla cobros» de tu organización pide los revisores, que el modo «Cambio chico» no trae\./);
+  assert.match(e.texto() || '', /faltan los revisores/, 'mostrar el cuadro no saltea nada');
+  // con otro camino corto de la sesión que no se lee, desde otra carpeta no se adivina cuál es; con --repo, sí
+  const broken = path.join(e.casa.home, '.claude', '.tycon-pipeline', 'adhoc', 'trabajos', e.sid, 'otra.json');
+  fs.mkdirSync(path.dirname(broken), { recursive: true });
+  fs.writeFileSync(broken, '{');
+  const lost = skip(e.casa.dir);
+  assert.deepEqual([lost.status, lost.stdout], [2, ''], lost.stderr);
+  assert.match(lost.stderr, /marker\.js skip-rule: no pude leer .*otra\.json/);
+  assert.equal(skip(e.casa.dir, '--repo', e.dir).stdout, asked.stdout);
+  fs.rmSync(path.dirname(broken), { recursive: true });
+  const oa = require(compartida('owner-approvals.js'));
+  const { registrosDe } = require(path.join(RAIZ, 'scripts', 'hooks', 'owner-approval-record.js'));
+  // reloj: el click vence a los minutos y el guion lo mira contra la hora de la máquina; no mide cuánto tarda nada
+  for (const r of registrosDe({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', session_id: e.sid, tool_use_id: 'toolu_t19', tool_response: { answers: { [q.question]: WMC.SKIP } } }, { ahora: Date.now() - 1000 })) {
+    oa.anotar(e.casa.home, { ...r, herramienta: { pid: 4242, inicio: 'x' } });
+  }
+  const done = skip();
+  assert.equal(done.status, 0, done.stderr);
+  const after = e.texto();
+  assert.doesNotMatch(after || '', /los revisores/, 'lo que pedía sólo esa regla ya no falta');
+  assert.match(after || '', /falta la prueba en vivo/, 'lo de la otra regla, sí');
+  assert.deepEqual([skip().status, skip().stdout], [0, 'la regla «cobros» ya está salteada en este cambio.\n']);
+  // el pedido la nombra, y no dice que se sumaron los revisores
+  const { lines } = WMC.prLine({ repo: e.dir, casa: e.casa.home });
+  assert.ok(lines.some((l) => /^Regla salteada en este cambio: «Regla cobros», que pedía los revisores · la salteó una persona con un click · \d{4}-\d\d-\d\d \d\d:\d\d /.test(l)), lines.join('\n'));
+  assert.deepEqual(lines.filter((l) => l.startsWith('Se sumó:')).map((l) => l.replace(/^.*regla /, '')), ['Regla otra, por src/a.js']);
+  // es de este cambio: con otra elección del modo, la regla vuelve a pedir
+  e.escribirCarril({ ...e.leer(), workMode: { ...e.leer().workMode, en: new Date(Date.parse(choice.en) + 1).toISOString() } });
+  assert.match(e.texto() || '', /faltan los revisores/);
 });
 
 test('T14 Porton_ConLaSuspension_CorreElPaseQuePideElModo', (t) => {

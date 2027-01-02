@@ -22,13 +22,16 @@
  *
  * Qué decide cada una. Una regla propia (`source: org`) suma sus controles a un trabajo con modo (`ownHits`): mira una
  * carpeta, la pantalla o el tamaño, lo que se sabe con la lista de archivos. Las de fábrica y las convertidas sólo ponen
- * el nombre: lo que piden lo sigue decidiendo el riesgo alto de hoy.
+ * el nombre: lo que piden lo sigue decidiendo el riesgo alto de hoy. Toda propia se puede saltear en un cambio, con el click
+ * de una persona, y ninguna de fábrica: `skippable` sólo se muestra.
  *
  *   readRules({ tree }) → { all, applied, suggested, removed, problems }
  *   validateRule(rule, { key, topics, modes }) → [<problema>, …]
  *   appliesToMode(rule, modeId) → si la regla aplicada vale en ese modo
- *   ownRules(modeId, { tree }) → { rules, problems }: las propias que deciden en ese modo, y lo que no se puede usar
- *   ownHits({ files, repo, modeId, tree }) → { hits: [{ regla, nombre, tema, archivo, por, adds }], unmeasured }
+ *   ownRules(modeId, { tree, choice }) → { rules, problems }: las propias que deciden en ese modo, y lo que no se puede usar
+ *   ownHits({ files, repo, modeId, tree, choice }) → { hits: [{ regla, nombre, tema, archivo, por, adds }], unmeasured }
+ *   skippedRules(choice) → las propias que una persona salteó en un cambio (`choice`, la elección de su modo); las dos de
+ *       arriba no las cuentan. Las escribe work-mode-choice.js `skipRule`, con el click
  *
  * Línea de comandos:
  *   node scripts/lib/work-rules.js check [--tree <carpeta>]          las reglas con su estado y los problemas
@@ -138,7 +141,7 @@ function validateRule(rule, { key, topics, modes } = {}) {
     if (typeof rule.id !== 'string' || !ID_RE.test(rule.id) || rule.id.length > ID_MAX) add('id', `tiene que ser minúsculas, números y guiones, hasta ${ID_MAX} letras (es ${show(rule.id)})`);
     else if (key !== undefined && rule.id !== key) add('id', `tiene que ser igual a su clave en la sección, «${key}» (es ${show(rule.id)})`);
   }
-  if (rule.name !== undefined && (typeof rule.name !== 'string' || !rule.name.trim() || [...rule.name.normalize('NFC')].length > NAME_MAX)) add('name', `tiene que ser un texto no vacío de hasta ${NAME_MAX} letras (es ${show(rule.name)})`);
+  if (rule.name !== undefined && (typeof rule.name !== 'string' || !rule.name.trim() || /\p{Cc}/u.test(rule.name) || [...rule.name.normalize('NFC')].length > NAME_MAX)) add('name', `tiene que ser un texto no vacío de hasta ${NAME_MAX} letras, en un renglón (es ${show(rule.name)})`);
   const tps = topics || topicIds();
   if (rule.topic !== undefined) {
     if (typeof rule.topic !== 'string' || !tps.ids.has(rule.topic)) {
@@ -249,12 +252,36 @@ const idleRules = (rules) => rules.filter((r) => r.source === 'org' && !BY_FILES
   .map((r) => `regla «${r.id}»: no suma nada: una regla propia mira una carpeta, la pantalla o el tamaño, no el tema «${r.topic}»`);
 
 /**
- * Las reglas propias que deciden en el modo `modeId`, y en `problems` lo que no se puede usar: nunca se calla. Un problema
- * de una de fábrica no va: ésa la decide el riesgo de hoy.
+ * El archivo de las reglas salteadas en un cambio. El cambio es el de la elección de su modo (`choice`: `{ en, huella_modo }`,
+ * del registro o de `workMode`): con otro modo, o en otro cambio, no hay ninguna salteada. Está en la carpeta del estado
+ * donde van las elecciones, que no se escribe a mano, y en la casa de la cuenta: con otro `HOME` es el mismo archivo.
  */
-function ownRules(modeId, { tree = ROOT } = {}) {
+const skipsFile = (choice, home = require('./real-home.js').casaDeLaCuenta()) => path.join(require(path.join(PIPELINE_LIB, 'state-dir.js')).stateDir(home), 'work-mode-choices', 'skipped-rules',
+  `${[choice.en, choice.huella_modo].map((x) => String(x).replace(/\W/g, '')).join('-')}.json`);
+
+/** Las salteadas en ese cambio: `[{ id, name, adds, asked, en, zona }]`. Sin elección, o si el archivo no se lee, ninguna: las reglas corren. */
+function skippedRules(choice, { home } = {}) {
+  if (!choice || !choice.en || !choice.huella_modo) return [];
+  try { return JSON.parse(fs.readFileSync(skipsFile(choice, home), 'utf8')).filter((s) => s && typeof s.id === 'string' && Array.isArray(s.adds)); } catch (_) { return []; }
+}
+
+/** Anota `skip` entre las salteadas de ese cambio. Tira si no puede escribir. */
+function saveSkip(choice, skip, { home } = {}) {
+  const file = skipsFile(choice, home);
+  const before = skippedRules(choice, { home });
+  if (!before.length && fs.existsSync(file)) process.stderr.write('⚠️  no pude leer qué reglas se saltearon antes en este cambio: ésas vuelven a pedir lo suyo.\n');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify([...before.filter((s) => s.id !== skip.id), skip])}\n`);
+}
+
+/**
+ * Las reglas propias que deciden en el modo `modeId`, sin las salteadas en el cambio de `choice`, y en `problems` lo que no
+ * se puede usar: nunca se calla. Un problema de una de fábrica no va: ésa la decide el riesgo de hoy.
+ */
+function ownRules(modeId, { tree = ROOT, choice = null, home } = {}) {
   const { applied, problems } = readRules({ tree });
-  const own = applied.filter((r) => r.source === 'org' && appliesToMode(r, modeId));
+  const skipped = skippedRules(choice, { home }).map((s) => s.id);
+  const own = applied.filter((r) => r.source === 'org' && appliesToMode(r, modeId) && !skipped.includes(r.id));
   return { rules: own.filter((r) => BY_FILES.includes(r.topic)),
     problems: [...problems.filter((p) => !FACTORY_IDS.some((id) => p.includes(`«${id}»`))), ...idleRules(own)] };
 }
@@ -307,9 +334,9 @@ function fromWork(file, repo, names) {
  * de otro repo no lo mira, y lo dice. El tamaño se cuenta por repo. `hasPlan`: si el modo aprueba un plan; sin él, una
  * regla que sólo pide el plan de una persona no suma nada, y se dice.
  */
-function ownHits({ files: given, repo, modeId, tree = ROOT, hasPlan = true }) {
+function ownHits({ files: given, repo, modeId, hasPlan = true, ...of }) {
   if (!modeId) return { hits: [], unmeasured: [] };
-  const { rules, problems } = ownRules(modeId, { tree });
+  const { rules, problems } = ownRules(modeId, of);
   const unmeasured = [...problems];
   if (!repo || !given.length || !rules.length) return { hits: [], unmeasured };
   const names = repoNames(repo);
@@ -535,7 +562,7 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
 }
 
 module.exports = {
-  VERSION, RULE_KEYS, ADDS, STATES, SOURCES, FACTORY_RULES, FACTORY_IDS, validateRule, readRules, appliesToMode, ownRules, ownHits, convert, slug, main,
+  VERSION, RULE_KEYS, ADDS, STATES, SOURCES, FACTORY_RULES, FACTORY_IDS, validateRule, readRules, appliesToMode, skippedRules, saveSkip, ownRules, ownHits, convert, slug, main,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

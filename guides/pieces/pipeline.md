@@ -142,7 +142,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** Las reglas «si el cambio toca este tema, en estos modos, suma estos controles», como dato de `team-repos.json` (`work_rules`). Sin la sección valen las nueve de fábrica; una de fábrica nueva llega sugerida y una borrada no vuelve. `convert` pasa las carpetas de hoy a reglas.
 
-Una regla propia de la organización mira una carpeta, la pantalla o el tamaño, y sólo suma: lo de fábrica lo decide el riesgo de hoy. La que no se puede usar se dice.
+Una regla de la organización mira una carpeta, la pantalla o el tamaño, y sólo suma: lo de fábrica lo decide el riesgo. La que no se puede usar se dice. Se saltea en un cambio con un click (`skip-rule`).
 
 **Por qué existe:** Para que haya una sola forma de marcar riesgo, que la organización ve y cambia.
 

@@ -67,7 +67,7 @@ function porReglas(carril, medida) {
   // un repo que no se pudo medir no trae archivos: se dice, no se toma por limpio
   const sinMedir = new Set(medida.fallas);
   for (const [repo, rutas] of Object.entries(require('./adhoc-base.js').rutasDe(medida, carril, { como: 'todo' }))) {
-    const r = ownHits({ files: rutas.filter((f) => !esPapeleo(f)), repo, modeId: id, hasPlan: pasos.includes('approve-plan') });
+    const r = ownHits({ files: rutas.filter((f) => !esPapeleo(f)), repo, modeId: id, choice: carril.workMode, hasPlan: pasos.includes('approve-plan') });
     for (const u of r.unmeasured) sinMedir.add(u);
     for (const h of r.hits) {
       for (const { paso, nombre } of EXIGIDOS.filter((x) => h.adds.includes(x.paso) && !pasos.includes(x.paso) && !reglas.some((y) => y.paso === x.paso))) {
@@ -132,10 +132,10 @@ function bastaLaVueltaDeChoque(faltan) {
   return revisan.length > 0 && revisan.every((f) => f.choques);
 }
 
+const guion = (nombre) => `node ${require('./home-command.js').homePath(require('./story-gate.js').MARKER_REL.replace(/marker\.js$/, nombre))}`;
+
 /** Cómo se hace cada paso que falta, un renglón por paso. */
 function comoSeHace(faltan) {
-  const { homePath } = require('./home-command.js');
-  const guion = (nombre) => `node ${homePath(require('./story-gate.js').MARKER_REL.replace(/marker\.js$/, nombre))}`;
   const out = [];
   if (bastaLaVueltaDeChoque(faltan)) {
     out.push(`${guion('pipeline.js')} advisors --adhoc --conflict   → lanzá los revisores que devuelve, mirando lo resuelto; después: ${guion('pipeline.js')} check-count --adhoc`);
@@ -175,6 +175,7 @@ function freno(carril, medida, debido = null) {
     ...(unaVez.length ? [`  Lo revisado sigue valiendo; falta mirar el choque con main resuelto a mano: ${require('./adhoc-base.js').choquesEnTexto(unaVez)}.`] : []),
     ...comoSeHace(faltan),
     '  Si cambiás código después, hay que repetirlo.',
+    ...[...new Set(deReglas.map((r) => r.regla))].map((id) => `  Si la persona no quiere la regla en este cambio: ${guion('marker.js')} skip-rule ${id}   → arma el cuadro donde lo decide.`),
     ...(noCorre ? [`  ${noCorre} Por eso no frena.`] : []),
   ].join('\n') };
 }

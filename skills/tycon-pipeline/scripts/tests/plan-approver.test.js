@@ -109,6 +109,15 @@ test('T6g ApproverOf_ReglaPropia_PideUnaPersona @story-9.17', () => {
   const own = approver((o) => RC.evaluate({ ...o, tree }));
   assert.deepEqual([own.quien, own.fuente], ['persona', 'regla:codigo']);
   assert.match(own.motivo, /lo exige la regla Código \(src\/a\.js\)/);
+  // salteada en este cambio por una persona, tampoco pide el plan; en otro, sí
+  const home = path.join(LAB.dir, 'casa-salteo');
+  const at17 = (en) => PR.approverOf(base({ ...m, workMode: { ...m.workMode, en } }, { storyFile: R.story, planText: '', evaluar: (o) => {
+    const real = WR.ownHits;
+    WR.ownHits = (h) => real({ ...h, home });
+    try { return RC.evaluate({ ...o, tree }); } finally { WR.ownHits = real; }
+  } })).quien;
+  WR.saveSkip({ en: '2027-01-02T10:00:00.000Z', huella_modo: m.workMode.huella_modo }, { id: 'codigo', adds: ['human-plan'] }, { home });
+  assert.deepEqual([at17('2027-01-02T10:00:00.000Z'), at17('2027-01-02T10:00:00.001Z')], ['revision', 'persona']);
 });
 
 test('T6c ApproverOf_ReglaDeLasTresGanaAOtra @story-9.10 @ac-13', () => {

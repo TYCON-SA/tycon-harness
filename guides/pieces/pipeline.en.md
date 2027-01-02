@@ -142,7 +142,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **What it is:** The rules «if the change touches this topic, in these modes, add these controls», as data in `team-repos.json` (`work_rules`). Without the section the nine factory rules apply; a new factory rule arrives suggested and a removed one does not come back. `convert` turns today's folders into rules.
 
-A rule of the organization's own watches a folder, the screen or the size, and only adds: what the factory ones ask for is decided by today's risk. One that cannot be used is reported.
+A rule of the organization's own watches a folder, the screen or the size, and only adds: what the factory ones ask for is decided by today's risk. One that cannot be used is reported. One click skips it in one change (`marker.js skip-rule`).
 
 **Why it exists:** So there is a single way to mark risk, which the organization sees and changes.
 

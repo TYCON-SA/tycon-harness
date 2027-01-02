@@ -70,6 +70,9 @@
  *   marker.js unpark <historia>                 → saca esa marca
  *   marker.js adhoc clear-orphan <sessionId>    → borra el ad-hoc de OTRA sesión, sólo si no está viva
  *                                                  y lleva más de 24 h sin tocarse
+ *   marker.js skip-rule <regla> [--repo <copia>] → arma el cuadro donde la persona decide saltear, en este cambio, una
+ *                                                  regla que escribió su organización (sale 3); con su click, repetido,
+ *                                                  lo anota. Vale en la ejecución y en el camino corto de la sesión
  *   marker.js doing "<qué hago>" | doing clear  → anota (o borra) qué hace esta sesión sin story, para /wip; NO es un
  *                                                  permiso. `doing clear-orphan <sid>`: la de otra sesión que no vive.
  *                                                  Con una story abierta sólo anota `doing --waiting-for "<qué espera>"`.
@@ -173,6 +176,7 @@ const parte = (cargar, nombre) => {
 };
 const { arg1, arg2, cmd } = parte(() => require('./lib/marker-shared.js'), 'marker-shared.js');
 const cmdAdhoc = (...a) => parte(() => require('./lib/marker-adhoc.js'), 'marker-adhoc.js').cmdAdhoc(...a);
+const cmdSkipRule = (...a) => parte(() => require('./lib/marker-adhoc.js'), 'marker-adhoc.js').cmdSkipRule(...a);
 const cmdFreezeAdversarial = (...a) => parte(() => require('./lib/marker-adversarial.js'), 'marker-adversarial.js').cmdFreezeAdversarial(...a);
 const cmdMarkAdversarialGate = (...a) => parte(() => require('./lib/marker-adversarial.js'), 'marker-adversarial.js').cmdMarkAdversarialGate(...a);
 const cmdMarkAdversarialLaunched = (...a) => parte(() => require('./lib/marker-adversarial.js'), 'marker-adversarial.js').cmdMarkAdversarialLaunched(...a);
@@ -434,6 +438,9 @@ switch (cmd) {
     break;
   case 'adhoc':
     cmdAdhoc(arg1, arg2);
+    break;
+  case 'skip-rule':
+    cmdSkipRule(arg1);
     break;
   case 'doing':
     cmdDoing(arg1, arg2);

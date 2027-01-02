@@ -64,6 +64,13 @@ Ningún modo apaga esto:
   no los traiga. Con historia, además, el plan lo aprueba una persona y el aviso dice qué regla los pidió.
 - Los frenos de siempre, como el de producción o el de los comandos peligrosos, no dependen del modo.
 
+Tu organización puede escribir sus propias reglas: una carpeta, una pantalla o un cambio grande suman un control que el
+modo no trae. Ésas las podés saltear en un cambio. El aviso que pide el control trae el comando
+(`marker.js skip-rule <regla>`): el asistente lo corre y te muestra un cuadro con las dos salidas, correr lo que pide la
+regla o saltearla. Sólo vale tu click, y vale en todos los repositorios de ese cambio. El pedido dice qué regla se salteó
+y qué pedía. En el cambio siguiente, o si elegís otro modo en éste, la regla vuelve a pedir. Las que trae el arnés, las de
+la lista de arriba, no se saltean así.
+
 ## Cómo se elige
 
 Pedís el trabajo como siempre, y cómo lo pedís depende de si tiene una historia:
