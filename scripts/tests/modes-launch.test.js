@@ -254,7 +254,7 @@ test('Hook_ConLaFecha_LoVeLaPersonaUnaVezPorDia', () => {
   fs.writeFileSync(once, JSON.stringify(marks));
   assert.match(runHook({ dates, cwd: PRODUCT, home: first.home, session: 'ses-3' }).out, /prevista/);
   // con un solo modo activo no hay nada que elegir: los cuenta el gancho
-  const one = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'))}).readModes = () => ({ active: [{}] });\n`;
+  const one = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'))}).readModes = () => { const m = { id: 'solo', source: 'organization' }; return { default: m, active: [m] }; };\n`;
   assert.doesNotMatch(runHook({ dates, cwd: PRODUCT, pre: one }).out, /modo/);
   assert.doesNotMatch(runHook({ dates, cwd: PRODUCT, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }).out, /modo/, 'la salida de `claude -p` la lee un programa');
   // una sesión que no lee nadie no lo dice ni lo gasta
