@@ -15,9 +15,14 @@ const H = require('./site-harness.js');
 const { validarConfiguracion } = require(path.join(ROOT, 'scripts', 'site', 'server.js'));
 const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
 
+// las carpetas temporales se borran al salir, también con un error
+const temporary = [];
+process.on('exit', () => { for (const d of temporary) fs.rmSync(d, { recursive: true, force: true }); });
+function tmp(prefix) { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); temporary.push(d); return d; }
+
 const LEAD = 'lead@acme.example';
 function repo(archivos) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'config-probe-'));
+  const d = tmp('config-probe-');
   const fecha = '2026-01-01T00:00:00Z';
   const env = { ...process.env, GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha };
   const g = (...a) => execFileSync('git', ['-C', d, '-c', 'maintenance.auto=false', '-c', 'user.name=probe', '-c', 'user.email=probe@acme.example', ...a], { stdio: 'ignore', env });
@@ -35,7 +40,7 @@ async function main() {
   const perfil = repo({ 'team-profile.json': { version: 1, packs: { default: ['bizuit'] } } });
   const f = H.fuentesFijas({ config: { version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD] } } });
   f.clones = () => ({ operaciones: { dir: ops }, perfil: { dir: perfil } });
-  f.dirBuzon = fs.mkdtempSync(path.join(os.tmpdir(), 'config-probe-buzon-'));
+  f.dirBuzon = tmp('config-probe-buzon-');
   f.exclusivo = (fn) => fn();
   const cfg = validarConfiguracion(H.envBase({ SITE_PROFILE_REPO: 'https://git.acme.example/perfil.git', SITE_PROFILE_TOKEN: ['tok', 'perfil'].join('-') })).cfg;
   const rutas = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'config.js')).crearRutas({ cfg, fuentes: f, versionImagen: '2026.10.17.1' });
