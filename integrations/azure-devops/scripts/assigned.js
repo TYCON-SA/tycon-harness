@@ -6,7 +6,7 @@
 // Una WIQL de organización (`[System.AssignedTo] = @Me`, sin proyecto: el `@Me` ya acota a la persona), los campos en
 // lotes de 200 y las categorías del estado de cada tipo en su proyecto, con la caché del aviso de dependencias. Abierto
 // es la CATEGORÍA del estado (`Proposed` o `InProgress`), como la lectura de cada noche; cada fila es la `fila` de la
-// noche. Si un proyecto que aparece no se puede medir, la respuesta entera es no_medido: una lista sin un proyecto no es
+// noche, más sus `etiquetas`. Si un proyecto que aparece no se puede medir, la respuesta entera es no_medido: una lista sin un proyecto no es
 // «lo tuyo».
 //
 // La organización sale sólo de la configuración de la máquina (`ado.org`), como los despliegues: un argumento podría
@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { azConsoleCall, internos: { orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness } } = require('./work-items.js');
+const { azConsoleCall, internos: { orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness, etiquetasDe } } = require('./work-items.js');
 
 const LOTE = 200;
 const ABIERTAS = new Set(['Proposed', 'InProgress']);
@@ -99,7 +99,7 @@ function leerMios(args, ctx) {
         if (!c.categorias) return no('no_medido', c.motivo || `no pude leer las categorías de estado de ${p.proyecto}`);
         // un estado que su tipo ya no declara no está abierto para ese tipo
         if (!Object.prototype.hasOwnProperty.call(c.categorias, f['System.State'])) continue;
-        if (ABIERTAS.has(c.categorias[f['System.State']])) value.push(p);
+        if (ABIERTAS.has(c.categorias[f['System.State']])) value.push({ ...p, etiquetas: etiquetasDe(f) });
       }
     }
     return { ok: true, value };

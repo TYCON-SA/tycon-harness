@@ -26,6 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { gh, no, esRepoGithub } = require('./gh-api.js');
+const { etiquetas } = require('./work-items.js');
 
 const MAX_PAGINAS = 20;
 const ESTADO = { dirty: 'conflict', clean: 'clean', unstable: 'clean', has_hooks: 'clean', blocked: 'pending', behind: 'pending', draft: 'pending' };
@@ -800,7 +801,7 @@ function asignadosMios(ctx) {
   for (const i of l.value) {
     if (!i || i.state !== 'open') continue;
     const proyecto = i.repository && typeof i.repository.full_name === 'string' ? i.repository.full_name : null;
-    value.push({ tipo: i.pull_request ? 'pull request' : 'issue', id: Number(i.number), proyecto, titulo: String(i.title || ''), estado: 'open', asignado: login, enlace: String(i.html_url || '') });
+    value.push({ tipo: i.pull_request ? 'pull request' : 'issue', id: Number(i.number), proyecto, titulo: String(i.title || ''), estado: 'open', asignado: login, enlace: String(i.html_url || ''), etiquetas: etiquetas(i) });
   }
   return { ok: true, value };
 }

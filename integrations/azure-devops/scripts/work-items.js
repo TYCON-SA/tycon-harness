@@ -450,6 +450,9 @@ function find(args, ctx) {
   return { ok: true, value: { tag: args.tag, ids: ids.sort((a, b) => a - b), warnings: [...d.warnings] } };
 }
 
+/** Las etiquetas de un pedido como están escritas: Azure DevOps las manda en un solo texto, separadas por «;». */
+const etiquetasDe = (campos) => String(campos['System.Tags'] || '').split(';').map((t) => t.trim()).filter(Boolean);
+
 /**
  * Lo que un pedido trae además de su estado. La cuenta, el proyecto y el enlace salen de la misma `fila` que la lista de
  * lo asignado. Azure DevOps guarda los textos en HTML: se pasan a markdown, con los pasos para reproducir un error y los
@@ -467,7 +470,7 @@ function tarjetaDe(w, ctx, org) {
   return {
     titulo: typeof f['System.Title'] === 'string' ? f['System.Title'] : '',
     descripcion: [texto('System.Description'), texto('Microsoft.VSTS.TCM.ReproSteps', 'Pasos para reproducirlo'), texto('Microsoft.VSTS.Common.AcceptanceCriteria', 'Criterios de aceptación')].filter(Boolean).join('\n\n'),
-    enlace: p.enlace, asignados: p.asignado ? [p.asignado] : [], proyecto: p.proyecto,
+    enlace: p.enlace, asignados: p.asignado ? [p.asignado] : [], etiquetas: etiquetasDe(f), proyecto: p.proyecto,
   };
 }
 
@@ -522,4 +525,4 @@ function statusComment(args, ctx) {
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 Object.defineProperty(module.exports, 'azConsoleCall', { value: azConsoleCall, enumerable: false });
 // lo que reusan los pendientes (pending.js) y lo asignado (assigned.js): fuera de las operaciones, para que el conector no las tome por una
-Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness, tipoConForma, proyectoConForma }, enumerable: false });
+Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness, tipoConForma, proyectoConForma, etiquetasDe }, enumerable: false });

@@ -10,7 +10,7 @@
  *
  * T1 Read_TraeLaTarjetaEntera · T2 Read_IgualQueLaFila · T3 Read_ElHtmlLlegaEnMarkdown · T4 Read_ConectorViejoNoRompe ·
  * T5 Cli_ElTextoSoloSiSePide · T6 Intake_LaEntradaLlegaConTitulo · T9 Read_VaciaLargaYFallas · T10 Texto_EsDato ·
- * T14 Connector_SoloParaLeer · T21 LoDeAntes_SigueIgual
+ * T14 Connector_SoloParaLeer · T21 LoDeAntes_SigueIgual · 12.6-T1 Etiquetas_EnLasCuatro · 12.6-T2 Etiquetas_ConectorViejo
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -61,12 +61,13 @@ function historias(yaml) {
 }
 
 /**
- * Un mundo con las mismas tarjetas en la herramienta que se pide. Cada tarjeta: `{ id, titulo, texto, asignados, tag }`;
+ * Un mundo con las mismas tarjetas en la herramienta que se pide. Cada tarjeta: `{ id, titulo, texto, asignados, tag,
+ * tags }` (`tags`: sus etiquetas, en lugar de la de siempre);
  * `null` en el título o el texto es lo que manda la herramienta cuando no tiene. `cuentas`: los nombres como los escribe
  * la herramienta. Devuelve `leer(id)`, `mios()`, `ids` (el id de cada una) y lo que cada prueba necesita para fallar.
  */
 async function mundo(t, plataforma, tarjetas, { yaml, orgMaquina = ORG } = {}) {
-  const tags = (c) => (c.tag === false ? [] : [TAG]);
+  const tags = (c) => c.tags || (c.tag === false ? [] : [TAG]);
   const m = { plataforma };
   if (plataforma === 'github') {
     const dir = tmp('gh-');
@@ -294,10 +295,10 @@ test('T4 Read_ConectorViejoNoRompe @story-12.1 @ac-4 — sin los campos nuevos, 
     return r.value;
   };
   const viejo = { id: 7, estado: 'New', cerrado: false };
-  const entera = { ...viejo, titulo: 't', descripcion: '', enlace: 'https://acme.example/7', asignados: ['ana'], proyecto: 'P' };
+  const entera = { ...viejo, titulo: 't', descripcion: '', enlace: 'https://acme.example/7', asignados: ['ana'], etiquetas: [], proyecto: 'P' };
   const sin = await leer(viejo);
-  assert.deepStrictEqual([sin.titulo, sin.descripcion, sin.enlace, sin.asignados, sin.proyecto], [null, null, null, null, null]);
-  assert.deepStrictEqual([...sin.faltan].sort(), ['asignados', 'descripcion', 'enlace', 'proyecto', 'titulo']);
+  assert.deepStrictEqual([sin.titulo, sin.descripcion, sin.enlace, sin.asignados, sin.etiquetas, sin.proyecto], [null, null, null, null, null, null]);
+  assert.deepStrictEqual([...sin.faltan].sort(), ['asignados', 'descripcion', 'enlace', 'etiquetas', 'proyecto', 'titulo']);
   const numero = await leer({ ...entera, titulo: 41 });
   assert.deepStrictEqual([numero.titulo, numero.faltan], [null, ['titulo']]);
   const texto = await leer({ ...entera, asignados: 'ana' });
@@ -310,6 +311,41 @@ test('T4 Read_ConectorViejoNoRompe @story-12.1 @ac-4 — sin los campos nuevos, 
   // un «no» sigue siendo el mismo «no»
   const no = await P().run('work-item.read', { id: 7 }, { env: mundoDeJuguete({ ok: false, reason: 'red', detail: 'sin red' }).env });
   assert.deepStrictEqual([no.ok, no.reason, 'value' in no], [false, 'red', false]);
+});
+
+// ── las etiquetas ────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: una herramienta que no las devuelve, que las pasa a minúsculas, que deja el espacio de «a; b» de Azure
+// DevOps, o que las da por un solo camino.
+test('12.6-T1 Etiquetas_EnLasCuatro @story-12.6 @ac-1 — las mismas etiquetas por la lectura y por la fila de lo asignado; vacía si no tiene', async (t) => {
+  for (const plataforma of LAS_CUATRO) {
+    const ana = cuenta(plataforma);
+    const m = await mundo(t, plataforma, [
+      { id: 41, titulo: 'Con dos', texto: 'x', asignados: [ana], tags: ['Agente', 'Cliente importante'] },
+      { id: 42, titulo: 'Sin ninguna', texto: 'x', asignados: [ana], tags: [] },
+    ]);
+    const lista = await m.mios();
+    assert.strictEqual(lista.ok, true, `${plataforma}: ${JSON.stringify(lista)}`);
+    for (const [n, esperadas] of [[41, ['Agente', 'Cliente importante']], [42, []]]) {
+      const r = await m.leer(n);
+      assert.deepStrictEqual(r.value.etiquetas, esperadas, `${plataforma} ${n}: la lectura`);
+      assert.deepStrictEqual(lista.value.find((f) => String(f.id) === String(m.id(n))).etiquetas, esperadas, `${plataforma} ${n}: la fila`);
+    }
+  }
+});
+
+// 🔴 Falla con: decir «sin etiquetas» de una herramienta que no las mandó, o dejar sin borrador a un conector viejo.
+test('12.6-T2 Etiquetas_ConectorViejo @story-12.6 @ac-2 — el que no las devuelve, o las manda como texto, queda en null y se dice; el borrador sale igual', async () => {
+  const vieja = { id: 41, estado: 'New', cerrado: false, titulo: 'Exportar', descripcion: 'En PDF.', enlace: 'https://acme.example/41', asignados: [], proyecto: null };
+  for (const [que, tarjeta] of [['sin el campo', vieja], ['como texto', { ...vieja, etiquetas: 'Agente' }], ['con una que no es un texto', { ...vieja, etiquetas: ['Agente', 7] }]]) {
+    const m = mundoDeJuguete({ ok: true, value: tarjeta });
+    const r = await P().run('work-item.read', { id: 41 }, { env: m.env });
+    assert.deepStrictEqual([r.value.etiquetas, r.value.faltan], [null, ['etiquetas']], que);
+    const env = { ...m.env, FAKE_PLATFORM_ANSWERS: JSON.stringify({ 'work-item.find': { ok: true, value: { tag: TAG, ids: [41] } }, 'work-item.read': { ok: true, value: tarjeta } }) };
+    const scan = await correr(INTAKE, ['scan', '--stories', historias(`intake_tag: "${TAG}"\n`), '--json'], env);
+    assert.strictEqual(scan.status, 0, `${que}: ${scan.out}${scan.err}`);
+    assert.deepStrictEqual(JSON.parse(scan.out).nuevas.map((n) => [n.id, n.titulo]), [['41', 'Exportar']], `${que}: el borrador sale`);
+  }
 });
 
 // 🔴 Falla con: imprimir el texto de afuera sin que alguien lo pida, o un título de varios renglones.

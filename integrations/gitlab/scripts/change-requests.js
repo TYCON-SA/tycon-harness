@@ -26,6 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { glab, todas, no, servidorDe, servidorUnico, projectPath, proyectoDe } = require('./glab-api.js');
+const { etiquetas } = require('./work-items.js');
 const HTTP = require('./gitlab-http.js');
 
 const MAX_PAGINAS_HTTP = 50;
@@ -335,7 +336,7 @@ function asignadosMios(args, ctx) {
   const l = todas(ctx, s.host, 'issues?scope=assigned_to_me&state=opened');
   if (l.problem) return l.problem;
   const value = l.value.filter((i) => i && i.state === 'opened').map((i) => ({ tipo: 'issue', id: Number(i.iid), proyecto: proyectoDe(i) || null, host: s.host,
-    titulo: String(i.title || ''), estado: 'open', asignado, enlace: String(i.web_url || '') }));
+    titulo: String(i.title || ''), estado: 'open', asignado, enlace: String(i.web_url || ''), etiquetas: etiquetas(i) }));
   return { ok: true, value };
 }
 

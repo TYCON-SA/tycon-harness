@@ -219,11 +219,13 @@ function approvalFaults(a) {
 }
 
 const esTexto =(x) => typeof x === 'string';
+const sonTextos = (x) => Array.isArray(x) && x.every(esTexto);
 // lo que una tarjeta leída trae además de `id`, `estado` y `cerrado`, con la forma de cada campo. `asignados` son las
-// cuentas en minúsculas; `proyecto` en null dice que la plataforma no tiene uno, y no es una falta
+// cuentas en minúsculas; `etiquetas`, sus nombres como están escritos en la plataforma; `proyecto` en null dice que la
+// plataforma no tiene uno, y no es una falta
 const CARD_FIELDS = Object.freeze({
   titulo: esTexto, descripcion: esTexto, enlace: esTexto,
-  asignados: (x) => Array.isArray(x) && x.every(esTexto), proyecto: (x) => x === null || esTexto(x),
+  asignados: sonTextos, etiquetas: sonTextos, proyecto: (x) => x === null || esTexto(x),
 });
 
 /**

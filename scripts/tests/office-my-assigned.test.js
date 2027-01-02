@@ -14,7 +14,8 @@
  * T13 Office_Asignados_PisoYEspera · T14 Office_Asignados_Apagado · T23 ProjectStories_AsignadaAVos ·
  * T29 ProjectStories_PedidoConElLectorDelArnes · T30 MyAssigned_DosEspaciosDeTrabajo_Recortada ·
  * T31 MyAssigned_ApagadoNoSeSalteaConVariable · 12.1-T11 MyAssigned_DosHerramientas ·
- * 12.1-T12 MyAssigned_DosEspaciosUnaLista · 12.1-T16 Una_NoFrenaALaOtra · 12.1-T19 SinLaClave_TodoIgual
+ * 12.1-T12 MyAssigned_DosEspaciosUnaLista · 12.1-T16 Una_NoFrenaALaOtra · 12.1-T19 SinLaClave_TodoIgual ·
+ * 12.6-T4 Agente_Parecidas · 12.6-T5 Agente_Veinte · 12.6-T5b Agente_NoSeCorta
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -140,6 +141,48 @@ test('T4 MyAssigned_EnlaceSoloHttp @story-8.343 @ac-1: un enlace que no es http 
   ] }]);
   const f = await MA().refresh({ sdir: m.sdir, env: m.env, home: m.home, tree: m.tree, platform: p, now: Date.parse('2026-12-05T15:00:00Z') });
   assert.deepStrictEqual(f.pedidos.map((x) => [x.id, x.enlace]), [['1', null], ['2', null], ['3', 'http://x.example/3']]);
+});
+
+// ── La etiqueta «Agente» ─────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: buscar la palabra adentro de la etiqueta, subir un pull request, o guardar las etiquetas en la máquina.
+test('12.6-T4 Agente_Parecidas @story-12.6 @ac-4: sólo cuenta la etiqueta entera; una parecida no, ni un pull request', () => {
+  const con = (id, etiquetas, extra = {}) => ({ id, titulo: `t${id}`, tipo: 'issue', estado: 'open', asignado: 'ana', enlace: `https://github.com/acme/web/issues/${id}`, etiquetas, ...extra });
+  const { pedidos } = MA().normalize([
+    con(1, ['Agente externo']), con(2, ['agentes']), con(3, ['el agente']), con(4, ['Agente'], { tipo: 'pull request' }),
+    con(5, 'Agente'), con(6, [null, 7]), con(7, undefined), con(8, ['cliente-importante', ' AGENTE ']),
+  ]);
+  assert.deepStrictEqual(pedidos.map((p) => p.id), ['8', '1', '2', '3', '4', '5', '6', '7'], 'la marcada primero; las demás, el pull request incluido, en su lugar');
+  assert.deepStrictEqual(pedidos.map((p) => p.agente), [true, ...Array(7).fill(undefined)]);
+  for (const p of pedidos.slice(1)) assert.ok(!('agente' in p), `${p.id}: la fila de siempre, sin el campo`);
+  assert.doesNotMatch(JSON.stringify(pedidos), /etiquetas|cliente-importante|externo/, 'las etiquetas no se guardan');
+});
+
+// 🔴 Falla con: un pedido más por tarjeta marcada, un tope, o algo que se escribe o se lanza por estar marcada.
+test('12.6-T5 Agente_Veinte @story-12.6 @ac-5: veinte marcadas de una vez se ven las veinte, con los mismos pedidos que sin marcas, y no arranca nada', async () => {
+  const leer = async (labels) => {
+    const m = maquina({ perfil: { integrations: { platform: { workItems: 'github' } } } });
+    const estado = path.join(m.home, 'gh.json');
+    const log = path.join(m.home, 'gh.jsonl');
+    fs.writeFileSync(estado, JSON.stringify({ user: 'dev-a', issues: { 'acme/web': Array.from({ length: 20 }, (_, i) => ({ number: i + 1, state: 'open', title: `t${i + 1}`, body: '', labels, assignees: ['dev-a'], user: 'otra', created_at: '2026-12-01T10:00:00Z' })) } }));
+    const env = { ...m.env, TYCON_GH_CMD: path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js'), FAKE_GH_STATE: estado, FAKE_GH_LOG: log };
+    const doc = await MA().refresh({ sdir: m.sdir, env, home: m.home, tree: m.tree, now: Date.parse('2026-12-05T15:00:00Z') });
+    return { doc, pedidos: fs.readFileSync(log, 'utf8'), escritos: fs.readdirSync(m.sdir, { recursive: true }).map(String).sort() };
+  };
+  const sin = await leer([]);
+  const con = await leer(['Agente']);
+  assert.deepStrictEqual(con.doc.pedidos.map((p) => p.agente), Array(20).fill(true), JSON.stringify(con.doc));
+  assert.deepStrictEqual(sin.doc.pedidos.map((p) => 'agente' in p), Array(20).fill(false));
+  assert.deepStrictEqual(con.doc.pedidos.map((p) => p.id), sin.doc.pedidos.map((p) => p.id), 'entre marcadas, el orden de siempre');
+  assert.strictEqual(con.pedidos, sin.pedidos, 'los mismos pedidos a la herramienta');
+  assert.deepStrictEqual(con.escritos, sin.escritos, 'ni un archivo más en la carpeta del estado');
+});
+
+// 🔴 Falla con: una marcada que no llega al sitio porque la lista es larga y se corta desde el final.
+test('12.6-T5b Agente_NoSeCorta @story-12.6 @ac-3: en una lista que no entra entera, la marcada viaja igual', () => {
+  const filas = Array.from({ length: 600 }, (_, i) => ({ id: i + 1, titulo: `t${i + 1}`, etiquetas: i === 599 ? ['agente'] : [] }));
+  const { pedidos, recortado } = MA().normalize(filas);
+  assert.deepStrictEqual([pedidos.length, recortado, pedidos[0].id, pedidos[1].id], [500, true, '600', '1']);
 });
 
 // ── Más de una herramienta (`assigned.also` del perfil) ──────────────────────────────────────

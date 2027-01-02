@@ -14,8 +14,9 @@ if (require.main === module) try { require('../../lib/script-output.js').salidaE
  *
  * QUÉ ESCRIBE (lista blanca, la misma de la noche): `{ v: 1, estado, motivo, plataforma, medido_en, recortado, pedidos }`;
  * por pedido `id` (texto, hasta 40: el de alguna plataforma tiene letras), `proyecto`, `tipo`, `estado`, `asignado`,
- * `dias_en_estado`, `enlace` (sólo http o https), `dependencias` y `titulo`, con los topes de la noche. Lo que la
- * plataforma no da queda en null (y `dependencias` en false). Nunca el nombre para mostrar, nunca el token.
+ * `dias_en_estado`, `enlace` (sólo http o https), `dependencias` y `titulo`, con los topes de la noche, y `agente: true`
+ * sólo en la marcada con la etiqueta «Agente». Lo que la plataforma no da queda en null (y `dependencias` en false).
+ * Nunca el nombre para mostrar, nunca el token, nunca las otras etiquetas.
  *
  * 🔴 No medido no es cero: una falla (sin credencial, red, el tope de pedidos, una página que no volvió, una plataforma
  *    sin `mine`) escribe `estado: no_medido` con `motivo`, el código del contrato (REASONS de la capa), sin `pedidos`, y
@@ -127,7 +128,14 @@ function httpLink(s) {
   try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:' ? s : null; } catch { return null; }
 }
 
-/** Las filas del conector, en la lista blanca. Una fila sin id no entra. `{ pedidos, recortado }`. */
+/** ¿La marcaron con la etiqueta «Agente»? La etiqueta entera, sin mirar mayúsculas. Un pull request no es una tarjeta. */
+const marcada = (r) => r.tipo !== 'pull request' && Array.isArray(r.etiquetas) && r.etiquetas.some((e) => typeof e === 'string' && e.trim().toLowerCase() === 'agente');
+
+/**
+ * Las filas del conector, en la lista blanca. Una fila sin id no entra. `{ pedidos, recortado }`. De las etiquetas queda
+ * sólo `agente: true` en la marcada: las demás pueden nombrar a un cliente. Las marcadas van primero, así un recorte, que
+ * corta desde el final, no las deja afuera.
+ */
 function normalize(rows) {
   const out = [];
   for (const r of Array.isArray(rows) ? rows : []) {
@@ -147,9 +155,11 @@ function normalize(rows) {
       enlace: httpLink(r.enlace),
       dependencias: r.dependencias === true,
       titulo: oneLine(r.titulo, TITLE),
+      ...(marcada(r) ? { agente: true } : {}),
     });
   }
-  return { pedidos: out.slice(0, MAX_ROWS), recortado: out.length > MAX_ROWS };
+  const primero = [...out.filter((p) => p.agente), ...out.filter((p) => !p.agente)];
+  return { pedidos: primero.slice(0, MAX_ROWS), recortado: out.length > MAX_ROWS };
 }
 
 /** El archivo tal cual, o null. */

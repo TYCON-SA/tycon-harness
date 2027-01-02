@@ -316,6 +316,7 @@ const TEXTOS = {
   'inicio.tusPrs': { es: 'Tus pull requests abiertos', en: 'Your open pull requests' },
   'inicio.loAsignado': { es: 'Lo que tenés asignado', en: 'What is assigned to you' },
   'inicio.dependencias': { es: 'dependencias', en: 'dependencies' },
+  'inicio.marcada': { es: 'La marcaron en {herramienta}', en: 'Marked in {herramienta}' },
   'inicio.tusProyectos': { es: 'Tus proyectos', en: 'Your projects' },
   'inicio.asignadoSinMedir': { es: 'No se pudo medir esta noche: {proyectos}. Lo asignado ahí no está en la lista.', en: 'Could not be measured tonight: {proyectos}. Work assigned there is not on the list.' },
   'inicio.prsSinMedir': { es: 'No se pudo medir esta noche: {proyectos}. Los pull requests de ahí no están en la lista.', en: 'Could not be measured tonight: {proyectos}. Pull requests there are not on the list.' },
