@@ -183,6 +183,7 @@ skills/xlsx
 /.advisors/
 /.dashboard/
 /.engram/
+# entera: el registro del modo de trabajo de cada cambio queda en la máquina, no se publica
 /.tycon/
 /_bmad/
 /artifacts/

@@ -17,8 +17,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            la lista (lo corre su sesión o la coordinadora) y nombra la sesión a avisar
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
- *                            renglón por vez, con el cuadro para mostrarle a la persona. Siempre repite el comando la
- *                            sesión que lo pidió
+ *                            renglón por vez, con el cuadro para mostrarle a la persona. Repite el comando la sesión que
+ *                            lo pidió; un cambio de control lo completa la coordinadora en su pestaña (T-2482)
  *   owner-reject <id>        lo corre el agente ante un «No»: saca el renglón y nombra su sesión destino
  *   open --name <n> --cwd <carpeta> -- <encargo>
  *                            abre una sesión de fondo con ese nombre; nunca reintenta. Sin --name (o con --name auto)
@@ -119,7 +119,7 @@ const { adversarialInFlight } = require(path.join(SKILL_LIB, 'codex-reviewers.js
 const rutaDeConsola = (p) => require(path.join(SKILL_LIB, 'portable-tools.js')).consolePath(p);
 const { rolDeCoordinar, designacionVigente } = require(path.join(SKILL_LIB, 'critical-waivers.js'));
 const { sessionsBySid, SAFE_SID, listedName } = require('./work-in-progress.js');
-const { coordinatorReading, coordinatorGone, coordinatorAtStart } = require(path.join(__dirname, '..', 'lib', 'coordination-reading.js'));
+const { coordinatorReading, coordinatorGone, coordinatorAtStart, withAccountNotice } = require(path.join(__dirname, '..', 'lib', 'coordination-reading.js'));
 const tyconConfig = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
 const workSlots = require('./work-slots.js');
 const signatureList = require(path.join(__dirname, '..', 'lib', 'signature-list.js'));
@@ -760,22 +760,13 @@ function stoppedRuns(home, now, markers, alive, nameOf, problems) {
   return out.sort((a, b) => a.at - b.at);
 }
 
-// ¿La sesión trabajó después de anotar que espera turno? La misma regla que la oficina (`workedAfterWait`): tocó archivos,
-// su ejecución se movió, o está ocupada desde después. Se carga sólo con una espera anotada: el aviso de cada turno tiene tope.
-// Lo que no se pudo leer de la actividad se dice: sin eso, una sesión que trabajó saldría esperando turno.
-function waitWorked(home, sid, s, m, since, now, problems, name) {
-  const { workedAfterWait } = require('./office.js');
-  const { touchedField } = require('./work-in-progress.js');
-  const activityAt = m ? Date.parse(m.lastTouch) : NaN;
-  const unreadable = [];
-  const x = { waitingFor: 'turno', waitingSince: since, activityAt, ...touchedField(stateDir(home), sid, home, now, unreadable) };
-  if (unreadable.length) problems.push(`la actividad de ${name} (${oneLine(unreadable.join(' · ')).slice(0, 160)}): no sé si sigue esperando`);
-  return workedAfterWait(x, s && s.busy ? s.statusAt : undefined, s && s.status);
-}
-
 // Los portones sin turno que corren (heavy-turn.js los anota): la fila no da el «arrancá» encima de uno.
 function gatesOf(home, now, problems) {
   try { return require('./heavy-turn.js').gatesRunning({ home, now, problems }); } catch (e) { problems.push(`los portones en curso (${e.message})`); return []; }
+}
+// Las que corren sin ocupar el turno ni frenar nada: sólo se muestran.
+function lightOf(home, now, unread) {
+  try { return require('./heavy-turn.js').lightRunning({ home, now, problems: unread, unread }).map((g) => ({ session: g.session ? label(g.session) : null, sid: g.sid || null, what: label(g.what), since: g.at })); } catch (e) { unread.push(`las suites livianas en curso (${e.message})`); return []; }
 }
 
 // Las ejecuciones grandes que corren, de la más vieja a la más nueva (los lugares del turno de heavy-turn.js). No poder
@@ -1421,7 +1412,7 @@ function status(opts = {}) {
       if (since != null) {
         const held = require('./heavy-turn.js').readWait(home, sid, now, { keep: true });
         // qué espera lo dice su pedido en la fila: con eso se sabe si es un pase (una nota que lo nombra no es `isTurnWait`)
-        const row = { session: nameOf(sid), sid, since, worked: waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)), ...(held && held.what ? { what: label(held.what, 80) } : {}) };
+        const row = { session: nameOf(sid), sid, since, worked: require('./heavy-turn.js').waitWorked(home, sid, s, m, since, now, problems, nameOf(sid)), ...(held && held.what ? { what: label(held.what, 80) } : {}) };
         // la nota de turno repetida no renueva su hora: la espera que `take` volvió a anotar dice que pidió de nuevo, y
         // con eso vuelve a la fila después de un «arrancá» vencido (turnQueue). No sale en --json
         if (held && held.at > since) Object.defineProperty(row, 'noted', { value: held.at });
@@ -1619,6 +1610,11 @@ function status(opts = {}) {
       if (t) Object.defineProperty(row, 'turno', { value: t });
     }
   } catch (e) { problems.push(`quién de las quietas tiene el turno (${e.message})`); }
+  // la ocupada y callada que está en la fila con que se da el turno espera, no está trabada, y su renglón de la fila lo dice
+  // (T-1588). La que trabajó después de anotarse, dejó vencer su «arrancá» o tiene el turno de sesión no está: sigue saliendo
+  // lo que no se pudo leer y sólo afecta lo que se muestra: va aparte de `problems`, que apaga los frenos de la coordinadora
+  const unread = [];
+  try { busySilent.splice(0, busySilent.length, ...require('./heavy-turn.js').notQueued(busySilent, { home, suiteWaiting, turnGrants, now })); } catch (e) { unread.push(`quién de las calladas está en la fila (${e.message})`); }
   // las corridas detenidas con plan firmado se buscan sólo con la fila del portón larga: es lo único que las nombra
   const stopped = suiteWaiting.filter((w) => !w.worked).length >= 2 ? stoppedRuns(home, now, markers, aliveSids, nameOf, problems) : null;
   // una designación anotada después de la confirmada no cuenta hasta que el dueño la confirme (historia 8.314): se dice
@@ -1676,7 +1672,7 @@ function status(opts = {}) {
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts), orphans: orphansOf(opts),
-    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, turnReserve, turnGrant, turnGrants,
+    suite: suiteRow, suites: suiteRows, secondTurn, heavyTurn, passLong, gates, light: lightOf(home, now, unread), unread, turnReserve, turnGrant, turnGrants,
     signatures, plansWaiting: planWaits, pendingDesignation,
     // sin la configuración entera el tope es el de fábrica, sin la carpeta de las sesiones no se contó ninguna y sin el
     // registro de aperturas no se cuentan las recién abiertas: en los tres casos `capCheck` no sabe si hay lugar
@@ -1820,6 +1816,7 @@ function statusText(s) {
   const beside = h && h.kind === 'pass' ? `, al lado del pase de ${h.storyId ? `la ${h.storyId}` : 'una sesión sin story'}` : '';
   const gateCount = (g) => (g.suites != null && !String(g.what).startsWith(`${g.suites} suites`) ? `, ${g.suites} suites` : '');
   if (s.gates && s.gates.length) lines.push(`Portón acotado en curso: ${s.gates.map((g) => `${g.session || 'una sesión sin nombre'} (${g.what}${gateCount(g)}${beside}, desde las ${hhmm(g.since)})`).join(' · ')}`);
+  if (s.light && s.light.length) lines.push(`Pruebas en curso sin ocupar el turno: ${s.light.map(runText).join(' · ')}`);
   if (s.outsideWaiting && s.outsideWaiting.length) lines.push(`Esperan algo de afuera: ${s.outsideWaiting.map((w) => `${w.session} (${w.waitingFor})${w.since == null ? '' : ` desde las ${hhmm(w.since)}`}${w.claim || ''}`).join(' · ')}`);
   if (s.suiteWaiting && s.suiteWaiting.length) lines.push(`Esperando turno de suite o portón: ${[...s.suiteWaiting].sort((a, b) => a.since - b.since).map((w) => `${w.session} desde las ${hhmm(w.since)}${w.what && PARA_UN_PASE.test(w.what) ? ` (${w.what})` : ''}${w.worked ? ' (trabajó después: ¿sigue esperando?)' : ''}`).join(' · ')}`);
   if (s.turnOutsideQueue && s.turnOutsideQueue.length) lines.push(`Nombran un turno en su espera y no están en la fila: ${s.turnOutsideQueue.map((w) => `${w.session} («${w.waitingFor}», desde las ${hhmm(w.since)})`).join(' · ')}`);
@@ -1834,6 +1831,7 @@ function statusText(s) {
   if (s.pendingDesignation) lines.push(`Designación sin confirmar: la sesión ${label(s.pendingDesignation.sesion)} la anotó a las ${hhmm(s.pendingDesignation.ts)} y no cuenta hasta que el dueño la confirme`);
   lines.push(`Sin nombre puesto por una persona: ${s.unnamed.length ? s.unnamed.join(', ') : 'ninguna'}`);
   if (s.problems.length) lines.push(`No se pudo leer: ${oneLine(s.problems.join(' · ')).slice(0, 300)}`);
+  if (s.unread && s.unread.length) lines.push(`No se pudo mostrar: ${oneLine(s.unread.join(' · ')).slice(0, 300)}`);
   return lines.join('\n');
 }
 
@@ -2628,9 +2626,10 @@ function configDelAviso(opts) {
 function reviewAskLines(opts, sid, now, problems = []) {
   const home = opts.home || require('os').homedir();
   const PR = require(path.join(SKILL_LIB, 'plan-review.js'));
-  // un registro ilegible no es «ninguna pregunta»: el motivo va a `problems`, y lo que sí se leyó sigue. La de una sesión cerrada sin nada que retomar ya no la contesta nadie: no sale
+  // un registro ilegible no es «ninguna pregunta»: el motivo va a `problems`, y lo que sí se leyó sigue. La de una sesión sin su ejecución abierta no se puede contestar (plan-review.js `huellaDe`): no sale (T-2328). Si no se puede mirar, sale
   const noLeido = [];
-  const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid && !signatureList.cerradaSinEjecucion(home, p.sesion));
+  const sinEjecucion = (s) => { try { fs.accessSync(path.join(stateDir(home), 'active', `${s}.json`)); return false; } catch (e) { return e.code === 'ENOENT'; } };
+  const abiertas = PR.preguntasAbiertas({ estado: stateDir(home), problemas: noLeido }).filter((p) => p.sesion !== sid && !sinEjecucion(p.sesion));
   for (const m of noLeido) problems.push(`las preguntas de revisar (${m}): puede haber alguna sin respuesta que no veo`);
   if (!abiertas.length) return [];
   const cfg = configDelAviso(opts);
@@ -2875,8 +2874,8 @@ function skippedNote(launcher) {
 /** Para un mensaje de falla del lanzamiento: con cuál Claude Code se intentó, si no fue el primero; '' si lo fue. */
 const launchedWith = (launcher) => { const n = skippedNote(launcher); return n ? ` Lancé${n}.` : ''; };
 
-// El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina.
-const resolveLauncher = (opts, what) => opts.launcher || claudeLauncher(opts.windows || {}, what);
+// El lanzador de open y close: el inyectado (las pruebas), o el de esta máquina. `opts.used` lo anota para withAccountNotice.
+const resolveLauncher = (opts, what) => { const l = opts.launcher || claudeLauncher(opts.windows || {}, what); if (opts.used) opts.used.launcher = l; return l; };
 const launchArgv = (launcher, args) => [...(launcher.prefix || []), ...args];
 
 // Lo que identifica a la sesión que llama, y que una sesión que ella abre o relanza no debe heredar: las marcas de Claude
@@ -4362,7 +4361,7 @@ function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signat
   if (huerfanos) lines.push(`Aviso: ${huerfanos}`, '');
   // la decisión con código que tomó un «Sí» y quedó sin terminar porque su sesión se cerró (T-1345)
   for (const d of r.decisionesCerradas || []) lines.push(`Aviso: ${d}`, '');
-  for (const f of r.faltaRepetir) lines.push(f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
+  for (const f of r.faltaRepetir) lines.push(f.complete ? signatureList.completeHere(f, { approved: true }) : f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
   // con un renglón para dar, los que no se arman desde aquí van debajo, como aviso; sin él, ya los dice el texto de la pasada
   const saltados = r.tipo !== 'nada' && Array.isArray(r.saltados) && r.saltados.length ? ['', `Aviso: ${signatureList.textoDeSaltados(r.saltados)}`] : [];
   // lo desviado a la coordinadora: lo firma ella por delegación, con el comando que dejó el freno; a la persona, nada
@@ -4392,8 +4391,8 @@ function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signat
     if (notas.length) lines.push(...notas, '');
     lines.push(`Con «${r.opciones[1]}»: node "${__filename}" owner-reject ${r.id}, y seguí con owner-next.`);
     lines.push('Si el cuadro se cierra o se resuelve solo: no corras nada; la pasada se corta y el renglón queda.');
-    if (r.tipo === 'firma') lines.push(`Con «${r.opciones[0]}», esto no se corre acá: lo repite su sesión. ${r.destino === sesion ? 'Es ésta: repetilo.' : `Mandale este mensaje a ${r.nombre}:`}`, r.aviso);
-    if (r.tipo === 'firma') lines.push(`Si la repetición se niega: owner-next --after ${r.id} da el siguiente, y el renglón queda.`);
+    if (r.complete) lines.push(signatureList.completeHere(r), r.aviso);
+    else if (r.tipo === 'firma') lines.push(`Con «${r.opciones[0]}», esto no se corre acá: lo repite su sesión. ${r.destino === sesion ? 'Es ésta: repetilo.' : `Mandale este mensaje a ${r.nombre}:`}`, r.aviso, `Si la repetición se niega: owner-next --after ${r.id} da el siguiente, y el renglón queda.`);
     if (r.tipo === 'permiso') lines.push(`Con «${r.opciones[0]}», no corras nada: el gancho de ${r.nombre} ve el click de la persona y deja correr ese pedido una sola vez. Seguí con owner-next.`);
     return [...lines, ...saltados].join('\n');
   }
@@ -5194,14 +5193,14 @@ function wmc() {
 const MODOS_APAGADOS = 'los modos de trabajo todavía están apagados';
 
 /**
- * `propose-modes`: los cuadros de la coordinadora con el modo que propone para cada tarea (`tasks`: `{ task, mode, why }`),
- * de a cuatro preguntas. El click del dev queda en el registro de aprobaciones de esta sesión, y `open --mode-choice
- * <tarea>` lo pasa a la sesión nueva.
+ * `propose-modes`: los cuadros de la coordinadora con el modo que propone para cada tarea (`tasks`: `{ task, repo, mode,
+ * why }`), de a cuatro preguntas. El click del dev queda en el registro de aprobaciones de esta sesión, y `open
+ * --mode-choice <tarea>` lo pasa a la sesión nueva. Si una tarea va en un repo con los modos apagados, no propone ninguna.
  */
 function proposeModes(opts = {}) {
   const WMC = wmc();
   if (!WMC) return { ok: false, motivo: 'no encontré scripts/lib/work-mode-choice.js' };
-  return WMC.proposeModes({ live: WMC.LIVE, casa: opts.home, sesion: sessionOf(opts), tasks: opts.tasks, tree: opts.tree });
+  return (WMC.LIVE && WMC.proposalRefusal(opts.tasks)) || WMC.proposeModes({ live: WMC.LIVE, casa: opts.home, sesion: sessionOf(opts), tasks: opts.tasks, tree: opts.tree });
 }
 
 /**
@@ -5210,25 +5209,24 @@ function proposeModes(opts = {}) {
  */
 function open(opts = {}) {
   const home = opts.home || require('os').homedir();
-  return withOpenLock(home, opts.lockWaitMs == null ? OPEN_LOCK_WAIT_MS : opts.lockWaitMs, () => openNow({ ...opts, home }));
+  return withAccountNotice(opts, (o) => withOpenLock(home, o.lockWaitMs == null ? OPEN_LOCK_WAIT_MS : o.lockWaitMs, () => openNow({ ...o, home })), launchEnv);
 }
 
 function openNow(opts) {
-  const { home } = opts;
+  const { home, task, cwd } = opts;
   const env = opts.env || process.env;
   const now = opts.now == null ? Date.now() : Number(opts.now);
-  const { task, cwd } = opts;
   let { name } = opts;
   const auto = name === undefined || name === null || name === '' || name === 'auto';
   const no = (message) => ({ ok: false, message: oneLine(message) });
-  // `--mode-choice <tarea>`: el modo que eligió el dev en el cuadro de la coordinadora. Apagado, no abre nada
-  // `--proposal <modo> --why "<porqué>"`: con la persona ausente, la propuesta de la coordinadora queda como nota del
-  // predeterminado. Una de las dos, nunca las dos
+  // `--mode-choice <tarea>`: el modo que eligió el dev en el cuadro de la coordinadora. `--proposal <modo> --why "<porqué>"`:
+  // con la persona ausente, su propuesta queda como nota del predeterminado. Una de las dos, y sólo donde los modos están
+  // prendidos. `opts.wmc`: el módulo de los modos que pasa una prueba (prendido); si no, el de verdad
   if (opts.modeChoice != null && opts.proposal != null) return no('--mode-choice y --proposal no van juntas: no la abrí.');
-  // `opts.wmc`: el módulo de los modos que pasa una prueba (prendido); si no, el de verdad
-  const WMC = opts.modeChoice != null || opts.proposal != null ? (opts.wmc || wmc()) : null;
-  if (opts.modeChoice != null && (!WMC || !WMC.LIVE)) return no(`--mode-choice: ${MODOS_APAGADOS}: no la abrí.`);
-  if (opts.proposal != null && (!WMC || !WMC.LIVE)) return no(`--proposal: ${MODOS_APAGADOS}: no la abrí.`);
+  const flag = opts.modeChoice != null ? '--mode-choice' : opts.proposal != null ? '--proposal' : null;
+  const WMC = flag ? (opts.wmc || wmc()) : null;
+  const sinModo = flag && (WMC && WMC.LIVE ? WMC.openRefusal({ flag, repo: opts.repo || cwd, tarea: opts.modeChoice, casa: home }) : `${flag}: ${MODOS_APAGADOS}: no la abrí.`);
+  if (sinModo) return no(sinModo);
   if (isCodex(env) && !opts.launcher) return no('Codex no tiene cómo abrir una sesión de fondo: esa sesión la abre el dueño.');
   if (!auto && !NAME_RE.test(String(name))) return no('El nombre de la sesión va con letras, números, guion o guion bajo, sin espacios: no la abrí.');
   const s = capCheck({ ...opts, home, env, now });
@@ -6293,7 +6291,8 @@ function relaunchPlace(opts, id, nada) {
   return { soltar: () => { if (r.noted) sacarDeLasAbiertas(home, [name], now); } };
 }
 
-function relaunch(opts = {}) {
+const relaunch = (opts = {}) => withAccountNotice(opts, relaunchNow, launchEnv);
+function relaunchNow(opts) {
   const home = opts.home || require('os').homedir();
   const env = opts.env || process.env;
   const id = opts.id;
@@ -6999,11 +6998,11 @@ function main(argv) {
     return r.ok ? 0 : 1;
   }
   if (cmd === 'propose-modes') {
-    // una tarea por renglón: --task "<encargo>" --mode <id> --why "<porqué>", repetidos
+    // una tarea por renglón: --task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>", repetidos
     const tasks = [];
     for (let i = 0; i < more.length; i += 1) {
       const [k, v] = [more[i], more[i + 1]];
-      if (k === '--task') { tasks.push({ task: v }); i += 1; } else if ((k === '--mode' || k === '--why') && tasks.length) { tasks[tasks.length - 1][k.slice(2)] = v; i += 1; }
+      if (k === '--task') { tasks.push({ task: v }); i += 1; } else if ((k === '--repo' || k === '--mode' || k === '--why') && tasks.length) { tasks[tasks.length - 1][k.slice(2)] = v; i += 1; }
     }
     const r = proposeModes({ ...base, home: require('os').homedir(), tasks });
     if (!r.ok) { process.stderr.write(`coordination.js: ${r.motivo}\n`); return 1; }
@@ -7057,7 +7056,7 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close (--name <n> | --id <id de fondo>) | stop --name <n> | relaunch --id <id> [--mode <modo>] [--model <modelo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" [--until HH:MM] | watch-tasks [<ruta> | --off]\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) [--mode-choice <tarea> | --proposal <modo> --why "<porqué>"] (-- <encargo> | --task-file <archivo>) | propose-modes (--task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>")… | drop-mode-task <id> --why "<por qué>" | close (--name <n> | --id <id de fondo>) | stop --name <n> | relaunch --id <id> [--mode <modo>] [--model <modelo>] | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" [--until HH:MM] | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 

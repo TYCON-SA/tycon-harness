@@ -1703,7 +1703,13 @@ test('wip · PedidoFueraDeLaCola_NoSigueEntrando: con todos los pedidos fuera de
   const sinAuto = { auto_merge: null };
   const off = runGh([pull(842, sinAuto)]);
   assert.strictEqual(off.state, 'Pedidos sin encolar · x #842 (fuera de la cola)');
-  assert.match(off.end, /ningún pedido está en la cola/);
+  assert.match(off.end, /ningún pedido está en la cola: hay que encolarlo/);
+  // con «No encolar» al principio del título está afuera a propósito: se dice, y no se pide encolarlo (T-2749)
+  const retenido = runGh([pull(848, { ...sinAuto, title: 'No encolar: espera la medición' })]);
+  assert.strictEqual(retenido.state, 'Pedidos sin encolar · x #848 (no encolar)');
+  assert.match(retenido.end, /ningún pedido está en la cola: su título dice «No encolar»/);
+  // con otro que sí hay que encolar, se sigue pidiendo
+  assert.match(runGh([pull(848, { ...sinAuto, title: 'No encolar: x' }), pull(849, sinAuto)]).end, /hay que encolarlo/);
   // en la cola, o con auto-merge: sigue entrando, sin marca
   assert.strictEqual(runGh([pull(846, { ...sinAuto, merge_queue: { state: 'AWAITING_CHECKS' } })]).state, 'Entrando a los repos · x #846');
   assert.strictEqual(runGh([pull(847)]).state, 'Entrando a los repos · x #847');

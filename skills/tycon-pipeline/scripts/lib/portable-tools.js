@@ -155,6 +155,33 @@ function gitBashFor(ctx) {
   }
 }
 
+// La variable con que `scriptLaunch()` le pasa la llamada al bash de Git, y lo más que entra: Windows corta en 32 767
+// caracteres una variable, con su nombre, y también el comando que el bash lanza después
+const CALL_VAR = 'BASH_SCRIPT_CALL';
+const CALL_MAX = 32000;
+
+/**
+ * Con qué se lanza un guion `.sh` del arnés para que cada argumento le llegue entero. Fuera de Windows, el guion mismo como
+ * programa. En Windows, por el bash de Git, y los argumentos en una variable: lanzado desde un programa de Windows, ese
+ * bash vuelve a leer su línea de comando (saca un `'`, abre `*` y `{a,b}`, deja `\\` en `\`), y una variable no la toca.
+ * El bash borra la variable antes de correr el guion: ni él ni lo que lanza la heredan, y los argumentos no quedan ahí.
+ * `env` es lo que se suma al entorno. Si no entran, o no hay bash de Git, no se lanza: `file: null` y el motivo en `error`.
+ * @param {string} script  la ruta del guion
+ * @param {string[]} [args]
+ * @param {{platform?: string, findGitBash?: Function}} [ctx]  lo que recibe `runCheckLaunch`
+ * @returns {{file: string|null, args: string[], env: object, error: string|null}}
+ */
+function scriptLaunch(script, args = [], ctx = {}) {
+  if ((ctx.platform || process.platform) !== 'win32') return { file: script, args, env: {}, error: null };
+  const no = (error) => ({ file: null, args: [], env: {}, error });
+  const found = gitBashFor(ctx);
+  if (!found.path) return no(`en Windows hace falta el bash de Git for Windows (${found.reason || 'sin motivo'})`);
+  const quoted = [slashPath(script, 'win32'), ...args].map((a) => `'${String(a).replace(/'/g, "'\\''")}'`).join(' ');
+  const call = `unset ${CALL_VAR}; exec "$BASH" ${quoted}`;
+  if (call.length > CALL_MAX) return no(`los argumentos ocupan ${call.length} caracteres y en Windows entran ${CALL_MAX}: pasá lo largo en un archivo`);
+  return { file: found.path, args: ['-c', `eval "$${CALL_VAR}"`], env: { [CALL_VAR]: call }, error: null };
+}
+
 /**
  * Con qué se lanza el comando de `marker.js run-check`. Fuera de Windows, tal cual. En Windows:
  *   · un `bash` (o `bash.exe`) a secas se cambia por el bash de Git;
@@ -303,7 +330,7 @@ function canLaunch(cmd, ctx = {}) {
   return { ok: false, reason: seen.length ? `«${cmd}» está en ${seen[0]} pero no se puede ejecutar` : `«${cmd}» no está en el PATH` };
 }
 
-module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath, consoleArg, gitBashFor };
+module.exports = { whichCommand, findBinary, windowsLookup, runCheckLaunch, canLaunch, toolLaunch, spawnTool, execTool, consolePath, consoleArg, gitBashFor, scriptLaunch };
 
 // A mano (y desde test-gate.sh):  node lib/portable-tools.js can-launch <programa>   → 0 se puede · 1 no (motivo a stderr)
 if (require.main === module) {

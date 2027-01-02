@@ -1464,8 +1464,8 @@ reset_srv ok:1; RC=$(entregar "$D" dependencias "$HOY" --runs-review "$D/ops")
 E31=$(cat <<EOF
 ejecuciones: 20 con fallas del arnés (de 30 miradas)
 · pedido armado a mano: 10
-· pase adversarial salteado: 9
-· pase adversarial relanzado: 8
+· revisión a fondo salteada: 9
+· revisión a fondo relanzada: 8
 · suite completa forzada: 7
 · commit sin controles: 6
 · pruebas primero salteadas: 5
@@ -1527,9 +1527,10 @@ s.resumen.ejecuciones = []; fs.writeFileSync(f, JSON.stringify(s));' "$D/out/dep
 reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
 [ "$RC" = 0 ] && [ "$(bloque)" = "ejecuciones: ? (la constancia de las 04:00 no se pudo leer)" ] \
   && ok "4.10-T32 una lista vacía en la constancia dice «?», no desaparece" || no "4.10-T32 lista vacía: $(bloque)"
-# A402: una causa del catálogo con coma («pase adversarial relanzado, sin esquivar nada») se vuelve a escribir tal cual;
-# con la forma de antes (sólo letras y espacios) toda la sección salía «?» cada noche que aparecía
-CONCOMA='["ejecuciones: 1 con fallas del arnés (de 3 miradas)","· pase adversarial relanzado, sin esquivar nada: 1","escapes autorizados: 0"]'
+# A402: una causa del catálogo con coma («revisión a fondo relanzada, sin esquivar nada») se vuelve a escribir tal cual;
+# con la forma de antes (sólo letras y espacios) toda la sección salía «?» cada noche que aparecía. Y con el nombre de
+# antes del paso, que trae la constancia de una noche ya guardada (T-2369), también
+CONCOMA='["ejecuciones: 2 con fallas del arnés (de 3 miradas)","· revisión a fondo relanzada, sin esquivar nada: 1","· pase adversarial relanzado, sin esquivar nada: 1","escapes autorizados: 0"]'
 node -e 'const fs = require("fs"); const f = process.argv[1]; const s = JSON.parse(fs.readFileSync(f, "utf8"));
 s.resumen.ejecuciones = JSON.parse(process.argv[2]); fs.writeFileSync(f, JSON.stringify(s));' "$D/out/dependencias-$HOY.json" "$CONCOMA"
 reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")

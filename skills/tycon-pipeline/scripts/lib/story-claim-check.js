@@ -213,9 +213,29 @@ function writtenMarkdown(records, cwd) {
   return [...new Set(out)];
 }
 
+// La regla `NOT_A_STORY_NAME` del control del encabezado (lint-story-frontmatter.js), que también usa el portón de CI.
+// Copiada: cargar ese archivo corre git en cada cierre. story-claim-check.test.js T20 exige que sean iguales.
+const TEMPLATE_NAME = /^_|^(?:template|plantilla|ejemplo|example)[-_.]|[-_.](?:template|plantilla|ejemplo|example)$/i;
+
+/**
+ * ¿Es una plantilla y no una historia? Las dos señales juntas: un nombre de plantilla y un número de relleno, como `1.N`
+ * (la regla del freno del commit). Con una sola sigue siendo una historia: un nombre se cambia para callar el cierre, y
+ * hay historias de verdad con números raros. Si no se pudo mirar, es una historia, y queda anotado.
+ */
+function isTemplate(abs, text, repoRoot, note) {
+  if (!TEMPLATE_NAME.test(path.basename(abs))) return false;
+  try {
+    const sd = require('./story-discovery.js');
+    return !sd.isWorkStoryId(sd.declaredStoryId(text), sd.storiesConfigForGate(repoRoot).idPattern);
+  } catch (e) {
+    note('unknown-template', `no pude mirar si es una plantilla (${e.message})`, abs);
+    return false;
+  }
+}
+
 /**
  * Las historias que la sesión escribió, que en disco siguen en borrador y no tienen la constancia, en repos que trabajan
- * con el arnés y no apagaron el freno. `note(kind, reason, file)` anota lo que no se pudo mirar.
+ * con el arnés y no apagaron el freno. Una plantilla no cuenta. `note(kind, reason, file)` anota lo que no se pudo mirar.
  */
 function pendingDrafts(records, { cwd, home, note = () => {} }) {
   const vr = require('./validator-record.js');
@@ -238,7 +258,7 @@ function pendingDrafts(records, { cwd, home, note = () => {} }) {
       const repo = sgio.repoContext(abs);
       if (!repo.repoRoot || !(repo.repoHasTycon || repo.repoHasStories)) continue;
       if (!sgio.gateEnabledForRepo(repo.repoRoot, 'story_skill_gate')) continue;
-      if (!vr.enRegistros(records, { ruta: abs, repoRoot: repo.repoRoot, home }).hay) out.push(abs);
+      if (!vr.enRegistros(records, { ruta: abs, repoRoot: repo.repoRoot, home }).hay && !isTemplate(abs, text, repo.repoRoot, note)) out.push(abs);
     } catch (e) {
       // un archivo que falla no esconde a los demás
       note('unknown-error', `no pude decidir sobre el borrador (${e.message})`, abs);
@@ -316,4 +336,4 @@ function insistir(event, { stateDir, home = require('os').homedir(), env = proce
   };
 }
 
-module.exports = { claimWithoutStory, insistir, pendingDrafts, CLAIM, INSIST_MAX, lastTurn, noteStop, lastStop };
+module.exports = { claimWithoutStory, insistir, pendingDrafts, CLAIM, INSIST_MAX, TEMPLATE_NAME, lastTurn, noteStop, lastStop };

@@ -9,7 +9,9 @@
 //
 // 🔴 Mutaciones que las ponen en rojo: dar `effort` sin modo (T1); ordenar por stepsFor o dejar `findings` (T2); usar el
 // nivel del modo por encima de la excepción del revisor o del pedido (T4, T5); lanzar `max` sin el pedido del dev (T9);
-// saltear el techo de esfuerzo (T8); no anotar el lanzamiento o anotarlo sin modo (T10).
+// saltear el techo de esfuerzo (T8); no anotar el lanzamiento o anotarlo sin modo (T10); repetir un aviso ya dicho (T8b)
+// o anotarlo en el marcador de otra corrida (T8c); callar lo no disponible o dárselo al pase (T7b, T7c); contar los avisos
+// sin modo (T1b).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -48,9 +50,39 @@ const lanzamientos = (E, sid) => {
   return f && fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 };
 const pipeline = (E, sid, args, o) => { const r = E.correr('pipeline.js', args, sid, o); return { r, j: E.json(r) }; };
-const validators = (E, sid) => pipeline(E, sid, ['validators', '--story', E.story, '--repo', E.dir]);
-const advisors = (E, sid) => pipeline(E, sid, ['advisors', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js']);
-const gate = (E, sid) => pipeline(E, sid, ['deep-review-gate', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js']);
+const validators = (E, sid, o) => pipeline(E, sid, ['validators', '--story', E.story, '--repo', E.dir], o);
+const advisors = (E, sid, o) => pipeline(E, sid, ['advisors', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js'], o);
+const gate = (E, sid, o) => pipeline(E, sid, ['deep-review-gate', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js'], o);
+
+/** Un archivo sensible en el alcance de la historia: su riesgo no es bajo y la revisión de la historia corre. */
+const historiaSensible = (E) => fs.writeFileSync(E.story, fs.readFileSync(E.story, 'utf8').replace('  - src/a.js', '  - src/auth/login.js'));
+/** La configuración `models` de la organización, en el árbol del arnés que ve la corrida. → el `env` de sus guiones. */
+function conOrganizacion(E, models) {
+  const enlace = path.join(E.casa, '.claude', 'tycon-harness');
+  const arbol = fs.mkdtempSync(path.join(E.casa, 'arbol-'));
+  const raiz = path.join(MR.SCRIPTS, '..', '..', '..');
+  for (const n of fs.readdirSync(raiz)) fs.symlinkSync(path.join(raiz, n), path.join(arbol, n));
+  fs.writeFileSync(path.join(arbol, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'h' },
+    profile: { platform: 'azure', org: 'acme', project: 'P', repo: 'p' }, operations: { platform: 'azure', org: 'acme', project: 'P', repo: 'o' }, models }));
+  fs.unlinkSync(enlace);
+  fs.symlinkSync(arbol, enlace);
+  // la variable del arnés gana sobre el enlace (la CI la define con la raíz del repo): apunta a este árbol
+  return { TYCON_GUIDES_DIR: arbol, TCG: '' };
+}
+/** Abre la corrida con «Armar el plan» cerrado y su plan escrito: lo que pide la revisión del plan para prepararse. */
+function conPlanCerrado(E, sid) {
+  const inicio = E.arrancar(sid);
+  assert.equal(inicio.status, 0, inicio.stderr);
+  const m = E.leer(sid);
+  const cerrados = ['validate-story', 'plan'];
+  E.escribir(sid, { ...m, stepsCompleted: [...m.stepsCompleted, ...cerrados], stepsPending: m.stepsPending.filter((s) => !cerrados.includes(s)) });
+  const plan = path.join(runDirLib.resolveRunDir(E.dir, '9.9', true, E.story, { marker: E.leer(sid) }), 'step-02-bmad-plan.md');
+  fs.mkdirSync(path.dirname(plan), { recursive: true });
+  fs.writeFileSync(plan, '# Plan\n\n## Qué hace\n\nCambia el valor que exporta src/a.js.\n\n## Archivos\n\n- src/a.js\n\n## Pasos\n\n1. Cambiar el valor de src/a.js.\n');
+}
+/** Los pasos que dan lanzamientos, con las opciones de `correr` (la herramienta, la organización). → `{ r, j }`. */
+const revisionDeLaHistoria = (E, sid, o) => pipeline(E, sid, ['story-review-gate', '--story', E.story], o);
+const revisionDelPlan = (E, sid, o) => { const r = E.correr('marker.js', ['plan-review'], sid, o); return { r, j: E.json(r) }; };
 
 /** Las opciones con que el flujo del pase lanza un agente, con `args` dados (el modo de un hallazgo, sin red). */
 async function opcionesDelFlujo(extra) {
@@ -116,7 +148,9 @@ test('T1 StepRunners_SinModo_ComoHoy @story-9.13 @ac-1', async () => {
 const fila = (rows, paso) => rows.find((x) => x.paso === paso);
 
 test('T2 StepRunners_RunnersFor_TablaPorHerramienta @story-9.13 @ac-2', () => {
-  const nf = MR.fabrica('new-feature');
+  // de fábrica no delega ninguno: el plan y programar los hace la sesión
+  for (const m of WM.FACTORY_MODES) assert.ok(!SR.runnersFor(m, { tool: 'claude' }).some((x) => x.quien === 'ayudante'), m.id);
+  const nf = { ...MR.fabrica('new-feature'), delegate: true };
   const c = SR.runnersFor(nf, { tool: 'claude' });
   const ordenModo = WM.MODE_STEPS.map((s) => s.id);
   assert.deepEqual(c.map((x) => x.paso), ordenModo, 'Funcionalidad nueva: los once pasos en el orden de MODE_STEPS');
@@ -132,7 +166,7 @@ test('T2 StepRunners_RunnersFor_TablaPorHerramienta @story-9.13 @ac-2', () => {
     assert.equal(f.esfuerzo, nf.steps[p].effort, p);
     assert.equal(f.disponible, true, p);
   }
-  // Funcionalidad nueva delega: el plan y programar los hace un ayudante; probar en vivo, la sesión
+  // con la casilla prendida: el plan y programar los hace un ayudante; probar en vivo, la sesión
   for (const p of ['plan', 'implement']) assert.deepEqual(fila(c, p), { paso: p, nombre: WM.MODE_STEPS.find((s) => s.id === p).name, quien: 'ayudante', nivel: 'balanced', esfuerzo: 'medium', disponible: true });
   assert.deepEqual(fila(c, 'live-check'), { paso: 'live-check', nombre: 'Probar en vivo', quien: 'sesion', texto: 'lo fija el dev en su sesión' });
 
@@ -255,18 +289,10 @@ test('T8 Models_TechoDeNivelYDeEsfuerzo @story-9.13 @ac-8', () => {
   // historia sin modo (`adversarial.story`), que no corre. La organización, en el árbol del arnés que ve la corrida
   const revision = (nivel) => {
     const O = MR.entorno({ modos: { 'prueba-h': MR.modo('new-feature', 'prueba-h', 'Prueba H', { 'validate-story': { level: nivel, effort: 'medium' } }) }, nombre: 'Prueba H' });
-    const enlace = path.join(O.casa, '.claude', 'tycon-harness');
-    const arbol = fs.mkdtempSync(path.join(O.casa, 'arbol-'));
-    const raiz = path.join(MR.SCRIPTS, '..', '..', '..');
-    for (const n of fs.readdirSync(raiz)) fs.symlinkSync(path.join(raiz, n), path.join(arbol, n));
-    fs.writeFileSync(path.join(arbol, 'team-repos.json'), JSON.stringify({ ...base, models: { mandatory_ceiling: true, ceiling: 'sonnet', adversarial: { story: 'opus' } } }));
-    fs.unlinkSync(enlace);
-    fs.symlinkSync(arbol, enlace);
-    // un archivo sensible en el alcance: el riesgo no es bajo y la revisión corre
-    fs.writeFileSync(O.story, fs.readFileSync(O.story, 'utf8').replace('  - src/a.js', '  - src/auth/login.js'));
+    const env = conOrganizacion(O, { mandatory_ceiling: true, ceiling: 'sonnet', adversarial: { story: 'opus' } });
+    historiaSensible(O);
     assert.equal(O.arrancar('s-t8h').status, 0);
-    // la variable del arnés gana sobre el enlace (la CI la define con la raíz del repo): apunta a este árbol
-    return O.json(O.correr('pipeline.js', ['story-review-gate', '--story', O.story], 's-t8h', { env: { TYCON_GUIDES_DIR: arbol, TCG: '' } }));
+    return revisionDeLaHistoria(O, 's-t8h', { env }).j;
   };
   const enTecho = revision('balanced');
   assert.equal(enTecho.run, true, JSON.stringify(enTecho));
@@ -419,4 +445,203 @@ test('T14 StepRunners_ListasSalenDeLaTabla_MismosValores @T-2235 @pasos-2: quié
     if (SR.WHO[s.id] === 'agente') assert.ok(SR.LAUNCH_TYPES[s.id], `${s.id} es de agente y no dice qué lanza (campo launches)`);
   }
   assert.ok(Object.isFrozen(SR.WHO) && Object.isFrozen(SR.LAUNCH_TYPES), 'las listas siguen congeladas');
+});
+
+test('T1b StepRunners_SinModo_AvisosYRevisionDelPlanComoHoy @story-9.13 @ac-1: sin modo, los avisos de la organización salen en cada consulta y la revisión del plan no trae nada nuevo', () => {
+  const E = conModosApagados();
+  const env = conOrganizacion(E, { mandatory_ceiling: true, ceiling: 'sonnet', adversarial: { story: 'opus' } });
+  historiaSensible(E);
+  conPlanCerrado(E, 's-t1b');
+  assert.equal(E.leer('s-t1b').workMode, undefined, 'sin modo');
+  const avisado = E.leer('s-t1b').modelsWarned;
+  const vueltas = [1, 2].map(() => revisionDeLaHistoria(E, 's-t1b', { env }).j);
+  assert.equal(vueltas[0].model, 'sonnet');
+  assert.ok((vueltas[0].avisos || []).some((a) => /techo/.test(a)), JSON.stringify(vueltas[0]));
+  assert.deepEqual(vueltas[1], vueltas[0], 'la segunda consulta dice lo mismo');
+  assert.deepEqual(E.leer('s-t1b').modelsWarned, avisado, 'la revisión de la historia no anota nada en el marcador');
+  for (const codex of [false, true]) {
+    const p = revisionDelPlan(E, 's-t1b', { env, codex });
+    assert.equal(p.r.status, 0, p.r.stderr);
+    assert.deepEqual(Object.keys(p.j), ['scriptPath', 'args', 'argsFile', 'delicate', 'informativa', 'comando', 'lite', 'despues']);
+    assert.equal(p.j.args.model, 'opus');
+    assert.ok(!('effort' in p.j.args) && !('disponible' in p.j.args), Object.keys(p.j.args).join(','));
+    assert.doesNotMatch(p.r.stderr, /modelo/, 'sin modo no dice nada del modelo');
+  }
+});
+
+test('T5b StepRunners_ConModo_ElModeloNoCambia @story-9.13 @ac-3 @ac-8: el modelo y el esfuerzo de cada paso, con y sin techo, son los mismos en la primera consulta y en las siguientes', () => {
+  const casos = [
+    // la organización, la historia, los revisores, el pase y el plan: cada paso, [modelo, esfuerzo]
+    [null, ['haiku', 'low'], ['opus', 'high'], ['sonnet', 'medium'], ['opus', 'high']],
+    [{ mandatory_ceiling: true, ceiling: 'sonnet', effort_ceiling: 'medium' }, ['haiku', 'low'], ['sonnet', 'medium'], ['sonnet', 'medium'], ['sonnet', 'medium']],
+  ];
+  for (const [org, historia, revisores, pase, plan] of casos) {
+    const E = MR.entorno({ modos: { 'prueba-niveles': NIVELES }, nombre: 'Prueba niveles' });
+    const o = org ? { env: conOrganizacion(E, org) } : {};
+    historiaSensible(E);
+    conPlanCerrado(E, 's-t5b');
+    for (const vuelta of [1, 2]) {
+      const que = `${org ? 'con techo' : 'sin techo'}, consulta ${vuelta}`;
+      const h = revisionDeLaHistoria(E, 's-t5b', o).j;
+      assert.deepEqual([h.model, h.effort], historia, `la historia, ${que}`);
+      const v = validators(E, 's-t5b', o).j;
+      assert.deepEqual([v.validador.modelo, v.validador.effort], historia, `el validador, ${que}`);
+      const comun = advisors(E, 's-t5b', o).j.reviewer_models['tycon-plugin-security-basics'];
+      assert.deepEqual([comun.model, comun.effort], revisores, `los revisores, ${que}`);
+      const g = gate(E, 's-t5b', o).j;
+      assert.deepEqual([g.model, g.effort], pase, `el pase, ${que}`);
+      const p = revisionDelPlan(E, 's-t5b', o);
+      assert.equal(p.r.status, 0, p.r.stderr);
+      assert.deepEqual([p.j.args.model, p.j.args.effort], plan, `el plan, ${que}`);
+    }
+  }
+  // donde la herramienta no los deja fijar, el plan sale con el modelo de siempre y sin esfuerzo
+  const C = MR.entorno({ modos: { 'prueba-niveles': NIVELES }, nombre: 'Prueba niveles' });
+  conPlanCerrado(C, 's-t5c');
+  for (const o of [{ codex: true }, { env: { TYCON_MODEL_PROVIDER: 'cursor' } }]) {
+    const p = revisionDelPlan(C, 's-t5c', o);
+    assert.equal(p.r.status, 0, p.r.stderr);
+    assert.equal(p.j.args.model, 'opus');
+    assert.ok(!('effort' in p.j.args));
+  }
+});
+
+test('T3b StepRunners_RevisorDeLaHistoriaYVueltaSiguiente_NivelYEsfuerzoDelModo @story-9.13 @ac-3', () => {
+  const E = MR.entorno({ modos: { 'prueba-niveles': NIVELES }, nombre: 'Prueba niveles' });
+  historiaSensible(E);
+  assert.equal(E.arrancar('s-t3b').status, 0);
+  // el revisor de la historia: por su portón y como un lanzamiento de `validators`
+  const h = revisionDeLaHistoria(E, 's-t3b').j;
+  assert.deepEqual([h.run, h.model, h.effort, h.disponible], [true, 'haiku', 'low', true], JSON.stringify(h));
+  const l = validators(E, 's-t3b').j.lanzamientos.find((x) => x.agente === M.STORY_REVIEWER);
+  assert.deepEqual([l.modelo, l.effort, l.disponible], ['haiku', 'low', true], JSON.stringify(l));
+  // la segunda vuelta de revisores, con el nivel y el esfuerzo del paso para cada uno que vuelve
+  assert.equal(advisors(E, 's-t3b').r.status, 0);
+  const s = pipeline(E, 's-t3b', ['smart-reloop', '--iter', '2', '--repo', E.dir, '--story', E.story, '--files', 'src/a.js']);
+  assert.equal(s.r.status, 0, s.r.stderr);
+  assert.ok(s.j.rerun.length > 0);
+  for (const r of s.j.rerun) assert.deepEqual([s.j.reviewer_models[r].model, s.j.reviewer_models[r].effort], ['opus', 'high'], r);
+  assert.equal(s.j.reloop_model_hints, undefined, 'un solo campo con el modelo de cada revisor');
+});
+
+test('T7b StepRunners_NoDisponible_LoDicenLosComandos @story-9.13 @ac-7: cada comando que da un lanzamiento dice que la herramienta no lo deja fijar', () => {
+  const E = MR.entorno({ modos: { 'prueba-niveles': NIVELES }, nombre: 'Prueba niveles' });
+  historiaSensible(E);
+  conPlanCerrado(E, 's-t7b');
+  const codex = { codex: true };
+  const nd = 'no disponible en Codex';
+  const v = validators(E, 's-t7b', codex).j;
+  assert.deepEqual(v.validador, { agente: 'tycon-story-validator', disponible: nd });
+  const l = v.lanzamientos.find((x) => x.agente === M.STORY_REVIEWER);
+  assert.deepEqual([l.disponible, l.effort], [nd, undefined], JSON.stringify(l));
+  const h = revisionDeLaHistoria(E, 's-t7b', codex).j;
+  assert.deepEqual([h.disponible, h.effort], [nd, undefined], JSON.stringify(h));
+  const g = gate(E, 's-t7b', codex).j;
+  assert.deepEqual([g.disponible, g.effort], [nd, undefined], JSON.stringify(g));
+  // la revisión del plan: en su salida y en un renglón, y nunca en lo que recibe el pase
+  const plan = (o, texto, en) => {
+    const p = revisionDelPlan(E, 's-t7b', o);
+    assert.equal(p.r.status, 0, p.r.stderr);
+    assert.equal(p.j.disponible, texto);
+    assert.ok(!('disponible' in p.j.args) && !('disponible' in JSON.parse(fs.readFileSync(p.j.argsFile, 'utf8'))), 'el pase no lo recibe');
+    assert.ok(p.r.stderr.split('\n').includes(`ℹ️  Revisión del plan: ${en} no se puede elegir el modelo ni el esfuerzo que pide el modo. Sale igual, con el modelo de siempre (opus).`), p.r.stderr);
+  };
+  plan(codex, nd, 'en Codex');
+  const cursor = { env: { TYCON_MODEL_PROVIDER: 'cursor' } };
+  plan(cursor, 'no disponible en Cursor', 'en Cursor');
+  const a = advisors(E, 's-t7b', cursor).j;
+  assert.equal(a.disponible, 'no disponible en Cursor');
+  assert.equal(a.reviewer_models, undefined, 'los revisores salen como hoy');
+  // en Claude Code se puede fijar: ni el campo ni el renglón
+  const c = revisionDelPlan(E, 's-t7b');
+  assert.equal(c.j.disponible, undefined);
+  assert.doesNotMatch(c.r.stderr, /no se puede elegir/);
+});
+
+test('T7c StepRunners_NoDisponible_CambioSinHistoria @story-9.13 @ac-7: la revisión del plan de un camino corto también lo dice, y el pase no lo recibe', () => {
+  const E = MR.entorno({ modos: { 'prueba-niveles': NIVELES }, nombre: 'Prueba niveles' });
+  assert.equal(E.arrancar('s-t7c').status, 0);
+  const modo = E.leer('s-t7c').workMode;
+  // el camino corto con su modo y su plan, como lo lee storyless-plan.js; la sesión que lanza no tiene corrida
+  const sh = { numero: '1', repo: E.dir, modo, firma: '2020-01-01T00:00:00.000Z', motivo: 'prueba', plan: { file: path.join(E.casa, 'plan', 'plan.md'), texto: '# Plan\n', runDir: path.join(E.casa, 'plan') } };
+  const preparar = (o) => {
+    const r = spawnSync(process.execPath, ['-e', `const L = ${JSON.stringify(path.join(MR.SCRIPTS, 'lib'))};
+      require(L + '/storyless-plan.js').planParaRevisar = () => (${JSON.stringify(sh)});
+      process.stdout.write(JSON.stringify(require(L + '/plan-review.js').preparar({ lanza: 's-carril', estado: ${JSON.stringify(E.estado())} })));`],
+    { encoding: 'utf8', env: E.env('s-carril', o), cwd: E.dir });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const enCodex = preparar({ codex: true });
+  assert.deepEqual([enCodex.sinHistoria, enCodex.disponible, enCodex.args.model], [true, 'no disponible en Codex', 'opus'], JSON.stringify(enCodex));
+  assert.ok(!('disponible' in enCodex.args) && !('effort' in enCodex.args));
+  const enClaude = preparar({});
+  assert.deepEqual([enClaude.disponible, enClaude.args.model, enClaude.args.effort], [undefined, 'opus', 'high']);
+});
+
+test('T8b StepRunners_AvisosDelTechoYDelMaximo_UnaVezPorCorrida @story-9.13 @ac-8 @ac-9: la revisión de la historia y la del plan no repiten lo ya dicho', () => {
+  const alto = { level: 'strong', effort: 'high' };
+  const maximo = { level: 'max', effort: 'max' };
+  const pasos = (x) => ({ 'validate-story': x, 'plan-review': x, reviewers: { level: 'balanced', effort: x.effort } });
+  const dichos = ({ r, j }) => [...(j.models_warnings || []), ...(j.avisos || []), ...r.stderr.split('\n').filter((l) => /⚠️/.test(l)).map((l) => l.replace(/^⚠️\s+(revisión del plan: )?/, ''))];
+  const h = revisionDeLaHistoria;
+  const p = revisionDelPlan;
+  // cada comando que avisa va primero en uno: `validators` consulta por dentro el portón de la historia, que no muestra
+  // sus avisos y no los puede dar por dichos
+  for (const orden of [[h, validators, h, p, p, advisors], [validators, h, p], [p, validators]]) {
+    for (const [nombre, cambios, models, cuentas] of [
+      ['el máximo sin pedido', pasos(maximo), null, [[/nivel máximo/, 1], [/esfuerzo máximo/, 1]]],
+      // el techo de modelo da un aviso por paso, que nombra el suyo; el de esfuerzo, uno solo
+      ['el techo', pasos(alto), { mandatory_ceiling: true, ceiling: 'sonnet', effort_ceiling: 'medium' }, [[/techo de esfuerzo/, 1], [/Revisar el plan en opus/, 1], [/Validar la historia en opus/, 1]]],
+    ]) {
+      const E = MR.entorno({ modos: { 'prueba-avisos': MR.modo('new-feature', 'prueba-avisos', 'Prueba avisos', cambios) }, nombre: 'Prueba avisos' });
+      const o = models ? { env: conOrganizacion(E, models) } : {};
+      historiaSensible(E);
+      conPlanCerrado(E, 's-t8b');
+      const todos = orden.flatMap((paso) => dichos(paso(E, 's-t8b', o)));
+      for (const [re, n] of cuentas) assert.equal(todos.filter((x) => re.test(x)).length, n, `${nombre}, ${re}: ${JSON.stringify(todos, null, 1)}`);
+      assert.equal(new Set(todos).size, todos.length, `${nombre}: ninguno sale dos veces: ${JSON.stringify(todos, null, 1)}`);
+    }
+  }
+});
+
+test('T8c StepRunners_AvisosDeOtraSesion_NoTocanSuMarcador @story-9.13 @ac-8: la revisión del plan de otra sesión respeta lo ya avisado y no escribe en ningún marcador', () => {
+  const E = MR.entorno({ modos: { 'prueba-avisos': MR.modo('new-feature', 'prueba-avisos', 'Prueba avisos', { 'plan-review': { level: 'max', effort: 'high' } }) }, nombre: 'Prueba avisos' });
+  assert.equal(E.arrancar('s-trabaja').status, 0);
+  const ajena = E.leer('s-trabaja');
+  const lanzar = () => spawnSync(process.execPath, ['-e', `const PR = require(${JSON.stringify(path.join(MR.SCRIPTS, 'lib', 'plan-review.js'))});
+    process.stdout.write(JSON.stringify(PR.modeloDeLaRevision(JSON.parse(require('fs').readFileSync(${JSON.stringify(E.activo('s-trabaja'))}, 'utf8')))));`],
+  { encoding: 'utf8', env: E.env('s-lanza'), cwd: E.dir });
+  // la que lanza tiene su propia corrida: de otra historia, o de la misma abierta en otro momento
+  for (const propia of [{ storyId: '8.8' }, { startedAt: '2020-01-01T00:00:00.000Z' }]) {
+    E.escribir('s-lanza', { ...ajena, sessionId: 's-lanza', modelsWarned: ['mode:otra'], ...propia });
+    const antes = ['s-trabaja', 's-lanza'].map((s) => fs.readFileSync(E.activo(s), 'utf8'));
+    const r = lanzar();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).model, 'opus');
+    assert.match(r.stderr, /nivel máximo/, 'lo que la otra no dijo todavía se dice');
+    assert.deepEqual(['s-trabaja', 's-lanza'].map((s) => fs.readFileSync(E.activo(s), 'utf8')), antes, `ningún marcador cambió (${JSON.stringify(propia)})`);
+  }
+  E.escribir('s-trabaja', { ...ajena, modelsWarned: ['mode:level-max'] });
+  assert.doesNotMatch(lanzar().stderr, /nivel máximo/, 'lo que la otra ya dijo no se repite');
+});
+
+test('T10b StepRunners_LanzamientosDeLaHistoriaYDelPlan_QuedanAnotados @story-9.13 @ac-10', () => {
+  const E = MR.entorno({ modos: { 'prueba-niveles': NIVELES }, nombre: 'Prueba niveles' });
+  historiaSensible(E);
+  conPlanCerrado(E, 's-t10c');
+  validators(E, 's-t10c');
+  assert.equal(revisionDelPlan(E, 's-t10c').r.status, 0);
+  const fila10 = (paso, agente, resto) => ({ paso, agente, herramienta: 'claude', disponible: true, ...resto });
+  const sinHora = () => lanzamientos(E, 's-t10c').map(({ ts, ...r }) => { assert.ok(Number.isFinite(Date.parse(ts)), ts); return r; });
+  const bajo = { nivel: 'economy', nivel_pedido: 'economy', modelo: 'haiku', esfuerzo_pedido: 'low', esfuerzo_lanzado: 'low' };
+  assert.deepEqual(sinHora(), [
+    fila10('validate-story', 'tycon-story-validator', bajo),
+    fila10('validate-story', M.STORY_REVIEWER, bajo),
+    fila10('plan-review', 'adversarial-verify', { nivel: 'strong', nivel_pedido: 'strong', modelo: 'opus', esfuerzo_pedido: 'high', esfuerzo_lanzado: 'high' }),
+  ]);
+  // donde no se deja fijar, el renglón queda igual y lo dice
+  assert.equal(revisionDelPlan(E, 's-t10c', { codex: true }).r.status, 0);
+  assert.deepEqual(sinHora().pop(), { paso: 'plan-review', agente: 'adversarial-verify', herramienta: 'codex', nivel: null, nivel_pedido: null, modelo: null,
+    esfuerzo_pedido: null, esfuerzo_lanzado: null, disponible: 'no disponible en Codex' });
 });

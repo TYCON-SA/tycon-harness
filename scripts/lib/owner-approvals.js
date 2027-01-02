@@ -1943,6 +1943,18 @@ function buscarHeredada({ casa, sesion, destino = sesion, cuadro, coordinadora =
   return motivo ? { ok: false, motivo, de } : null;
 }
 
+/**
+ * La hora del último «No» de la persona a una firma de control de la sesión `destino`; 0 sin ninguno. `owner-reject` lo anota
+ * en el registro de esa sesión, lo corra quien lo corra (signature-list.js `rechazar`): así vale también si después cambia la
+ * coordinadora. Tira si el registro o la hora de un «No» no se leen: no se sabe qué «Sí» anuló.
+ */
+function lastControlNo(casa, destino) {
+  if (!SESION.test(String(destino))) throw new Error('la firma no dice para qué sesión es');
+  const hours = leerSesion(casa, destino).filter((r) => r.tipo === 'no').map((r) => Date.parse(r.ts));
+  if (!hours.every(Number.isFinite)) throw new Error(`no pude leer la hora de un «No» del dueño en las aprobaciones de la sesión ${destino}`);
+  return Math.max(0, ...hours);
+}
+
 function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora = null, ahora = Date.now(), cwd, herramienta = null, validar, arbol, plataformas = ['claude'], enLaLista: dicho } = {}) {
   if (!SESION.test(String(sesion || ''))) return { ok: false, motivo: 'la firma no dice de qué sesión es' };
   if (!cuadro || !cuadro.pregunta || !cuadro.sello) return { ok: false, motivo: 'no pude armar el cuadro de esta firma' };
@@ -1951,16 +1963,23 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
   const soloClick = !!cuadro.soloClick;
   // un cuadro de «click del dueño» lo contesta su click, también en la pestaña de la coordinadora confirmada: no un mensaje
   const sinMensaje = soloClick || !!cuadro.clickDelDueno;
-  const sesiones = [sesion, ...(!soloClick && coordinadora && coordinadora !== sesion && SESION.test(coordinadora) ? [coordinadora] : [])];
+  // un cambio de control se completa en la pestaña donde la persona hizo el click (T-2482): el dado en la coordinadora no le
+  // sirve a la sesión que lo pidió, tampoco si Claude Code se lo negó a la coordinadora. Un «No» posterior lo anula
+  const whereClicked = !!cuadro.whereClicked;
+  const sesiones = [sesion, ...(!soloClick && !whereClicked && coordinadora && coordinadora !== sesion && SESION.test(coordinadora) ? [coordinadora] : [])];
   let candidatas = [];
-  try { for (const s of sesiones) candidatas.push(...leerSesion(casa, s).filter((r) => r.sesion === s)); } catch (e) { return { ok: false, motivo: e.message, noLeida: true }; }
+  let lastNo = 0;
+  try {
+    for (const s of sesiones) candidatas.push(...leerSesion(casa, s).filter((r) => r.sesion === s));
+    if (whereClicked) lastNo = lastControlNo(casa, destino);
+  } catch (e) { return { ok: false, motivo: e.message, noLeida: true }; }
   const pide = new Set(Array.isArray(plataformas) ? plataformas : ['claude']);
   candidatas = candidatas.filter((r) => {
     const edad = ahora - Date.parse(r.ts);
     // un click o un «aprobado» no vence: vale una sola vez, para el cuadro que contesta. La constancia de la terminal de
     // Codex sí vence a los VENCE_MIN minutos, como dice quien la escribe
     const plataforma = plataformaDe(r);
-    if (!(edad >= 0) || (plataforma === 'codex' && edad > VENCE_MIN * 60000) || usada(casa, r.id)) return false;
+    if (!(edad >= 0) || (plataforma === 'codex' && edad > VENCE_MIN * 60000) || usada(casa, r.id) || Date.parse(r.ts) <= lastNo) return false;
     if (!pide.has(plataforma)) return false;
     // la de Codex se confirma abajo, con su marca; vale sólo en la sesión que la nombra, no por la coordinadora
     if (plataforma === 'codex') return r.sesion === sesion;
@@ -1978,6 +1997,7 @@ function buscarEnLaSesion({ casa, sesion, destino = sesion, cuadro, coordinadora
   if (!candidatas.length && descartados) return { ok: false, motivo: VA_POR_LA_COORDINADORA };
   if (!candidatas.length) return { ok: false, motivo: soloClick ? 'no hay un click en el cuadro de esta pestaña sin usar'
     : sinMensaje ? 'no hay un click del dueño en el cuadro, en esta pestaña o en la de la coordinadora, sin usar'
+      : whereClicked ? `no hay un click del dueño sin usar en el cuadro de esta pestaña${lastNo ? ', posterior a su último «No» a un cambio de control de la sesión' : ''}`
       : enLaLista ? 'no hay un click del dueño en el cuadro de la coordinadora sin usar'
         : 'no hay un click en el cuadro ni un «aprobado» tuyo sin usar' };
   // un «Sí» a esta misma firma y sesión con otro código: la fuente (el plan, el diff, el hallazgo) cambió después del cuadro

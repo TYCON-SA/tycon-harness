@@ -702,6 +702,73 @@ test('Repos_FallaDeGitEnCarpetaTemporal_Entra', { skip: process.platform === 'wi
   assert.deepStrictEqual(SO.reposDeLaCorrida({ marker, hermanos: [] }).sort(), [a, toy].sort(), 'sin saber si tiene origin, entra');
 });
 
+// Las copias donde la carpeta de git vive en otro lado: el clon (adentro), su worktree (en el clon) y el de un clon pelado
+function copiesOf(t) {
+  const clone = repo(t, { 'LEEME.md': 'hola\n', 'specs/story-9.99.md': '---\nstory_id: "9.99"\n---\n' });
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'save-ok-copias-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const [worktree, bare, ofBare] = ['worktree', 'bare.git', 'of-bare'].map((n) => path.join(dir, n));
+  sh(clone, 'worktree', 'add', '-q', '-b', 'story/copia', worktree);
+  sh(clone, 'clone', '-q', '--bare', clone, bare);
+  sh(bare, 'worktree', 'add', '-q', '-b', 'story/pelado', ofBare);
+  return { clone, worktree, ofBare };
+}
+/** El exclude de una copia, donde git dice que está, con un renglón nuevo. */
+function editedExclude(copy) {
+  const f = path.normalize(sh(copy, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'));
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.appendFileSync(f, 'suelto.txt\n');
+  return f;
+}
+
+// Repos_ArchivoDeAdentroDeGitAnotado_NoTraba
+// 🔴 Falla con: una ejecución que tiene anotado el exclude de su copia y no puede ubicar sus repos («must be run in a work
+// tree»): «Preparar el pull request» no cierra nunca, y ningún comando saca esa anotación.
+test('Repos_ArchivoDeAdentroDeGitAnotado_NoTraba', (t) => {
+  for (const [name, copy] of Object.entries(copiesOf(t))) {
+    const marker = corridaLimpia([copy]);
+    const exclude = editedExclude(copy);
+    // en Windows, la herramienta anota la ruta con `\` o con `/`
+    for (const p of [exclude, exclude.split(path.sep).join('/')]) marker.fileEvents.push({ path: p, ts: ANTES, code: false });
+    assert.deepStrictEqual(SO.reposDeLaCorrida({ marker, hermanos: [] }), [copy], name);
+    escribir(copy, 'specs/story-9.99.md', `---\nstory_id: "9.99"\nfiles_to_modify:\n  - "${exclude}"\n---\n`);
+    assert.deepStrictEqual(SO.reposDeLaCorrida({ marker, hermanos: [] }), [copy], `${name}, declarado en la historia`);
+  }
+});
+
+// Repos_ClonMarcadoComoPelado_SigueFrenando
+// 🔴 Falla con: el trabajo de un repo hermano que queda fuera de la foto sin decirlo. Con `core.bare` puesto en un clon
+// común, git contesta por cada archivo de trabajo lo mismo que adentro de `.git`: ahí no poder ubicarlo sigue frenando.
+test('Repos_ClonMarcadoComoPelado_SigueFrenando', (t) => {
+  const { clone } = copiesOf(t);
+  const sibling = repo(t);
+  escribir(sibling, 'trabajo.js', 'module.exports = 4;\n');
+  sh(sibling, 'config', 'core.bare', 'true');
+  const marker = corridaLimpia([clone], { fileEvents: [{ path: path.join(sibling, 'trabajo.js'), ts: ANTES, code: true }] });
+  assert.throws(() => SO.reposDeLaCorrida({ marker, hermanos: [] }), /no pude preguntarle a git/);
+});
+
+// OtraSesion_ArchivoDeAdentroDeGit_SigueAvisando
+// 🔴 Falla con: dejar de anotar lo de adentro de `.git`. Es la carpeta que comparten todas las copias del repo, y el aviso
+// de que otra sesión ya tocó ese archivo (un gancho, el exclude) sale de esa anotación.
+test('OtraSesion_ArchivoDeAdentroDeGit_SigueAvisando', (t) => {
+  const { clone } = copiesOf(t);
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'save-ok-casa-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const active = path.join(home, '.claude', '.tycon-pipeline', 'active');
+  fs.mkdirSync(active, { recursive: true });
+  fs.writeFileSync(path.join(active, 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', repoPath: clone, filesTouched: [], fileEvents: [] }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  delete env.TYCON_HOME;
+  const gitHook = path.join(clone, '.git', 'hooks', 'pre-commit');
+  escribir(clone, '.git/hooks/pre-commit', '#!/bin/sh\n');
+  const run = (script, sessionId) => spawnSync(process.execPath, [path.join(__dirname, '..', script)], {
+    input: JSON.stringify({ tool_name: 'Edit', session_id: sessionId, tool_input: { file_path: gitHook } }), encoding: 'utf8', env, windowsHide: true,
+  });
+  assert.strictEqual(run('on-edit.js', 'ses-a').status, 0);
+  assert.match(run('on-write-collision.js', 'ses-b').stdout, /ya fue tocado por otra sesión/);
+});
+
 // T32 Ok_NoCubreElRepoTemporal
 // 🔴 Falla con: el repo que quedó afuera de la corrida cubierto por su ok: mover el trabajo a una carpeta temporal
 // saltearía el ok de guardar. Un commit o un push ahí pide su propio ok.

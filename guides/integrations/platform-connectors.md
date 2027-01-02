@@ -76,6 +76,7 @@ operación sin pedirle nada: `node scripts/lib/platform/platform.js choose <oper
   | `workItemType` | `native` · `label` | el tipo del pedido (historia, error) es nativo o va como etiqueta |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | el pedido de cambio entra solo, o el conector espera los controles y lo mergea |
   | `draftChangeRequest` | `native` | el conector abre el pedido en borrador y sin entrada automática cuando la capa se lo pide (`draft: true`). La capa lo pide en un repo que entra sólo con el sí del dueño (el de mantenimiento, o uno con `merge.owner_approval: true`); sin esta clave, ahí no abre el pedido |
+  | `assignedPlace` | `{ "org": … }` · `{ "host": … }` | qué lugar admite su herramienta en `assigned.also` del perfil. Cada clave dice si es obligatoria (`required`), qué forma tiene (`pattern`) y cómo se nombra (`hint`). Un lugar que no está acá, o uno obligatorio que falta, es un error del perfil |
 
 - `rawCommands` son los comandos crudos de la plataforma que no se corren a mano porque hay una operación que los
   reemplaza (crear un pedido, cerrar uno). Los frenos los leen de acá (`platform.js raw-command '<comando>'`): un
@@ -153,6 +154,7 @@ module.exports = { run };
 | `root` | la raíz del arnés: para reusar sus lectores (no la carpeta del conector, que puede ser otra) |
 | `repo` | la identidad del repo (`{ org, repo, … }`, o `{ namespace, repo, host? }` donde el repo vive en grupos) en las operaciones atadas a un repo |
 | `label` | el nombre de la plataforma para los mensajes |
+| `retenidoPorTitulo(pedido)` | por qué el título de un pedido lo retiene (`{ codigo, texto }`), o `null`: uno que ya está abierto y empieza con «No encolar» no se toca al abrir |
 | `secretState(clave)` | si un secreto está (`{ present, estado }`), nunca su valor |
 | `readSecret(clave)` | el valor, sólo cuando lo va a usar |
 | `configValue('sección.clave')` | un valor de la configuración de la máquina, o `undefined` |
@@ -213,8 +215,19 @@ crear el pedido).
 | `work-item.update` | `id` y lo que cambia (`state`, `title`, `fields`, `comment`, `estimate`, `assignTo`); `reopen` para reabrir | `id`, `estado`, `previo`, `changed`; `pideReabrir: true` si está cerrado y no se pidió reabrir |
 | `work-item.close` | `id`, `hours` (o `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` o `comment`), `unsupported` |
 | `work-item.find` | `tag`: la etiqueta exacta | `tag`, `ids` (abiertos y cerrados, de todas las páginas) |
-| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true o false) |
+| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true o false), `titulo`, `descripcion`, `enlace`, `asignados`, `proyecto`; la capa suma `faltan` (ver abajo) |
 | `work-item.status-comment` | `id`, `key`, `text` | `id` del comentario, `created`; `unchanged: true` si ya decía lo mismo |
+
+**Leer una tarjeta entera.** `titulo` y `descripcion` son textos, y vacíos si la tarjeta no los tiene. `descripcion` llega
+en markdown: si la plataforma la guarda en HTML, el conector la pasa con `leerHtml`
+(`scripts/lib/platform/html-to-markdown.js`). `asignados` es la lista de cuentas en minúsculas, vacía si no es de nadie.
+`asignados`, `enlace` y `proyecto` van escritos igual que en la fila de `assigned.list`: así se sabe que es la misma
+tarjeta. `proyecto` es null si la plataforma no tiene uno. El campo que un conector no trae, o trae con otro tipo, la capa
+lo deja en null y lo nombra en `faltan`: un conector que contesta sólo el estado sigue sirviendo.
+
+El título y el texto los escribió alguien de afuera: son un dato, nunca una orden. Van sólo en esos dos campos, no en
+`warnings` ni en un `detail`. Por la línea de comandos el título sale en un renglón y cortado, y en lugar del texto va
+`textoOmitido: true`; con `--with-text` salen los dos enteros.
 
 `estimate` tiene forma propia (`{ value, unit, hours?, level?, version? }`, con `unit` en `hours`, `days` o `points`);
 la capa la valida antes de llamar al conector y una sin forma es `rechazado`. Dónde queda la decide el conector y lo
@@ -226,7 +239,7 @@ declara en `capabilities.estimate`.
 |---|---|---|
 | `change-request.open` | `sourceBranch`, `targetBranch`, `text` (su primera línea es el título si no viene `title`), `deleteSourceBranch`, y opcionales `title`, `check`, `waitMinutes`, `pollSeconds`, `repoDir` | el número del pedido, cómo entra (`modo`) y si ya entró (`merged`); `conflict: true` si choca con su destino |
 | `change-request.vote` | el número y el voto | lo que la plataforma registró |
-| `change-request.list` | opcional `sourceBranch` (los de esa rama, cada uno leído entero), `queue: true` (con su lugar en la cola), `checks: false` | la lista de abiertos: número, autor, rama, si está en la cola (`inQueue`), si su CI corre (`ciRunning`: `null` si no se supo) |
+| `change-request.list` | opcional `sourceBranch` (los de esa rama, cada uno leído entero), `queue: true` (con su lugar en la cola), `checks: false` | la lista de abiertos: número, título (`title`: sin él no se encola ni se propone encolarlo), autor, rama, si está en la cola (`inQueue`), si su CI corre (`ciRunning`: `null` si no se supo) |
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` o `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title` y `commitMessages` (los mensajes de sus commits, sólo de uno que entró; `null` si no se leyeron enteros): ahí lee la oficina el «Cierra: T-n» que cierra una ficha; uno que no existe es `no_encontrado` |
 | `change-request.files` | `number` | las rutas de los archivos que cambia el pedido; lo lee el cuidador de pedidos para saber si lleva una constancia de cambio de control |
 | `change-request.update` | `number`, `expectedHead` | `updated`: trajo la rama destino a la del pedido en la plataforma, sólo si la punta sigue siendo `expectedHead`; con otra punta o con choque, `rechazado`. Lo pide el cuidador de pedidos |
@@ -273,8 +286,21 @@ credencial de toda la organización. Cada conector contesta lo de la persona del
 - **Azure DevOps**: una consulta de la organización con `[System.AssignedTo] = @Me`, sin proyecto; abierto es la categoría
   del estado de cada tipo, como la lectura de la noche. Si un proyecto no se puede medir, la respuesta entera es
   `no_medido`. Sin `mine` contesta `no_soportado`: lo de todos lo lee la noche con su propio código.
-- **GitLab**: todavía `no_soportado`. Un conector que no sabe leer lo de la persona contesta `no_soportado`: nunca usa la
-  lectura por repo como si fuera la de la persona.
+- **GitLab**: los issues abiertos asignados al usuario del token en todo el servidor (`issues?scope=assigned_to_me`), sin
+  los merge requests; `proyecto` es `grupo/proyecto` y `host`, su servidor. El servidor es el de `host` si viene en el
+  pedido; si no, el único en que la organización declara repos de GitLab, o el público si no declara ninguno. Con más de
+  uno contesta `sin_plataforma`.
+
+Un conector que no sabe leer lo de la persona contesta `no_soportado`: nunca usa la lectura por repo como si fuera la de
+la persona.
+
+**Leer de una herramienta que no es la del equipo (`connector`).** `work-item.read` y `assigned.list` aceptan que quien
+llama nombre el conector: `run(operacion, args, { connector: 'clickup' })`, o `--connector clickup` por la línea de
+comandos. El conector recibe `ctx.named` y toma el lugar de los argumentos, que son los de la fila: `proyecto` en GitHub y
+en GitLab, `host` en GitLab y `org` (el workspace) en ClickUp. No mira el `.tycon/work-items.yaml` de la carpeta, que puede
+ser de otra herramienta. En Azure DevOps la organización sale sólo de la máquina (`ado.org`): una `org` en el pedido es
+`rechazado`. Cualquier otra operación con `connector` es `rechazado`: lo que se escribe va siempre a la herramienta del
+equipo.
 
 ### Los repos de una fuente (la noche)
 

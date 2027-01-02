@@ -69,14 +69,19 @@ function azConsoleCall(cmd, args, platform = process.platform) {
   return { ...call, cleanup };
 }
 
+/** Cuánto puede tardar una llamada a az: 2 minutos, o lo que queda hasta la hora límite de quien llama (0 o menos: ya pasó). */
+const timeLeft = (ctx) => (Number.isFinite(ctx.deadlineMs) ? Math.min(120000, Math.floor(ctx.deadlineMs - Date.now())) : 120000);
+
 function az(ctx, args) {
   const cmd = ctx.env.TYCON_ADO_CMD || 'az';
+  const timeout = timeLeft(ctx);
+  if (timeout <= 0) return { problem: no('no_medido', 'tope: se acabó el tiempo antes de preguntar') };
   const call = azConsoleCall(cmd, args);
   // no corrió: nada se creó ni se cambió
   if (call.problem) return { problem: no('rechazado', call.problem) };
   let r;
   try {
-    r = spawnSync(call.file, call.args, { env: ctx.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 120000, shell: call.shell, windowsHide: true });
+    r = spawnSync(call.file, call.args, { env: ctx.env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout, shell: call.shell, windowsHide: true });
   } finally { call.cleanup(); }
   if (r.error) return { problem: no('no_medido', `${cmd} no se pudo ejecutar (${r.error.code || r.error.message})`) };
   if (r.status !== 0) {
@@ -96,9 +101,29 @@ function azJson(ctx, args) {
   try { return { value: JSON.parse(r.out) }; } catch (_) { return { problem: no('no_medido', 'az contestó algo que no es JSON') }; }
 }
 
+/** Una pieza del arnés, por su ruta dentro de `scripts/`: el conector puede vivir en otra carpeta. */
+const fromHarness = (ctx, ...rel) => require(path.join(ctx.root, 'scripts', ...rel));
+
+/**
+ * La organización de esta máquina (`ado.org`), como está escrita: `{ org }` o `{ problem }`. Si quien llama nombró el
+ * conector, una organización en el pedido se rechaza: mandaría la sesión de az a la que diga otro.
+ */
+function orgDeLaMaquina(args, ctx) {
+  if (ctx.named && args && args.org !== undefined && args.org !== null) return { problem: no('rechazado', 'la organización de Azure DevOps sale de la configuración de esta máquina (ado.org), no del pedido') };
+  const rota = ctx.configProblem('ado');
+  if (rota) return { problem: no('no_medido', `no pude leer la configuración de esta máquina: ${rota}`) };
+  const org = ctx.configValue('ado.org');
+  return org ? { org } : { problem: no('sin_credencial', 'falta la organización de Azure DevOps de esta máquina: harness.js config set ado.org <organización>') };
+}
+
 /** La organización y la configuración del repo: `{c, org}` o `{problem}`. */
 function destino(args, ctx) {
-  const W = require(path.join(ctx.root, 'scripts', 'lib', 'platform', 'work-items-config.js'));
+  if (ctx.named) {
+    const m = orgDeLaMaquina(args, ctx);
+    const suya = m.problem ? m : orgDe(m.org);
+    return suya.problem ? suya : { c: {}, org: suya.org, warnings: [] };
+  }
+  const W = fromHarness(ctx, 'lib', 'platform', 'work-items-config.js');
   const leido = W.read(args.repoDir || process.cwd());
   if (leido.problem) return { problem: no('no_medido', `no pude leer la configuración del pedido de trabajo: ${leido.problem}`) };
   const c = leido.config || {};
@@ -125,6 +150,20 @@ function orgDe(valorDado) {
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(org)) return { org: `https://dev.azure.com/${org}` };
   if (/^https:\/\/(dev\.azure\.com\/[A-Za-z0-9][A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9-]*\.visualstudio\.com)$/i.test(org)) return { org };
   return { problem: no('rechazado', 'la organización no es de Azure DevOps (un nombre, https://dev.azure.com/<org> o https://<org>.visualstudio.com)') };
+}
+
+/** La organización en el enlace de una tarjeta, escrita siempre igual: la lectura y la lista de lo asignado dan el mismo. */
+function linkOrg(ctx, org) {
+  const nombre = (x) => {
+    const o = orgDe(x === undefined || x === null ? '' : x);
+    if (o.problem) return null;
+    const vieja = /^https:\/\/([^./]+)\.visualstudio\.com$/i.exec(o.org);
+    return vieja ? vieja[1] : o.org.split('/').pop();
+  };
+  const pedida = nombre(org);
+  if (!pedida) return org;
+  const mia = nombre(ctx.configValue('ado.org'));
+  return `https://dev.azure.com/${mia && mia.toLowerCase() === pedida.toLowerCase() ? mia : pedida}`;
 }
 
 // un valor que empieza con «-» az lo leería como una opción: va con un espacio adelante, que lo deja como texto
@@ -412,7 +451,28 @@ function find(args, ctx) {
 }
 
 /**
- * El estado del pedido y si está cerrado. Cerrado sale de la categoría del estado en el proyecto y el tipo del pedido
+ * Lo que un pedido trae además de su estado. La cuenta, el proyecto y el enlace salen de la misma `fila` que la lista de
+ * lo asignado. Azure DevOps guarda los textos en HTML: se pasan a markdown, con los pasos para reproducir un error y los
+ * criterios de aceptación abajo de su título. Un campo sin valor no viene en la respuesta: si falta, está vacío.
+ */
+function tarjetaDe(w, ctx, org) {
+  const { fila } = fromHarness(ctx, 'nightly', 'assigned', 'assigned-items.js');
+  const { leerHtml } = fromHarness(ctx, 'lib', 'platform', 'html-to-markdown.js');
+  const f = w.fields;
+  const p = fila(w, { hoy: new Date().toISOString().slice(0, 10), org: linkOrg(ctx, org) });
+  const texto = (campo, titulo) => {
+    const t = typeof f[campo] === 'string' ? leerHtml(f[campo]) : '';
+    return t && titulo ? `## ${titulo}\n\n${t}` : t;
+  };
+  return {
+    titulo: typeof f['System.Title'] === 'string' ? f['System.Title'] : '',
+    descripcion: [texto('System.Description'), texto('Microsoft.VSTS.TCM.ReproSteps', 'Pasos para reproducirlo'), texto('Microsoft.VSTS.Common.AcceptanceCriteria', 'Criterios de aceptación')].filter(Boolean).join('\n\n'),
+    enlace: p.enlace, asignados: p.asignado ? [p.asignado] : [], proyecto: p.proyecto,
+  };
+}
+
+/**
+ * El pedido, con su estado y si está cerrado. Cerrado sale de la categoría del estado en el proyecto y el tipo del pedido
  * (Completed o Removed), no de su nombre: Resolved no es cerrado, y Done lo es en Basic y Scrum.
  */
 function read(args, ctx) {
@@ -435,7 +495,7 @@ function read(args, ctx) {
   if (e.problem) return no('no_medido', `no se pudieron leer los estados de ${tipo} en ${proyecto}: ${e.problem.detail}`);
   const fila = ((e.value && e.value.value) || []).find((x) => x && x.name === estado);
   if (!fila) return no('no_medido', `el estado ${estado} no está entre los de ${tipo} en ${proyecto}`);
-  return { ok: true, value: { id: Number(id), estado, cerrado: fila.category === 'Completed' || fila.category === 'Removed', warnings: [...d.warnings] } };
+  return { ok: true, value: { id: Number(id), estado, cerrado: fila.category === 'Completed' || fila.category === 'Removed', ...tarjetaDe(s.value, ctx, org), warnings: [...d.warnings] } };
 }
 
 /**
@@ -461,5 +521,5 @@ function statusComment(args, ctx) {
 
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 Object.defineProperty(module.exports, 'azConsoleCall', { value: azConsoleCall, enumerable: false });
-// lo que reusan los pendientes (pending.js): fuera de las operaciones, para que el conector no las tome por una
-Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, tipoConForma, proyectoConForma }, enumerable: false });
+// lo que reusan los pendientes (pending.js) y lo asignado (assigned.js): fuera de las operaciones, para que el conector no las tome por una
+Object.defineProperty(module.exports, 'internos', { value: { azJson, valor, camposConArchivos, orgDe, orgDeLaMaquina, linkOrg, timeLeft, fromHarness, tipoConForma, proyectoConForma }, enumerable: false });
