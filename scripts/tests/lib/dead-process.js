@@ -94,14 +94,36 @@ function ownProcesses() {
   };
 }
 
+function startOfLinux(pid) {
+  try {
+    // el nombre del programa va entre paréntesis y puede traer espacios: se cuenta desde el último. El campo 22 son las
+    // centésimas desde el arranque de la máquina (100 por segundo en todo Linux, sea cual sea su reloj interno)
+    const stat = fs.readFileSync(`/proc/${Number(pid)}/stat`, 'utf8');
+    const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+    // stable-data: el reloj sólo pasa a hora lo que lleva prendida la máquina; no se compara con ninguna fecha fija. Va antes:
+    // si el sistema frena este proceso entre las dos lecturas, la hora sale más temprana, nunca más tarde
+    const now = Date.now();
+    const up = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+    const at = now - up * 1000 + ticks * 10;
+    if (Number.isFinite(at)) return { at, why: null };
+    return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid}: /proc contestó sin forma` };
+  } catch (e) {
+    return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid}: ${e.message}` };
+  }
+}
+
 /**
  * Cuándo arrancó un proceso: `{ at, why }`, con `at` en milisegundos, o null si no está o el sistema no lo dice (`why`, lo
- * que contestó). En Mac y Linux, `ps` lo da sin las fracciones de segundo: nunca más tarde que la hora real. En Windows,
- * los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a 28 s en la CI
- * (scripts/lib/owner-window.js, FIXED_MODULES).
+ * que contestó). Nunca es más tarde que la hora real, salvo centésimas.
+ *   · Linux: de /proc, en centésimas de segundo. Su `ps` no sirve: le saca la fracción a la hora en que arrancó la máquina
+ *     y a la del proceso, y contesta hasta 2 s antes de la real;
+ *   · Mac: `ps` la da en segundos enteros, hasta 1 s antes de la real;
+ *   · Windows: con fracciones. Los módulos se cargan por su ruta fija y con la búsqueda apagada: esa búsqueda tarda de 12 a
+ *     28 s en la CI (scripts/lib/owner-window.js, FIXED_MODULES).
  */
 const POWERSHELL_DIR = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0';
 function startOf(pid) {
+  if (process.platform === 'linux') return startOfLinux(pid);
   const query = `$ErrorActionPreference='Stop'; $PSModuleAutoLoadingPreference='None'; Import-Module '${POWERSHELL_DIR}\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1','${POWERSHELL_DIR}\\Modules\\CimCmdlets\\CimCmdlets.psd1'; `
     + `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; if ($p) { [Console]::Out.Write(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()) }`;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^PSModulePath$/i.test(k)));
@@ -113,6 +135,13 @@ function startOf(pid) {
   if (Number.isFinite(ms)) return { at: ms, why: null };
   const said = [r.error && r.error.message, String(r.stderr || ''), out].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 300);
   return { at: null, why: `el sistema no dijo cuándo arrancó el ${pid} (salió ${r.status}): ${said || 'sin salida'}` };
+}
+
+/** Qué programa es, para el mensaje de un corte que falló. En Windows no se pregunta. */
+function nameOf(pid) {
+  if (process.platform === 'win32') return 'programa sin leer';
+  const r = spawnSync('ps', ['-o', 'command=', '-p', String(Number(pid))], { encoding: 'utf8', timeout: 5000 });
+  return String(r.stdout || '').trim().slice(0, 120) || 'programa sin nombre';
 }
 
 // lock.js se carga recién acá: este archivo también se usa copiado en una carpeta donde el arnés no está
@@ -148,7 +177,8 @@ function disownCutLock(lockDir, { pid, token = null, waitMs = 30000 }) {
   };
   try { esperarHastaSync(died, { que: 'la muerte del proceso cortado', tope: waitMs }); } catch (e) {
     if (born && born.why) throw new Error(`dead-process: el ${pid} sigue vivo después del corte y no se sabe si es el dueño del candado: ${born.why}`);
-    throw new Error(`dead-process: el proceso ${pid} sigue vivo después del corte y es el dueño del candado (${e.message})`);
+    const times = born && born.at !== null ? `; el candado se tomó ${new Date(takenAt).toISOString()} y ese proceso arrancó ${new Date(born.at).toISOString()}: ${nameOf(pid)}` : '';
+    throw new Error(`dead-process: el proceso ${pid} sigue vivo después del corte y es el dueño del candado (${e.message}${times})`);
   }
   const { host, token: left } = mine();
   const dead = deadPid();
