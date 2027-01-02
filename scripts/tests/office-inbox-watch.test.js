@@ -213,15 +213,22 @@ test('toolPid_LaunchedByAnotherSession @T-2875 — con la entrada heredada de la
     assert.strictEqual(of(entry, 'claude'), null, `${entry}: claude -p suelto con nohup`);
     assert.strictEqual(of(entry, session[0], '?'), 100, `${entry}: sin poder leer más arriba, como siempre`);
   }
-  // una sesión de fondo corre debajo de los procesos de la misma herramienta, y su entrada no es heredada
-  assert.strictEqual(of('cli', 'claude bg-spare', 'claude bg-pty-host', 'claude.exe'), 100);
+  // una sesión de fondo corre debajo de los procesos de la misma herramienta, que pudieron heredar la entrada de la app; lo
+  // que se lanza desde ella, no
+  for (const entry of ['cli', 'claude-desktop', 'claude-vscode']) {
+    for (const session of ['claude bg-spare', '/Users/x/.local/share/claude/versions/2.1.354']) {
+      for (const host of ['claude bg-pty-host', 'claude bg-pty-h']) assert.strictEqual(of(entry, session, host, 'claude.exe'), 100, `${entry}: ${session} debajo de ${host}`);
+      if (entry !== 'cli') assert.strictEqual(of(entry, 'claude', '/bin/zsh', session, 'claude bg-pty-host', 'claude.exe'), null, `${entry}: claude -p desde ${session}`);
+    }
+  }
   assert.strictEqual(of('claude-desktop', 'node', 'node', 'claude'), null, 'la herramienta no lanzó el gancho');
 });
 
 // 🔴 Falla con: mirar sólo la entrada. `claude -p` corrido desde la app espera al gancho de fondo y no termina: acá el
 //    vigilante entrega el mensaje que lo espera, y el reintento despierta a la sesión (los dos salen con 2).
-test('Nested_RealProcesses @T-2875 — dos procesos de la herramienta, uno adentro del otro: los ganchos de fondo salen 0 sin hacer nada', { skip: WIN }, async () => {
+test('Nested_RealProcesses @T-2875 — dos procesos de la herramienta, uno adentro del otro: los ganchos de fondo salen 0 sin hacer nada', { skip: WIN }, async (t) => {
   const m = toy();
+  t.after(() => fs.rmSync(m.home, { recursive: true, force: true }));
   om.leave(m.sdir, { sid: 's1', text: 'no debería salir', now: Date.now(), deadlineMs: 60000 });
   const claude = path.join(m.home, 'claude');
   fs.symlinkSync(process.execPath, claude);

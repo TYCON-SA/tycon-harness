@@ -68,14 +68,16 @@ function processRow(pid) {
 }
 
 const MAX_ANCESTORS = 40;
+// La terminal virtual de una sesión de fondo, justo arriba de ella. En Linux `ps` corta el nombre a 15 letras.
+const BACKGROUND_HOST = /^claude(\.exe)? bg-pty-h/;
 
 // El proceso de la herramienta que lanzó este gancho: el padre, o el padre de una consola intermedia. La herramienta lanza el
 // gancho directo; quien lo lanza desde más lejos (un laboratorio, el chequeo de salud, una prueba) espera a que termine y no
 // tiene sesión que despertar. null si no es ninguno de los dos, o en Windows.
 // También null si a esa sesión la lanzó otra: `claude -p` o el SDK, corridos desde la app o la extensión, heredan su entrada
 // (la herramienta sólo corrige `cli`) y se quedarían esperando al gancho. Se los conoce por la otra herramienta que tienen
-// más arriba, o por no tener nada (sueltos con `nohup`; una sesión de la persona cuelga de la app o del editor). Con `cli`
-// no se mira: una sesión de fondo corre debajo de los procesos de la misma herramienta.
+// más arriba, o por no tener nada (sueltos con `nohup`; una sesión de la persona cuelga de la app o del editor). Una sesión
+// de fondo corre debajo de los procesos de la misma herramienta y no es una lanzada por otra; con `cli` no se mira.
 function toolPid({ entry = currentEntry(), pid = process.ppid, read = processRow } = {}) {
   if (process.platform === 'win32') return null;
   let tool = null;
@@ -83,8 +85,9 @@ function toolPid({ entry = currentEntry(), pid = process.ppid, read = processRow
     const p = read(pid);
     if (!p) break;
     if (isToolName(p.comm)) {
+      if (tool !== null) return BACKGROUND_HOST.test(p.comm) ? tool : null;
       if (entry === 'cli') return pid;
-      if (tool !== null || p.ppid <= 1) return null;
+      if (p.ppid <= 1) return null;
       tool = pid;
     } else if (tool === null && i > 0) return null;
     pid = p.ppid;
