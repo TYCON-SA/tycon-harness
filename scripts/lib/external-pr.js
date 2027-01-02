@@ -259,13 +259,16 @@ function consultaDeLectura(ps, c = {}) {
  * con campos (`-f`, `-F`: el CLI manda POST) o con `--input`. La ruta puede armarla la terminal si llega como UNA sola
  * palabra (entre comillas: `"repos/…/pull/$n/$r"`): no suma opciones. Cualquier otra palabra armada (puede traer `-X
  * PUT`), una opción en racimo (`-iX`), un encabezado que nombra el método o una ruta `graphql` no se leen como lectura.
+ * La de una ejecución de la CI (`repos/<r>/actions/jobs/$id/logs`) se lee también sin comillas: la variable es su número.
+ * Límite: un valor con blancos sí podría sumar opciones, y acá no se ve.
  */
+const CI_RUN_ROUTE = /^\/?repos\/(?:[\w.-]+\/[\w.-]+|\$\w+)\/actions\/(?:runs|jobs)\/\$\w+(?:\/[\w/?=&-]*)?$/;
 function getQueSoloLee(ps, c = {}) {
   if ((c.ilegible || []).some((m) => m !== gh.ARMADO)) return false;
   const { valores, sueltas, metodo } = partesDeApi(ps);
   const ruta = sueltas[0];
   if (!ruta || sueltas.length !== 1 || RUTA_GRAPHQL.test(String(ruta.texto))) return false;
-  if (!ruta.literal && ruta.unaSola !== true) return false;
+  if (!ruta.literal && ruta.unaSola !== true && !CI_RUN_ROUTE.test(String(ruta.texto))) return false;
   if (valores.length > 0 || (metodo !== null && !/^get$/i.test(metodo))) return false;
   for (let k = 1; k < ps.length; k += 1) {
     const p = ps[k];
@@ -336,10 +339,12 @@ function deApi(ps, c, cmd) {
  * ¿El texto nombra una orden de merge o de encolado, y no sólo un campo que se lee (T-1027)? Una palabra con «merge»
  * pegado a otras letras (`mergeStateStatus`, `mergeable`, `mergedAt`, `merge_group`, `isInMergeQueue`) es un campo de una
  * consulta, no una orden. Las órdenes se quedan: «merge» suelta (el verbo, el final de la ruta, `--merge`, una variable
- * con el verbo) y las mutaciones de GraphQL. Sólo para la red gruesa: cada comando se sigue leyendo entero.
+ * con el verbo) y las mutaciones de GraphQL. Tampoco lo son la rama de prueba de un pedido (`refs/pull/<n>/merge`) ni
+ * `git merge-tree` y `git merge-base`, que comparan ramas. Sólo para la red gruesa: cada comando se sigue leyendo entero.
  */
+const NOT_A_PR_MERGE = /\brefs\/pull\/[^\s/]+\/merge\b|\bmerge-(?:tree|base)\b/g;
 function nombraUnaOrden(cmd) {
-  const sinCampos = cmd.replace(/[A-Za-z0-9_]*merge[A-Za-z0-9_]*/gi, (w) => (/^merge$/i.test(w) || MUTACION.test(w) ? w : ''));
+  const sinCampos = cmd.replace(NOT_A_PR_MERGE, '').replace(/[A-Za-z0-9_]*merge[A-Za-z0-9_]*/gi, (w) => (/^merge$/i.test(w) || MUTACION.test(w) ? w : ''));
   return EN_TEXTO.test(sinCampos);
 }
 
@@ -448,7 +453,7 @@ function leer(comando) {
 }
 
 // Los programas que sólo leen lo que les llega por una tubería: no corren nada de ese texto
-const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column']);
+const LECTORES_DE_SALIDA = new Set(['jq', 'grep', 'egrep', 'fgrep', 'rg', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'cat', 'column', 'comm', 'diff', 'paste']);
 // los que leen con un guion propio (T-1027): pasan sólo con el guion a la vista y sin nada que corra un comando
 // (`filtroQueSoloLee`). Con otra forma, como cualquier programa fuera de la lista
 const FILTROS_CON_GUION = new Set(['awk', 'gawk', 'mawk', 'nawk', 'sed', 'tee']);
@@ -716,12 +721,37 @@ function mergeEnUnCuerpoQueCorre(cmd) {
   } catch (_) { return /\bgh\b/.test(cmd); }
 }
 
+// dos formas que se escriben como algo que corre la salida y no corren nada: el punto que es «esta carpeta» (`grep -r x .
+// --include=*.js`, `--root . | head`: va detrás de un argumento y no trae un archivo detrás, como lo pide el `.` que corre
+// uno), y `comm` o `diff` entre las salidas de dos `git` a la vista (`comm -12 <(git …) <(git …)`)
+const CURRENT_FOLDER = /((?:\s--?[\w-]*|['"\w*])[ \t]+)\.(?=[ \t]+(?:(?!-p\b)--?[A-Za-z]|\d?>{1,2}[^\s;&|]+[ \t]*(?:[;&|)\n]|$)|\d?>&\d[ \t]*(?:[;&|)\n]|$)|[;&|)])|[ \t]*(?:\n|$))/g;
+const GIT_OUTPUT = String.raw`<\(\s*git\s[^()\x60;&]*\)`;
+const COMPARES_OUTPUTS = new RegExp(String.raw`(?:^|[;&|(\n][ \t]*|\bdo[ \t]+)(?:comm|diff)(?:[ \t]+-[\w-]+)*[ \t]+${GIT_OUTPUT}[ \t]+${GIT_OUTPUT}`, 'g');
+
+/**
+ * ¿Cada `gh` del comando sólo lee y muestra en pantalla? Uno de lectura escrito suelto al principio o al final no está en
+ * un grupo ni en un bucle, y sin tubería, archivo ni sustitución nadie recibe su salida: las tuberías del resto son de
+ * otros programas, y sólo cuentan si dan a una terminal. Con otro `gh` en el medio, un heredoc o un `exec` (que cambia
+ * adónde va la salida de lo que sigue), no se sabe.
+ */
+const PLAIN_WORD = String.raw`(?:'[^']*'|"(?:[^"$\x60\\]|\$\w)*"|\$\w+\b|[^\s;|&<>(){}$\x60'"\\#])+`;
+const PLAIN_READ = String.raw`gh[ \t]+(?:pr[ \t]+(?:view|list|checks|status|diff)|run[ \t]+(?:view|list))(?:[ \t]+${PLAIN_WORD})*(?:[ \t]+2>(?:/dev/null|&1))?[ \t]*`;
+const READS_AT_START = new RegExp(String.raw`^\s*(?:${PLAIN_READ}(?:;|&&|\n|$)\s*)+`);
+const READS_AT_END = new RegExp(String.raw`(?:[;\n]|&&)[ \t]*${PLAIN_READ}(?:\n\s*)?$`);
+function outputGoesNowhere(cmd) {
+  if (/<<|\bexec\b/.test(cmd)) return false;
+  let rest = cmd.replace(READS_AT_START, '');
+  for (let before = null; before !== rest;) { before = rest; rest = rest.replace(READS_AT_END, ''); }
+  return rest !== cmd && !/gh/i.test(rest);
+}
+
 /** `salidaAOtroPrograma` sobre el texto tal cual lo recibe. */
 function salidaAOtroProgramaEnElTexto(cmd) {
   for (const texto of textosQueSeMiran(cmd)) {
     // la salida corrida sin tubería a la vista: una sustitución de proceso (`> >(bash)`, `bash <(…)`), `eval`, `source`,
     // `sh -c` (revisión de Fable de T-922). Mirado en el texto entero salvo la prosa de arriba: de más, nunca de menos
-    if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(texto)) return true;
+    const runs = texto.replace(CURRENT_FOLDER, '$1./').replace(COMPARES_OUTPUTS, (w) => w.replace(/<\(/g, '('));
+    if (/[<>]\(|(?:^|[\s;&|(`])(?:eval|source|\.)\s|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\b/.test(runs)) return true;
     // un lector de la lista que el mismo comando cambia por otra cosa: una función o un alias con su nombre (`cat() {
     // bash; }`, `alias cat=bash`), o el PATH donde se busca (T-990). En el mismo texto: de más, nunca de menos
     if (LECTOR_REDEFINIDO.test(texto)) return true;
@@ -775,7 +805,9 @@ function salidaAOtroProgramaCon(cmd) {
   if (l.dudas.some((d) => DUDA_QUE_CORRE.test(d))) return true;
   // un comando que recibe y no tiene su etapa: el lector no la entregó, y no se da por leída
   if (l.comandos.some((c) => c.porTuberia) && !(l.etapasPorTuberia || []).length) return true;
+  const shown = outputGoesNowhere(cmd);
   return (l.etapasPorTuberia || []).some((e) => {
+    if (shown) return UN_SHELL.test(String(e.texto || '').replace(/["'\\]/g, ''));
     let items;
     try { items = SP.lexWords(String(e.texto || '')); } catch (_) { return true; }
     const primera = items[0];

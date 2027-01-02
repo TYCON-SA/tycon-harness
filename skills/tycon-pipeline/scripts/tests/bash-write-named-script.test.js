@@ -112,6 +112,40 @@ test('T2 ListOfFiles_ReadingPrograms_DoNotCountAsRunning', () => {
   }
 });
 
+// T13 GitThatReadsTheScript_DoesNotCountAsRunning @ficha-T-2877
+// Caso: `git grep -n maxFiles -- scripts/marker.js` se leía como correr el guion, con los 355 archivos que carga, y frenaba.
+// 🔴 Falla con: reconocer sólo `status`, `diff` y `log`; o con soltar el `git grep` que corre lo que se le da, lo que arma la
+//    terminal, el git que escribe un archivo o lo que corre al lado de la lectura.
+test('T13 GitThatReadsTheScript_DoesNotCountAsRunning @ficha-T-2877', () => {
+  const c = corral();
+  const freno = juzgador(c);
+  for (const leer of [`git grep -n node -- ${M}`, `git grep -lE 'a|b' -- ${M}`, `git grep -n x main -- ${LISTA}`, `git blame ${M}`, `git ls-files ${M}`,
+    `git show HEAD -- ${M}`, `git rev-list -1 HEAD -- ${M}`, `git grep -n 'x$' -- ${M}`, `cat ${M} | head -2; git grep -n x -- ${M}`]) {
+    assert.strictEqual(freno(leer), '', leer);
+  }
+  for (const corre of [
+    // el buscador que abre lo que encuentra con el programa que se le da
+    `git grep -Onode x -- ${M}`, `git grep -nOnode x -- ${M}`, `git grep -5Onode x -- ${M}`, `git grep --open-files-in-pager=node x -- ${M}`, `git grep --op=node x -- ${M}`,
+    `git grep "$X" -- ${M}`, `git grep {-Onode,x} -- ${M}`, `git grep $(echo -Onode) -- ${M}`, `git show "$X" -- ${M}`,
+    // el que escribe un archivo, y los que no son una lectura
+    `git show --output=salida HEAD -- ${M}`, `git show --out=salida HEAD -- ${M}`, `git bisect run ./${M}`,
+    `git -c alias.grep='!sh' grep x ${M}`,
+    // al lado de la lectura, lo que corre el guion, y armar o borrar una carpeta
+    `git grep x -- ${M}; node ${M}`, `git grep x -- ${M} && ./${M}`, `git grep x -- ${M} | sh ${M}`,
+    `rm -rf planta && git grep x -- ${M}`, `git archive HEAD ${M}`,
+    `git() { "$@"; }; git grep x ${M}`, `alias git=sh; git grep x ${M}`,
+  ]) {
+    assert.strictEqual(freno(corre), GRANDE, corre);
+  }
+  // una lectura al lado no tapa lo que se descomprime sobre el repo, que puede traer un control o una historia
+  for (const abre of [`git archive HEAD | tar -x -C planta`, `git archive main | tar -x -C specs`, `tar -xf copia.tar -C specs`]) {
+    for (const lee of [`git grep x -- ${M}`, `git blame ${M}`, `git show HEAD -- ${M}`]) {
+      assert.match(freno(`${abre}; ${lee}`), /constancia de cambio de control/, `${abre}; ${lee}`);
+      assert.match(freno(`${lee} && ${abre}`), /constancia de cambio de control/, `${lee} && ${abre}`);
+    }
+  }
+});
+
 // T3 RunningTheScript_WrappedChainedOrWithVariables_StillBlocks
 // 🔴 Falla con: contar sólo la palabra en posición de comando (se escapan las envolturas que no se conocen), no leer los
 //    comandos de adentro, o no expandir la variable que trae la ruta entera (`G=…; "$G"`).
