@@ -613,6 +613,22 @@ test('T12 OfficePage_RenglonModo @story-9.18 @ac-12 — la ficha dice el modo y 
   assert.strictEqual('Modo' in ficha({ nombre: 'Sand', titulo: 'x' }, true), false);
 });
 
+test('T12c OfficePage_QuienSumoCadaPaso @story-9.18 @ac-12 — cada paso sumado dice qué regla lo pidió, y abajo va un renglón por regla', () => {
+  const pasos = [{ name: 'Aprobar el plan', done: true, added: 'Pagos', addedPart: 'Revisar el plan' }, { name: 'Implementar', done: false },
+    { name: 'Revisores', done: false, added: 'Base de datos' }, { name: 'Revisión a fondo', done: false, added: 'Pagos' }, { name: 'Hallazgos', done: false, added: 'Base de datos' },
+    { name: 'Probar en vivo', done: false, skipped: true }];
+  const dibujo = (a) => {
+    const details = all(pintarFichaDeLaPagina()(a), (n) => n.tag === 'details')[0];
+    return { pasos: all(details, (n) => n.tag === 'li').map(textOf), debajo: details.children.filter((n) => n.tag === 'div').map(textOf) };
+  };
+  assert.deepStrictEqual(dibujo({ pasos, modo: 'Mejora' }), {
+    pasos: ['✓Aprobar el plan · sumado Revisar el plan: Pagos', '▸Implementar', '·Revisores · sumado: Base de datos', '·Revisión a fondo · sumado: Pagos',
+      '·Hallazgos · sumado: Base de datos', '—Probar en vivo · salteado por el modo'],
+    debajo: ['+ Revisar el plan, Revisión a fondo: Pagos', '+ Revisores, Hallazgos: Base de datos'] });
+  // sin nada sumado, ni un renglón de más
+  assert.deepStrictEqual(dibujo({ pasos: [{ name: 'Arranque', done: true }] }), { pasos: ['✓Arranque'], debajo: [] });
+});
+
 // ── The racks: memory and processor with their leds ─────────────────────────────────────────────────────────────────
 
 /** The part of page.js that decides what each rack shows, taken from the file and run here with toy leds. */

@@ -130,9 +130,18 @@ const EN={
   "Esta sesión no puede recibir mensajes de la oficina. Escribile una vez en su pestaña y vuelve a poder.":"This session cannot receive messages from the office. Write to it once in its tab and it can again.",
   "1 espera entrar":"1 waiting to merge","1 espera tu firma":"1 waiting for your signature","1 pasó su hora":"1 past its time","1 terminado hoy":"1 done today","1 no se pudo leer":"1 could not be read","revisando":"reviewing"
 };
+// lo que se le sumó a una ejecución: las reglas de fábrica (work-rules.js) y los motivos sin regla. Van aparte de EN: el
+// nombre suelto de una regla puede ser un tema del tablero, que queda como lo escribieron
+const SUMADO_EN={"Base de datos":"Database","Pagos":"Payments","Permisos":"Permissions","Secretos y cifrado":"Secrets and encryption","Producción":"Production","Controles del arnés":"Harness controls","Dependencias":"Dependencies","Concurrencia":"Concurrency","Declarada por la historia":"Declared by the story",
+  "Revisar el plan":"Review the plan","control fijo del arnés":"fixed harness control","no se pudo medir el cambio":"the change could not be measured","no se sabe qué lo pidió":"unknown what asked for it",
+  "en la nube la suma la organización, y el modo no la trae":"in the cloud the organization adds it, and the mode does not include it"};
+const sumadoEn=x=>Object.prototype.hasOwnProperty.call(SUMADO_EN,x)?SUMADO_EN[x]:x.replace(/^Superficie compartida de /,"Shared surface of ").replace(/^Concurrencia de /,"Concurrency of ");
 // las frases con un dato adentro: el texto entero, con el dato en su lugar. Una función recibe lo encontrado y traduce lo
 // que hace falta de adentro
 const PATRONES_EN=[
+  [/^sumado: (.+)$/,(m,x)=>"added: "+sumadoEn(x)],[/^sumado (Revisar el plan): (.+)$/,(m,p,x)=>"added "+sumadoEn(p)+": "+sumadoEn(x)],
+  // sólo los pasos que se pueden sumar: un título que empieza con «+» queda como lo escribieron
+  [/^\+ ((?:(?:, )?(?:Revisar el plan|Revisores|Revisión a fondo|Hallazgos|Probar en vivo))+): (.+)$/,(m,p,x)=>"+ "+p.split(", ").map(n=>traducirTexto(sumadoEn(n))).join(", ")+": "+sumadoEn(x)],
   [/^Dónde se contesta: (.+)$/,"Where to answer it: $1"],[/^Por qué sólo vos: (.+)$/,"Why only you: $1"],[/^Recomendada: (.+)$/,"Recommended: $1"],
   [/^(Firma|Cuadro|Espera|Del tablero|Pendiente): (.+)$/,(m,etiqueta,dato)=>`${traducirTexto(etiqueta)}: ${dato}`],
   [/^Agrandar la oficina de (.+)$/,"Enlarge the office of $1"],[/^sin novedades desde las (.+)$/,"no news since $1"],[/^sin conexión desde (.+)$/,"no connection since $1"],
@@ -536,7 +545,10 @@ function pintarFicha(a,box,abiertos){const dl=el("dl");
   ficha(a,abiertos).forEach(r=>{const dd=el("dd");if(r.pct!=null){const b=el("span","pbar"),i=el("i");i.style.width=r.pct+"%";b.appendChild(i);dd.appendChild(b);dd.appendChild(document.createTextNode(" "))}
     if(r.k==="Trabajo"&&!abiertos){dd.className="una-linea";dd.title=r.v}else if(r.title)dd.title=r.title;dd.appendChild(document.createTextNode(r.v));if(r.dif){const x=el("em",r.cls||null," · "+r.dif);dd.appendChild(x)}dl.appendChild(el("dt",null,r.k));dl.appendChild(dd)});box.appendChild(dl);
   if(a.pasos&&a.pasos.length){const d=el("details","pasos");d.open=abiertos;d.appendChild(el("summary",null,"Pasos de la ejecución"+(a.modo?" · "+a.modo:"")));const ol=el("ol","steps");let now=false;
-    a.pasos.forEach(p=>{if(p.skipped){const li=el("li");li.appendChild(el("span",null,"—"));const t=el("div");t.appendChild(el("s",null,p.name));t.appendChild(document.createTextNode(" · salteado por el modo"));li.appendChild(t);ol.appendChild(li);return}const cur=!p.done&&!now;if(cur)now=true;const li=el("li",p.done?"done":cur?"now":"");li.appendChild(el("span",null,p.done?"✓":cur?"▸":"·"));li.appendChild(document.createTextNode(p.name));ol.appendChild(li)});d.appendChild(ol);box.appendChild(d)}
+    a.pasos.forEach(p=>{if(p.skipped){const li=el("li");li.appendChild(el("span",null,"—"));const t=el("div");t.appendChild(el("s",null,p.name));t.appendChild(document.createTextNode(" · salteado por el modo"));li.appendChild(t);ol.appendChild(li);return}const cur=!p.done&&!now;if(cur)now=true;const li=el("li",p.done?"done":cur?"now":"");li.appendChild(el("span",null,p.done?"✓":cur?"▸":"·"));li.appendChild(document.createTextNode(p.name+(p.added?" · sumado"+(p.addedPart?" "+p.addedPart:"")+": "+p.added:"")));ol.appendChild(li)});d.appendChild(ol);
+    // lo que sumó cada regla, un renglón por regla
+    const sumo=new Map();a.pasos.forEach(p=>{if(p.added)sumo.set(p.added,[...(sumo.get(p.added)||[]),p.addedPart||p.name])});
+    sumo.forEach((n,regla)=>d.appendChild(el("div",null,"+ "+n.join(", ")+": "+regla)));box.appendChild(d)}
   // la conversación se pide a la oficina abierta en esta máquina, o al sitio; en la foto fija y en la demo no hay de dónde
   const p={...(fuenteCharla||fuenteLocal()),nombre:a.nombre};
   if(a.nombre&&pedidoDeCharla(p))box.appendChild(botonCharla(a.nombre,p))}

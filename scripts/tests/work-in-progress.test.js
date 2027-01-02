@@ -2306,3 +2306,22 @@ test('T11 Wip_ModoEnLaFoto @story-9.18 @ac-11 — con modo, la foto lo nombra, m
   assert.ok(hoy.steps.every((s) => !('skipped' in s)));
   assert.strictEqual(hoy.current, 'validate-story');
 });
+
+test('T4 Wip_SumadoConNombre @story-9.18 @ac-3 @ac-11 — la foto nombra la regla que sumó cada paso, sin la ruta del archivo; sin modo, nada nuevo', (t) => {
+  const m = toyMachine();
+  t.after(() => fs.rmSync(m.root, { recursive: true, force: true }));
+  const pasos = ['start', 'implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'];
+  const sumados = ['reviewers', 'findings'].map((paso) => ({ paso, regla: 'base-de-datos', nombre: 'Base de datos', archivo: 'db/0042.sql' }));
+  // la segunda, de una regla sin nombre anotado: va con su id
+  sumados[1] = { paso: 'findings', regla: 'facturas', archivo: 'db/0042.sql' };
+  const fields = { stepsCompleted: ['start'], stepsPending: ['implement'], lastTouch: NOW };
+  marker(m, 'consuma0-1', hecha(m, '5.9', minsBeforeNow(10), { ...fields, workMode: { id: 'small-change', nombre: 'Cambio chico', pasos, sumados } }));
+  session(m, process.pid, 'consuma0-1', 'con');
+  const x = run(m).extra[0];
+  assert.deepStrictEqual(x.steps.filter((s) => s.added).map((s) => [s.id, s.added]), [['reviewers', 'Base de datos'], ['findings', 'facturas']]);
+  assert.ok(!JSON.stringify(x).includes('0042'), 'la ruta no va en la foto');
+  marker(m, 'consuma0-1', hecha(m, '5.9', minsBeforeNow(10), fields));
+  const hoy = run(m).extra[0];
+  assert.ok(hoy.steps.every((s) => Object.keys(s).join() === 'id,name,done'));
+  assert.ok(!('number' in hoy) && !('total' in hoy), 'la foto lleva las claves de siempre');
+});
