@@ -7,7 +7,7 @@
  *
  * Mirar sólo `main` no alcanza: dos sesiones de la misma máquina escriben a la vez, y la historia de la otra vive en su
  * worktree sin empujar, o en una rama sin pedido. Esto junta los números de la épica de cuatro lugares:
- *   1. `origin/main`: los archivos de historia de la carpeta y los renglones de `sprint-status.yaml`;
+ *   1. `origin/main`: los archivos de historia de la carpeta y los renglones de `sprint-status.yaml`, también en subcarpetas;
  *   2. cada rama remota (después de traerlas): sus archivos de historia, y el número que nombra la rama;
  *   3. cada worktree del repo en esta máquina: su carpeta de historias en disco y sus subcarpetas, con lo que no está
  *      commiteado;
@@ -18,7 +18,8 @@
  *
  * Imprime JSON `{ epic, next, used, doubts, epic_in_use, epic_seen_in }` (`epic_in_use`: alguna rama o worktree ya tiene esa
  * épica, aunque sin historias: la usa el número de una épica nueva) y sale 0 si el número es seguro, 3 si hay duda (una rama que nombra un
- * número sin historia, ramas que no se pudieron traer, un worktree que no se pudo leer) y 2 si la llamada está mal.
+ * número sin historia, ramas que no se pudieron traer, un worktree o un renglón del registro de mapas que no se pudo leer) y
+ * 2 si la llamada está mal.
  * Con duda, `next` igual dice el número que saldría, pero la skill no lo asigna sola: lo pregunta.
  *
  * Es el único que da un número: story-without-bmad.js (la primera vez) también se lo pide a `collect`, con todas las carpetas
@@ -49,17 +50,21 @@ function numberOfFile(name, epic) {
 // el número de la épica que nombra una rama, con punto o guion (`<épica>.<n>` o `<épica>-<n>`), en cualquier lugar del nombre.
 // Un número de historia tiene hasta tres cifras: `wt/Aimar-4-8276` es la sesión Aimar-4 con la historia 8.276, no la 4.8276.
 // Tampoco nombran una historia una fecha entera (`rescate/x-<año>-<mes>-<día>`, con dos cifras cada uno: el mes y el día
-// parecen la épica y la historia) ni la rama de un robot que actualiza dependencias (`<paquete>-<versión>`)
+// parecen la épica y la historia), una versión con su «v» (`release/v<mayor>.<menor>`) ni la rama de un robot que actualiza
+// dependencias (`<paquete>-<versión>`)
 const DATE = /(?<!\d)20[2-3]\d[-._](?:0[1-9]|1[0-2])[-._](?:0[1-9]|[12]\d|3[01])(?!\d)/g;
+const VERSION = /(?<![a-z\d])v\d+(?:\.\d+)+/gi;
 const DEPENDENCY_BRANCH = /^(?:dependabot|renovate)\//;
 function numbersOfBranch(ref, epic) {
   const out = [];
   const re = new RegExp(`(?:^|[^\\d])${epicOf(epic)}[.-](\\d{1,3})(?!\\d)`, 'g');
   if (DEPENDENCY_BRANCH.test(ref)) return out;
-  for (const m of String(ref).replace(DATE, ' ').matchAll(re)) out.push(Number(m[1]));
+  for (const m of String(ref).replace(DATE, ' ').replace(VERSION, ' ').matchAll(re)) out.push(Number(m[1]));
   return out;
 }
 
+// en Mac y en Windows, el mismo nombre con otras mayúsculas es el mismo archivo
+const isSprintStatus = (file) => path.basename(file).toLowerCase() === 'sprint-status.yaml';
 // renglones `8-153-titulo: draft` de sprint-status.yaml
 function numbersOfSprintStatus(text, epic) {
   const out = [];
@@ -86,12 +91,14 @@ function namesEpic(text, epic) {
 }
 
 // los mapas que anota `.tycon/epic-maps.jsonl` (un objeto por renglón), sólo los que viven dentro del repo. Una ruta con un
-// salto de línea no es un mapa: a git se le pide uno por renglón, y partiría el pedido en dos
+// salto de línea no es un mapa: a git se le pide uno por renglón, y partiría el pedido en dos. `broken`: hay un renglón que no
+// se puede leer, y los números de ese mapa no se saben
 function mapsOfRecord(text) {
   const out = [];
   for (const line of String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
+    if (!line.trim()) continue;
     let m;
-    try { m = JSON.parse(line); } catch (_) { continue; }
+    try { m = JSON.parse(line); } catch (_) { out.broken = true; continue; }
     const p = m && typeof m.epic_map === 'string' ? path.posix.normalize(m.epic_map.replace(/\\/g, '/')) : null;
     if (p && !/[\u0000-\u001f\u007f]/.test(p) && !p.startsWith('..') && !path.posix.isAbsolute(p) && !out.includes(p)) out.push(p);
   }
@@ -144,14 +151,14 @@ function treeEntries(data, oidBytes) {
 
 /**
  * Lo que cada rama tiene en la carpeta de historias y alrededor, con unos pocos procesos para todas las ramas: los nombres
- * de los archivos de la carpeta (también en subcarpetas), su `sprint-status.yaml`, el registro de mapas, la introducción
+ * de los archivos de la carpeta y cada `sprint-status.yaml` (también en subcarpetas), el registro de mapas, la introducción
  * de épicas y los mapas que el registro anota. Los árboles iguales de varias ramas se leen una vez.
  */
 function readRefs(repo, refList, specs) {
   const fmt = git(repo, ['rev-parse', '--show-object-format']);
   const oidBytes = fmt.ok && fmt.out.trim() === 'sha256' ? 32 : 20;
   const text = (o) => (o && o.type === 'blob' ? o.data.toString('utf8') : null);
-  const first = batch(repo, refList.flatMap((ref) => [`${ref}^{tree}`, `${ref}:${specs === '.' ? '' : `${specs}/`}sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  const first = batch(repo, refList.flatMap((ref) => [`${ref}^{tree}`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
   const failures = [first.failed].filter(Boolean);
   // la carpeta de historias de cada rama, bajando desde la raíz carpeta por carpeta: así se distingue la rama que no la
   // tiene (normal: el árbol de arriba no la nombra) del árbol que el repo no tiene (duda: `cat-file` dice «missing» en
@@ -183,7 +190,7 @@ function readRefs(repo, refList, specs) {
   const roots = batch(repo, [...new Set(specsTree.values())]);
   if (roots.failed) failures.push(roots.failed);
   // los nombres de cada árbol, recorridos por niveles: un proceso por nivel, para todas las ramas juntas
-  const names = new Map(); // id de un árbol → nombres de sus archivos, también los de sus subcarpetas
+  const names = new Map(); // id de un árbol → sus archivos, con nombre e id
   const children = new Map(); // id de un árbol → ids de sus subcarpetas
   let level = [];
   // la carpeta es la raíz del repo (`--specs .`): su árbol ya está leído
@@ -195,7 +202,7 @@ function readRefs(repo, refList, specs) {
   }
   const rootOf = new Map();
   const visit = (key, entries) => {
-    names.set(key, entries.filter((e) => !e.mode.startsWith('4')).map((e) => e.name));
+    names.set(key, entries.filter((e) => !e.mode.startsWith('4')));
     children.set(key, entries.filter((e) => e.mode.startsWith('4')).map((e) => e.oid));
   };
   for (const l of level) { visit(`ref:${l.ref}`, l.entries); rootOf.set(l.ref, `ref:${l.ref}`); }
@@ -220,23 +227,27 @@ function readRefs(repo, refList, specs) {
     seenKeys.add(key);
     return [...(names.get(key) || []), ...(children.get(key) || []).flatMap((c) => allNames(c, seenKeys))];
   };
+  const filesOf = new Map([...rootOf].map(([ref, key]) => [ref, allNames(key)]));
+  const sprintsOf = (ref) => (filesOf.get(ref) || []).filter((f) => isSprintStatus(f.name)).map((f) => f.oid);
+  const sprints = batch(repo, refList.flatMap(sprintsOf));
+  if (sprints.failed) failures.push(sprints.failed);
   const maps = batch(repo, refList.flatMap((ref) => mapsOfRecord(text(first.get(`${ref}:.tycon/epic-maps.jsonl`))).map((m) => `${ref}:${m}`)));
   if (maps.failed) failures.push(maps.failed);
   const out = new Map();
   out.failed = failures[0] || null;
   for (const ref of refList) {
     out.set(ref, {
-      files: rootOf.has(ref) ? allNames(rootOf.get(ref)) : null,
-      sprint: text(first.get(`${ref}:${specs === '.' ? '' : `${specs}/`}sprint-status.yaml`)),
+      files: (filesOf.get(ref) || []).map((f) => f.name),
+      sprints: sprintsOf(ref).map((oid) => text(sprints.get(oid))),
       read: (rel) => text(first.get(`${ref}:${rel}`) || maps.get(`${ref}:${rel}`)),
     });
   }
   return out;
 }
 
-// lo que hay en la carpeta de historias en disco y los .md de sus subcarpetas, tan hondo como se miran las ramas: un producto
-// guarda sus historias en una carpeta por tema. Un enlace cuenta como lo que apunta, salvo el que vuelve a una carpeta de
-// arriba. `unread` son las carpetas que no se pudieron leer; null, si no hay carpeta de historias
+// lo que hay en la carpeta de historias en disco, y los .md y los estados del sprint de sus subcarpetas, tan hondo como se
+// miran las ramas: un producto guarda sus historias en una carpeta por tema. Un enlace cuenta como lo que apunta, salvo el
+// que vuelve a una carpeta de arriba. `unread` son las carpetas que no se pudieron leer; null, si no hay carpeta de historias
 function filesOnDisk(dir) {
   const files = [];
   const unread = [];
@@ -245,7 +256,7 @@ function filesOnDisk(dir) {
     if (above.includes(real)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (d === dir || e.name.endsWith('.md')) files.push(p);
+      if (d === dir || e.name.endsWith('.md') || isSprintStatus(p)) files.push(p);
       if (e.name.startsWith('.') || e.name === 'node_modules') continue;
       try { if (e.isDirectory() || (e.isSymbolicLink() && fs.statSync(p).isDirectory())) visit(p, [...above, real]); } catch (err) {
         if (err.code !== 'ENOENT') unread.push(p); // un enlace a nada no tiene historias
@@ -307,12 +318,19 @@ function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true,
   const doubts = [];
   const add = (n, where) => { if (Number.isInteger(n)) used.push({ n, where }); };
   const epicWhere = [];
+  const brokenRecords = [];
   const seen = (text, where) => { if (namesEpic(text, epic)) epicWhere.push(where); };
+  const fromSprint = (text, where) => {
+    for (const n of numbersOfSprintStatus(text, epic)) add(n, `${where} (sprint-status)`);
+    seen(text, `${where} (sprint-status)`);
+  };
   // lo que reserva números aunque la carpeta de historias no exista todavía: los mapas del registro y epics-intro.md
   const fromMaps = (read, where) => {
     const intro = read('specs/epics-intro.md');
     if (intro !== null) seen(intro, `${where} (specs/epics-intro.md)`);
-    for (const m of mapsOfRecord(read('.tycon/epic-maps.jsonl'))) {
+    const maps = mapsOfRecord(read('.tycon/epic-maps.jsonl'));
+    if (maps.broken) brokenRecords.push(where);
+    for (const m of maps) {
       const map = read(m);
       if (map === null) continue;
       for (const n of numbersOfMap(map, epic)) add(n, `${where} (${m})`);
@@ -339,10 +357,8 @@ function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true,
   for (const ref of refList) {
     for (const n of numbersOfBranch(ref.replace(/^[^/]+\//, ''), epic)) branchNumbers.push({ n, ref });
     for (const at of byFolder.map((refsAt) => refsAt.get(ref))) {
-      if (at.files) for (const f of at.files) add(numberOfFile(f, epic), ref);
-      if (at.sprint === null) continue;
-      for (const n of numbersOfSprintStatus(at.sprint, epic)) add(n, `${ref} (sprint-status)`);
-      seen(at.sprint, `${ref} (sprint-status)`);
+      for (const f of at.files) add(numberOfFile(f, epic), ref);
+      for (const text of at.sprints) fromSprint(text, ref);
     }
     fromMaps(byFolder[0].get(ref).read, ref);
   }
@@ -362,16 +378,15 @@ function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true,
       if (disk === null) continue; // un worktree sin carpeta de historias: no tiene ninguna
       for (const f of disk.files) {
         add(numberOfFile(path.basename(f), epic), t);
+        if (isSprintStatus(f)) fromSprint(textOf(f), t);
         if (!numberInside || !f.endsWith('.md')) continue;
         try { add(numberInside(f) || null, f); } catch (_) { disk.unread.push(f); }
       }
       disk.unread.forEach(cannotRead);
-      const sprint = textOf(path.join(dir, 'sprint-status.yaml'));
-      for (const n of numbersOfSprintStatus(sprint, epic)) add(n, `${t} (sprint-status)`);
-      seen(sprint, `${t} (sprint-status)`);
     }
   }
 
+  if (brokenRecords.length) doubts.push(`no pude leer un renglón de .tycon/epic-maps.jsonl en ${brokenRecords[0]}${brokenRecords.length > 1 ? ` y ${brokenRecords.length - 1} más` : ''}: los números de ese mapa pueden estar tomados`);
   const max = used.reduce((m, u) => Math.max(m, u.n), 0);
   // una rama que nombra un número que ninguna historia tiene: otra sesión pudo haberlo tomado
   const known = new Set(used.map((u) => u.n));

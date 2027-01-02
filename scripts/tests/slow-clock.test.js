@@ -39,9 +39,11 @@ test('elTopeDelPrograma_SigueCortandoAlQueNoContesta', () => {
 });
 
 test('elPlazoDeUnTemporizador_TambienSeEstira', () => {
+  // al vencer corta al otro: si siguiera, terminaría después que la prueba y, con la cobertura puesta, dejaría la suya en
+  // la carpeta temporal que Node ya había borrado
   const program = `
-    const clock = setTimeout(() => { console.log('venció'); process.exit(0); }, 100);
-    require('child_process').spawn(process.execPath, ['-e', process.env.OTHER], { stdio: 'ignore', windowsHide: true })
+    const clock = setTimeout(() => { console.log('venció'); other.kill(); process.exit(0); }, 100);
+    const other = require('child_process').spawn(process.execPath, ['-e', process.env.OTHER], { stdio: 'ignore', windowsHide: true })
       .on('exit', () => { clearTimeout(clock); console.log('decidió'); });`;
   assert.strictEqual(run(program, 1000, { OTHER: ANSWERS_LATE }), 'decidió');
   assert.strictEqual(run(program, 1, { OTHER: ANSWERS_LATE }), 'venció');

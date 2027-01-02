@@ -544,6 +544,76 @@ test('T-1893 EsperarALaSuiteSync_ConTope_CortaSoloLosSuyos @story-10.33 @ac-2', 
   assert.deepStrictEqual(LAB.esperarALaSuiteSync(d, { leer: () => null }), { visto: false, esperados: [], ms: 0, cortados: [] });
 });
 
+/** Corre `fn` con otro `ps`: el que lanza `execFile` y el que lanza `execFileSync`. */
+async function conEstePs(execFile, execFileSync, fn) {
+  const cp = require('child_process');
+  const de = { execFile: cp.execFile, execFileSync: cp.execFileSync };
+  Object.assign(cp, { execFile, execFileSync });
+  try { return await fn(); } finally { Object.assign(cp, de); }
+}
+/** Corre `fn` con un `ps` que el sistema no deja lanzar: Node tira EPERM en el acto, sin avisarlo en la función. */
+function sinPoderLanzarPs(fn) {
+  const falla = () => { throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', syscall: 'spawn' }); };
+  return conEstePs(falla, falla, fn);
+}
+
+// 🔴 mutación: leer un `ps` que salió con error como una lista vacía → «no quedó ninguno» sin haber mirado.
+test('T-2477 EsperarALaSuite_PsSaleConError_NoSeSabe', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't8-abc');
+  const o = { plataforma: 'darwin', matar: () => assert.fail('sin saber, no se corta nada') };
+  const [e, sync] = await conEstePs((p, a, op, avisar) => avisar(Object.assign(new Error('ps'), { code: 1 }), ''),
+    () => { throw Object.assign(new Error('ps'), { status: 1 }); },
+    async () => [await LAB.esperarALaSuite(d, o), LAB.esperarALaSuiteSync(d, o)]);
+  for (const r of [e, sync]) assert.deepStrictEqual([r.visto, r.problema], [false, 'ps salió 1']);
+});
+
+// 🔴 mutación: tomar el renglón de `ps` entero como el comando → el renglón del registro no sale limpio.
+test('T-2477 EsperarALaSuite_ElAvisoNoTraeElAmbiente', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't9-abc');
+  const texto = `  41 node server.js --port 80 LLAVE_FALSA=no-es-un-secreto con espacio TMPDIR=${d}\n`;
+  const o = { plataforma: 'darwin', tope: 0, dormir: () => {}, matar: () => {} };
+  const [e, sync] = await conEstePs((p, a, op, avisar) => avisar(null, texto), () => texto,
+    async () => [await LAB.esperarALaSuite(d, o), LAB.esperarALaSuiteSync(d, o)]);
+  for (const r of [e, sync]) {
+    assert.deepStrictEqual(r.cortados, [{ pid: 41, cmd: 'node server.js' }], 'se lo reconoce por su ambiente, y el ambiente no sale');
+    for (const aviso of [r, { ...r, cortados: [] }, { ...r, cortados: [], problema: 'ps: EPERM' }]) {
+      assert.doesNotMatch(LAB.detalleDeLaEspera(aviso, 'x.test.js'), /LLAVE_FALSA|no-es-un-secreto|con espacio/);
+    }
+  }
+});
+
+// 🔴 mutación: lanzar `ps` sin atajar lo que tira en el acto → el corredor se cae y la actualización vuelve sola a la
+//    versión anterior; o seguir sin decirlo → una corrida que no miró los procesos se lee como limpia.
+test('T-2477 EsperarALaSuite_SinPoderLanzarPs_SigueYLoDice', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't6-abc');
+  const muertos = [];
+  const o = { plataforma: 'darwin', matar: (pid) => muertos.push(pid) };
+  const [lista, e, sync] = await sinPoderLanzarPs(async () => [
+    await LAB.procesosDeLaSuite(d, o), await LAB.esperarALaSuite(d, o), LAB.esperarALaSuiteSync(d, o)]);
+  assert.strictEqual(lista, null, 'no es una lista vacía: no se sabe');
+  assert.deepStrictEqual(e, { visto: false, esperados: [], ms: 0, cortados: [], problema: 'ps: EPERM' });
+  assert.deepStrictEqual(sync, e, 'la espera sincrónica dice lo mismo');
+  assert.deepStrictEqual(muertos, [], 'sin saber, no se corta nada');
+  assert.match(LAB.detalleDeLaEspera(e, 'scripts/tests/x.test.js'), /no pude mirar los procesos \(ps: EPERM\).*no esperé ni corté ninguno/);
+  assert.strictEqual(LAB.detalleDeLaEspera(sync, 'scripts/tests/y.test.js'), null, 'un renglón por corrida, no uno por suite');
+});
+
+// 🔴 mutación: tomar «no pude volver a leerlos» como «ya no queda ninguno» → un proceso vivo se da por terminado.
+test('T-2477 EsperarALaSuite_PsFallaEnElMedio_NoLosDaPorTerminados', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't7-abc');
+  const muertos = [];
+  const armar = () => {
+    let veces = 0;
+    return { tope: 60000, paso: 1, dormir: () => {}, matar: (pid) => muertos.push(pid),
+      leer: () => (veces++ ? { problema: 'ps: EPERM' } : [{ pid: 31, cmd: 'mio', env: [`TMPDIR=${d}`] }]) };
+  };
+  for (const e of [await LAB.esperarALaSuite(d, armar()), LAB.esperarALaSuiteSync(d, armar())]) {
+    assert.deepStrictEqual([e.visto, e.esperados.map((p) => p.pid), e.cortados, e.problema], [false, [31], [], 'ps: EPERM']);
+    assert.match(LAB.detalleDeLaEspera(e, 'scripts/tests/x.test.js'), /x\.test\.js: .*\(ps: EPERM\).*no sé si terminaron.*\(mio\)/);
+  }
+  assert.deepStrictEqual(muertos, [], 'sin saber, no se corta nada');
+});
+
 /**
  * Un `node` con el entorno de una suite (`entornoDeSuite`) y una casa verdadera de mentira: un arranque cargado antes que
  * todo hace que la base de usuarios devuelva `verdadera`, como si fuera la de la cuenta. Nunca se mira la de esta máquina.

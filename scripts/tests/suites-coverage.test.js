@@ -320,4 +320,38 @@ test('T19 — una copia con exclusive: 1, un patrón sin /** y no_coverage sin m
   assert.match(errores[2], /inventada-sin-medir\.test\.sh.*no_coverage/);
 });
 
+// Una suite con lista propia no corre en un pedido que toca un archivo fuera de ella, aunque lo pruebe: su rojo sale
+// recién en la cola de merge. Cada archivo de acá se comprobó roto: la suite da rojo. Como la lista sólo admite carpetas,
+// los que no tienen una propia (scripts/install-tycon-hooks.sh) no están.
+const PROBADOS = {
+  'periodic-exam.test.js': ['scripts/hooks/bench-notice.js'],
+  'work-items-type.test.sh': ['integrations/azure-devops/scripts/dependency-notices.js'],
+  'work-items.test.sh': ['scripts/hooks/dependencies-notice.js', 'pipelines/operations/dependency-audit.yml'],
+  'daily-summary.test.sh': ['scripts/site/check-deploy.js', 'pipelines/operations/dependency-audit.yml'],
+  'sdlc-transitions.test.js': ['scripts/nightly/dashboard/sources.json'],
+  'result-travel.test.js': ['scripts/ci/carry-night-results.js'],
+  'prod-guard-answers-in-time.test.js': ['build/deploy-codex-hooks.js'],
+  'githook-livefire.test.sh': ['scripts/setup/harness/tycon-home.js'],
+  'new-names.test.js': ['.githooks/pre-commit-checks'],
+  'github-issues.test.js': ['integrations/github/scripts/dependency-notices.js'],
+  'findings-cycle.test.js': ['scripts/tests/fixtures/findings/dependencies-scenario.js'],
+  'findings-propose.test.js': ['pipelines/operations/dependency-audit.yml', 'skills/tycon-pipeline/scripts/lib/models.js'],
+};
+
+// 🔴 Falla con: sacar de la lista de una de estas suites la carpeta de un archivo que prueba.
+test('T20 SuitesJson_GateCoversWhatTheSuiteTests @T-2831 — la lista propia de una suite trae la carpeta de lo que prueba', () => {
+  const faltan = [];
+  for (const [suite, archivos] of Object.entries(PROBADOS)) {
+    const suyas = entradas.filter((e) => e && e.raiz === 'arnes' && path.basename(String(e.ruta)).replace(/\.p\d+\.test\./, '.test.') === suite);
+    assert.ok(suyas.length, `${suite} no está en suites.json`);
+    for (const f of archivos) {
+      assert.ok(fs.existsSync(path.join(RAIZ, f)), `${f} ya no está: nombrá acá el que prueba ${suite}`);
+      for (const e of suyas) {
+        if (e.gate_only_when_touching && !e.gate_only_when_touching.some((g) => f.startsWith(g.slice(0, -2)))) faltan.push(`${e.ruta} no corre al tocar ${f}`);
+      }
+    }
+  }
+  assert.deepEqual(faltan, []);
+});
+
 module.exports = { validarRequiere, VOCABULARIO_REQUIERE, validarCamposDelGate };

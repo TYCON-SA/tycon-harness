@@ -1501,8 +1501,10 @@ test('SmokeRun_LiveCheckScript_LedgerCarriesScriptSha @story-8.270 @ac-23 — el
   fs.writeFileSync(guion, 'process.exit(0);\n');
   // con su propio temporal: el arranque que la red del humo escribe para cada node (lib/isolated-run.js) queda ahí un día
   const temporal = tmp('ft-humo-tmp-');
+  // sin el encierro de macOS: al terminar lee el registro del sistema, que con la máquina cargada no contesta a tiempo y
+  // deja el humo «sin medir». Acá se mira el renglón; el encierro lo prueba test-run-isolation.test.js
   const correr = (args) => spawnSync('bash', [SMOKE, R.dodDir, R.story, '--acs', '1', '--pass-if', 'sale 0', '--', ...args], {
-    encoding: 'utf8', cwd: R.repo, env: { ...process.env, HOME: R.home, USERPROFILE: R.home, TYCON_HOME: '', CLAUDE_CODE_SESSION_ID: 's-humo', TMPDIR: temporal, TEMP: temporal, TMP: temporal },
+    encoding: 'utf8', cwd: R.repo, env: { ...process.env, HOME: R.home, USERPROFILE: R.home, TYCON_HOME: '', TYCON_COMPARE_SANDBOX: 'off', CLAUDE_CODE_SESSION_ID: 's-humo', TMPDIR: temporal, TEMP: temporal, TMP: temporal },
   });
   let r = correr(['node', '.advisors/dod-runtime/9.8-en-vivo.js', 'x']);
   assert.strictEqual(r.status, 0, r.stderr);
