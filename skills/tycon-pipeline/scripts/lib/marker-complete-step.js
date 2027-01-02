@@ -463,12 +463,32 @@ function cierreAccionesDeAntes(c) {
   if (nuevo && !enElClick(c)) for (const id of ids.flatMap((x) => require('./extra-actions.js').withPart(x))) accionesExtra(marker, id, 'before', 'pendientes', n);
 }
 
+/**
+ * «Armar el plan»: el plan, escrito donde lo lee su aprobación (plan-review.js `missingPlan`). Sin él, la persona daba su
+ * click en «Aprobar el plan» y recién después se enteraba de que no valía. Una ejecución con la numeración vieja de los
+ * pasos no lo pide.
+ */
+function cierrePlanEscrito(c) {
+  const { marker, ids, nuevo, n } = c;
+  if (!nuevo || !ids.includes('plan')) return;
+  const missing = require('./plan-review.js').missingPlan(marker);
+  if (!missing) return;
+  // crea la carpeta si falta: el plan se escribe ahí. Lo que no se pudo leer puede estar: no se manda a escribirlo
+  const plan = missing.unreadable ? {} : planDeLaCorrida(marker);
+  appendLog('gates.log', { name: 'plan-not-written', status: 'blocked', story: marker.storyId, step: n, motivo: missing.text });
+  console.error(`marker.js complete-step ${n} BLOQUEADO — ${missing.text}. Sin el plan escrito, su aprobación no vale.`);
+  console.error(plan.file ? `  Escribilo en ${plan.file} y repetí este comando. Si lo escribiste en otro lado, pasalo ahí.`
+    : `  ${missing.unreadable ? `Arreglá la lectura de ${missing.file || 'la carpeta de la ejecución'}, puede que el plan esté,` : `No pude preparar la carpeta donde va (${plan.error}): arreglalo`} y repetí este comando. Si sigue, avisale a la coordinadora.`);
+  console.error(`  Qué lleva: steps/${STEPS_LIB.byId('plan').file}.`);
+  process.exit(2);
+}
+
 /** «Armar el plan»: lo que el plan da por cierto del código, comprobado en el repo. */
 function cierreSuposicionesDelPlan(c) {
   const { marker, ids, nuevo, n } = c;
   // ── «Armar el plan» de una historia con código no cierra sin lo que da por cierto del código ──
   // La sección «## Suposiciones sobre el código», cada renglón con su archivo:línea comprobado en el repo
-  // (plan-assumptions.js). Sin plan escrito no se mira acá: eso lo dice «Aprobar el plan».
+  // (plan-assumptions.js). Que el plan esté escrito lo mira `cierrePlanEscrito`, antes.
   // en una corrida de un repo de producto no se pide (decisión 110): la revisión del plan mira lo mismo
   if (nuevo && ids.includes('plan') && !(marker.repoPath && require('./story-gate-io.js').isProductRepo(marker.repoPath))) {
     const plan = planDeLaCorrida(marker);
@@ -2005,7 +2025,7 @@ const PASO_SIN_CERRAR = Symbol('paso-sin-cerrar');
 
 // Los cierres de un paso, en orden: cada uno mira lo suyo y frena el comando si no pasa. El último anota el paso hecho.
 const CIERRES_DEL_PASO = [
-  cierreOpcionesYEsperaDeMain, cierreRojosYDeuda, cierreOrdenDelModo, cierreAccionesDeAntes, cierreSuposicionesDelPlan,
+  cierreOpcionesYEsperaDeMain, cierreRojosYDeuda, cierreOrdenDelModo, cierreAccionesDeAntes, cierrePlanEscrito, cierreSuposicionesDelPlan,
   cierreLoRevisadoAntesDelPedido, cierreAprobarElPlan, cierreRevisoresDeEstaVuelta, cierrePruebasAntesDelCodigo,
   cierreCorrerLasPruebas, cierreHallazgosCriticos, cierreAntesDelPedido, cierreFotoDelPedido, cierreAccionesDeDespues,
   anotarElPasoHecho,

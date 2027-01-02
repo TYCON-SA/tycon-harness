@@ -864,6 +864,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2851: «Armar el plan» no cierra sin el plan escrito donde lo lee la aprobación, y el cuadro de aprobarlo no se arma; la numeración vieja de los pasos y un modo sin plan siguen igual.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-written.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "lo barato del costo del pipeline: antes de «Aprobar el plan» y de «Hallazgos», next dice qué falta en disco (las condiciones del pedido, el informe de cada revisor); el cierre de la historia pide cerrar la sesión.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/resume-state.test.js",

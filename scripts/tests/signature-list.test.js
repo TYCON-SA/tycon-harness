@@ -508,10 +508,11 @@ test('OwnerNext_PlanAntesDelClick (T17) — @story-8.153 @ac-17', (t) => {
   assert.strictEqual(r.tipo, 'firma');
   assert.strictEqual(r.nota, null);
   assert.match(r.aviso, /si lo niega porque el plan no está en tu conversación, escribilo tal cual como último mensaje de un turno/i);
-  // sin plan escrito, y con la ejecución ya aprobada: cuadro, y lo dice
+  // sin plan escrito no hay cuadro: el click se perdería (T-2851). El renglón queda, con el motivo
   r = pasada(conPlan(t, { plan: null }));
-  assert.strictEqual(r.tipo, 'firma');
-  assert.match(r.nota, /sin un plan escrito/);
+  assert.strictEqual(r.tipo, 'nada', JSON.stringify(r));
+  assert.match(r.texto, /no pude armar su cuadro \(el plan no está escrito.*siguen|siguen[\s\S]*no pude armar su cuadro \(el plan no está escrito/);
+  // con la ejecución ya aprobada: cuadro, y lo dice
   r = pasada(conPlan(t, { hecha: true }));
   assert.strictEqual(r.tipo, 'firma');
   assert.match(r.nota, /sin un plan escrito/);

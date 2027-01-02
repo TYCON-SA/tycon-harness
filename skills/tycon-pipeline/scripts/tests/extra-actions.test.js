@@ -212,7 +212,13 @@ function entorno(opts = {}) {
   const leer = (sid) => JSON.parse(fs.readFileSync(activo(sid), 'utf8'));
   const escribir = (sid, m) => fs.writeFileSync(activo(sid), JSON.stringify(m));
   const log = (f) => { try { return fs.readFileSync(path.join(estado(), f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
-  const arrancar = (sid, extra = []) => correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous', ...extra], sid);
+  /** Abre la ejecución y deja escrito su plan, también si una acción frenó el Arranque: sin él «Armar el plan» no cierra. */
+  const arrancar = (sid, extra = []) => {
+    const r = correr('pipeline.js', ['start', '--story', R.story, '--repo', R.dir, '--brief', '--no-autonomous', ...extra], sid);
+    const dir = fs.existsSync(activo(sid)) ? leer(sid).runDir : null;
+    if (dir) fs.writeFileSync(path.join(dir, 'step-02-bmad-plan.md'), '# Plan\n\n1. Hacer algo.\n');
+    return r;
+  };
   const corridas = () => { try { return fs.readFileSync(cuenta, 'utf8').split('\n').filter(Boolean); } catch (_) { return []; } };
   const resultados = (sid) => { try { return JSON.parse(fs.readFileSync(path.join(leer(sid).runDir, 'extra-actions.json'), 'utf8')); } catch (_) { return null; } };
   /** El marcador como si los pasos `hechos` ya estuvieran cerrados (los demás del modo, pendientes). */

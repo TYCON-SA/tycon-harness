@@ -136,14 +136,16 @@ test('ApprovePlan_PlanWithoutSections_BoxSaysWhatIsMissing_DoesNotBlock (T35)', 
     [PLAN.replace(/## Qué hace[\s\S]*?(?=## Archivos)/, ''), /Qué hace: el plan no dice qué hace en hasta 3 líneas: falta la sección «## Qué hace»\. Agregala/],
     [PLAN.replace(/## Archivos[\s\S]*?(?=## Pasos)/, ''), /Qué hace: el plan no dice qué archivos toca: falta la sección «## Archivos»\. Agregala .*«- ruta»/],
     [PLAN.replace('Las preguntas de firma dicen qué se aprueba.', 'dos\ntres\ncuatro'), /su sección «## Qué hace» tiene 4\. Dejala en 3/],
-    [null, /Qué hace: no encuentro el plan escrito en /],
+    // sin plan escrito, en cambio, no hay cuadro: el click se perdería (T-2851)
+    [null, /el plan no está escrito, así que no armo el cuadro: .*Escribí el plan en .*step-02-bmad-plan\.md y volvé a pedir la firma/],
   ];
   for (const [texto, aviso] of casos) {
     const c = corrida(t);
     fs.writeFileSync(path.join(c.estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: c.ruta, repoPath: c.repo,
       startedAt: '2026-11-04T12:00:00Z', stepScheme: 2, stepsCompleted: ['validate-story', 'plan'], stepsPending: ['approve-plan', 'implement'] }));
     if (texto !== null) escribirPlan(c, texto);
-    assert.match(cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta, aviso);
+    const q = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' });
+    assert.match((texto === null ? q.error : q.pregunta) || '', aviso);
     // el guion no lo niega por eso: el aviso va en la pregunta, y el dueño decide
     const r = ow.comprobarConElGuion({ palabras: ow.canonica(APRUEBA_PLAN), cwd: c.repo, sesion: 'ses-a', casa: c.casa });
     assert.ok(!(r && r.niega && /## Qué hace|## Archivos|plan escrito/.test(r.niega)), JSON.stringify(r));
@@ -472,11 +474,18 @@ test('SignatureQuestion_BrokenSource_SaysItCouldNotRead', (t) => {
   assert.match(vuelta, /Vuelta 2 de revisores: No pude leer el informe de hallazgos.* · Nota de la vuelta 2: no se entiende \(.*Completo en: la nota de la vuelta, en la carpeta de la ejecución\./);
   // un plan que es una carpeta: está, pero no se puede leer
   fs.mkdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
-  // 8.275 y T-615: sin la ruta ni el nombre del archivo en la pregunta (la ruta entera, en el detalle)
-  assert.match(cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta, /no encuentro el plan escrito en un archivo \(no pude leerlo: EISDIR\)/);
+  // no hay cuadro (T-2851), y el motivo no dice que falte
+  const roto = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' });
+  assert.match(roto.error || '', /no pude leer el plan \(EISDIR\), así que no armo el cuadro/);
+  assert.doesNotMatch(roto.error, /no está escrito/);
+  // corregido, el mismo proceso arma el cuadro: el error de la lectura de antes no queda pegado
+  fs.rmdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
+  escribirPlan(c);
+  const sano = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' });
+  assert.ok(!sano.error, sano.error);
 });
 
-// 🔴 Falla con: una ruta larga que empuja la nota «(no pude leerlo…)» del plan fuera del recorte de «Qué hace».
+// 🔴 Falla con: una ruta larga que se come el motivo «(EISDIR)» o la ruta donde va el plan.
 test('SignatureQuestion_PlanIlegibleRutaLarga_NotaVisible', (t) => {
   // unas 130 letras de temporal en cualquier máquina: la ruta del plan pasa el recorte y no llega a las 260 de Windows
   const largo = temporal(t, `sigq-${'r'.repeat(Math.max(1, 120 - os.tmpdir().length))}-`);
@@ -488,9 +497,10 @@ test('SignatureQuestion_PlanIlegibleRutaLarga_NotaVisible', (t) => {
   }
   const c = corrida(t);
   fs.mkdirSync(path.join(c.runDir, 'step-02-bmad-plan.md'));
-  const q = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).pregunta;
-  assert.ok(`no encuentro el plan escrito en ${path.join(c.runDir, 'step-02-bmad-plan.md')}`.length > 200, 'la ruta tiene que pasar el recorte');
-  assert.ok(q.includes('en un archivo (no pude leerlo: EISDIR).'), q);
+  const plan = path.join(c.runDir, 'step-02-bmad-plan.md');
+  const motivo = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' }).error || '';
+  assert.ok(`no pude leer el plan en ${plan}`.length > 190, 'la ruta tiene que ser larga');
+  assert.ok(motivo.includes('no pude leer el plan (EISDIR)') && motivo.includes(plan), motivo);
 });
 
 // 🔴 Falla con: un «si sale mal» igual para dos firmas que arriesgan cosas distintas.

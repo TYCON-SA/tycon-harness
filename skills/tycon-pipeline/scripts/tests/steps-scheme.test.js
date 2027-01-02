@@ -590,6 +590,7 @@ test('T23 EjecucionTerminada_ListaVacia @story-7.23 @ac-5 — una ejecución nue
   assert.strictEqual(require(path.join(SCRIPTS, 'lib', 'ledger-visible.js')).pipelineAbierto(fin), false);
   // y cerrando el último paso con complete-step, la lista queda vacía de verdad
   E.escribir('s-t23', { ...fin, stepsCompleted: sinBandera.filter((x) => x !== 'plan'), stepsPending: ['plan'] });
+  fs.writeFileSync(path.join(base.runDir, 'step-02-bmad-plan.md'), '# Plan\n\n1. Hacer algo.\n');
   const r = E.correr('marker.js', ['complete-step', 'plan'], 's-t23');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(E.leer('s-t23').stepsPending, []);

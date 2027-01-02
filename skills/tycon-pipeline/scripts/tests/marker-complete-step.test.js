@@ -213,7 +213,7 @@ test('T-1436 CierreDelPaso_ListaOrdenadaDeCierresConNombre @T-1436', () => {
     { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '' } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout), [
-    'cierreOpcionesYEsperaDeMain', 'cierreRojosYDeuda', 'cierreOrdenDelModo', 'cierreAccionesDeAntes', 'cierreSuposicionesDelPlan',
+    'cierreOpcionesYEsperaDeMain', 'cierreRojosYDeuda', 'cierreOrdenDelModo', 'cierreAccionesDeAntes', 'cierrePlanEscrito', 'cierreSuposicionesDelPlan',
     'cierreLoRevisadoAntesDelPedido', 'cierreAprobarElPlan', 'cierreRevisoresDeEstaVuelta', 'cierrePruebasAntesDelCodigo',
     'cierreCorrerLasPruebas', 'cierreHallazgosCriticos', 'cierreAntesDelPedido', 'cierreFotoDelPedido', 'cierreAccionesDeDespues',
     'anotarElPasoHecho',

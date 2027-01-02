@@ -51,7 +51,11 @@ function valor(palabras, opcion) {
 // por qué no se leyó la última ruta que no está: «no está» y «no pude leerla» le dicen cosas distintas a la persona
 const sinLeer = new Map();
 function leer(ruta) {
-  try { return fs.readFileSync(ruta, 'utf8'); } catch (e) {
+  try {
+    const texto = fs.readFileSync(ruta, 'utf8');
+    sinLeer.delete(ruta);
+    return texto;
+  } catch (e) {
     if (e.code !== 'ENOENT' && ruta) sinLeer.set(ruta, e.code || e.message); else sinLeer.delete(ruta);
     return null;
   }
@@ -171,9 +175,17 @@ function delPlan(palabras, m, { estado, destino, cwd = null } = {}) {
   const { ruta, texto, motivo, error } = planDe(m);
   // la carpeta que no se pudo calcular (no la que falta) no arma el cuadro: el plan puede estar, y el click del dueño se
   // perdía porque al repetir el comando el plan ya aparecía y la pregunta era otra (T-1769). El motivo va a quien pidió la
-  // firma. Sin plan escrito, en cambio, el cuadro lo dice: aprobar con la cita sola es un camino que el pipeline acepta
+  // firma
   if (texto == null && error) {
     return { error: `no pude ubicar la carpeta de la ejecución (${motivo}), tampoco al reintentar: no sé si hay un plan escrito, así que no armo el cuadro (con el plan presente, la pregunta sería otra y el click no serviría). Volvé a pedir la firma; si sigue, avisale a la coordinadora` };
+  }
+  // sin el plan escrito tampoco: la aprobación no dejaría programar, y el click se perdería. Con la misma cuenta que cierra
+  // «Armar el plan» (plan-review.js `missingPlan`). Un marcador que no dice su repo no dice dónde iba el plan: ahí no se
+  // sabe si falta, y el cuadro lo dice
+  if (repoDelMarcador(m)) {
+    const falta = require(path.join(path.dirname(PIPELINE), 'lib', 'plan-review.js')).missingPlan(m, { file: ruta, texto, error: sinLeer.get(ruta) || null });
+    if (falta && falta.unreadable) return { error: `${falta.text}, así que no armo el cuadro: puede que el plan esté. Arreglá la lectura de ${falta.file} y volvé a pedir la firma` };
+    if (falta) return { error: `${falta.text}, así que no armo el cuadro: esa aprobación no dejaría programar y el click se perdería. Escribí el plan en ${falta.file || `${PLAN_FILE} de la carpeta de la ejecución (la crea pipeline.js run-dir --create)`} y volvé a pedir la firma` };
   }
   // la nota de por qué no se leyó va aparte: la línea se recorta, y una ruta larga se la comería
   if (texto == null) return { queHace: [`no encuentro el plan escrito${ruta ? ` en ${ruta}` : ' (la sesión no tiene una ejecución con carpeta)'}`], nota: porQueNo(ruta).trim() || null, fuente: '', cita };

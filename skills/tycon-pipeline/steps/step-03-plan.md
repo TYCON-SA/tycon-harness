@@ -62,6 +62,10 @@ El archivo conserva ese nombre porque lo leen la revisión del plan, la firma y 
 persona, y lo que revisa la revisión automática («Aprobar el plan»). Un plan de rutina se aprueba con el «aprobado» de su
 revisión, con o sin coordinadora; uno delicado, siempre una persona.
 
+Sin ese archivo, o con él vacío, `complete-step plan` no cierra y dice la ruta donde va. Un plan escrito en otra carpeta
+o con otro nombre no cuenta: la aprobación lee éste. Por qué: una aprobación sin plan escrito no deja programar, y la
+persona se enteraba después de dar su click.
+
 El plan escrito trae dos secciones, que son las que muestra la pregunta de la firma:
 
 - `## Qué hace`: hasta 2 líneas llanas, para alguien que no tocó el código. El cuadro de la firma muestra 2, de hasta
