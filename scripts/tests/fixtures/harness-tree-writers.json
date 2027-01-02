@@ -30,7 +30,7 @@
       "code": ["scripts/metrics/retro-heartbeat.js", "agents/tycon-retrospective-capturer.md"]
     },
     {
-      "who": "los instintos: instinct-observer.js, instinct-draft.js, instinct-promote.js, el disparador y /tycon-instincts (dónde escriben lo dice instinct-dirs.js)",
+      "who": "los instintos: instinct-draft.js, instinct-promote.js y /tycon-instincts; hasta la noche de la organización, también el observador de cada máquina (dónde escriben lo dice instinct-dirs.js)",
       "writes": "los instintos de cada estado, lo descartado y el registro del observador",
       "paths": [
         "inbox/instincts/drafts/**",
@@ -46,7 +46,6 @@
       "public": "fuera del árbol (story 8.27, decisión del dueño del 2026-10-09): un árbol que no trae su buzón —no tiene inbox/instincts/README.md— escribe en el buzón del clon del repo privado de mantenimiento que declare la máquina (paths.maintainers), si lo trae, y si no en la carpeta de usuario de la persona, <estado>/inbox/instincts/; adentro del árbol sólo si lo trae (el clon de mantenedor, o un clon con la capa privada entera apilada, que trae ese archivo)",
       "code": [
         "scripts/instincts/instinct-dirs.js",
-        "scripts/instincts/instinct-observer.js",
         "scripts/instincts/instinct-draft.js",
         "scripts/instincts/instinct-promote.js",
         "commands/tycon-instincts.md"

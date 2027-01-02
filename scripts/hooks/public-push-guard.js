@@ -139,6 +139,7 @@ const HOOK_MARK = 'git-pre-push-global.sh';
 const FORBIDDEN = Object.freeze(['.engram/', 'specs/', 'tasks/', 'inbox/', '.advisors/', '.dashboard/']);
 const DEFAULT_LIMIT_MS = 120000;
 const REMOTE_ANSWER_MS = 20000;   // cuánto se espera a que el remoto diga qué tiene; si no contesta, se mira todo
+const LOCAL_GIT_MS = 20000;       // cuánto se espera a git en una pregunta corta y sin red; si no contesta, es «no pude mirar»
 // la frescura de la lista: es un aviso, así que sus topes son cortos — nunca alarga un empuje de verdad
 const LIST_STALE_DAYS = 3;            // con estos días CUMPLIDOS desde la última traída del clon de la lista, se avisa
 const LIST_REMOTE_ANSWER_MS = 8000;   // cuánto se espera a que el remoto de ese clon diga su punta; si no contesta, no se dice nada de él
@@ -192,11 +193,15 @@ function gitOut(cwd, args, opts) {
 const GIT_OF_THE_PUSH = /^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|NAMESPACE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/;
 /** FIRMA: gitElsewhere(dir, args, { env = process.env, extra = null, timeout, maxBuffer } = {}) → lo que devuelve
  *  `spawnSync` (por `spawnGit`). `extra`: variables que se suman después de limpiar; `timeout`: el tope, en milisegundos
- *  (sin tope si no se pasa); `maxBuffer`: cuánta salida se acepta (1 MB, el de Node, si no se pasa). */
-function gitElsewhere(dir, args, { env = process.env, extra = null, timeout = undefined, maxBuffer = undefined } = {}) {
+ *  (`LOCAL_GIT_MS` si no se pasa); `maxBuffer`: cuánta salida se acepta (1 MB, el de Node, si no se pasa). */
+function gitElsewhere(dir, args, { env = process.env, extra = null, timeout = LOCAL_GIT_MS, maxBuffer = undefined } = {}) {
   const clean = Object.fromEntries(Object.entries(env).filter(([k]) => !GIT_OF_THE_PUSH.test(k)));
-  const limit = timeout ? { timeout } : { timeout: 'none' };
-  return gitLanguage().spawnGit(dir, args, { env: extra ? { ...clean, ...extra } : clean, ...limit, maxBuffer: maxBuffer || 1024 * 1024 });
+  return gitLanguage().spawnGit(dir, args, { env: extra ? { ...clean, ...extra } : clean, timeout, maxBuffer: maxBuffer || 1024 * 1024 });
+}
+/** Lo que git contestó, o «no pude mirar» si lo cortó su tope: leído como una respuesta, sería «no tiene origin» o «no es un repo». */
+function answered(r, what) {
+  if (r.error && r.error.code === 'ETIMEDOUT') throw new Blind(`${what}: git no contestó en ${LOCAL_GIT_MS / 1000} s`);
+  return r;
 }
 
 /** La raíz del árbol de trabajo, o null (un repo desnudo no tiene; ahí git igual corre parado en el repo). */
@@ -208,10 +213,11 @@ function toplevel(cwd) {
  * Lo mismo, diciendo además si se SABE: `{ top, known }`. «Esta carpeta no es un repo» es una respuesta; «git no pudo
  * contestar» (un clon de otro dueño que git no quiere abrir, un repo desnudo, una carpeta que no está, git ausente) no
  * lo es — leído como «no es un clon», el `gh` corrido ahí saldría sin mirar. Se le pide a git en inglés para poder leerlo.
+ * Cortado por su tope, tira `Blind`.
  */
 function repoAt(dir) {
   const language = gitLanguage();
-  const r = language.spawnGit(dir, ['rev-parse', '--show-toplevel'], { timeout: 'none', env: language.idiomaFijo() });
+  const r = answered(language.spawnGit(dir, ['rev-parse', '--show-toplevel'], { timeout: LOCAL_GIT_MS, env: language.idiomaFijo() }), 'no pude leer en qué repo estoy');
   if (!r.error && r.status === 0 && String(r.stdout).trim()) return { top: path.resolve(String(r.stdout).trim()), known: true };
   return { top: null, known: !r.error && r.status === 128 && /not a git repository/i.test(String(r.stderr || '')) };
 }
@@ -249,7 +255,8 @@ function treatedAsPublic(dir, env) {
 /**
  * `{ kind: 'public' | 'private' | 'local' }`. Privado: Azure DevOps. Local: una carpeta de esta máquina cuya cadena de
  * `origin` termina en una carpeta sin `origin`. Todo lo demás —GitHub, un alias de ssh, otro servidor, una dirección
- * que no se sabe leer, una cadena de clones que no termina— es público: ante la duda se mira.
+ * que no se sabe leer, una cadena de clones que no termina— es público: ante la duda se mira. Si git no contesta en su
+ * tope, tira `Blind`.
  */
 function judgeRemote(url, cwd, env = process.env) {
   const H = harnessRepo();
@@ -263,7 +270,7 @@ function judgeRemote(url, cwd, env = process.env) {
     const local = H.rutaLocalDe(u, dir);
     if (!local) return { kind: 'public' };
     if (treatedAsPublic(local, env)) return { kind: 'public' };
-    const r = gitElsewhere(local, ['config', '--get', 'remote.origin.url']);
+    const r = answered(gitElsewhere(local, ['config', '--get', 'remote.origin.url']), 'no pude leer a dónde lleva el remoto');
     if (r.error || (r.status !== 0 && r.status !== 1)) return { kind: 'public' };   // git no pudo contestar: no es «sin origin»
     u = r.status === 0 ? String(r.stdout).trim() : '';
     dir = local;
@@ -1513,7 +1520,7 @@ function status({ cwd = process.cwd(), env = process.env, fetch = false } = {}) 
     // `--includes`: con `--global` git no sigue los archivos incluidos (`[include]`) salvo que se lo pidan, y al correr
     // un hook sí: la carpeta puesta desde un archivo incluido se leería como «git no tiene». `--type=path`: con `~` expandido.
     // Es la misma lectura que hacen los dos instaladores y `harness.js doctor`.
-    const r = gitLanguage().spawnGit(null, ['config', '--global', '--includes', '--type=path', 'core.hooksPath'], { timeout: 'none', maxBuffer: 1024 * 1024 });
+    const r = gitLanguage().spawnGit(null, ['config', '--global', '--includes', '--type=path', 'core.hooksPath'], { timeout: LOCAL_GIT_MS, maxBuffer: 1024 * 1024 });
     if (r.status === 0 && String(r.stdout).trim()) hook = path.join(String(r.stdout).trim().replace(/^~(?=$|[\\/])/, os.homedir()), 'pre-push');
     else if (r.error || (r.status !== 0 && r.status !== 1)) unread = `no pude leer la carpeta global de hooks de git (${r.error && r.error.code === 'ENOENT' ? 'git no está en esta máquina' : r.error ? 'git no contestó' : `git config salió ${r.status}`})`;
   }

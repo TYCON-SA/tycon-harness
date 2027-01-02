@@ -253,16 +253,6 @@ function salirConDos(hilos = [], codigo = 2, lanzo = null) {
 }
 
 /**
- * Desde el hilo del análisis, algo que el hilo principal tiene que saber si vence el reloj: le llega a `alVencer` en su
- * segundo argumento, en orden. En el hilo principal no hace nada.
- */
-function dejarNota(nota) {
-  const { isMainThread, parentPort } = require('worker_threads');
-  if (isMainThread || !parentPort) return;
-  try { parentPort.postMessage({ nota }); } catch { /* sin a quién decírselo, sigue */ }
-}
-
-/**
  * Le pasa al hilo principal el texto leído y espera que llegue. La entrada estándar no se puede leer dos veces, y un
  * mensaje de un hilo que se cae enseguida puede perderse: sin el texto, la segunda lectura no vería el comando.
  */
@@ -276,7 +266,7 @@ function entregarEntrada(puerto, datos, entrada) {
  * red de fallas (`modo: 'net'`); si tampoco contesta, o si se acaba el tiempo, el comando no corre.
  * `entrada`: el texto que el freno ya leyó de la entrada estándar; los hilos lo reciben (`workerData.entrada`) y no la
  * leen. `alVencer(motivo, notas)`: lo que decide el freno cuando vence su reloj, `{ codigo: 0 | 2, texto }`; sin ella, o
- * si no devuelve eso, el comando no corre. `notas`: lo que dejó el análisis con `dejarNota` y llegó antes de vencer (una nota del último instante puede no
+ * si no devuelve eso, el comando no corre. `notas`: lo que dejó el análisis (un mensaje `{ nota }` de su hilo) y llegó antes de vencer (una nota del último instante puede no
  * llegar); a los hilos ya se les pidió parar, y un hilo trabado en JavaScript para enseguida.
  * No lee el comando con expresiones que puedan no terminar: corre en este hilo.
  * `hijo`: en Windows, el freno corre como hijo de este proceso (comoHijo), que corta lo que el freno lanzó si vence su
@@ -474,4 +464,4 @@ const esHijo = () => esHijoDelFreno;
 // el hijo no se queda abierto por el canal con su padre: sale cuando termina, como sin padre
 if (esHijoDelFreno && process.channel && typeof process.channel.unref === 'function') process.channel.unref();
 
-module.exports = { comoHijo, MARCA_DE_HIJO, esHijo, vigilar, conTope, TOPE_TRAS_EL_RELOJ_MS, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, dejarNota, cargaDeLaMaquina, porcentajeLibreDeLaMac };
+module.exports = { comoHijo, MARCA_DE_HIJO, esHijo, vigilar, conTope, TOPE_TRAS_EL_RELOJ_MS, segundosDelReloj, segundosDelFrenoDeEscrituras, entregarEntrada, anotarPaso, cargaDeLaMaquina, porcentajeLibreDeLaMac };

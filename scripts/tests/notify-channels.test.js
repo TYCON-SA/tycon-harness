@@ -191,11 +191,11 @@ test('T26 Notify_OnlyPath_NoDirectTelegram @story-7.40 @ac-17', () => {
   // en el código del público, fuera de notify.js y de los clientes de cada canal, nadie llama a Telegram ni a un webhook
   assert.deepStrictEqual(directSends(RAIZ), [], 'sólo notify.js y el cliente de cada canal llaman a un canal');
   // y los que avisaban por su cuenta mandan por notify.js
-  for (const f of ['scripts/hooks/wait-notice.js', 'scripts/ci/nightly-dod-notice.sh', 'scripts/instincts/instinct-observer.js']) {
+  for (const f of ['scripts/hooks/wait-notice.js', 'scripts/ci/nightly-dod-notice.sh']) {
     assert.match(fs.readFileSync(path.join(RAIZ, f), 'utf8'), /notify\.js/, `${f} manda por notify.js`);
   }
 
-  // la grabadora de instintos: el token no va en la línea de comandos de ningún proceso
+  // un aviso de la sesión: el token no va en la línea de comandos de ningún proceso
   const c = casa('t26', null);
   reset('ok:31');
   const codigo = `
@@ -203,17 +203,17 @@ test('T26 Notify_OnlyPath_NoDirectTelegram @story-7.40 @ac-17', () => {
     for (const f of ['spawn', 'spawnSync', 'execSync', 'execFileSync', 'exec', 'execFile']) {
       const o = cp[f]; cp[f] = function (...a) { vistos.push(JSON.stringify(a.filter((x) => typeof x === 'string' || Array.isArray(x)))); return o.apply(this, a); };
     }
-    const obs = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'instincts', 'instinct-observer.js'))});
-    obs.maybeNotify(2, 0, { notify: true });
+    const N = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'notify.js'))});
+    const s = N.canalesDeLaSesion({ env: process.env });
+    N.avisar({ canales: s.canales, texto: 'un aviso', env: process.env, lado: 'sesion', mail: s.mail, chat: s.chat });
     process.stdout.write(JSON.stringify(vistos));`;
-  const r2 = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', timeout: 60000,
-    env: entorno(c, { TYCON_INSTINCT_NOTIFY: '1', TYCON_INSTINCT_TELEGRAM_BOT_TOKEN: TOKEN, TYCON_INSTINCT_TELEGRAM_CHAT_ID: '990011223344' }) });
+  const r2 = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', timeout: 60000, env: entorno(c) });
   assert.strictEqual(r2.status, 0, r2.stderr);
   const vistos = JSON.parse(r2.stdout.trim().split('\n').pop());
   assert.ok(vistos.length >= 1, 'el aviso salió por un proceso');
   assert.ok(vistos.every((a) => !a.includes(TOKEN)), 'el token no está en la línea de comandos de ningún proceso');
   assert.strictEqual(alTelegram().length, 1, 'el aviso llegó a Telegram');
-  assert.ok(alTelegram()[0].ruta.includes(TOKEN), 'con el token de la grabadora');
+  assert.ok(alTelegram()[0].ruta.includes(TOKEN), 'con el token de la máquina');
 });
 
 test('T27 Notify_ChannelsFromProfile_NoneSendsNothing @story-7.40 @ac-18', () => {

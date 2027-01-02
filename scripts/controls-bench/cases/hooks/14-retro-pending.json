@@ -623,8 +623,8 @@
         },
         {
           "id": "gh-pr-create-con-cd-a-una-variable-lo-DICE-y-no-anota",
-          "_por_que": "No se sabe en qué repo corre: anotarlo contra el repo de la sesión deja un pendiente que ninguna retrospectiva puede cerrar. Se dice, como con el push que no se puede ubicar.",
-          "type": "must-block",
+          "_por_que": "No se sabe en qué repo corre: anotarlo contra el repo de la sesión deja un pendiente que ninguna retrospectiva puede cerrar. Se dice como aviso y sale 0: el pedido sólo se abrió, y todavía no hay retrospectiva que deber (un push que no se puede ubicar sí sale con 2).",
+          "type": "must-emit",
           "setup": [
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js $TCG/scripts/lib/command-readers.js tcg/scripts/lib/ && mkdir -p tcg/integrations/github/scripts && cp $TCG/integrations/github/scripts/command-reader.js tcg/integrations/github/scripts/",
             "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
@@ -638,8 +638,8 @@
             }
           },
           "expect": {
-            "exit": 2,
-            "stderr_re": [
+            "exit": 0,
+            "stdout_re": [
               "no pude resolver a qué repo"
             ],
             "file_absent": [
@@ -649,8 +649,8 @@
         },
         {
           "id": "gh-pr-create-a-otro-repo-lo-DICE-y-no-anota",
-          "_por_que": "`--repo` nombra un repo que no es el `origin` de la carpeta: el pedido es de OTRO repo.",
-          "type": "must-block",
+          "_por_que": "`--repo` nombra un repo que no es el `origin` de la carpeta y que no está clonado en la máquina: el pedido es de OTRO repo. Se avisa y sale 0: sólo se abrió.",
+          "type": "must-emit",
           "setup": [
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js $TCG/scripts/lib/command-readers.js tcg/scripts/lib/ && mkdir -p tcg/integrations/github/scripts && cp $TCG/integrations/github/scripts/command-reader.js tcg/integrations/github/scripts/",
             "git init -q -b main . && mkdir -p .tycon && echo x > a.txt && git add -A && git -c user.email=b@b -c user.name=b commit -q -m base",
@@ -665,8 +665,8 @@
             }
           },
           "expect": {
-            "exit": 2,
-            "stderr_re": [
+            "exit": 0,
+            "stdout_re": [
               "no pude resolver a qué repo"
             ],
             "file_absent": [
@@ -1686,7 +1686,7 @@
         },
         {
           "id": "pr-create-desde-carpeta-sin-repo-lo-dice",
-          "type": "must-block",
+          "type": "must-emit",
           "__doc": "Story 7.25, T12 (AC 8). La sesión está en la carpeta que agrupa los repos, que no es un repo, y el repositorio viene en una variable: no se sabe a qué repo fue. Antes salía 0 sin entrada y sin decir nada (caso real 2026-10-14). Ahora lo dice, con el comando del latido.",
           "setup": [
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
@@ -1702,8 +1702,8 @@
             }
           },
           "expect": {
-            "exit": 2,
-            "stderr_re": [
+            "exit": 0,
+            "stdout_re": [
               "no pude resolver"
             ],
             "file_absent": [
@@ -1773,7 +1773,7 @@
         },
         {
           "id": "pr-create-repository-que-no-esta-lo-dice",
-          "type": "must-block",
+          "type": "must-emit",
           "__doc": "Story 7.25, T15 (AC 7). El pedido nombra un repositorio que ninguna copia de la carpeta, sus hijos ni sus hermanos tiene como origin: no se anota contra la carpeta (sería una atribución falsa); se dice.",
           "setup": [
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
@@ -1789,8 +1789,8 @@
             }
           },
           "expect": {
-            "exit": 2,
-            "stderr_re": [
+            "exit": 0,
+            "stdout_re": [
               "no pude resolver"
             ],
             "file_absent": [
@@ -1854,7 +1854,7 @@
         },
         {
           "id": "pr-create-con-cd-sin-resolver-lo-dice",
-          "type": "must-block",
+          "type": "must-emit",
           "__doc": "Story 7.25, T20 (AC 8). El cd del comando usa una variable que el comando no define: no se sabe en qué carpeta corrió el pedido. No se anota contra la carpeta de la sesión; se dice, con el motivo.",
           "setup": [
             "mkdir -p tcg/scripts/setup/harness && cp $TCG/scripts/setup/harness/tycon-home.js tcg/scripts/setup/harness/ && mkdir -p tcg/scripts/hooks tcg/scripts/lib tcg/.dashboard && cp $TCG/scripts/hooks/retro-pending.js tcg/scripts/hooks/ && mkdir -p tcg/skills/tycon-pipeline/scripts/lib && cp $TCG/skills/tycon-pipeline/scripts/lib/path-shape.js $TCG/skills/tycon-pipeline/scripts/lib/path-resolver.js tcg/skills/tycon-pipeline/scripts/lib/ && cp $TCG/scripts/lib/clean-git-env.js tcg/scripts/lib/ && mkdir -p tcg/integrations/azure-devops/scripts && cp $TCG/integrations/azure-devops/scripts/command-reader.js tcg/integrations/azure-devops/scripts/ && cp $TCG/scripts/lib/command-tokens.js $TCG/scripts/lib/command-readers.js $TCG/scripts/lib/git-target.js $TCG/scripts/lib/shell-parse.js $TCG/scripts/lib/harness-repo.js $TCG/scripts/lib/legacy-names.js $TCG/scripts/lib/retro-coverage.js tcg/scripts/lib/",
@@ -1870,8 +1870,8 @@
             }
           },
           "expect": {
-            "exit": 2,
-            "stderr_re": [
+            "exit": 0,
+            "stdout_re": [
               "no pude resolver",
               "cd que no se pudo seguir"
             ],
