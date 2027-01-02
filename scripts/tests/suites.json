@@ -4228,6 +4228,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 12.3: en qué va cada tarea, guardado en el sitio (scripts/site/work-progress.js): el paso, si espera a la persona, la rama, y pedirla sin tomarla; lo ve sólo quien la tiene asignada",
+      "raiz": "arnes",
+      "ruta": "tests/site-work-progress.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 12.3: lo tuyo desde la terminal (scripts/tools/my-work.js): las frases de cada estado y de cada falla, contra el sitio de verdad",
+      "raiz": "arnes",
+      "ruta": "tests/my-work.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.171: la pestaña «Oficinas» del sitio y /office, que la abre",
       "raiz": "arnes",
       "ruta": "tests/site-offices.test.js",

@@ -728,6 +728,13 @@ is not keeps sending the board rows in its photo, and the site draws it as today
   On the disk (`SITE_DATA_DIR/work/`) there is a hash of the card and who had the turn: the person, the machine and the
   session. Its title and its text, never. Without `SITE_DATA_DIR` there are no turns, because a restart would give them out
   again.
+- **How far each task is.** Whoever holds the turn notes which step it is on (read, plan, build, review, deliver), whether it
+  waits for the person and which branch it is on, so that another session can carry on from there. And a card can be asked for
+  without taking it: it stays asked for until the next session. Only the people it is assigned to see it: whoever maintains the
+  site does not see the others'. On the machine it is `node ~/.claude/tycon-harness/scripts/tools/my-work.js` (`mine`, `ask`,
+  `step` and `release`). On the disk (`SITE_DATA_DIR/work/progress/`) there are the step, the branch, a hash of the text that
+  was read, who noted it or asked for it, on which machine and when: the latest, with no history. The title, the text and the
+  plan, never.
 
 <!-- /maintainers-only -->
 

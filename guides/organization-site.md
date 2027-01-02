@@ -727,6 +727,12 @@ sigue mandando las filas del tablero en su foto, y el sitio la dibuja como hoy, 
   Sólo se da una tarjeta que está entre las asignadas a esa persona, y a quien no la tiene asignada no se le dice quién la
   tiene. En el disco (`SITE_DATA_DIR/work/`) queda una huella de la tarjeta y quién tuvo el turno: la persona, la máquina y
   la sesión. Su título y su texto, nunca. Sin `SITE_DATA_DIR` no hay turnos, porque un reinicio los daría de nuevo.
+- **En qué va cada tarea.** Quien tiene el turno anota en qué paso va (leer, plan, programar, revisar, entregar), si espera a
+  la persona y en qué rama está, para que otra sesión siga desde ahí. Y una tarjeta se puede pedir sin tomarla: queda pedida
+  para la próxima sesión. Lo ven sólo las personas que la tienen asignada: quien mantiene el sitio no ve las de los demás.
+  Del lado de la máquina es `node ~/.claude/tycon-harness/scripts/tools/my-work.js` (`mine`, `ask`, `step` y `release`). En el
+  disco (`SITE_DATA_DIR/work/progress/`) quedan el paso, la rama, una huella del texto que se leyó, quién lo anotó o lo pidió,
+  en qué máquina y a qué hora: lo último, sin historial. El título, el texto y el plan, nunca.
 
 <!-- /maintainers-only -->
 
