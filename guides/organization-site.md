@@ -169,6 +169,11 @@ plataforma ni la consulta.
 - **Qué viaja**: lo de la lista blanca de la noche (número, proyecto, tipo, estado, la cuenta de la plataforma, días en
   el estado, enlace y título), nunca el nombre para mostrar ni el token. Si la lectura falla, viaja sólo el código del
   motivo.
+- **La etiqueta «Agente»**: quien carga una tarjeta en la herramienta del equipo la puede marcar con esa etiqueta para avisar
+  que está lista para pedir. En la lectura siguiente aparece primera en el Inicio de su dueño, con «La marcaron en» y el
+  nombre de la herramienta. No arranca nada: pedirla sigue siendo de la persona. Vale la etiqueta entera, sin mirar
+  mayúsculas: «Agente externo» no cuenta. Al sitio viaja sólo que está marcada, ninguna otra etiqueta, y lo de la noche no
+  lo dice. Una tarjeta marcada sin dueño no aparece en la lista de nadie hasta que exista la bandeja del equipo.
 - **Quién lo ve**: sólo la persona confirmada de esa máquina, en su Inicio. No entra al resto del sitio: no lo ve quien
   mantiene, ni otra persona, ni la pestaña Oficinas, y no se escribe a disco. La persona sale de la clave de la máquina,
   nunca del mensaje; una máquina sin confirmar no manda nada, y una que pasó a otra persona no muestra lo de antes.
@@ -722,6 +727,11 @@ sigue mandando las filas del tablero en su foto, y el sitio la dibuja como hoy, 
   persona confirmada. El tablero vive en el disco del sitio (`SITE_DATA_DIR/board/`), con la historia de quién cambió
   qué. Sin `SITE_DATA_DIR`, el sitio contesta que no guarda el tablero. Lo frena un tope propio por dirección y por
   clave, con los mismos números que las oficinas.
+- **Un turno por tarjeta.** Por la misma puerta, el sitio le da una tarjeta a una sola sesión por vez, para que dos no
+  hagan lo mismo. El turno dura 30 minutos y se renueva; si la máquina se apaga, vence solo y otra sesión puede seguir.
+  Sólo se da una tarjeta que está entre las asignadas a esa persona, y a quien no la tiene asignada no se le dice quién la
+  tiene. En el disco (`SITE_DATA_DIR/work/`) queda una huella de la tarjeta y quién tuvo el turno: la persona, la máquina y
+  la sesión. Su título y su texto, nunca. Sin `SITE_DATA_DIR` no hay turnos, porque un reinicio los daría de nuevo.
 
 <!-- /maintainers-only -->
 

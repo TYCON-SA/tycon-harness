@@ -201,7 +201,7 @@ const ASSIGNED_MAX = 200;
 const ASSIGNED_STATES = ['medido', 'no_medido'];
 const ONE_TOOL = {
   estado: oneOf(ASSIGNED_STATES), motivo: oneOf(require('../../lib/platform/contract.js').REASONS), plataforma: text, medido_en: text, recortado: flag,
-  pedidos: list(record({ id: text, proyecto: text, tipo: text, estado: text, asignado: account, dias_en_estado: count, enlace: link, dependencias: flag, titulo: text })),
+  pedidos: list(record({ id: text, proyecto: text, tipo: text, estado: text, asignado: account, dias_en_estado: count, enlace: link, dependencias: flag, titulo: text, agente: flag })),
 };
 const ASIGNADOS = record({ v: count, ...ONE_TOOL, otras: list(record({ ...ONE_TOOL })) });
 

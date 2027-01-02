@@ -171,6 +171,11 @@ and does not query the platform.
 
 - **What travels**: the night's whitelist (number, project, type, state, the platform account, days in the state, link
   and title), never the display name nor the token. If the read fails, only the reason's code travels.
+- **The "Agente" label**: whoever files a card in the team's tool can mark it with that label (it is "Agente" in both
+  languages) to say it is ready to be asked for. On the next read it comes first on its owner's Home, with "Marked in" and the
+  tool's name. It starts nothing: asking for it is still up to the person. The whole label counts, in any case: "Agente
+  externo" does not. Only the fact that it is marked travels to the site, no other label, and the night's read does not say
+  it. A marked card with no owner shows on nobody's list until the team's inbox exists.
 - **Who sees it**: only the confirmed person of that machine, on their Home. It does not enter the rest of the site:
   neither maintainers nor other people nor the Offices tab see it, and it is not written to disk. The person comes from
   the machine's key, never from the message; an unconfirmed machine sends nothing, and one that moved to another person
@@ -722,6 +727,12 @@ is not keeps sending the board rows in its photo, and the site draws it as today
   lives on the site's disk (`SITE_DATA_DIR/board/`), with the history of who changed what. Without `SITE_DATA_DIR`, the
   site answers that it does not keep the board. Its own limit, per address and per key, uses the same numbers as the
   offices.
+- **One turn per card.** Through the same door, the site gives a card to one session at a time, so that two do not do the
+  same work. The turn lasts 30 minutes and is renewed; if the machine goes off, it expires on its own and another session
+  can carry on. Only a card assigned to that person is given, and someone it is not assigned to is not told who has it.
+  On the disk (`SITE_DATA_DIR/work/`) there is a hash of the card and who had the turn: the person, the machine and the
+  session. Its title and its text, never. Without `SITE_DATA_DIR` there are no turns, because a restart would give them out
+  again.
 
 <!-- /maintainers-only -->
 

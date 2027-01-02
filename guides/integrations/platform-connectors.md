@@ -215,13 +215,14 @@ crear el pedido).
 | `work-item.update` | `id` y lo que cambia (`state`, `title`, `fields`, `comment`, `estimate`, `assignTo`); `reopen` para reabrir | `id`, `estado`, `previo`, `changed`; `pideReabrir: true` si está cerrado y no se pidió reabrir |
 | `work-item.close` | `id`, `hours` (o `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` o `comment`), `unsupported` |
 | `work-item.find` | `tag`: la etiqueta exacta | `tag`, `ids` (abiertos y cerrados, de todas las páginas) |
-| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true o false), `titulo`, `descripcion`, `enlace`, `asignados`, `proyecto`; la capa suma `faltan` (ver abajo) |
+| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true o false), `titulo`, `descripcion`, `enlace`, `asignados`, `etiquetas`, `proyecto`; la capa suma `faltan` (ver abajo) |
 | `work-item.status-comment` | `id`, `key`, `text` | `id` del comentario, `created`; `unchanged: true` si ya decía lo mismo |
 
 **Leer una tarjeta entera.** `titulo` y `descripcion` son textos, y vacíos si la tarjeta no los tiene. `descripcion` llega
 en markdown: si la plataforma la guarda en HTML, el conector la pasa con `leerHtml`
 (`scripts/lib/platform/html-to-markdown.js`). `asignados` es la lista de cuentas en minúsculas, vacía si no es de nadie.
-`asignados`, `enlace` y `proyecto` van escritos igual que en la fila de `assigned.list`: así se sabe que es la misma
+`etiquetas` es la lista de sus nombres como están escritos en la herramienta, vacía si no tiene ninguna.
+`asignados`, `etiquetas`, `enlace` y `proyecto` van escritos igual que en la fila de `assigned.list`: así se sabe que es la misma
 tarjeta. `proyecto` es null si la plataforma no tiene uno. El campo que un conector no trae, o trae con otro tipo, la capa
 lo deja en null y lo nombra en `faltan`: un conector que contesta sólo el estado sigue sirviendo.
 
@@ -265,7 +266,7 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 
 | Operación | Recibe | Devuelve en `value` |
 |---|---|---|
-| `assigned.list` | nada; o `mine: true` | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. Con `mine: true`, lo asignado a la persona del token en toda la plataforma, sin repo (ver abajo) |
+| `assigned.list` | nada; o `mine: true` | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. Con `mine: true`, lo asignado a la persona del token en toda la plataforma, sin repo, y cada fila trae además `etiquetas` (ver abajo) |
 | `ci.read` | `branch` o `commit` | `state` (`succeeded`, `failed`, `running` o `none`) y `stages`: cada control con su conclusión |
 | `ci.why` | `commit` | `kind` y `text`: por qué salió en rojo la CI de esa punta, del registro de sus trabajos (`constancia`, `controles`, `calidad`, `suites`, `paso`, `cancelado`, o `azar` si ninguno dice por qué), `jobs` y `runs` (las ejecuciones que clasificó: de cada flujo cuenta la más nueva); sin ejecución en rojo, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: de las ejecuciones pedidas (las que clasificó `ci.why`), las que siguen siendo la más nueva de su flujo y salieron en rojo; una cancelada nunca. Sin ninguna así, `no_encontrado`. Lo pide el cuidador de pedidos con un rojo por azar |

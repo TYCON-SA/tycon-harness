@@ -337,7 +337,7 @@ function filtrarCorridas(M, quien, reglas) {
  * sin `plataforma` se junta sólo por enlace. Una en vivo `no_medido` no reemplaza nada: queda en `fallas`, con su hora y
  * su motivo. Lo no medido nunca es «ninguno»: sin la noche medida y sin ninguna lista en vivo medida, `no_medido`.
  * Las filas en vivo toman la forma del modelo (`dias_en_estado` → `dias`; `id` queda como texto: el de alguna plataforma tiene
- * letras). `cuentas`: las cuentas de la plataforma de las listas usadas que no son identidades de la persona (un token
+ * letras), y sólo ellas dicen si están marcadas (`agente: true`): van primero. `cuentas`: las cuentas de la plataforma de las listas usadas que no son identidades de la persona (un token
  * equivocado se nota). `origenes`: de dónde sale cada parte, para las líneas de debajo de la lista.
  */
 function juntarAsignados({ noche, vivas, identidades = null } = {}) {
@@ -350,6 +350,7 @@ function juntarAsignados({ noche, vivas, identidades = null } = {}) {
   const deVivo = (p, plataforma) => ({
     id: p.id == null ? null : String(p.id), proyecto: p.proyecto ?? null, tipo: p.tipo ?? null, estado: p.estado ?? null, asignado: p.asignado ?? null,
     dias: Number.isInteger(p.dias_en_estado) ? p.dias_en_estado : null, enlace: p.enlace ?? null, dependencias: p.dependencias === true, titulo: p.titulo ?? null, plataforma,
+    ...(p.agente === true ? { agente: true } : {}),
   });
   let lista = nocheMedida ? n.lista.filter(isObject).map((x) => ({ ...copia(x), origen: 'noche' })) : [];
   const origenes = [];
@@ -388,6 +389,8 @@ function juntarAsignados({ noche, vivas, identidades = null } = {}) {
   if (sinPlataforma) fallas.push({ plataforma: null, medido_en: sinPlataforma.medido_en, motivo: sinPlataforma.motivo || 'no_medido' });
   if (lista.some((x) => x.origen === 'noche')) origenes.push({ tipo: 'noche', fecha: n.fecha || null, momento: n.momento || null });
   const estado = nocheMedida || usadas ? 'medido' : 'no_medido';
+  // las marcadas con «Agente» primero, sin mover las demás: el orden de JavaScript es estable
+  lista.sort((a, b) => Number(b.agente === true) - Number(a.agente === true));
   return {
     estado, motivo: estado === 'medido' ? null : (n.motivo || null), codigo: estado === 'medido' ? null : (n.codigo || null), fecha: n.fecha || null,
     lista: lista.map(({ origen, ...x }) => x), sin_medir: Array.isArray(n.sin_medir) ? n.sin_medir : [], origenes, fallas, cuentas: [...cuentas].sort(), enVivo: vs.length > 0,

@@ -25,7 +25,7 @@ async function asignados(args, ctx) {
   const asignado = W.cuentaDe(persona);
   const value = l.value
     .filter((t) => t && W.idValido(t.id) && !W.cerradoPorTipo(t))
-    .map((t) => ({ tipo: W.tipoDeLista(t.list && t.list.id, d.lists), id: t.id, titulo: String(t.name || ''), estado: String((t.status && t.status.status) || ''), asignado, enlace: String(t.url || '') }));
+    .map((t) => ({ tipo: W.tipoDeLista(t.list && t.list.id, d.lists), id: t.id, titulo: String(t.name || ''), estado: String((t.status && t.status.status) || ''), asignado, enlace: String(t.url || ''), etiquetas: W.etiquetasDe(t) || [] }));
   return { ok: true, value };
 }
 

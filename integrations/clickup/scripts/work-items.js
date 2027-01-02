@@ -296,12 +296,14 @@ async function find(args, ctx) {
 const vacioSiNull = (x) => (x === null ? '' : x);
 /** La cuenta de una persona: su nombre de usuario o, si no tiene, su número. */
 const cuentaDe = (persona) => String(persona.username || persona.id).toLowerCase();
+/** Los nombres de las etiquetas de una tarea; sin la lista, undefined. */
+const etiquetasDe = (t) => (Array.isArray(t.tags) ? t.tags.map((x) => x && x.name).filter(Boolean).map(String) : undefined);
 
 /** Lo que una tarea trae además de su estado; si no vino el texto en markdown, vale el que no tiene formato. No tiene proyecto. */
 function tarjetaDe(t) {
   return {
     titulo: vacioSiNull(t.name), descripcion: vacioSiNull(t.markdown_description === undefined ? t.description : t.markdown_description), enlace: t.url,
-    asignados: Array.isArray(t.assignees) ? t.assignees.filter((a) => a && (a.username || a.id)).map(cuentaDe) : undefined, proyecto: null,
+    asignados: Array.isArray(t.assignees) ? t.assignees.filter((a) => a && (a.username || a.id)).map(cuentaDe) : undefined, etiquetas: etiquetasDe(t), proyecto: null,
   };
 }
 
@@ -328,4 +330,4 @@ async function statusComment(args, ctx) {
 
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
 // los ayudantes que reusan lo asignado (connector.js) y los pendientes (pending.js), fuera del mapa de operaciones
-for (const [k, v] of Object.entries({ preparar, credencial, tipoDeLista, cerradoPorTipo, idValido, cuentaDe })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });
+for (const [k, v] of Object.entries({ preparar, credencial, tipoDeLista, cerradoPorTipo, idValido, cuentaDe, etiquetasDe })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

@@ -254,10 +254,10 @@ test('T12 ClickUp_Asignadas_Filas @story-1.9 @ac-11', async (t) => {
   assert.strictEqual(r.ok, true, JSON.stringify(r));
   const filas = [...r.value].sort((a, b) => a.id.localeCompare(b.id));
   assert.deepStrictEqual(filas, [
-    { tipo: 'error', id: 'e1', titulo: 'tarea e1', estado: 'in progress', asignado: 'ana', enlace: 'https://app.clickup.com/t/e1' },
-    { tipo: 'historia', id: 'h1', titulo: 'tarea h1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/h1' },
-    { tipo: 'tarea', id: 'o1', titulo: 'tarea o1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/o1' },
-    { tipo: 'épica', id: 'p1', titulo: 'tarea p1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/p1' },
+    { tipo: 'error', id: 'e1', titulo: 'tarea e1', estado: 'in progress', asignado: 'ana', enlace: 'https://app.clickup.com/t/e1', etiquetas: [] },
+    { tipo: 'historia', id: 'h1', titulo: 'tarea h1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/h1', etiquetas: [] },
+    { tipo: 'tarea', id: 'o1', titulo: 'tarea o1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/o1', etiquetas: [] },
+    { tipo: 'épica', id: 'p1', titulo: 'tarea p1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/p1', etiquetas: [] },
   ]);
   const lecturas = m.de('GET', new RegExp(`^/team/${EQUIPO}/task$`));
   assert.ok(lecturas.length >= 2, 'lee todas las páginas');

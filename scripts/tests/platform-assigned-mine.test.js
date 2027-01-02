@@ -242,7 +242,7 @@ test('12.1-T13 GitLab_Mine_TodoElServidor @story-12.1 @ac-13: los issues abierto
   assert.strictEqual(r.ok, true, JSON.stringify(r).slice(0, 300));
   assert.strictEqual(r.value.length, 106, 'las dos páginas, sin la cerrada, la de otra persona ni el merge request');
   assert.deepStrictEqual(r.value.filter((f) => f.proyecto === 'grupo/sub/dos'), [
-    { tipo: 'issue', id: 3, proyecto: 'grupo/sub/dos', host: 'gitlab.com', titulo: 'De las dos', estado: 'open', asignado: 'ana', enlace: 'https://gitlab.com/grupo/sub/dos/-/issues/3' }]);
+    { tipo: 'issue', id: 3, proyecto: 'grupo/sub/dos', host: 'gitlab.com', titulo: 'De las dos', estado: 'open', asignado: 'ana', enlace: 'https://gitlab.com/grupo/sub/dos/-/issues/3', etiquetas: [] }]);
   assert.ok(m.llamadas().every((l) => l.host === 'gitlab.com'), 'sin ninguno declarado, el servidor público');
   assert.ok(m.llamadas().some((l) => /^issues\?/.test(l.ruta) && /scope=assigned_to_me/.test(l.ruta) && /state=opened/.test(l.ruta)));
   assert.ok(!m.llamadas().some((l) => /merge_requests/.test(l.ruta)), 'no pide merge requests');

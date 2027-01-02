@@ -648,6 +648,9 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
   const tablero = centro ? require('./shared-board.js').crearTableroCompartido({ dataDir: cfg.dataDir, ahora, log: (l) => registrar(l), ...tableroOpciones }) : null;
   // las oficinas dibujan el tablero una vez, aparte (historia 8.342): el centro ya existe y se entera de cada cambio
   if (tablero && tablero.conDisco) centro.usarTablero(tablero);
+  // los turnos por tarjeta: otra pieza, por la misma puerta firmada y con los mismos topes
+  const WORK = require('./work-store.js');
+  const turnos = centro ? WORK.createWorkStore({ dataDir: cfg.dataDir, now: ahora, log: (l) => registrar(l), cardListsOf: centro.cardListsOf }) : null;
   const VENTANA_MS = 1000;
   const HORA_TOLERADA_MS = 5 * 60 * 1000;
   const CUENTAS_MAX = 10000;
@@ -739,7 +742,8 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     // lo que declaran las sesiones de las otras máquinas (T-2097): una lectura de las fotos en memoria, no del tablero.
     // Con la misma firma que el tablero (una máquina sin la clave aprobada no lo lee) y sólo de las oficinas que ve su persona
     if (doc && typeof doc === 'object' && doc.comando === 'archivos') return contestar(200, { ok: true, value: centro.archivosDeOtras({ maquina: quien.maquina, persona: quien.persona }) });
-    const r = await tablero.atender(doc, { persona: quien.persona, maquina: quien.maquina, huella });
+    const atiende = doc && typeof doc === 'object' && WORK.COMMANDS.includes(doc.comando) ? turnos.handle : tablero.atender;
+    const r = await atiende(doc, { persona: quien.persona, maquina: quien.maquina, huella });
     return contestar(r.status, r.cuerpo);
   }
 

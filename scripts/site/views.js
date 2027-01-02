@@ -522,14 +522,17 @@ const deLaPlataforma = (mapa, prefijo, valor, idioma) => {
 };
 /**
  * El renglón de una tarea asignada: «título · tipo · estado · N días», con el tipo y el estado en el idioma del sitio. Los
- * días van sólo si la herramienta los da. Adelante, si se pasa, el nombre de la `herramienta`.
+ * días van sólo si la herramienta los da. Adelante, si se pasa, el nombre de la `herramienta`. Al final, si la marcaron
+ * con la etiqueta «Agente», en qué herramienta.
  */
 function renglonDePedido(p, idioma = POR_DEFECTO, herramienta = null) {
   const deCual = String(herramienta || '').trim();
   const partes = [deCual ? `<b>${esc(deCual)}</b>` : null, p.titulo ? esc(p.titulo) : null,
     esc(deLaPlataforma(TIPOS_DE_PLATAFORMA, 'plataforma.tipo', p.tipo, idioma)) || null,
     esc(deLaPlataforma(ESTADOS_DE_PLATAFORMA, 'plataforma.estado', p.estado, idioma)) || null, Number.isFinite(p.dias) ? esc(dias(p.dias, idioma)) : null].filter(Boolean);
-  return conNumeroDe(p.enlace, `#${esc(p.id)}`, `${partes.join(' · ')}${p.dependencias ? ` · <b>${esc(t(idioma, 'inicio.dependencias'))}</b>` : ''}`);
+  if (p.dependencias) partes.push(`<b>${esc(t(idioma, 'inicio.dependencias'))}</b>`);
+  if (p.agente === true) partes.push(`<b>${esc(t(idioma, 'inicio.marcada', { herramienta: nombreDeHerramienta(p.plataforma) }))}</b>`);
+  return conNumeroDe(p.enlace, `#${esc(p.id)}`, partes.join(' · '));
 }
 
 /** La lista de los PR abiertos hace más de 2 días (y los sin fecha), a donde lleva su ficha del Inicio de quien mantiene. */

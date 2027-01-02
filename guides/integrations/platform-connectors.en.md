@@ -218,13 +218,14 @@ item).
 | `work-item.update` | `id` and what changes (`state`, `title`, `fields`, `comment`, `estimate`, `assignTo`); `reopen` to reopen | `id`, `estado`, `previo`, `changed`; `pideReabrir: true` if it is closed and reopening was not requested |
 | `work-item.close` | `id`, `hours` (or `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` or `comment`), `unsupported` |
 | `work-item.find` | `tag`: the exact label | `tag`, `ids` (open and closed, from all pages) |
-| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true or false), `titulo`, `descripcion`, `enlace`, `asignados`, `proyecto`; the layer adds `faltan` (see below) |
+| `work-item.read` | `id` | `id`, `estado`, `cerrado` (true or false), `titulo`, `descripcion`, `enlace`, `asignados`, `etiquetas`, `proyecto`; the layer adds `faltan` (see below) |
 | `work-item.status-comment` | `id`, `key`, `text` | the comment's `id`, `created`; `unchanged: true` if it already said the same |
 
 **Reading a whole card.** `titulo` and `descripcion` are texts, empty if the card has none. `descripcion` arrives in
 markdown: if the platform stores it as HTML, the connector converts it with `leerHtml`
 (`scripts/lib/platform/html-to-markdown.js`). `asignados` is the list of accounts in lowercase, empty if it is nobody's.
-`asignados`, `enlace` and `proyecto` are written the same as in the `assigned.list` row: that is how one knows it is the
+`etiquetas` is the list of its labels' names as written in the tool, empty if it has none.
+`asignados`, `etiquetas`, `enlace` and `proyecto` are written the same as in the `assigned.list` row: that is how one knows it is the
 same card. `proyecto` is null if the platform has none. A field that a connector does not bring, or brings with another
 type, is left as null by the layer and named in `faltan`: a connector that answers only the state still works.
 
@@ -269,7 +270,7 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 
 | Operation | Receives | Returns in `value` |
 |---|---|---|
-| `assigned.list` | nothing; or `mine: true` | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. With `mine: true`, what is assigned to the token's person across the whole platform, without a repo (see below) |
+| `assigned.list` | nothing; or `mine: true` | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. With `mine: true`, what is assigned to the token's person across the whole platform, without a repo, and each row also brings `etiquetas` (see below) |
 | `ci.read` | `branch` or `commit` | `state` (`succeeded`, `failed`, `running` or `none`) and `stages`: each check with its conclusion |
 | `ci.why` | `commit` | `kind` and `text`: why the CI of that head is red, from its jobs' logs (`constancia`, `controles`, `calidad`, `suites`, `paso`, `cancelado`, or `azar` if none says why), `jobs` and `runs` (the runs it classified: per workflow, the newest counts); with no red run, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: of the runs asked for (the ones `ci.why` classified), those still the newest of their workflow and red; a cancelled one never. With none like that, `no_encontrado`. The pull request keeper asks for it on a flaky red |

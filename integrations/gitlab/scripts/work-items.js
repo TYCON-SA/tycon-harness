@@ -224,7 +224,7 @@ function tarjetaDe(issue) {
   return {
     titulo: vacioSiNull(issue.title), descripcion: vacioSiNull(issue.description), enlace: issue.web_url,
     asignados: Array.isArray(issue.assignees) ? issue.assignees.map((a) => a && a.username).filter(Boolean).map((u) => String(u).toLowerCase()) : undefined,
-    proyecto: proyectoDe(issue),
+    etiquetas: Array.isArray(issue.labels) ? etiquetas(issue) : undefined, proyecto: proyectoDe(issue),
   };
 }
 
@@ -251,3 +251,5 @@ function statusComment(args, ctx) {
 }
 
 module.exports = { 'work-item.create': create, 'work-item.update': update, 'work-item.close': close, 'work-item.find': find, 'work-item.read': read, 'work-item.status-comment': statusComment };
+// lo usa la fila de lo asignado, fuera del mapa de operaciones
+Object.defineProperty(module.exports, 'etiquetas', { value: etiquetas, enumerable: false });

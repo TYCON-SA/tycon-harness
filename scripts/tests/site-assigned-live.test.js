@@ -15,7 +15,8 @@
  * T26 SiteLink_Asignados_CuentaYEnlaceIntactos · T27 Site_Asignados_FallaSinPlataforma · T28 LiveHub_Asignados_FallaNoBorraLaBuena ·
  * 12.1-T15 Inicio_JuntaLasDos · 12.1-T16d Inicio_LaUltimaBuenaDeCadaUna · 12.1-T17 Versiones_Cruzadas · 12.1-T18 Perfil_PideLaVersion ·
  * 12.1-T20 Also_SoloLaOrganizacion · Inicio_CadaTareaDiceSuHerramienta · Inicio_UnaSolaHerramienta_ComoSiempre ·
- * Inicio_HerramientaSinNombre
+ * Inicio_HerramientaSinNombre · 12.6-T3 Agente_PrimeraEnInicio · 12.6-T6 Agente_SeSaca · 12.6-T7 Viaja_SoloLaMarca ·
+ * 12.6-T8 Versiones_Cruzadas · 12.6-T9 Noche_NoDiceMarca · 12.6-T10 Guia_SinDueno
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -597,6 +598,114 @@ test('Inicio_HerramientaSinNombre: un nombre que el sitio no conoce va como lleg
   assert.match(r[2], /<b>GitHub<\/b>/, 'las que sí lo dicen lo llevan');
   assert.match(r[3], /<b>Azure DevOps<\/b>/);
   assert.deepStrictEqual(renglones({ noche: sinNombre.slice(0, 3) }).filter((x) => x.includes('<b>')), [], 'con una sola conocida no se supone otra');
+});
+
+// ── La etiqueta «Agente» ─────────────────────────────────────────────────────────────────────
+
+const MA = require(path.join(ROOT, 'scripts', 'tools', 'office', 'my-assigned.js'));
+/** La lista de una herramienta como la manda la máquina, desde las filas de su conector: con sus etiquetas. */
+const comoLlega = (filas, extra = {}) => JSON.parse(SL.fitAsignados(vivo(MA.normalize(filas).pedidos, extra), os.homedir())).datos;
+const MARCA = / · <b>La marcaron en ([^<]+)<\/b><\/span>/;
+const queSeVe = (rs) => rs.map((r) => [/#(\w+)<\/a>/.exec(r)[1], (MARCA.exec(r) || [])[1] || null]);
+
+// 🔴 Falla con: distinguir mayúsculas, no subirla, mover a las otras, o callar la herramienta cuando hay una sola.
+test('12.6-T3 Agente_PrimeraEnInicio @story-12.6 @ac-3: la marcada aparece primera, con el nombre de su herramienta; las demás no se mueven', () => {
+  const azure = comoLlega([fila(1, 'UNO'), fila(2, 'DOS')]);
+  for (const escrita of ['Agente', 'agente', 'AGENTE']) {
+    const clickup = comoLlega([tarjeta('c3', 'TRES'), tarjeta('c4', 'CUATRO', { etiquetas: ['otra', escrita] })], { plataforma: 'clickup' });
+    assert.deepStrictEqual(queSeVe(renglones({ vivas: [azure, { ...clickup, deMas: true }] })), [['c4', 'ClickUp'], ['1', null], ['2', null], ['c3', null]], `${escrita}: de dos herramientas`);
+    const deUna = comoLlega([fila(1, 'UNO'), fila(2, 'DOS'), fila(3, 'TRES'), fila(4, 'CUATRO', { etiquetas: [escrita] })]);
+    const una = renglones({ vivas: [deUna] });
+    assert.deepStrictEqual(queSeVe(una), [['4', 'Azure DevOps'], ['1', null], ['2', null], ['3', null]], `${escrita}: de una sola`);
+    assert.strictEqual(una[0], renglon(enAzure(4), 4, 'CUATRO · tarea · activo · 1 día · <b>La marcaron en Azure DevOps</b>'), 'el renglón de siempre, y la frase al final');
+    assert.match(renglones({ vivas: [deUna], idioma: 'en' })[0], / · <b>Marked in Azure DevOps<\/b>/, 'en inglés');
+  }
+});
+
+// 🔴 Falla con: una marca que queda después de sacar la etiqueta, o una tarjeta que no vuelve a su lugar.
+test('12.6-T6 Agente_SeSaca @story-12.6 @ac-6: sin la etiqueta, en la lectura siguiente vuelve a su lugar y sin la frase', async () => {
+  const reloj = { t: Date.parse(`${HOY}T15:00:00Z`) };
+  const h = await montar({ reloj });
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    const ver = async (etiquetas) => {
+      reloj.t += 31000;
+      const medido_en = new Date(reloj.t).toISOString();
+      ma.mandar(comoLlega([fila(1, 'UNO'), fila(2, 'DOS', { etiquetas }), fila(3, 'TRES')], { medido_en }));
+      await hasta(() => guardadas(h, A).some((g) => g.medido_en === medido_en), 3000, 'la lectura');
+      return queSeVe(renglones({ vivas: guardadas(h, A) }));
+    };
+    assert.deepStrictEqual(await ver(['Agente']), [['2', 'Azure DevOps'], ['1', null], ['3', null]]);
+    assert.deepStrictEqual(await ver([]), [['1', null], ['2', null], ['3', null]]);
+  } finally { await h.cerrar(); }
+});
+
+// 🔴 Falla con: una etiqueta que viaja al sitio (puede nombrar a un cliente), o un campo nuevo en la fila de siempre.
+test('12.6-T7 Viaja_SoloLaMarca @story-12.6 @ac-7: al sitio va sólo que está marcada; la fila sin marcar es la de hoy', async () => {
+  const etiquetas = ['Agente', 'cliente-importante'];
+  const sitio = await sitioDeJuguete(['asignados']);
+  const m = enlace(sitio.base);
+  try {
+    m.link.asignados(vivo(MA.normalize([fila(1, 'MARCADA', { etiquetas }), fila(2, 'SIN-MARCAR', { etiquetas: [] })]).pedidos));
+    m.link.start();
+    await hasta(() => sitio.recibidos.some((x) => x.type === 'asignados'), 4000, 'el mensaje');
+    const mensaje = sitio.recibidos.find((x) => x.type === 'asignados');
+    const [marcada, sinMarcar] = mensaje.datos.pedidos;
+    assert.deepStrictEqual(marcada, { ...fila(1, 'MARCADA'), agente: true });
+    assert.deepStrictEqual(sinMarcar, fila(2, 'SIN-MARCAR'));
+    assert.doesNotMatch(JSON.stringify(sitio.recibidos), /cliente-importante|etiquetas/, 'ninguna otra etiqueta, en ningún lado');
+  } finally { m.parar(); await sitio.cerrar(); }
+});
+
+// 🔴 Falla con: una conexión que se cierra por el campo nuevo, o por su falta.
+test('12.6-T8 Versiones_Cruzadas @story-12.6 @ac-8: un sitio de hoy ignora la marca, y una máquina de hoy se ve como siempre en un sitio nuevo', async () => {
+  const LH = require(path.join(H.SITE, 'live-hub.js'));
+  const { fields: DE_HOY } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'assigned-fields-2026-12-31.json'), 'utf8'));
+  const datos = comoLlega([fila(1, 'UNO'), fila(2, 'DOS', { etiquetas: ['Agente'] })]);
+  const ignorados = new Set();
+  const { agente, ...sinLaMarca } = datos.pedidos[0];
+  assert.strictEqual(agente, true);
+  assert.deepStrictEqual(LH.camposSegun(DE_HOY, datos, '', ignorados).pedidos, [sinLaMarca, datos.pedidos[1]], 'la lista de hoy');
+  assert.deepStrictEqual([...ignorados], ['pedidos.agente'], 'y nada más se ignora');
+
+  const h = await montar();
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    ma.mandar(vivo([fila(1, 'DE-HOY'), fila(2, 'TAMBIEN')]));
+    await hasta(() => guardadas(h, A).length === 1 || ma.cerro !== null, 3000, 'la lista de una máquina de hoy');
+    assert.strictEqual(ma.cerro, null, 'la conexión sigue');
+    const deHoy = renglones({ vivas: guardadas(h, A) });
+    assert.deepStrictEqual(queSeVe(deHoy), [['1', null], ['2', null]]);
+    assert.strictEqual(deHoy[0], renglon(enAzure(1), 1, 'DE-HOY · tarea · activo · 1 día'), 'letra por letra');
+    // y una nueva, por la misma conexión del sitio de verdad
+    const nueva = await maquina(h, par(), 'maquina-b');
+    nueva.mandar(comoLlega([fila(1, 'UNO', { asignado: B }), fila(2, 'MARCADA', { asignado: B, etiquetas: ['Agente'] })]));
+    await hasta(() => guardadas(h, B).length === 1 || nueva.cerro !== null, 3000, 'la lista de una máquina nueva');
+    assert.strictEqual(nueva.cerro, null);
+    assert.deepStrictEqual(queSeVe(renglones({ vivas: guardadas(h, B) })), [['2', 'Azure DevOps'], ['1', null]]);
+  } finally { await h.cerrar(); }
+});
+
+// 🔴 Falla con: una marca inventada en lo de la noche, que no la mira, o sus filas corridas de lugar.
+test('12.6-T9 Noche_NoDiceMarca @story-12.6 @ac-9: lo de la noche no dice si está marcada y queda en su orden; la marcada en vivo va primera', () => {
+  const noche = [NOCHE_AZURE, { ...NOCHE_GITHUB, agente: 'si' }];
+  assert.deepStrictEqual(queSeVe(renglones({ noche })), [['101', null], ['7', null]], 'sólo de la noche');
+  const viva = comoLlega([fila(8, 'OCHO'), fila(9, 'NUEVE', { etiquetas: ['Agente'] })]);
+  assert.deepStrictEqual(queSeVe(renglones({ vivas: [viva], noche })), [['9', 'Azure DevOps'], ['7', null], ['8', null]], 'mezclada con una en vivo');
+});
+
+// 🔴 Falla con: una guía que no dice qué hace la etiqueta, que hace creer que arranca algo, o que calla la que no es de nadie.
+test('12.6-T10 Guia_SinDueno @story-12.6 @ac-10: las dos guías del sitio dicen qué hace, que no arranca nada y qué pasa si no tiene dueño', () => {
+  const parrafo = (archivo, desde) => {
+    const texto = fs.readFileSync(path.join(ROOT, 'guides', archivo), 'utf8');
+    const i = texto.indexOf(desde);
+    assert.ok(i > 0, `${archivo}: falta «${desde}»`);
+    return texto.slice(i).split(/\n- \*\*|\n\n/)[0].replace(/\s+/g, ' ');
+  };
+  const es = parrafo('organization-site.md', '- **La etiqueta «Agente»**');
+  for (const dice of [/aparece primera/, /«La marcaron en/, /No arranca nada/, /sin dueño no aparece en la lista de nadie/, /bandeja/]) assert.match(es, dice);
+  const en = parrafo('organization-site.en.md', '- **The "Agente" label**');
+  for (const dice of [/comes first/, /"Marked in/, /starts nothing/, /with no owner shows on nobody's list/, /inbox/]) assert.match(en, dice);
 });
 
 // 🔴 Falla con: un sitio que cierra la conexión por un campo que no conoce o por una lista mal formada, o que pierde la
