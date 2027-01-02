@@ -340,11 +340,15 @@ function storyDe(marker) {
   return path.isAbsolute(raw) ? raw : path.join(marker.repoPath || process.cwd(), raw);
 }
 
-/** El plan escrito de la corrida: `{ file, texto }`; `texto` es null si no está escrito. */
+/**
+ * El plan escrito de la corrida: `{ file, texto, error }`; `texto` es null si no está escrito, y `error` dice por qué no se
+ * pudo saber (el archivo o la carpeta de las corridas que no se lee), que no es lo mismo que no estar.
+ */
 function planDe(marker) {
   const repo = (marker && marker.repoPath) || process.cwd();
-  const runDir = pipeline().resolveRunDir(repo, String(marker.storyId), false, storyDe(marker) || undefined, { marker });
-  if (!runDir) return { file: null, texto: null };
+  const found = require('./run-dir.js').resolveRunDirInfo(repo, String(marker.storyId), false, storyDe(marker) || undefined, { marker });
+  const runDir = found.dir;
+  if (!runDir) return { file: null, texto: null, error: found.error ? found.motivo : null };
   const file = path.join(runDir, PLAN_FILE);
   let texto = null;
   let error = null;
@@ -380,10 +384,34 @@ function currentMockupFile(marker) {
   } catch (_) { return null; }
 }
 
-/** ¿Falta la carpeta que anotó la ejecución? Sin ella se leería el plan de otra ejecución de la misma historia. */
+/**
+ * ¿Falta la carpeta que anotó la ejecución? Sin ella se leería el plan de otra ejecución de la misma historia. Una de otro
+ * repo no cuenta: `planDe` no la usa (run-dir.js `carpetaDelMarcador`), y el plan va en el repo de la ejecución.
+ */
 function runDirIsGone(marker) {
-  const { runDir } = require('./run-dir.js').rutasDeLaCorrida(marker);
-  return Boolean(runDir) && path.isAbsolute(runDir) && !fs.existsSync(runDir);
+  const { rutasDeLaCorrida, bajoElRepo } = require('./run-dir.js');
+  const { runDir, repoPath } = rutasDeLaCorrida(marker);
+  return Boolean(runDir) && path.isAbsolute(runDir) && !fs.existsSync(runDir) && bajoElRepo(runDir, repoPath || process.cwd());
+}
+
+/**
+ * ¿Falta el plan escrito de la ejecución? Null si está, o si su modo no lo arma; si no, `{ file, text, unreadable }`: dónde
+ * va (null si la ejecución no tiene carpeta), qué pasa con él, en palabras, y si es que no se pudo leer (puede que esté). Sin
+ * plan escrito la aprobación no deja programar, así que lo miran el cierre de «Armar el plan» y el cuadro de la firma, antes
+ * de que la persona dé su click. `read`: lo que ya leyó quien llama, con la forma de `planDe`.
+ */
+function missingPlan(marker, read = null) {
+  const steps = marker.workMode && Array.isArray(marker.workMode.pasos) ? marker.workMode.pasos : null;
+  if (steps && !steps.includes('plan')) return null;
+  let plan = read;
+  if (!plan) {
+    try { plan = planDe(marker); } catch (e) { plan = { file: null, texto: null, error: String((e && e.message) || e).split('\n')[0] }; }
+  }
+  if (plan.error) return { file: plan.file, text: `no pude leer el plan (${plan.error})`, unreadable: true };
+  // sin su carpeta, el plan que se encuentra es el de otra ejecución
+  if (runDirIsGone(marker)) return { file: path.join(require('./run-dir.js').rutasDeLaCorrida(marker).runDir, PLAN_FILE), text: 'el plan no está escrito' };
+  if (plan.texto == null) return { file: plan.file, text: 'el plan no está escrito' };
+  return plan.texto.trim() ? null : { file: plan.file, text: 'el archivo del plan está vacío' };
 }
 
 /**
@@ -671,7 +699,7 @@ function preparar({ lanza, destino, estado, designada, config, juez = null, home
   }
   let plan;
   try { plan = planDe(marker); } catch (e) { return no(`no pude encontrar el plan de la corrida (${e.message})`); }
-  if (plan.error) return no(`no pude leer el plan de la corrida (${plan.file}: ${plan.error})`);
+  if (plan.error) return no(`no pude leer el plan de la corrida (${plan.file ? `${plan.file}: ` : ''}${plan.error})`);
   if (!plan.texto || !plan.texto.trim()) return no(`no hay plan que revisar en la corrida de la sesión ${dest}${plan.file ? ` (${plan.file})` : ''}`);
   const storyFile = storyDe(marker);
   let storyTexto;
@@ -2207,7 +2235,7 @@ module.exports = {
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR, vueltaParaPartir, partirDe, sinRevisionDelModo,
   approverOf, aprobadorDe, delicadaPorSuRevision, fuenteDeLoAprobado, miradasDelModo, SIEMPRE_UNA_PERSONA, PLATFORM: process.platform,
   cambioQueSoloResponde, juezPorElCorredor, cambioDelPlan, GUION_DEL_JUEZ,
-  approvedPlanChange, approvalWithoutPrint, approvedPlanNotice, voidsPlanApproval, reopenPlanApproval,
+  missingPlan, approvedPlanChange, approvalWithoutPrint, approvedPlanNotice, voidsPlanApproval, reopenPlanApproval,
 };
 
 // el tope de rechazos, para sus pruebas (start-silences.test.js)

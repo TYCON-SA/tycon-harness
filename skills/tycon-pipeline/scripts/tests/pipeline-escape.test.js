@@ -421,6 +421,8 @@ function laboratorioOtraSesion(t) {
     const set = lab.marker(sid, ['set', JSON.stringify({ storyId, storyPath: stories[sid], repoPath: repo })]);
     assert.strictEqual(set.status, 0, set.stderr);
     for (const n of ['0', '1', '2']) lab.marker(sid, ['complete-step', n], {});
+    // el plan escrito: sin él no hay cuadro para aprobarlo
+    fs.writeFileSync(path.join(require(path.join(SCRIPTS, 'pipeline.js')).resolveRunDir(repo, storyId, true, stories[sid]), 'step-02-bmad-plan.md'), '1. Cambiar el README.\n');
   }
   /** El pedido de la ventana, como lo arma el freno ante el comando de ses-coord; `tramite`: qué firmas da el arnés solo. */
   lab.pedir = (cmd, { delegacion = () => ({ ok: false, motivo: 'sin delegación en la prueba' }), tramite = null } = {}) => ow.decidir({

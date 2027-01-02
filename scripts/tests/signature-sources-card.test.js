@@ -105,15 +105,23 @@ test('T-1769 CarpetaSinClave_DiceElMotivoYQueEsUnError: el recorrido que no term
   assert.deepStrictEqual([falta.dir, falta.error], [null, false]);
 });
 
-test('T-1769 CuadroDelPlan_ConElPlan_LoMuestraEntero; sin plan escrito lo dice, como siempre', () => {
+// 🔴 Falla con: armar el cuadro de un plan que no está escrito, y que el click se pierda (T-2851).
+test('T-1769 CuadroDelPlan_ConElPlan_LoMuestraEntero; sin plan escrito no se arma; sin repo en el marcador lo dice', () => {
   const c = repoConCorrida();
   const con = fuentes.partesDe({ firma: 'plan-approval', palabras: PALABRAS_DEL_PLAN, marcador: marcador(c) });
   assert.ok(!con.error, con.error);
   assert.deepStrictEqual(con.queHace, ['arregla algo']);
-  // aprobar con la cita sola, sin plan escrito, es un camino que el pipeline acepta: el cuadro sigue diciéndolo
   const sin = fuentes.partesDe({ firma: 'plan-approval', palabras: PALABRAS_DEL_PLAN, marcador: marcador(repoConCorrida({ conPlan: false })) });
-  assert.ok(!sin.error, sin.error);
-  assert.match(sin.queHace[0], /no encuentro el plan escrito en .*step-02-bmad-plan\.md/);
+  assert.match(sin.error || '', /el plan no está escrito, así que no armo el cuadro.*step-02-bmad-plan\.md/);
+  // la historia sin ninguna carpeta de ejecución: dice cómo crearla
+  const vacio = repoConCorrida({ conPlan: false });
+  fs.rmSync(vacio.run, { recursive: true });
+  const sinCarpeta = fuentes.partesDe({ firma: 'plan-approval', palabras: PALABRAS_DEL_PLAN, marcador: marcador(vacio, false) });
+  assert.match(sinCarpeta.error || '', /el plan no está escrito.*pipeline\.js run-dir --create/);
+  // un marcador que no dice su repo no dice dónde iba el plan: no se sabe si falta, y el cuadro lo dice, como siempre
+  const sinRepo = fuentes.partesDe({ firma: 'plan-approval', palabras: PALABRAS_DEL_PLAN, marcador: { storyId: '3.1' } });
+  assert.ok(!sinRepo.error, sinRepo.error);
+  assert.match(sinRepo.queHace[0], /no encuentro el plan escrito \(la sesión no tiene una ejecución con carpeta\)/);
 });
 
 test('T-1769 CuadroDelPlan_CarpetaQueNoSeCalcula_NoSeArmaYReintentaUnaVez', () => {

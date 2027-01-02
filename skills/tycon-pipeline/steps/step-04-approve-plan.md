@@ -150,7 +150,8 @@ otra corrida o de otra sesión no cuenta.
   `--approved`. La cita no reemplaza nada de lo anterior. El cuadro entra en el tope de un teléfono (600 letras con su
   sello): lo que no entra, con la ruta del plan, va al detalle que owner-next imprime debajo de la pregunta, y se
   muestra si la persona lo pide. Si el plan no tiene `## Qué hace` y `## Archivos` (`step-03-plan.md`), la pregunta dice qué falta en lugar
-  del resumen: agregalas antes de pedir la firma. Si cambiás el plan después de mostrar el cuadro, el click ya no vale:
+  del resumen: agregalas antes de pedir la firma. Si el plan no está escrito, o su archivo está vacío, el cuadro no se
+  arma y el motivo dice dónde va: escribilo y volvé a pedir la firma. Si cambiás el plan después de mostrar el cuadro, el click ya no vale:
   pedí el cuadro de nuevo.
 - 🖥️ **Si no lo mostraste, lo muestra el arnés.** En Claude Code, antes de que corra `complete-step approve-plan`, el arnés le
   pone en pantalla a la persona el título del plan, cuántos pasos tiene y la ruta de su archivo («El plan de la historia

@@ -418,6 +418,8 @@ function listaParaElUltimo(E, sid, { cambios = [], timings = {}, extra = {} } = 
     env: { ...process.env, HOME: E.home, USERPROFILE: E.home, CLAUDE_CODE_SESSION_ID: sid, TYCON_HOME: '' },
   });
   assert.strictEqual(w.status, 0, w.stderr);
+  // el plan escrito: sin él «Armar el plan» no cierra
+  fs.writeFileSync(path.join(E.leer(sid).runDir, 'step-02-bmad-plan.md'), '# Plan\n\n1. Hacer algo.\n');
 }
 const PANTALLAS = ['HistorialConsulta.tsx', 'MisConsultas.tsx', 'GestionConsultasScreen.tsx', 'RevisionScreen.tsx']
   .map((f) => `acme-Consultas/src/components/consultas/${f}`);

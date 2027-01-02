@@ -351,6 +351,14 @@
     "ganchos": [],
     "del_pipeline": true
   },
+  "plan-not-written": {
+    "tipo": "exigencia",
+    "motivo": "Protege una firma del dueño: «Armar el plan» no se cierra sin el plan escrito donde lo lee su aprobación; sin él, la aprobación no deja programar y el click se pierde.",
+    "review_before": "2027-11-26",
+    "estado": "propuesta",
+    "ganchos": [],
+    "del_pipeline": true
+  },
   "plan-assumptions": {
     "tipo": "exigencia",
     "motivo": "Protege la historia: el plan no se cierra sin su sección de suposiciones, y los archivos que nombra tienen que existir.",

@@ -891,6 +891,7 @@ test('T41 ViajeDeVersion_ElPedidoSigueNombrandoLaRegla @story-9.10 @ac-13', (t) 
     // la anterior no conoce lo que sumaron las reglas: al reescribir el marcador lo pierde, y el pedido igual lo dice
     assert.strictEqual((E.leer(sid).workMode || {}).sumados, undefined, JSON.stringify(E.leer(sid).workMode));
     // 3. la nueva otra vez
+    fs.writeFileSync(path.join(E.leer(sid).runDir, 'step-02-bmad-plan.md'), '# Plan\n\n1. Hacer algo.\n');
     const nueva2 = nueva('marker.js', ['complete-step', 'plan', '--out-of-order']);
     assert.strictEqual(nueva2.status, 0, salida(nueva2));
     // el renglón del pedido sale de gates.log: sigue diciendo qué regla lo pidió y por qué archivo

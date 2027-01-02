@@ -110,6 +110,12 @@ function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, l
   const otro = repoDePrueba(t);
   fs.writeFileSync(path.join(estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${ajeno}/specs/story-9.99.md`, repoPath: ajeno }));
   fs.writeFileSync(path.join(estado, 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.98', storyPath: `${otro}/specs/story-9.98.md`, repoPath: otro }));
+  // el plan escrito de cada ejecución: sin él no hay cuadro para aprobarlo
+  for (const [dir, id] of [[ajeno, '9.99'], [otro, '9.98']]) {
+    const run = path.join(dir, '.advisors', 'pipeline-runs', `${id}-20261027080000`);
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, 'step-02-bmad-plan.md'), '# Plan\n\n## Qué hace\n\nCorrige las notas.\n\n## Archivos\n\n- docs/notas.md\n');
+  }
   // las historias de los marcadores, de rutina: eximir de la comparación con main por delegación las lee (T-542)
   if (historias) {
     for (const [dir, id] of [[ajeno, '9.99'], [otro, '9.98']]) {
