@@ -11,7 +11,8 @@
 //     "mrs":      { "<ruta del proyecto>": [ { iid, state: "opened"|"merged"|"closed", title, description, source_branch,
 //                                             target_branch, sha, has_conflicts, draft, merge_when_pipeline_succeeds,
 //                                             merged_at, merge_commit_sha, author, assignees: [usuarios],
-//                                             head_pipeline: { status }, force_remove_source_branch, approved } ] },
+//                                             head_pipeline: { status }, force_remove_source_branch, approved,
+//                                             source_project_id, target_project_id } ] },
 //     "statuses": { "<ruta del proyecto>@<commit>": [ { id, name, status, created_at, allow_failure } ] }
 //                 (por commit, como GitLab: pedidos con el nombre de una rama, la lista sale vacía y sin error),
 //     "shas":     { "<rama>": "<sha>" }   (la punta de cada rama: la de un merge request que se crea, y la que
@@ -97,6 +98,9 @@ const mrApi = (x) => ({
   merge_commit_sha: x.merge_commit_sha || null, author: persona(x.author || st.user || 'arnes-bot'),
   assignees: (x.assignees || []).map(persona), head_pipeline: x.head_pipeline || null,
   force_remove_source_branch: x.force_remove_source_branch === true, web_url: web('merge_requests', x.iid),
+  // el proyecto del que sale y al que va: el mismo, salvo que el estado diga otro (una copia ajena) o null (no se sabe)
+  source_project_id: x.source_project_id === undefined ? 1 : x.source_project_id,
+  target_project_id: x.target_project_id === undefined ? 1 : x.target_project_id,
 });
 // una duración como la escribe el conector («180m», «16h», «2d») en segundos; un día de GitLab son ocho horas
 const segundos = (d) => { const x = String(d || '').match(/^(\d+(?:\.\d+)?)(m|h|d)$/); return x ? Math.round(Number(x[1]) * { m: 60, h: 3600, d: 28800 }[x[2]]) : null; };
