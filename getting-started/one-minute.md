@@ -13,11 +13,14 @@ that stop you, not just warn you.
 2. **Open your agent in your repo's folder and ask** "create a story to …" with what you want to do. It builds the
    story by answering three plain questions (what it has to do, how you can tell it works, what it must not touch),
    shows it to you and writes it when you say yes.
-3. **Say "implementemos la story"** (the agent recognizes it in Spanish). The harness takes the agent step by step:
-   the plan, the tests, the code, the reviewers and the live check. At the end it leaves you the commit message.
+3. **Say "implementemos la story"** (the agent recognizes it in Spanish) **and pick the work mode** in the box. The mode
+   says which steps it takes: with "Funcionalidad nueva" (new feature), all of them (the plan, the tests, the code, the
+   reviewers and the live check). At the end it leaves you the commit message. If the box does not show up, work modes
+   are not on there and every step runs.
 
-**What it never does without you:** it never commits or pushes without your permission, and it shows you the plan
-before coding: it never approves it itself. You approve it or, if your team uses one, the coordinating session.
+**What it never does without you:** it never commits or pushes without your permission, and it never picks the mode for
+you. You always approve the plan of something delicate; a routine one, whoever the mode says, or always a person if your
+organization asks for it.
 
 **The harness's words:**
 
@@ -28,7 +31,7 @@ before coding: it never approves it itself. You approve it or, if your team uses
 | **guard** | a check that stops a command and says why and how to go on |
 | **run** | one pass through a story, from validation to commit |
 | **pull request** | the request that takes the change to the main branch |
-| **lane** | how a change travels: with a story, or as an ad-hoc fix (a small fix, with a person's permission and a cap on files) |
+| **work mode** | which steps a change takes; you pick it: Funcionalidad nueva (new feature), Mejora (improvement), Cambio chico (small change) or Urgencia (urgent); the last two need no story |
 
 If something doesn't work: `/tycon-harness` in Claude Code says what's missing, without touching anything; from any
 terminal, `node ~/.claude/tycon-harness/scripts/setup/harness.js doctor` does the same.

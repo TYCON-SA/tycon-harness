@@ -531,7 +531,8 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
   <check if="the story file changed after the validator's last run (fixes from the adversarial review, or any other edit)">
     <action>Run the `tycon-story-validator` subagent again on {default_output_file}, naming that path in the prompt, right
     before setting "ready-for-dev": every edit makes the validator's record stale, and the harness does not let a draft
-    move to "ready-for-dev" without a current one. If it reports a CRITICAL, fix it and run it again.</action>
+    move to "ready-for-dev" without a current one, or while its last report ends with `bloquea: sí`. If it reports a
+    CRITICAL, fix it and run it again.</action>
   </check>
   <action>Once the validator's last run on the final story has no CRITICAL, record it: `node <this skill's
   directory>/../tycon-pipeline/scripts/pipeline.js validation-record --story {default_output_file} --result verde

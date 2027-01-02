@@ -588,7 +588,7 @@ productos. Un repo que no se reconoce va con los productos. El día empieza a la
 
 | La fecha del grupo | Fase | Qué hace |
 |---|---|---|
-| `null` (hoy, la de los productos), o faltan más de tres días | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
+| `null`, o faltan más de tres días | apagado | No lee la carpeta: la salida y el código de salida son los de antes |
 | faltan tres días o menos (sólo en los productos) | aviso | Muestra el modo y lo que no tuvo, y avisa lo que está mal en el registro; no frena por el modo ni perdona nada |
 | hoy es ese día o después | freno | Frena un registro que está mal y deja de pedir lo que el modo no tiene |
 

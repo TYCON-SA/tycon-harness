@@ -2,8 +2,8 @@
 
 In Spanish: [work-modes.md](work-modes.md).
 
-> **Since when.** In the harness repos they are already on. In the products, not yet: the date is announced
-> beforehand, and until then work goes on as always; in the Claude cloud, your team can turn them on earlier. If the
+> **Since when.** In the harness repos they are already on. In the products, from January 5, 2027 at
+> 00:00 UTC; until that time work goes on as always. In the Claude cloud, your team can turn them on earlier. If the
 > harness did not ask you for a mode, they are not on yet where you work.
 
 ## What you choose and what it changes for you
@@ -22,8 +22,8 @@ Four come out of the box. Their names are in Spanish, as the harness shows them:
 | Cambio chico (small change) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | no |
 | Urgencia (urgent) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | yes |
 
-The steps are the ones the choice box counts. «Funcionalidad nueva» is the default: it comes first in the box, and it
-is the one that runs when nobody is there to choose.
+The steps are the ones the choice box counts. «Funcionalidad nueva» is the default: the one that runs when nobody is there
+to choose. The box does not mark it, because there a person is choosing: it puts the suggested mode first.
 
 One example of each:
 
@@ -85,9 +85,30 @@ option and the text of the pull request say so. If the work started without a st
 you chose. A story can also go in «Cambio chico» or «Urgencia», only if you choose it yourself: if the change touches
 something sensitive, the reviewers are added anyway.
 
+**The suggested mode.** The first option in the box is the one the harness suggests, with its reason, in Spanish: «Sugerido:
+un solo archivo de prueba, sin programa» (suggested: a single test file, no program code). It comes from the files the
+change will touch and from the story, with this rule. The first line that applies wins:
+
+| If the change… | It suggests |
+|---|---|
+| touches access, keys, payments, production, deployment, data or a control, or could not be measured | the mode with the most steps |
+| is a new story | the mode with the most steps |
+| is a story that fixes or extends another one | the shortest one that has reviewers |
+| is only tests or texts | the mode with the fewest steps |
+| creates a screen | the mode with the most steps |
+| changes a screen that already exists | the shortest one that has reviewers |
+| touches one or two program files | the mode with the fewest steps |
+| touches three or more program files | the shortest one that has reviewers |
+
+The rule looks at each mode's steps, so it also works for the ones your organization builds. You can choose any other, with
+fewer steps or more: one click is enough, and nothing asks you again. A mode with priority, such as «Urgencia», is never
+suggested: you are the one who knows that something cannot wait. If the reason says something is broken, the suggested
+option reminds you of it.
+
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
   your terminal you run
-  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number.
+  `harness.js sign work-mode --session <session> --seal "<seal>"`. You type the mode's number. The session tells you the
+  suggested one, next to the command: the list in the terminal marks the default.
 - **With a coordinator,** it proposes a mode for each task, with its reason:
   `coordination.js propose-modes --task "<task>" --repo <folder> --mode <id> --why "<reason>"`. You see the box with the
   proposed one first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If
@@ -124,9 +145,9 @@ the box apply. The organization can:
 - choose which one is the default;
 - archive one: it is no longer offered and keeps what already happened with it.
 
-With work modes on, maintainers change them from the organization site, without writing the file: under "How it works",
-the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Adding one, archiving it or picking the
-default is still written by hand.
+With work modes on, maintainers do all of that from the organization site, without writing the file: under "How it
+works", the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Whether a mode has a story and its
+extra actions are still written by hand.
 
 **Only in the Claude cloud.** With `"modes_in_cloud": true` in `team-repos.json`, the products use work modes in the
 sessions that run in the Claude cloud, without waiting for their date. On the team's machines nothing changes. With a
@@ -134,11 +155,31 @@ value other than `true` or `false` they stay off, and the session says so when i
 harness version 2026.12.30.4 or newer: an older one does not know it and discards the whole file. If the product has the
 harness gate in its CI, that gate still goes by the date ([ci-gate.en.md](ci-gate.en.md), "The three phases").
 
+In the cloud, the program that sends a request leaves a single mode active, the one the person chose, and the harness starts without
+asking again. Who approves the plan there is in [automatic-reviews.en.md](automatic-reviews.en.md), "Leaving delicate plans to the review".
+
 In each mode, each step says whether it runs, which checks run inside it, how many review rounds it has and at which
 model level. If a repo sets its own rounds in `review.max_rounds`, the repo's rounds rule. A fix without a
 story also asks for the reviewers, the deep review and the live check its mode has; and if it has «Aprobar el plan»
 (approve the plan), it shows you a plan to approve before touching code. To check what you wrote before proposing it:
 `node <harness>/scripts/lib/work-modes.js check --tree <profile clone>`.
+
+## What changed with work modes
+
+If you already used the harness, this is what changes where work modes are on:
+
+| Before | With work modes |
+|---|---|
+| Full pipeline: every story went through every step | It is «Funcionalidad nueva» (new feature). A story can take fewer steps if you choose another mode |
+| Short path or fast path | It opens the same way, with its list of files and its cap. The mode says which steps it takes; usually «Cambio chico» (small change) or «Urgencia» (urgent) |
+| Delicate or high-risk story | It is measured the same way. It adds the reviewers and the deep review in any mode, and the pull request says which rule asked for them |
+| Who approves a routine plan (`plan_review.routine_approval`) | With `person`, always a person. With `review`, the mode says |
+| Leaving a delicate plan to the review (`plan_review.delicate_approval`) | With a mode it applies only in the Claude cloud, and there it also covers the plan of «Mejora» (improvement). On a Mac or on Windows a person approves it |
+| The lenses of the plan review (`plan_review.lenses`) | They are checks of each mode's «Revisar el plan» (review the plan) step |
+| When the deep review runs (`deep_review`) | First the mode says whether it has it. If it does, or something delicate adds it, those options work as before |
+| The cap on rounds (`review.max_rounds`) | The repo's still rules. Without it, the mode's applies, not the organization's |
+| Time tracking, card, closing notice and pull request comment: the same for everyone | Each mode turns them on or off |
+| The mockup of a story with a screen | It is approved with the plan. A mode without «Aprobar el plan» (approve the plan) does not ask for it |
 
 To go further: the organization's own actions a mode runs before or after a step, in
 [extra-actions.en.md](extra-actions.en.md); the level and effort of each step, in

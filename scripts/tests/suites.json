@@ -4073,6 +4073,12 @@
       "requiere": []
     },
     {
+      "__nota": "el candado del arnés que deja un proceso cortado a propósito (disownCutLock de scripts/tests/lib/dead-process.js): queda a nombre de un número que no existe sólo si es del que se cortó y ése murió, también cuando el sistema ya le dio su número a otro programa; con el cortado vivo o el candado de otro, falla y no lo toca. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/dead-process.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/harness-copy.test.js",
@@ -5563,6 +5569,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2684: lo delicado frena igual en cualquiera de los repos que toca una historia, al guardar (batch-scope.js) y al cerrar «Preparar» con un modo de trabajo (rule-check.js): diez casos en los dos repos, el segundo que no se puede medir, el que nadie declaró (cuenta y se avisa) y el que quedó en la rama de otra tarea; y la nota de lo delicado para el final, que no sale vacía si el plan lo aprobó una persona. Repos con remoto local en temporales. Medio minuto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/second-repo-delicate.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Historia 9.10, tanda b: quién aprueba el plan (approverOf de plan-review.js). Sin modo, lo de hoy; con modo, sin «Revisar el plan», una regla, la casilla «lo aprueba una persona», la máquina o la revisión; producción, base de datos y permisos siempre a una persona; las miradas del modo y el tope de rechazos con el repo primero. Repos y estado en temporales. Segundos.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-approver.test.js",
@@ -5668,6 +5680,12 @@
       "__nota": "En un camino corto, guardar pide lo que trae su modo (tycon-pipeline/scripts/lib/mode-owed.js): los revisores, la revisión a fondo y la prueba en vivo, con su constancia y sobre lo que se guarda; lo de riesgo alto, igual que siempre; la suspensión del perfil no los apaga; lo que sin historia no corre se nombra y no frena; advisors y deep-review-gate con --adhoc dan el nivel del modo. Unos 40 s.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/mode-owed.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El modo de trabajo que sugiere el cuadro (tycon-pipeline/scripts/lib/mode-suggestion.js): los cuatro cuadros de ejemplo letra por letra, la regla entera, los modos de una organización, lo que no se pudo medir y el recordatorio de la urgencia; el click de un cuadro sin sugerencia sigue valiendo, elegir menos pasos que el sugerido no pregunta de nuevo y sin nadie corre el predeterminado. Unos 25 s.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/mode-suggestion.test.js",
       "requiere": []
     },
     {
@@ -5914,6 +5932,12 @@
       "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime (scripts/tools/card-intake.js).",
       "raiz": "arnes",
       "ruta": "tests/card-intake.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 12.1: leer una tarjeta entera por la capa de plataforma (título, texto en markdown, enlace, asignados y proyecto) en las cuatro herramientas: igual que su fila de lo asignado, con el HTML pasado a markdown, un conector viejo que no trae los campos nuevos, el texto sólo si se pide, y el borrador de card-intake.js con el conector de verdad. Sin red: fake-gh.js, fake-glab.js, fake-az.sh y fake-clickup.js.",
+      "raiz": "arnes",
+      "ruta": "tests/platform-cards.test.js",
       "requiere": []
     },
     {
@@ -6492,6 +6516,12 @@
       "__nota": "story 9.16: cambiar un modo de trabajo desde el sitio. Lo que arrastra cada paso y cada casilla, por qué algo no se puede tocar, lo que se escribe en team-repos.json (sólo lo tocado, con los comentarios, los modos rotos y lo que esta versión no conoce) y que leerlo de nuevo da lo que se veía; las palabras de «Revisar», con lo que se pierde; el envío por Configuración con dos personas a la vez, siempre un modo con Revisores y un dev afuera; y el guion corrido sobre un documento de mentira. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-mode-changes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.16: lo que se hace con un modo de trabajo entero desde el sitio. Uno nuevo copiado de otro, escrito entero, con su id y su nombre; archivar sin borrar y volver a ofrecerlo; siempre un solo predeterminado, de cualquier punto de partida; volver uno al de fábrica con lo que se pierde dicho antes; por qué no se archiva el predeterminado, el único que queda ni el último con Revisores; las palabras de «Revisar» en los dos idiomas; dos personas a la vez; el guion corrido sobre un documento de mentira, y que el cuadro donde elige el dev no trae el archivado. Levanta el sitio con un repo git por HTTP y una API de GitHub locales; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-lifecycle.test.js",
       "requiere": []
     },
     {

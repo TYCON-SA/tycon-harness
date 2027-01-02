@@ -1183,6 +1183,8 @@ function cmdAdhoc(sub, payloadJson) {
     };
     const anotarSinAviso = (que, texto, riesgo = null) => (appendLog('adhoc.log', { kind: 'ADHOC_NOTICE_LOGGED', que, destino, reason, texto, ...(riesgo ? { riesgo } : {}) })
       ? { ok: true } : { ok: false, motivo: 'no pude escribir en adhoc.log el renglón que en los repos del arnés reemplaza el aviso' });
+    // los topes con que se declara el cupo: los de la organización, salvo lo que la coordinadora abre más grande en el arnés
+    let topesDelCarril = topes;
     // por delegación, el dueño se entera antes de la constancia, por los canales del perfil: sin entrega, no hay arreglo
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
@@ -1194,33 +1196,38 @@ function cmdAdhoc(sub, payloadJson) {
       const sobreCupo = LISTA.negativaDelegada('sobre-cupo', !pasaElTope() ? null : viaPedida === 'delegacion' ? sobreCupoDeUnaPersona()
         : 'pasar el tope lo aprueba sólo el click de la persona, nunca la delegación ni una pestaña sin permisos');
       if (sobreCupo) return { codigo: 1, motivo: sobreCupo };
+      // en los repos del arnés que nombra team-repos.json, por delegación el riesgo alto, lo de fábrica, el tamaño y sacar una
+      // entrada los da la coordinadora (decisión 98, T-2195), cada uno con su medida: la misma que el freno (adhoc-list.js
+      // `listaDelArnes`, con la clave de la negativa); en duda, false. Sólo la delegación de verdad: el guion recibe como
+      // «delegacion» toda vía sin persona («hecho y avisado», el trámite), y ésas no se levantan (el freno tampoco:
+      // `rutinaSinPermisos` mide sin la delegación)
+      const delArnes = (clave, sacadas = []) => viaPedida === 'delegacion' && Boolean(registro) && registro.via === 'delegacion' && LISTA.listaDelArnes([...conLaRama.lista, ...sacadas], { riesgo: riesgoDeLaLista, clave });
       // la lista con más archivos de implementación que el cupo delegado: la niega también el freno (owner-window.js
       // `pasaDelCupoDelegado`); acá, para no guardar una lista más larga que el cupo con que queda (T-1799). Pasar el tope
-      // es justamente eso, y ya tiene sus dos mitades
-      const fueraDelDelegado = LISTA.negativaDelegada('tope-delegado', !pasaElTope() && deCodigo > topes.delegado ? `la lista nombra ${deCodigo} archivos de implementación y sin una persona se abren hasta ${topes.delegado}: uno mayor lo abre una persona, con su click` : null);
+      // es justamente eso, y ya tiene sus dos mitades. En el arnés, el cupo queda en lo que pide
+      const pide = pasaElTope() ? 0 : Math.max(deCodigo, payload.maxFiles || 0);
+      const mayorDelArnes = pide > topes.delegado && delArnes('tope-delegado');
+      topesDelCarril = mayorDelArnes ? { ...topes, delegado: pide } : topes;
+      const fueraDelDelegado = LISTA.negativaDelegada('tope-delegado', !pasaElTope() && deCodigo > topes.delegado ? `la lista nombra ${deCodigo} archivos de implementación y sin una persona se abren hasta ${topes.delegado}: uno mayor lo abre una persona, con su click` : null, { delArnes: mayorDelArnes });
       if (fueraDelDelegado) return { codigo: 1, motivo: fueraDelDelegado };
       // el modo suspendido del perfil, medido sólo para la delegación: el riesgo alto de los controles o del instalador con
       // las reglas que cubre (producción y lo sensible, no); lo demás, con que rija en los repos de la lista
       // pasar el tope no: su riesgo alto lo abre siempre una persona
-      // en los repos del arnés que nombra team-repos.json, por delegación el riesgo alto y lo de fábrica los abre la
-      // coordinadora (decisión 98, T-2195): la misma medida que el freno (adhoc-list.js `listaDelArnes`); en duda, false
-      // sólo la delegación de verdad: el guion recibe como «delegacion» toda vía sin persona («hecho y avisado», el trámite),
-      // y ésas no se levantan (el freno tampoco: `rutinaSinPermisos` mide sin la delegación)
-      const delArnes = viaPedida === 'delegacion' && Boolean(registro) && registro.via === 'delegacion' && LISTA.listaDelArnes(conLaRama.lista, { riesgo: riesgoDeLaLista });
       const suspendido = viaPedida === 'delegacion' && !pasaElTope() && riesgoDeLaLista ? LISTA.suspensionCubreLaLista(conLaRama.lista, riesgoDeLaLista) : null;
       const suspendida = viaPedida === 'delegacion' ? LISTA.suspensionRigeEnLaLista(conLaRama.lista) : null;
       if (suspendido) console.error(`marker.js adhoc set: ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: con el modo suspendido hasta el ${suspendido.hasta} lo abre la coordinadora por delegación (approvals.suspended_until del perfil del equipo)`);
       // lo que no abre nadie más que una persona, antes del aviso: una ruta de riesgo alto
-      const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido, delArnes });
+      const deRiesgo = LISTA.negativaDelegada('riesgo-alto', riesgoDeLaLista ? `la lista nombra una ruta de ${LISTA.textoDelRiesgo(riesgoDeLaLista)}: un camino corto de riesgo alto ${enElArnes() ? 'no lo abre la coordinadora por delegación: lo abre una persona' : 'lo abrís vos, en tu ventana'}` : null, { suspendida: suspendido, delArnes: Boolean(riesgoDeLaLista) && delArnes('riesgo-alto') });
       if (deRiesgo) return { codigo: 1, motivo: deRiesgo };
       // de fábrica (el perfil no nombra adhoc-lane), la coordinadora abre sólo el de riesgo bajo; «hecho y avisado» sigue igual
       const deFabrica = viaPedida === 'delegacion' && clasificacion.nivel !== 'bajo'
         && require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'who-signs.js')).delegacion.delegadaDeFabrica('adhoc-lane');
-      const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida, delArnes });
+      const negativa = LISTA.negativaDelegada('de-fabrica', LISTA.negativaDeFabrica({ via: viaPedida, clasificacion, deFabrica }), { suspendida: suspendido || suspendida, delArnes: deFabrica && delArnes('de-fabrica') });
       if (negativa) return { codigo: 1, motivo: negativa };
-      // ampliar por delegación: la lista nueva contiene entera la firmada (una firmada con `d:` la contiene `D:`)
+      // ampliar por delegación: la lista nueva contiene entera la firmada (una firmada con `d:` la contiene `D:`). En el arnés
+      // puede sacar entradas si no pasa el tope
       const faltan = actual && Array.isArray(actual.allowedFiles) ? LISTA.faltanEnLaNueva(actual.allowedFiles, allowedFiles) : [];
-      const sacaEntradas = LISTA.negativaDelegada('ampliar-sacando', faltan.length ? LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) : null, { suspendida });
+      const sacaEntradas = LISTA.negativaDelegada('ampliar-sacando', faltan.length ? LISTA.textoDeAmpliar(faltan.map((f) => LISTA.relDeLaLista(f, carpetaDeLaLista, pedidaLista.hermanos)), { harness: enElArnes() }) : null, { suspendida, delArnes: faltan.length > 0 && !pasaElTope() && delArnes('ampliar-sacando', faltan) });
       if (sacaEntradas) return { codigo: 1, motivo: sacaEntradas };
       // un solo carril delegado por repo: dos a la vez se pisan las cuentas
       const mios = new Set(allowedFiles.map(LISTA.raizDe).filter(Boolean));
@@ -1238,13 +1245,13 @@ function cmdAdhoc(sub, payloadJson) {
       }
       const so = require('./save-ok.js');
       const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
-      const cupo = cupoAlDeclarar({ pedido: payload.maxFiles, existing: actual, via: viaPedida, topes, sobreCupo: firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista, esCodigo: LISTA.esCodigoRel }) === firmas.SOBRE_CUPO && viaPedida === 'delegacion' });
+      const cupo = cupoAlDeclarar({ pedido: payload.maxFiles, existing: actual, via: viaPedida, topes: topesDelCarril, sobreCupo: firmas.firmaDelPedidoAdhoc(process.argv.slice(4), topes.maximo, { cwd: carpetaDeLaLista, esCodigo: LISTA.esCodigoRel }) === firmas.SOBRE_CUPO && viaPedida === 'delegacion' });
       // el de una pestaña sin permisos lo abrió la propia sesión, sin firma: «hecho y avisado»
       const quien = registro && registro.via === 'avisado' ? `la sesión ${registro.sesion} abrió sin firma (pestaña sin permisos)` : 'la coordinadora abrió';
       const delRojo = ciRojo ? ` Es el arreglo del rojo de CI del pedido #${ciRojo.pedido} (${ciRojo.nombre}), control «${ciRojo.control}», sin plan ni revisores: ${relLista.join(', ')}.` : '';
       // de riesgo alto en el arnés (decisión 98; en un producto, con el modo suspendido, el texto de siempre): el texto y el renglón nombran la regla y el archivo, y la
       // coordinadora los lee en la terminal para nombrárselos al dueño
-      const deRiesgoAlto = delArnes && riesgoDeLaLista && riesgoDeLaLista.regla !== 'no-pude-saber'
+      const deRiesgoAlto = riesgoDeLaLista && riesgoDeLaLista.regla !== 'no-pude-saber' && delArnes('riesgo-alto')
         ? { regla: riesgoDeLaLista.regla, archivo: riesgoDeLaLista.archivo ? LISTA.relDeLaLista(riesgoDeLaLista.archivo, carpetaDeLaLista) : null } : null;
       const texto = `Arreglo rápido: ${quien} el de la sesión ${destino}: «${reason}» · hasta ${ciRojo ? firmas.TOPE_CI_ROJO : cupo} archivos, ${deRiesgoAlto ? `con ${LISTA.textoDelRiesgo(riesgoDeLaLista, { cwd: carpetaDeLaLista })}` : 'sin tocar lo sensible'}.${delRojo}`;
       const a = !(registro && registro.via === 'avisado') && viaPedida === 'delegacion' && soloAlRegistro() ? anotarSinAviso('abrio', texto, deRiesgoAlto)
@@ -1323,7 +1330,7 @@ function cmdAdhoc(sub, payloadJson) {
       firmaVigente: !!(actual && io.adhocFirmado(STATE_DIR, destino, actual)) })) {
       // el modo elegido en el cuadro después de abrir: se registra con el click, que es su firma; el carril no pide otra
       const conModo = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo: actual.ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true });
+        firma: null, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: true, change: { files: allowedFiles, risk: clasificacion, reason } });
       if (conModo.texto) console.error(conModo.texto);
       if (conModo.negado) negarPorElModo(conModo.negado, { destino, abierto: true });
       const conElModo = llevaElModo(conModo.modoDelCarril) ? { ...actual, workMode: conModo.modoDelCarril.workMode } : actual;
@@ -1439,7 +1446,7 @@ function cmdAdhoc(sub, payloadJson) {
     // lo hecho en la otra copia queda guardado, y lo guardado de esta copia vuelve (T-1284): valen por su huella
     const deVuelta = !delMismoRepo ? require('./adhoc-base.js').recuperarDeLaCopia(STATE_DIR, CARRIL, allowedFiles) : {};
     const pedido = payload.maxFiles !== undefined ? payload.maxFiles : (existing ? existing.maxFiles : topes.maximo);
-    const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
+    const maxFiles = ciRojo ? firmas.TOPE_CI_ROJO : cupoAlDeclarar({ pedido: payload.maxFiles, existing, via, topes: topesDelCarril, sobreCupo: firmaDelPedido === firmas.SOBRE_CUPO });
     // la marca del sobre cupo: la pone la firma nueva y se conserva mientras el cupo siga por encima del tope. Un carril
     // anterior con más que el tope no la tiene: termina con su número, sin pedirla
     const sobreCupo = firmaDelPedido === firmas.SOBRE_CUPO ? { sobreCupo: true, cupoPedido: maxFiles, eligio: via === 'delegacion' ? 'coordinadora' : 'persona' }
@@ -1447,7 +1454,8 @@ function cmdAdhoc(sub, payloadJson) {
     // el modo de trabajo (scripts/lib/work-mode-choice.js, desde la fecha del grupo del repo, en modes-launch.js), con la
     // vía de la firma y antes de escribir el carril. La carpeta del cambio es la de la sesión destino (o la de --repo)
     const trasLaFirma = modoTrasLaFirma({ WMC: cargarWMC(), ciRojo, yaElegido: modoDelCarril, repo: carpetaDeLaLista, propia: PROPIA, sid: estado.SID, destino,
-      firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing });
+      firma: { via, automatica: !!r.automatica }, why: reason, leer: () => modoDeLaRama(carpetaDeLaLista), soloConClick: !!existing,
+      change: { files: allowedFiles, risk: clasificacion, reason } });
     if (trasLaFirma.negado) {
       if (trasLaFirma.texto) console.error(trasLaFirma.texto);
       negarPorElModo(trasLaFirma.negado, { destino, via, abierto: !!existing });
@@ -1616,14 +1624,14 @@ function negarPorElModo({ reason, motivo }, { destino, via = null, abierto = fal
  * Ofrece los mismos modos que una historia. `firma` es la vía de la firma de abrir (`{ via, automatica }`) y `why` el
  * motivo del arreglo, que queda de nota si nadie eligió: con una firma delegada y la persona ausente, el registro va en un
  * modo sin historia. `soloConClick`: no registra sin el click de una persona (un carril que ya estaba abierto: ampliarlo no
- * elige un modo por nadie).
+ * elige un modo por nadie). `change` (los archivos, su riesgo y el motivo) es de lo que sale el modo que el cuadro sugiere.
  */
-function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false }) {
+function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null, soloConClick = false, change = null }) {
   if (!WMC) return null;
   // el click es de quien contestó el cuadro (quienLlama); la ficha de la prioridad, de la sesión que trabaja el cambio
   try {
     return WMC.atEntry({ repo, sesion: quienLlama, ...(destino && destino !== quienLlama ? { sesionDeTrabajo: destino } : {}),
-      ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
+      ...(change ? { change } : {}), ...(firma ? { firma, why } : {}), ...(soloConClick ? { presente: true, presencia: { causa: null } } : {}) });
   } catch (e) { return { ok: false, motivo: `no ofrezco el cuadro: ${e.message}; abro como hoy, sin modo` }; }
 }
 
@@ -1632,7 +1640,7 @@ function modoAlAbrir({ WMC, repo, quienLlama, destino, firma = null, why = null,
  * El arreglo de un rojo de CI no lo mira. Devuelve `{ modoDelCarril, texto?, negado? }`: con `negado` (`{ reason, motivo }`) el
  * carril no se escribe: la delegación no pudo poner uno, o una persona eligió y no quedó guardado o no se puede leer.
  */
-function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false }) {
+function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, firma, why, leer, soloConClick = false, change = null }) {
   if (ciRojo) return { modoDelCarril: null };
   // la sesión que corre el comando; en la terminal de la persona, sin sesión propia, la del pedido
   const quienLlama = propia && propia !== '_nosession' ? propia : sid;
@@ -1644,7 +1652,7 @@ function modoTrasLaFirma({ WMC, ciRojo, yaElegido, repo, propia, sid, destino, f
     if (noBaja && noBaja.historia !== 'full') return { modoDelCarril: null, negado: delegado, texto: `modo de trabajo: ${noBaja.motivo}` };
     return { modoDelCarril: noBaja && yaElegido.historia !== 'none' ? { ...yaElegido, comoHoy: true } : yaElegido };
   }
-  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick });
+  const modo = modoAlAbrir({ WMC, repo, quienLlama, destino, firma, why, soloConClick, change });
   if (!modo) return { modoDelCarril: null };
   // lo delegado que no puede llevar un modo sin historia no abre, salvo sobre uno de historia completa: es el arnés de hoy
   if (!modo.ok) {

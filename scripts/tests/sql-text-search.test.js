@@ -164,6 +164,53 @@ test('T5 SinUnClienteQueLaCorra_SiguePasando', () => {
   }
 });
 
+// ── El vínculo de Oracle (T-2488) ────────────────────────────────────────────────────────────────────────────────────
+
+// T7 BorrarUnVinculoDeOracle_Pasa
+// 🔴 Falla con el freno de antes: tomaba el borrado de un vínculo, que es un acceso a otra base y no tiene datos, por el
+// de la base entera.
+test('T7 BorrarUnVinculoDeOracle_Pasa', () => {
+  for (const c of [
+    `sqlplus app/x@xe <<< "${BASE} LINK ventas_remotas;"`,
+    `echo "${BASE} LINK ventas_remotas;" | docker exec -i oracle sqlplus -s app/x@xe`,
+    `sqlplus -s app/x@xe <<EOF\n${BASE} LINK ventas.empresa.example@norte;\nexit\nEOF`,
+    `sqlplus -s app/x@xe <<EOF\n${BASE} LINK VENTAS\n/\nEOF`,
+    `python3 borrar.py '${BASE} LINK a; ${BASE} LINK b'`,
+  ]) {
+    const r = correr(c);
+    assert.strictEqual(r.frena, false, `${c}\n${r.salida.slice(0, 300)}`);
+  }
+});
+
+// T8 UnaBaseQueSeLlamaLink_SigueFrenando
+// En los otros motores, la misma sentencia sin un segundo nombre borra una base que se llama «link»: con lo que cada uno
+// acepta después del nombre, con otra sentencia atrás, con un comentario en el medio o con el nombre en una variable. Y
+// con el cliente de otro motor en el comando frena siempre: las palabras sueltas que recibe no forman un vínculo.
+test('T8 UnaBaseQueSeLlamaLink_SigueFrenando', () => {
+  for (const c of [
+    `mysql -e "${BASE} link"`,
+    `mysql -e "${BASE} link" ventas`,
+    `mysql -e DROP\\ DATABASE\\ link ventas`,
+    `psql -c "DR""OP DATABASE link" ventas`,
+    `psql -c "${D} ${DB} link with (force)"`,
+    `psql -c "DROP /* x */ DATABASE link"`,
+    `node db.js "${BASE} LINK a; ${BASE} b"`,
+    `node db.js "${BASE} LINK a; ${TABLA} t"`,
+    `node db.js "${BASE} link CASCADE"`,
+  ]) {
+    const r = correr(c);
+    assert.strictEqual(regla(r), 'SQL-C1', `${c}\n${r.salida.slice(0, 300)}`);
+  }
+  const { onlyDropsLinks } = require(path.join(ROOT, 'scripts', 'lib', 'sql-text-search.js'));
+  assert.strictEqual(onlyDropsLinks(`node db.js "${BASE} LINK ventas"`), true);
+  for (const s of [
+    'link', 'link;', 'link, ventas', 'link_viejo', 'link SYNC', 'link FORCE', 'link WITH (FORCE)', 'link END', 'link\nGO',
+    'link\nventas', 'link SELECT 1', 'link /* la vieja */', '/* x */ link ventas', 'link /* x */ ventas', 'link -- la vieja',
+    'link $OTRA', 'link$OTRA', 'link %s', 'IF EXISTS link', `LINK a; ${BASE} link`, `LINK a; ${TABLA}S t`,
+  ]) assert.strictEqual(onlyDropsLinks(`node db.js "${BASE} ${s}"`), false, JSON.stringify(s));
+  for (const c of ['node db.js "select 1"', `psql -c "${BASE} LINK ventas"`]) assert.strictEqual(onlyDropsLinks(c), false, c);
+});
+
 // T6 ComandoLargoConComillas_LaPreguntaPreviaNoLoDemora
 // 🔴 Falla con la primera versión de la pregunta: sacaba las comillas del comando con un reemplazo de bash antes de
 // mirar si traía la sentencia, y en el bash de la Mac ese reemplazo crece con el cuadrado del largo: un comando real de

@@ -197,14 +197,20 @@ function noCorreDe(modo) {
 }
 
 // `def`: el predeterminado; `activos` puede venir filtrada y no traerlo, y entonces no lleva la marca ninguno
-function opcionesDe(activos, { def = activos[0], primero = null, porque = null, conHistoria = false } = {}) {
-  const orden = primero ? [primero, ...activos.filter((m) => m !== primero)] : activos;
-  const opciones = orden.slice(0, MAX_OPCIONES).map((m) => ({
-    label: m.name,
-    // la frase primero: es lo que se lee sin desplegar la opción
-    description: [fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def ? '(predeterminado)' : null, soloPrecio(m), conHistoria ? null : noCorreDe(m)]
-      .filter(Boolean).join(' · '),
-  }));
+// `sugerido`: lo que da `sugeridoDe`; va primero, y su frase dice por qué lo es
+function opcionesDe(activos, { def = activos[0], primero = null, porque = null, sugerido = null, conHistoria = false } = {}) {
+  const va = sugerido ? sugerido.mode : primero;
+  const orden = va ? [va, ...activos.filter((m) => m !== va)] : activos;
+  const opciones = orden.slice(0, MAX_OPCIONES).map((m) => {
+    const s = sugerido && m === va ? sugerido : null;
+    return {
+      label: m.name,
+      // la frase primero: es lo que se lee sin desplegar la opción. Con uno sugerido o propuesto el predeterminado no se
+      // marca: corre cuando no hay nadie para elegir, y acá hay una persona
+      description: [s ? `Sugerido: ${una(s.why, 160)}.` : fraseDe(m), m === primero && porque ? `Propuesto: ${una(porque, 160)}` : null, m === def && !va ? '(predeterminado)' : null,
+        soloPrecio(m), conHistoria ? null : noCorreDe(m), s && s.tip].filter(Boolean).join(' · '),
+    };
+  });
   if (orden.length > MAX_OPCIONES) {
     const ult = opciones[opciones.length - 1];
     ult.description = `${ult.description} · Otro modo: escribí su nombre exacto en «Other» (${orden.slice(MAX_OPCIONES).map((m) => m.name).join(', ')})`;
@@ -234,6 +240,28 @@ function ofrecidos(activos, o) {
   return Array.isArray(o.modos) ? activos.filter((m) => o.modos.includes(m.id)) : activos;
 }
 
+/**
+ * El modo que sugiere el cuadro entre `activos`, y por qué (mode-suggestion.js, la regla). Cambia sólo el orden y el texto de
+ * las opciones: la pregunta, el sello y los nombres son los mismos con sugerencia o sin ella, y el click de un cuadro que
+ * no la traía vale igual. null si la regla falla: el cuadro sale sin sugerencia, y se dice.
+ */
+function sugeridoDe(o, activos) {
+  try {
+    const WM = require('./work-modes.js');
+    const repo = real(o.repo || process.cwd());
+    // las integraciones (horas, tarjeta, avisos) no son controles
+    const weigh = (m) => ({ steps: WM.stepsOf(m).length, controls: WM.MODE_CHECKS.filter((c) => !c.integration && m.steps[c.step].on === true && m.steps[c.step].checks[c.id] === true).length });
+    // contra la base de la rama: un archivo que la rama ya creó sigue siendo nuevo
+    const base = baseDe(repo, o.base);
+    const mb = base && puntoComun(repo, base);
+    const isNew = mb ? (rel) => git(repo, ['cat-file', '-e', `${mb}:${rel}`]) == null : null;
+    return require(path.join(LIB, 'mode-suggestion.js')).suggestMode({ modes: activos, weigh, story: o.historia, storyPath: o.storyPath, repo, change: o.change, isNew });
+  } catch (e) {
+    process.stderr.write(`⚠️  el cuadro del modo sale sin uno sugerido (${una(e.message, 160)})\n`);
+    return null;
+  }
+}
+
 const PREGUNTA = '¿Con qué modo de trabajo va';
 const laHistoria = ({ historia, tanda }) => `la historia ${historia}${tanda ? `, tanda ${tanda}` : ''}`;
 function askFor(o = {}) {
@@ -255,7 +283,10 @@ function askFor(o = {}) {
   const objeto = historia ? laHistoria({ historia, tanda }) : `el cambio ${cambio}`;
   const porque = o.porque ? ` ${una(o.porque, 240)}.` : '';
   const pregunta = `${PREGUNTA} ${objeto}?${porque} Queda registrado con el cambio. (${sello})`;
-  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def, conHistoria: historia != null }) }], pregunta, sello };
+  // `sugerir`: lo piden las entradas y `choose`, que muestran el cuadro; `record` lo arma sólo para buscar el click
+  const s = o.sugerir === true ? sugeridoDe(o, activos) : null;
+  return { questions: [{ question: pregunta, header: 'Modo', multiSelect: false, options: opcionesDe(activos, { def, sugerido: s, conHistoria: historia != null }) }], pregunta, sello,
+    ...(s ? { sugerido: `Sugerido: «${s.mode.name}», ${s.why}${s.tip ? `. ${s.tip}` : ''}` } : {}) };
 }
 
 // --- los clicks ------------------------------------------------------------------------------------------------------
@@ -372,11 +403,11 @@ function onlyFromStart(repo, mb, p, ignore) {
 }
 
 /**
- * El primer archivo de código del cambio (commits desde la base y lo que no está commiteado), o null si no hay. Si git
- * no deja mirar (sin base, sin merge-base, un diff o un ls-files que fallan) devuelve `{ ciego: <por qué> }`: no poder
- * mirar no es «no hay código».
+ * Los archivos del cambio (commits desde la base y lo que no está commiteado), con la ruta desde la raíz de git aunque `repo`
+ * sea una subcarpeta: `{ cambiados, cuenta }`; `cuenta(p)` dice si es del cambio y no algo que escribe el arnés. Si git no deja mirar (sin base, sin merge-base, un diff o un ls-files que
+ * fallan) devuelve `{ ciego: <por qué> }`: no poder mirar no es «no hay código».
  */
-function primerCodigo(repo, base) {
+function cambiadosDe(repo, base) {
   const cambiados = [];
   const b = baseDe(repo, base);
   if (!b) return { ciego: base ? `la base ${base} no existe` : 'no encontré la base (origin/main, origin/master, main ni master)' };
@@ -384,9 +415,10 @@ function primerCodigo(repo, base) {
   if (!mb) return { ciego: `git merge-base con ${b} falló` };
   // la carpeta y lo preparado contra el punto en común, no los commits más el estado contra HEAD: con una mezcla de main
   // sin cerrar, el estado muestra lo que trae la mezcla como tocado, y no es del cambio
-  // con `-z`, cada nombre llega tal cual es: `onlyFromStart` lee el archivo con él
-  const diff = git(repo, ['diff', '--name-only', '-z', mb]);
-  const preparado = git(repo, ['diff', '--name-only', '-z', '--cached', mb]);
+  // con `-z`, cada nombre llega tal cual es: `onlyFromStart` lee el archivo con él. Con `--no-renames`, un archivo movido
+  // cuenta también en su lugar de antes: uno de accesos que sale de su carpeta toca accesos
+  const diff = git(repo, ['diff', '--no-renames', '--name-only', '-z', mb]);
+  const preparado = git(repo, ['diff', '--no-renames', '--name-only', '-z', '--cached', mb]);
   if (diff == null || preparado == null) return { ciego: 'git diff falló' };
   cambiados.push(...diff.split('\0'), ...preparado.split('\0'));
   // todo el repo y desde su raíz, como el diff: `repo` puede ser una subcarpeta
@@ -396,8 +428,14 @@ function primerCodigo(repo, base) {
   // con una subcarpeta como repo, el registro, las historias y el .gitignore del arranque están adentro de ella
   const sub = (git(repo, ['rev-parse', '--show-prefix']) || '').replace(/\r?\n$/, '');
   const formas = (p) => (sub && p.startsWith(sub) ? [p, p.slice(sub.length)] : [p]);
-  return cambiados.filter(Boolean)
-    .find((p) => !formas(p).some((x) => NO_ES_CODIGO.some((re) => re.test(x))) && !onlyFromStart(repo, mb, p, formas(p).includes('.gitignore'))) || null;
+  return { cambiados: [...new Set(cambiados.filter(Boolean))],
+    cuenta: (p) => !formas(p).some((x) => NO_ES_CODIGO.some((re) => re.test(x))) && !onlyFromStart(repo, mb, p, formas(p).includes('.gitignore')) };
+}
+
+/** El primer archivo de código del cambio, null si no hay, o `{ ciego }` como `cambiadosDe`. */
+function primerCodigo(repo, base) {
+  const c = cambiadosDe(repo, base);
+  return c.ciego ? c : c.cambiados.find(c.cuenta) || null;
 }
 
 // --- escribir --------------------------------------------------------------------------------------------------------
@@ -945,14 +983,15 @@ function prLine(o = {}) {
   const sinHistoria = delArreglo.map((l, i) => (i === 0 ? `Arreglo sin historia en esta rama — ${l}` : l));
   // «Aprobó el plan: una persona», y no que no se pudo leer o que el plan cambió después
   const loAproboUna = /^Aprobó el plan: una persona(;|$)/.test(delArreglo[0] || '');
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true) });
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true),
+    desde: Math.min(...aceptados.map((r) => Date.parse(r.en))) });
   const lines = [];
   for (const r of vig) {
     lines.push(renglonDe(r));
     const sin = pasosQueNoTiene(r.copia, { sumados: (plan.sumados && plan.sumados.get(r.tanda == null ? null : String(r.tanda))) || null });
     if (sin.length) lines.push(`Pasos que este modo no tiene: ${sin.join(', ')}`);
     lines.push(...casillasQueNoTiene(r.copia, { conHistoria: con.get(r), loAproboUna: loAproboUna && !con.get(r), porRegla: plan.porRegla.get(r.tanda == null ? null : String(r.tanda)) || null }));
-    if (con.get(r)) lines.push(...miradasQueCorren(r.copia));
+    if (con.get(r)) lines.push(...queMiroLaRevision(r, { aceptados, revision: plan.revision }));
     else lines.push(...[noCorreDe(r.copia)].filter(Boolean), ...faltaDelArreglo({ repo: real(o.repo || process.cwd()), casa: casaDe(o), reg: r }));
     lines.push(...modeloYEsfuerzo({ repo: real(o.repo || process.cwd()), reg: r, casa: casaDe(o), base: o.base }));
   }
@@ -996,15 +1035,72 @@ function casillasQueNoTiene(copia, { porRegla = null, conHistoria, loAproboUna =
   return out;
 }
 
-/** «Qué miró la revisión del plan: …», las casillas de mirada prendidas de un modo con «Revisar el plan». */
-function miradasQueCorren(copia) {
-  const RM = require(path.join(LIB, 'run-mode.js'));
+/** Los nombres de las miradas prendidas en la copia de un modo, separados por comas. */
+function miradasDe(copia) {
   const mirada = new Set(require('./work-modes.js').MODE_CHECKS.filter((c) => c.lens).map((c) => c.id));
+  return require(path.join(LIB, 'run-mode.js')).checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre).join(', ') || 'nada';
+}
+
+/**
+ * «Qué miró la revisión del plan: …», de un modo con «Revisar el plan»: sus miradas sólo si la revisión corrió; si no
+ * corrió, no terminó o no se sabe, lo dice. `revision(tanda)` es la de registroDelPlan; sin ella no hay registro que leer.
+ * Las miradas son las del modo que valía cuando corrió: la rama pudo cambiar de modo después.
+ */
+function queMiroLaRevision(r, { aceptados, revision }) {
   // «Revisar el plan» no es un paso de la corrida: es una parte del modo, prendida en `steps['plan-review'].on`
-  const revisa = !!(copia && copia.steps && copia.steps['plan-review'] && copia.steps['plan-review'].on === true);
-  if (!mirada.size || !revisa) return [];
-  const corren = RM.checksOf(copia).filter((c) => mirada.has(c.id) && c.estado === 'si').map((c) => c.nombre);
-  return [`Qué miró la revisión del plan: ${corren.length ? corren.join(', ') : 'nada'}`];
+  const parte = r.copia && r.copia.steps && r.copia.steps['plan-review'];
+  if (!parte || parte.on !== true) return [];
+  const deLaTanda = (x) => (x.tanda == null ? null : String(x.tanda));
+  const noMedido = `no medido en esta máquina; el modo pide ${miradasDe(r.copia)}`;
+  const dice = ({ estado, en }) => {
+    if (estado === 'no') return 'nada, la revisión no corrió';
+    if (estado === 'sin-veredicto') return 'no terminó, quedó sin veredicto';
+    const deEntonces = estado === 'si' && vigentesDe(aceptados.filter((x) => Date.parse(x.en) <= Date.parse(en))).find((x) => deLaTanda(x) === deLaTanda(r));
+    const copia = deEntonces && withFullCopy(deEntonces).copia;
+    // al modo de entonces la revisión se la sumó una regla: qué miró no lo dice el modo
+    return copia && copia.steps['plan-review'].on === true ? miradasDe(copia) : noMedido;
+  };
+  const historias = revision ? revision(deLaTanda(r)) : [];
+  if (!historias.length) return [`Qué miró la revisión del plan: ${noMedido}`];
+  return historias.map((h) => `Qué miró la revisión del plan${historias.length > 1 && h.story ? ` (historia ${una(h.story, 40)})` : ''}: ${dice(h)}`);
+}
+
+// la apertura de una corrida (`run-open`) se anota hasta unos segundos después de su inicio
+const DEMORA_DE_LA_APERTURA_MS = 60000;
+/**
+ * Si corrió la revisión del plan que aprobó `a` (su renglón `plan-approval`), con los renglones de la máquina de cada
+ * revisión, lanzada (`plan-review-launch`) y anotada (`plan-review`), y las aperturas de corridas (`run-open`):
+ * `{ story, estado: 'si' | 'no' | 'sin-veredicto' | 'no-medido', en }`. Las revisiones no llevan el repo ni la rama: se atan
+ * por la sesión, la historia y la corrida, que empezó antes de esta aprobación y después de la de otra tanda. No se sabe, y se
+ * dice así, si la corrida se volvió a abrir después de la revisión (puede ser otra o la misma retomada), si la revisión de
+ * esa historia es de otra sesión desde que se eligió el modo (`desde`: la corrida pudo cambiar de sesión), si un renglón de
+ * la historia tiene una fecha ilegible, o si falta el veredicto y hay un renglón cortado que podía serlo (`cortado`) o el de
+ * un retoque, que supone una revisión anterior.
+ */
+function revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado }) {
+  const t = (x) => Date.parse(x);
+  const empezo = (v) => t((v.corrida && v.corrida.startedAt) || v.ts);
+  const sinFecha = [a, ...aprobadas, ...revisiones, ...aperturas].some((x) => String(x.story) === String(a.story) && Number.isNaN(empezo(x)));
+  const antes = Math.max(0, ...aprobadas.filter((x) => x.sessionId === a.sessionId && x.story === a.story && x.tanda !== a.tanda && t(x.ts) < t(a.ts)).map((x) => t(x.ts)));
+  const deLaHistoria = revisiones.filter((v) => String(v.story) === String(a.story) && empezo(v) <= t(a.ts) && empezo(v) >= antes);
+  const propias = deLaHistoria.filter((v) => a.sessionId && v.destino === a.sessionId);
+  const ultima = Math.max(0, ...propias.map(empezo));
+  const deLaCorrida = propias.filter((v) => empezo(v) === ultima);
+  const abierta = Math.max(0, ...aperturas.filter((x) => x.sesion === a.sessionId && String(x.story) === String(a.story) && t(x.ts) <= t(a.ts)).map((x) => t(x.ts)));
+  const da = (estado, en = null) => ({ story: a.story || null, estado, en });
+  // un retoque del plan ya revisado anota otro renglón (`cambio`), con su hora: las miradas son las de la revisión que corrió
+  const conVeredicto = deLaCorrida.filter((v) => v.name === 'plan-review' && !v.cambio && v.veredicto !== 'sin-veredicto'
+    // la que aprobó el plan es de antes de la aprobación; a la persona que no esperó, la suya le termina después
+    && !(a.aprobador === 'revision' && t(v.ts) > t(a.ts))).pop();
+  // sus miradas quedaron fijas al lanzarla: el modo que vale es el de esa hora. Sin el renglón del lanzamiento, la del veredicto
+  const corrio = (v) => da('si', (deLaCorrida.filter((x) => x.name === 'plan-review-launch' && t(x.ts) <= t(v.ts)).pop() || v).ts);
+  // la que aprobó el plan corrió, aunque su renglón no esté
+  if (a.aprobador === 'revision') return corrio(conVeredicto || a);
+  if (sinFecha || (propias.length && ultima < abierta - DEMORA_DE_LA_APERTURA_MS)) return da('no-medido');
+  if (conVeredicto) return corrio(conVeredicto);
+  if (cortado || deLaCorrida.some((v) => v.cambio)) return da('no-medido');
+  if (propias.length) return da('sin-veredicto');
+  return da(!a.sessionId || deLaHistoria.some((v) => !(t(v.ts) < desde)) ? 'no-medido' : 'no');
 }
 
 // por qué aprobó quien aprobó, en palabras de la persona que lee el pedido (la `fuente` de approverOf, plan-review.js)
@@ -1016,6 +1112,7 @@ function porQueAprobo(l) {
   if (f === 'cierre') return 'el diff entero salió delicado al guardar';
   if (f === 'organizacion') return 'la organización pide una persona';
   if (f === 'maquina') return 'esta máquina pide una persona';
+  if (f === 'cloud') return l.aprobador === 'revision' ? 'en la nube, la organización lo deja a la revisión' : 'aprobó sin esperar la revisión, que en la nube la organización dejaba';
   if (f === 'no-medido') return 'no se pudo medir quién tenía que aprobarlo';
   if (f === 'persona-sin-esperar') return 'aprobó sin esperar la revisión, que el modo dejaba';
   if (f === 'revision-sin-persona') return `ojo: se pedía una persona${l.por ? ` (${l.por})` : ''}`;
@@ -1027,7 +1124,8 @@ function porQueAprobo(l) {
  * tanda e historia, si `conAprobacion`) y lo que sumaron las reglas (`rule-added`), un renglón por regla y control. Nunca
  * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
  * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
- * `sumados`, por tanda, los pasos que sumó una regla (sin registro legible, no viene).
+ * `sumados`, por tanda, los pasos que sumó una regla, y `revision(tanda)`, si corrió la revisión de cada plan aprobado
+ * (revisionDelPlan). Sin registro legible, estos dos no vienen.
  */
 /**
  * El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js lineasDelPedido), con las palabras de
@@ -1049,7 +1147,7 @@ function lineasDelPlanSinHistoria({ repo, base, casa }) {
   }
 }
 
-function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false }) {
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false, desde = 0 }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion && !hayArreglo ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
@@ -1075,10 +1173,19 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
   const sumados = new Map();
   // por tanda, si lo último de la Revisión a fondo fue saltearla con una firma
   const salteada = new Map();
+  const revisiones = [];
+  const aperturas = [];
+  // un renglón que no se puede leer no dice de cuándo es: lo dice el que le sigue. `cortado`, si hay uno desde que se eligió el modo
+  let cortado = false;
+  let ilegible = false;
   for (const t of texto.split('\n')) {
     let l;
-    try { l = JSON.parse(t); } catch (_) { continue; }
+    try { l = JSON.parse(t); } catch (_) { ilegible = ilegible || t.trim() !== ''; continue; }
     l = nativeRecord(l);
+    if (ilegible && l && !(Date.parse(l.ts) < desde)) cortado = true;
+    ilegible = false;
+    if (l && ['plan-review', 'plan-review-launch'].includes(l.name) && l.status === 'ok') revisiones.push(l);
+    if (l && l.name === 'run-open') aperturas.push(l);
     if (!l || !l.repo || real(l.repo) !== repo) continue;
     // una regla que sumó sin poder anotar la rama sale igual, marcada: callarla escondería un control
     const sinRama = l.name === 'rule-added' && l.rama == null;
@@ -1125,7 +1232,9 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
     if (!r.nota && r.pasos.includes('adversarial-pass') && [...r.tandas].every((t) => salteada.get(t))) r.nota = r.pasos.length > 1 ? `${nombreDelPaso.get('adversarial-pass')} no corrió` : 'no corrió';
     out.push(`Se sumó: ${que ? `${que} — ` : ''}${r.motivo}${donde}${r.nota ? ` · ${r.nota}` : ''}`);
   }
-  return { lineas: out, porRegla, sumados };
+  const aprobadas = [...aprobaciones.values()];
+  const revision = (tanda) => aprobadas.filter((a) => (a.tanda == null ? null : String(a.tanda)) === tanda).map((a) => revisionDelPlan(a, { aprobadas, revisiones, aperturas, desde, cortado: cortado || ilegible }));
+  return { lineas: out, porRegla, sumados, revision };
 }
 
 // los estados del chequeo de mutantes que no midieron (lib/mutation-gate.js)
@@ -1397,11 +1506,11 @@ function nucleoTocado(repo, base, o) {
   return h ? { archivo: h.file, says: h.says } : null;
 }
 
-/** `{ historia, tanda }` de la corrida que `sesion` tiene en marcha en esta rama: el modo que se elige es el de ella. */
+/** `{ historia, tanda, storyPath }` de la corrida que `sesion` tiene en marcha en esta rama: el modo que se elige es el de ella. */
 function corridaEnMarcha({ repo, base, casa, sesion }) {
   const m = rutas().nativeRecord(leerJson(path.join(stateDir(casa), 'active', `${sesion}.json`)));
   return m && m.storyId && m.repoPath && real(m.repoPath) === repo && historiaDeLaRama(repo, m, base)
-    ? { historia: String(m.storyId), tanda: tandaDe(m.batch) } : {};
+    ? { historia: String(m.storyId), tanda: tandaDe(m.batch), storyPath: m.storyPath } : {};
 }
 
 /** Lo que `choose` dice de los caminos cortos de la rama: a cuáles les cambió el modo, a cuáles no y por qué, y lo que falta. */
@@ -1452,7 +1561,12 @@ function choose(o = {}) {
   const deCaminos = r.ok ? delCaminoCorto({ r, repo, casa, sesion: sesionDe(o) }) : [];
   if (deCaminos.length) r.aviso = [r.aviso, ...deCaminos].filter(Boolean).join('\n');
   if (r.ok || !r.sinClick) return r;
-  const c = askFor(opciones);
+  // lo que la rama ya cambió: el cuadro sugiere por eso, y sin poder medirlo sugiere el que más controla
+  const t = cambiadosDe(repo, base);
+  const raiz = git(repo, ['rev-parse', '--show-toplevel']);
+  const change = t.ciego || !raiz || (n && n.ciego) ? { risk: { nivel: 'alto', regla: 'no-pude-saber' } }
+    : { files: t.cambiados.filter(t.cuenta).map((p) => path.join(raiz.replace(/\r?\n$/, ''), p)), data: n && n.archivo };
+  const c = askFor({ ...opciones, sugerir: true, change });
   if (!c || !c.questions) return { ok: false, motivo: (c && c.motivo) || SIN_ELEGIR };
   return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
 }
@@ -1696,14 +1810,14 @@ function atEntry(o = {}) {
   const antes = r.sinModo ? `${r.motivo}. ` : '';
   if (antes) r = record({ ...o, sigueVigente: true });
   if (r.ok || !r.sinClick) return r;
-  const c = askFor(o);
+  const c = askFor({ ...o, sugerir: true });
   if (c && c.sinModos) return { ok: false, motivo: c.motivo };
   if (c && c.sinPersona) return record({ ...o, presencia: { causa: c.sinPersona } });
   // Codex no tiene el cuadro: la persona elige en su terminal, con el mismo sello
   if (c && require('./hook-ask.js').esCodex(null)) {
     const { homeCommand } = require(path.join(LIB, 'home-command.js'));
     const comando = `${homeCommand('.tycon/harness/scripts/setup/harness.js')} sign work-mode --session ${o.sesion} --seal "${c.sello}"`;
-    return { ok: false, motivo: `${antes}${r.motivo}. En Codex el modo se elige en tu terminal (valen ${nombres(ofrecidos(modosDe(o.tree).activos, o))}): ${comando} — y después volvé a entrar`, cuadro: { sello: c.sello, comando } };
+    return { ok: false, motivo: `${antes}${r.motivo}. ${c.sugerido ? `${c.sugerido}. ` : ''}En Codex el modo se elige en tu terminal (valen ${nombres(ofrecidos(modosDe(o.tree).activos, o))}): ${comando} — y después volvé a entrar`, cuadro: { sello: c.sello, comando } };
   }
   return { ok: false, motivo: `${antes}${r.motivo}. Mostrá este cuadro tal cual y volvé a entrar`, cuadro: c };
 }

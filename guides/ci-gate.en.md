@@ -591,7 +591,7 @@ products. A repo that is not recognized goes with the products. The day starts a
 
 | The group's date | Phase | What it does |
 |---|---|---|
-| `null` (today, the products' one), or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
+| `null`, or more than three days away | apagado (off) | It does not read the folder: the output and the exit code are the ones from before |
 | three days away or less (products only) | aviso (warn) | It shows the mode and what it lacked, and warns about what is wrong in the record; it neither blocks over the mode nor forgives anything |
 | today is that day or later | freno (block) | It blocks a record that is wrong and stops asking for what the mode does not have |
 

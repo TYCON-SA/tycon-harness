@@ -14,8 +14,20 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
 const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
+const { repoFiles } = require('./lib/repo-files.js');
 const { STEPS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
 const CLI = path.join(ROOT, 'scripts', 'lib', 'work-modes.js');
+
+/**
+ * Los archivos de código del repo, sin los de `fuera` ni los de `.advisors`, que guarda la evidencia de cada historia: un
+ * guion de ahí no es una pieza del arnés, aunque git lo tenga guardado.
+ */
+function codigoDelRepo(fuera) {
+  const archivos = repoFiles(ROOT, '*.js', '*.cjs', '*.mjs').filter((f) => !fuera.test(f) && !/(^|\/)\.advisors\//.test(f));
+  assert.ok(archivos.length > 300, `git listó ${archivos.length} archivos de código: así no se mira nada`);
+  return archivos;
+}
+const SIN_PRUEBAS = /^(scripts|skills\/tycon-pipeline\/scripts)\/tests\//;
 
 const azure = (repo) => ({ platform: 'azure', org: 'acme', project: 'Main Project', repo });
 const github = (repo) => ({ platform: 'github', org: 'acme', repo });
@@ -250,9 +262,6 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // los modos los leen el registro de la elección (work-mode-choice.js) y la corrida (run-mode.js); el registro lo
   // llaman las entradas del encargo, todas desde la fecha de modes-launch.js, y run-mode.js. Los
   // frenos de la corrida leen el modo sólo a través de run-mode.js, que responde sólo con un registro aceptado
-  // `.advisors` guarda la evidencia de cada historia: un guion de ahí no es una pieza del arnés
-  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors']);
-  const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» guarda cuáles estaban activos al
   // arrancar una ejecución
   // y los que sólo VALIDAN contra los modos: las reglas que suman controles (9.9) leen los ids de los modos para decir
@@ -269,20 +278,15 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   soloAnotan.add(CONVIERTE);
   const llaman = [];
   const found = { 'work-modes': [], 'work-mode-choice': [] };
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
-      if (!/\.(c|m)?js$/.test(e.name) || soloAnotan.has(p)) continue;
-      const src = fs.readFileSync(p, 'utf8');
-      if (src.includes('convert-to-modes')) llaman.push(path.relative(ROOT, p));
-      for (const mod of Object.keys(found)) {
-        if (p === path.join(ROOT, 'scripts', 'lib', `${mod}.js`)) continue;
-        if (new RegExp(`(require\\s*\\(|import\\s*\\(|from\\s+)[^;\\n]*${mod}(\\.js)?['"\`]`).test(src)) found[mod].push(path.relative(ROOT, p).split(path.sep).join('/'));
-      }
+  for (const rel of codigoDelRepo(SIN_PRUEBAS)) {
+    if (soloAnotan.has(path.join(ROOT, rel))) continue;
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    if (src.includes('convert-to-modes')) llaman.push(rel);
+    for (const mod of Object.keys(found)) {
+      if (rel === `scripts/lib/${mod}.js`) continue;
+      if (new RegExp(`(require\\s*\\(|import\\s*\\(|from\\s+)[^;\\n]*${mod}(\\.js)?['"\`]`).test(src)) found[mod].push(rel);
     }
-  };
-  walk(ROOT);
+  }
   assert.deepEqual(llaman, [], 'el programa que convierte lo corre una persona: ninguna pieza lo llama');
   // el aviso del día en que se prenden los modos los nombra una vez, para contar si hay más de uno que elegir
   const AVISO = 'scripts/hooks/extension-notices.js';
@@ -346,20 +350,8 @@ test('T19 ValidateMode_CasillasQueNecesitan @story-9.8 @ac-17', () => {
 test('T20 WorkModes_CasillasDetrasDeRunMode @story-9.8 @ac-18', () => {
   // las casillas de un modo las leen sólo los modos, el registro de la elección y la corrida; los frenos preguntan a
   // run-mode.js (`checkOn`, `checkOnStamp`, `qaGuideModeFor`, `flagCheck`)
-  // `.advisors` guarda la evidencia de cada historia: un guion de ahí no es una pieza del arnés
-  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors']);
-  const tests = [path.join(ROOT, 'scripts', 'tests'), path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests')];
   const LEE = /workMode\s*\.\s*checks\b|workMode\s*\[\s*['"]checks['"]|\.steps\b[^;\n]{0,80}?\.checks\b|\bsteps\s*\[[^\]\n]+\]\s*\.\s*checks\b/;
-  const quienes = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (!SKIP.has(e.name) && !tests.includes(p)) walk(p); continue; }
-      if (!/\.(c|m)?js$/.test(e.name)) continue;
-      if (LEE.test(fs.readFileSync(p, 'utf8'))) quienes.push(path.relative(ROOT, p).split(path.sep).join('/'));
-    }
-  };
-  walk(ROOT);
+  const quienes = codigoDelRepo(SIN_PRUEBAS).filter((rel) => LEE.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
   // work-mode-gate.js (el portón de CI del modo, 9.6) lee la copia del registro para escribir «No tuvo: …» en el
   // pedido, como work-mode-choice.js: no es un freno que decida con el marcador
   // convert-to-modes.js mira las casillas para pasarles las opciones viejas del perfil: lo corre una persona (T23)
@@ -580,28 +572,19 @@ test('T4 WorkModes_Actions_SoloNombre @story-9.14 @ac-4', () => {
 
 test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
   // fuera de pruebas, sólo extra-actions.js lee `actions` de un modo, y lo lee de la copia que da run-mode.js
-  // `.advisors` guarda la evidencia de cada historia: un guion de ahí no es una pieza del arnés
-  const SKIP = new Set(['.git', 'node_modules', '.claude', '.advisors', 'tests', 'examples', 'controls-bench']);
   const EA = 'skills/tycon-pipeline/scripts/lib/extra-actions.js';
   const lectores = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
-      if (!/\.(c|m)?js$/.test(e.name)) continue;
-      const rel = path.relative(ROOT, p).split(path.sep).join('/');
-      if (rel === 'scripts/lib/work-modes.js') continue;   // la que define y valida la forma
-      // `actions` de otra cosa que un modo: lo que devuelve el despliegue de las skills compartidas
-      if (rel === 'build/deploy-shared-skills.js') continue;
-      // `actions` de otra cosa que un modo: los permisos de un espacio de seguridad de Azure DevOps
-      if (rel === 'integrations/azure-devops/scripts/grant-new-product-permissions.js') continue;
-      // no las corre: vacía las de un paso que se apaga desde la página de los modos, y las nombra al revisar
-      if (rel === 'scripts/site/mode-changes.js') continue;
-      const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);
-    }
-  };
-  walk(ROOT);
+  for (const rel of codigoDelRepo(/(^|\/)(tests|examples|controls-bench)\//)) {
+    if (rel === 'scripts/lib/work-modes.js') continue;   // la que define y valida la forma
+    // `actions` de otra cosa que un modo: lo que devuelve el despliegue de las skills compartidas
+    if (rel === 'build/deploy-shared-skills.js') continue;
+    // `actions` de otra cosa que un modo: los permisos de un espacio de seguridad de Azure DevOps
+    if (rel === 'integrations/azure-devops/scripts/grant-new-product-permissions.js') continue;
+    // no las corre: las conserva al escribir un modo desde su página, también las de un paso apagado, y las nombra al revisar
+    if (rel === 'scripts/site/mode-changes.js') continue;
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);
+  }
   assert.deepEqual(lectores, [EA], 'sólo extra-actions.js lee las acciones de un modo');
   const src = fs.readFileSync(path.join(ROOT, EA), 'utf8');
   assert.doesNotMatch(src, /require\([^)]*work-modes(\.js)?['"]/, 'no lee los modos del perfil');
@@ -1083,6 +1066,65 @@ test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o
   const toyModes = WM.FACTORY_MODES.map((m) => factory(m.id));
   toyModes.find((m) => m.id === 'improvement').steps['adversarial-pass'].on = true;
   for (const lang of Object.keys(GUIDE_WORDS)) assert.ok(guideProblems(readGuide(lang), lang, toyModes).length > 0, lang);
+});
+
+// Las dos portadas cuentan los modos en corto: la tabla nombra los de fábrica, en su orden, y enlaza la guía. Y dicen lo
+// mismo: las mismas secciones y el mismo diagrama, con otras palabras.
+const COVERS = Object.freeze([
+  { file: 'README.es.md', header: '| Modo |', guide: '](guides/work-modes.md)' },
+  { file: 'README.md', header: '| Mode |', guide: '](guides/work-modes.en.md)' },
+]);
+const readCover = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
+/** Lo que una portada no cuenta bien de los modos: un renglón por problema, vacío si está bien. */
+function coverProblems(text, { file, header, guide }) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(header));
+  const rows = [];
+  for (let i = start + 2; start >= 0 && i < lines.length && lines[i].startsWith('|'); i++) rows.push(plainCell(lines[i].split('|')[1]));
+  const names = WM.FACTORY_MODES.map((m) => m.name);
+  const problems = [];
+  if (rows.join(', ') !== names.join(', ')) problems.push(`${file}: la tabla de los modos nombra ${rows.join(', ') || 'nada'} y los de fábrica son ${names.join(', ')}`);
+  if (!text.includes(guide)) problems.push(`${file}: no enlaza la guía de los modos`);
+  return problems;
+}
+/** La forma de una portada: el nivel de cada sección y, del diagrama, sus flechas y el color de cada nodo, sin los textos. */
+function coverShape(text) {
+  const diagram = (text.match(/```mermaid\n([\s\S]*?)```/) || [])[1] || '';
+  const bare = diagram.replace(/"[^"]*"/g, '');
+  return {
+    sections: [...text.matchAll(/^(#{2,3}) /gm)].map((m) => m[1]),
+    arrows: [...bare.matchAll(/^\s*(\w+)\S*\s*(?:--\s*)?-->\s*(\w+)/gm)].map((m) => `${m[1]}>${m[2]}`),
+    colors: [...bare.matchAll(/^\s*class (\S+) (\w+)$/gm)].map((m) => `${m[1]} ${m[2]}`),
+  };
+}
+
+test('T2 T3 WorkModesDocs_Portadas_CuentanLosModos @story-9.23 @ac-1 @ac-3 — nombran los de fábrica, enlazan la guía y tienen la misma forma en los dos idiomas', () => {
+  for (const cover of COVERS) assert.deepEqual(coverProblems(readCover(cover.file), cover), []);
+  const [es, en] = COVERS.map(({ file }) => coverShape(readCover(file)));
+  assert.ok(es.arrows.includes('pedir>modo') && es.arrows.length > 10 && es.colors.length > 0, `el diagrama se leyó: ${es.arrows.join(' ')}`);
+  assert.deepEqual(en, es);
+});
+
+test('WorkModesDocs_Portadas_UnaDistinta_Falla @story-9.23 @ac-3 — una portada de juguete con algo cambiado da un problema', () => {
+  const [cover] = COVERS;
+  const text = readCover(cover.file);
+  for (const [what, toy] of [
+    ['un modo menos', text.replace(/^\| \*\*Urgencia\*\* .*\n/m, '')],
+    ['otro nombre', text.replace('| **Mejora** |', '| **Arreglo** |')],
+    ['sin el enlace', text.split(cover.guide).join('](guides/otra.md)')],
+  ]) {
+    assert.notEqual(toy, text, `la copia «${what}» no cambió nada`);
+    assert.ok(coverProblems(toy, cover).length > 0, what);
+  }
+  for (const [what, toy] of [
+    ['una sección de más', text.replace(/^## /m, '## Otra\n\n## ')],
+    ['una flecha menos', text.replace(/^ {2}h5 --> .*\n/m, '')],
+    ['una flecha con texto a otro nodo', text.replace(/^( {2}hay -- "No" --> )r1/m, '$1h4')],
+    ['otro color', text.replace(/^( {2}class \S+),g3 decide$/m, '$1 decide')],
+  ]) {
+    assert.notEqual(toy, text, `la copia «${what}» no cambió nada`);
+    assert.notDeepEqual(coverShape(toy), coverShape(text), what);
+  }
 });
 
 // El índice (INDEX.md) se carga en cada sesión. Sin fecha para ningún grupo (modes-launch.js) no nombra la guía de

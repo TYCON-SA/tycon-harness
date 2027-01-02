@@ -114,6 +114,10 @@ opening it checks two things, in order, and if one fails it does not open and sa
 1. The name: only letters, digits, hyphen and underscore, and not used by another live session.
 2. The cap: if as many sessions as the cap are already working, it does not open.
 
+**The owner picks the mode of each task.** Where work modes are on, the coordinator proposes one per task, with its reason
+(`coordination.js propose-modes`); the owner picks with a click and the coordinator opens the session with
+`open … --mode-choice <task>`. How, in [Work modes](work-modes.en.md).
+
 **The names of new sessions.** Without `--name` (or with `--name auto`), `open` takes the first free name from
 `coordination.session_names`. Once the list runs out, it goes on with a number: `Tero-2`, `Hornero-2`, and then
 `Tero-3`. Without that setting it does not open and asks for the name, as always; that is why «auto» no longer works
@@ -240,6 +244,12 @@ notice and `owner-wait` count it among the stuck ones, «no recibe mensajes» (g
 of its conversation. The person unblocks it with `claude attach <name>`, choosing the account; if nobody can, a new
 session is needed. What Claude Code's background record says it needs from the person also counts as a dialog, unless it
 is the wait the session recorded itself.
+
+**The console account and the app account.** Background sessions run with the console account. From the desktop app,
+`open` and `relaunch` say in their message when it is not the same one, and open anyway: with the person's yes, the
+coordinator runs `claude auth login --claudeai` and the person only authorizes in the browser. Sessions already running
+with the previous account may stop receiving messages (see the paragraph above). If it could not compare them, it says «no
+medido» (not measured) once.
 
 `open` passes the task to the launcher as is, without reviewing it: nothing it says signs anything (see «The owner's
 signatures»).
@@ -731,8 +741,8 @@ count. If they can't be measured, it says «no medido».
 
 ## The priority of a mode
 
-**It applies where work modes are on:** in the harness repos they already are; in the products, not yet (the date
-is announced beforehand). What counts is the task's repo, not the coordinator's: that is why `propose-modes` takes
+**It applies where work modes are on:** in the harness repos they already are; in the products, from
+January 5, 2027. What counts is the task's repo, not the coordinator's: that is why `propose-modes` takes
 `--repo <folder>` for each task. If modes are not on there, it proposes none of them, records nothing and says why;
 `open` with `--mode-choice` or `--proposal` does not open either, and that session is opened without the mode. A
 profile mode with `priority: true` (out of the box, Urgent) makes its work go first. The priority comes from the dev's
@@ -780,15 +790,16 @@ the coordinator:
 - **Approves on the owner's behalf only with «approved»** on that same plan, with `plan_review.routine_approval` (O4)
   on `review` and `plan-approval` delegated. Without a coordinator, that same «approved» of the review the session
   launches itself approves the routine plan without a click: it is enough in both cases. With `person`, a routine plan
-  is always signed by a person. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
+  is always signed by a person, with any work mode. With `review` and a mode chosen, the mode says so: in «Mejora»
+  (improvement), for example, a person signs the plan. Rejected or without a verdict, the plan waits. A delicate plan, and its mockup, are signed
   only by the owner with a click or an «approved» (also in the coordinator's tab), even if the profile names
   `plan-approval:delicada`. From that tab the command carries the quote: `marker.js complete-step approve-plan
   --approved '<the person's quote>' --for-session <session>`; without it nothing is signed and no box is shown.
   **The plan she approves is a part's plan**: if the run recorded its batch (`set-batch`) and the part is valid
   (with its `files:` or, without `files:`, with the files the story ties to it plus those it ties to no batch),
   «delicate» is measured on the part, and the plan stays tied to its list: editing code outside it stops, and at the
-  close the whole diff is measured; if it comes out delicate, the plan goes back to the owner. The deep review
-  still goes by the whole story.
+  close the whole diff is measured, in every repository the story changed; if it comes out delicate, the plan goes back
+  to the owner. The deep review still goes by the whole story.
 - **Gives the code pass its turn.** She launches nothing for the code: with the owner away, she answers on the owner's
   behalf the question whose cell says `review` (`review-answer --for-session`, with «owner away» as the reason), and the
   session itself launches the pass with its turn, as always. If the cell says `skip`, she records it with `--by-profile`:
@@ -943,10 +954,22 @@ turned on in the profile, or on the machine to try it out.
   counts by zone. If the box goes over the phone limit, it adds the line «Este cuadro pasa el tope del teléfono (N de M
   letras)»: it blocks nothing. If a row cannot be shown, or its repetition is denied, `owner-next --after <id>` gives
   the next one.
-- **The session that asked always repeats the command**, with or without a coordinator. On «Sí», the coordinator sends it the
-  notice and the session repeats the same command within 30 minutes. With an unused click, `owner-next` skips that row and says
-  the repetition is missing.
-- **On a «No»:** `coordination.js owner-reject <id>` removes the row and names the session to tell. A box that closes or
+- **The session that asked repeats the command**, with or without a coordinator, except for the signature of a control
+  change (the next point). On «Sí», the coordinator sends it the notice and the session repeats the same command: the
+  «Sí» does not expire. With an unused click, `owner-next` skips that row and says the repetition is missing.
+- **The signature of a control change is completed where the person clicked.** A control change touches a brake or a rule
+  of the harness itself (`control-change`). On «Sí» in the coordinator's tab, the coordinator runs there the command that
+  `owner-next` gives, alone and once. Then she tells the session that asked for the signature. That session repeats
+  nothing: it saves in a commit the record, the file that proves it was signed. The «Sí» is good in no other tab. If the
+  signed files changed after the click, nothing is signed and the click is not spent, and the session asks for the
+  signature again. Without a coordinator, the session shows its own box and repeats the command itself (T-2482).
+- **If Claude Code denies that command in the coordinator's tab, the coordinator stops.** Claude Code has its own permission
+  check, which is not the harness's. She does not run the command in another way, hand it to another session or send the
+  person to another tab: she tells them right there that nothing was signed. The signature stays on the list. If the
+  person writes there that it should be completed, she repeats the same command and the click still counts. If they say
+  no, `owner-reject` voids the click.
+- **On a «No»:** `coordination.js owner-reject <id>` removes the row and names the session to tell. For a control change it
+  also voids the unused «Sí» that session has for control signatures: the next one needs a new click. A box that closes or
   resolves by itself leaves the row, and the pass stops there. A background session's permission is different: on «Sí»
   nothing is run, and on «No» its hook denies it by itself ("A background session's permission, as a box", below).
 - **What the coordinator signs by delegation.** Since the harness gives the routine signatures, only what is delegable
@@ -1160,7 +1183,8 @@ lane does not name is still judged by the run. The four pieces read the same rul
   `adhoc-lane` (it is in no group: it has to be named), the machine is on the list and the owner confirmed the
   designation; otherwise the window opens in the designated session's tab. Through this path it has three limits, and
   the script and the edit guard check them: the quota is at most 5 files by default, and each organization sets it
-  (`short_path` in the team profile; asking for more is denied, and the guard gives the question box for the owner); the fix never touches anything sensitive
+  (`short_path` in the team profile; asking for more is denied, and the guard gives the question box for the owner; in the
+  harness repos you open 6 to 8 too, if the list touches neither production nor data: `guides/owner-signatures.md`); the fix never touches anything sensitive
   (the list in `scripts/lib/signatures.js`: signatures, guards, notices, permissions, the profile), which goes with the
   owner's signature; and before it opens, one line reaches the owner through the notice channels, with the
   session, the reason and the quota: with no delivery, there is no fix. In the harness repos named in

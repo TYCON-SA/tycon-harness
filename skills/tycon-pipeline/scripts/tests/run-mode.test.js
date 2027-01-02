@@ -381,6 +381,8 @@ test('T34 PipelineStart_ModosPrendidos_CuadroUnaSolaVez', () => {
   assert.ok(p, r.stdout);
   // la salida corta trae el cuadro que dice mostrar, y lo dice una sola vez
   assert.equal(p.cuadro.questions[0].options.length, 4, r.stdout);
+  // con el sugerido por la historia que arranca
+  assert.match(p.cuadro.questions[0].options[0].description, /^Sugerido: es una historia nueva, con 1 archivo de programa\. · 11 pasos$/);
   assert.equal(r.stdout.match(/cuadro tal cual/g).length, 1, r.stdout);
   assert.equal(p.detail.match(/volvé a entrar/g).length, 1, p.detail);
   // con el click arranca, y volver a correr `start` no vuelve a preguntar
@@ -501,7 +503,8 @@ test('T19 PipelineNext_PasoNDeM @story-9.7 @ac-9', () => {
   const E = entorno();
   elegir({ casa: E.casa, dir: E.dir, nombre: 'Mejora' });
   assert.equal(E.arrancar('s-t19').status, 0);
-  const m = E.leer('s-t19');
+  // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+  const m = { ...E.leer('s-t19'), planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' } };
   E.escribir('s-t19', { ...m, stepsCompleted: ['start', 'validate-story', 'plan', 'approve-plan'], stepsPending: ['implement', 'run-tests', 'reviewers', 'findings', 'prepare-commit'] });
   const { j } = E.siguiente('s-t19');
   assert.equal(j.next_step, 'implement');

@@ -172,9 +172,9 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 ## scripts/lib/work-mode-choice.js — el modo que elige el dev al encargar
 
-**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, con historia o sin ella, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. Sin persona presente va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
+**Qué es:** El modo que elige el dev en el cuadro al encargar una tarea, y su registro: un archivo por elección en `.tycon/work-mode-choices/`, con el modo, su huella y el click. El cuadro sugiere uno (`mode-suggestion.js`). Sin persona va el predeterminado, o «Cambio chico» en un arreglo. Desde Codex, `harness.js sign work-mode`. **Apagado:** hasta la fecha de `modes-launch.js`.
 
-**Por qué existe:** Para que quede escrito, sin que el agente lo pueda cambiar, con qué modo se hizo cada cambio.
+**Por qué existe:** Para dejar escrito, sin que el agente lo cambie, con qué modo se hizo cada cambio.
 
 **Quién la usa:** las entradas y el sitio; `choose`, `record-process` y `copy-to`, según `work-mode-gate.js`.
 

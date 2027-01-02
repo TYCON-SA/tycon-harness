@@ -627,15 +627,45 @@ test('Advisors_Adhoc_PedirDeNuevoNoReiniciaLaCuenta — la cuenta se vence sólo
   assert.deepStrictEqual(leerCarril(state, 's8c').revisoresEsperados, pedido, 'mirar la lista no toca la cuenta');
   const ok = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
   assert.equal(ok.status, 0, ok.stderr);
-  // lo contrario: un archivo de lo revisado cambia y se vuelve a pedir: la cuenta arranca de nuevo, como antes. También
-  // una guía, que la huella no cuenta (sólo código y riesgo) y el sello sí
+  // 🔴 Falla con: la lista entera para lo que ya se revisó y sigue valiendo: la sesión la lanzaba otra vez. Con la regla del
+  // freno de guardar, una guía tampoco pide otra vuelta. Nada queda pedido de nuevo: la constancia y la cuenta, intactas
+  const carril = leerCarril(state, 's8c');
+  const sigueValiendo = (porque) => {
+    const r = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
+    assert.equal(r.status, 0, r.stderr);
+    const s = JSON.parse(r.stdout);
+    assert.deepStrictEqual([s.mode, s.all, s.reviewed], ['still-reviewed', [], lista], porque);
+    assert.match(s.nota, /lo revisado sigue valiendo/);
+    assert.deepStrictEqual(leerCarril(state, 's8c'), carril, porque);
+  };
+  sigueValiendo('nada cambió');
   fs.writeFileSync(guia, '# la guía, cambiada\n');
-  assert.equal(cli(PIPELINE, ['advisors', '--adhoc'], ctx).status, 0);
-  assert.notEqual(leerCarril(state, 's8c').revisoresEsperados.desde, pedido.desde, 'cambiar una guía del carril vence la cuenta');
+  sigueValiendo('cambió una guía');
+  // lo contrario: con un revisor que pide y no miró, o con un renglón de código cambiado, la lista entera y otra cuenta
+  const listaEntera = (porque) => {
+    const antes = leerCarril(state, 's8c').revisoresEsperados;
+    const r = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).all, lista, porque);
+    assert.notEqual(leerCarril(state, 's8c').revisoresEsperados.desde, antes.desde, porque);
+  };
+  escribirCarril(state, 's8c', { ...carril, revisores: { ...carril.revisores, ran: lista.slice(1) } });
+  listaEntera('uno de los que pide no miró');
+  escribirCarril(state, 's8c', carril);
   fs.writeFileSync(f, 'export const a = 2;\n');
-  const cambiado = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
-  assert.equal(cambiado.status, 0, cambiado.stderr);
-  assert.notEqual(leerCarril(state, 's8c').revisoresEsperados.desde, pedido.desde, 'un cambio vence la cuenta');
+  listaEntera('cambió un renglón de código revisado');
+  // el cambio se deshace: lo revisado vuelve a valer, y la vuelta que quedó pedida no traba la de otro camino corto
+  fs.writeFileSync(f, 'export const a = 1;\n');
+  const deshecho = JSON.parse(cli(PIPELINE, ['advisors', '--adhoc'], ctx).stdout);
+  assert.equal(deshecho.mode, 'still-reviewed');
+  assert.equal(leerCarril(state, 's8c').revisoresEsperados, undefined, 'no queda una vuelta abierta que nadie va a cerrar');
+  assert.deepStrictEqual(leerCarril(state, 's8c').revisores, carril.revisores);
+  fs.writeFileSync(f, 'export const a = 2;\n');
+  const otraVuelta = cli(PIPELINE, ['advisors', '--adhoc'], ctx);
+  assert.deepStrictEqual(JSON.parse(otraVuelta.stdout).all, lista);
+  // con la vuelta pedida y sin cerrar, una guía cambiada también la arranca de nuevo: la huella no la cuenta y el sello sí
+  fs.writeFileSync(guia, '# la guía, cambiada otra vez\n');
+  listaEntera('cambiar una guía del carril vence la cuenta');
   const falta = cli(PIPELINE, ['check-count', '--adhoc'], ctx);
   assert.equal(falta.status, 2, falta.stdout);
   assert.match(falta.stderr, /faltan/);

@@ -114,7 +114,8 @@ function nextEnCadaPaso(E) {
   const start = JSON.parse(r0.stdout);
   assert.strictEqual(start.ready, true, r0.stdout);
   sinNumero(start.next, 'el «next» de start');
-  const base = JSON.parse(fs.readFileSync(E.activo(sid), 'utf8'));
+  // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+  const base = { ...JSON.parse(fs.readFileSync(E.activo(sid), 'utf8')), planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' } };
   for (let i = 1; i < ORDEN.length; i++) {
     const hechos = ORDEN.slice(0, i);
     const m = { ...base, workSignalStarted: true, adoMarkedActive: true, stepsCompleted: hechos.filter((id) => !BANDERA[id]), stepsPending: ORDEN.slice(i) };
