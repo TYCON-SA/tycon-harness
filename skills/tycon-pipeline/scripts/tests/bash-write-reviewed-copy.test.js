@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 // Un guion grande que vive en otra copia del arnés (una carpeta de trabajo aparte) no es del árbol del freno, pero si sus
 // bytes son los mismos que main tiene en esa misma ruta, es lo revisado: el freno lo trata como al de su propio árbol. Y
 // con `node --test` cada archivo nombrado es un guion que corre, no sólo el primero.
