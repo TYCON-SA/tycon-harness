@@ -722,6 +722,11 @@ sigue mandando las filas del tablero en su foto, y el sitio la dibuja como hoy, 
   persona confirmada. El tablero vive en el disco del sitio (`SITE_DATA_DIR/board/`), con la historia de quién cambió
   qué. Sin `SITE_DATA_DIR`, el sitio contesta que no guarda el tablero. Lo frena un tope propio por dirección y por
   clave, con los mismos números que las oficinas.
+- **Un turno por tarjeta.** Por la misma puerta, el sitio le da una tarjeta a una sola sesión por vez, para que dos no
+  hagan lo mismo. El turno dura 30 minutos y se renueva; si la máquina se apaga, vence solo y otra sesión puede seguir.
+  Sólo se da una tarjeta que está entre las asignadas a esa persona, y a quien no la tiene asignada no se le dice quién la
+  tiene. En el disco (`SITE_DATA_DIR/work/`) queda una huella de la tarjeta y quién tuvo el turno: la persona, la máquina y
+  la sesión. Su título y su texto, nunca. Sin `SITE_DATA_DIR` no hay turnos, porque un reinicio los daría de nuevo.
 
 <!-- /maintainers-only -->
 
@@ -1739,7 +1744,7 @@ conversaciones por vez. Los clones de los repos y los textos de los cambios van 
 (un disco de red montado por SMB no admite el `chmod` que git hace al clonar). Medido con un buzón de 6,9 GB: sin
 las conversaciones, ocupa 163 MB, a los que se suman los resúmenes (unos kilobytes por ejecución) y, mientras dura una
 pasada, hasta 300 MB de conversaciones por resumir. **2 GB alcanzan**, con lugar para crecer. **Sin volumen el sitio igual anda**: usa
-una carpeta temporal y lo dice. Pero lo que sale de las conversaciones en la pestaña Ejecuciones queda «no medido», cada
+una carpeta temporal y lo dice. Pero no da turnos por tarjeta, lo que sale de las conversaciones en la pestaña Ejecuciones queda «no medido», cada
 reinicio vuelve a bajar todo, y un reinicio reinicia el plazo de 24 horas que tiene una configuración rota antes de que
 el sitio se frene (y levanta el freno hasta que vuelva a vencer).
 
