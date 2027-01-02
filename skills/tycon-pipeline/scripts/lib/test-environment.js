@@ -300,7 +300,8 @@ const isOwn = (file) => { try { return fs.lstatSync(file).uid === process.getuid
  * El candado del entorno en la máquina: uno por nombre, porque dos corridas del mismo entorno comparten lo que levanta
  * (un puerto fijo, una base). Una segunda corrida que preparara y desarmara le apagaría el servidor a la primera. Guarda
  * el proceso dueño y el grupo de la preparación: si el dueño murió sin desarmar (un SIGKILL), la corrida siguiente corta
- * lo que dejó andando antes de preparar. `{ ok, release, setGroup }` o `{ ok: false, holder }`.
+ * lo que dejó andando antes de preparar. Si no se puede crear (sin permiso, disco lleno), lo dice y la corrida sigue sin
+ * él. `{ ok, release, setGroup }` o `{ ok: false, holder }`.
  */
 async function takeLock(name, { dir = os.tmpdir() } = {}) {
   const file = path.join(dir, `tycon-test-env-${name}.lock`);
@@ -315,7 +316,10 @@ async function takeLock(name, { dir = os.tmpdir() } = {}) {
       };
       return { ok: true, release, setGroup: write, file };
     } catch (e) {
-      if (!e || e.code !== 'EEXIST') return { ok: true, release: () => {}, setGroup: () => {}, file: null };
+      if (!e || e.code !== 'EEXIST') {
+        process.stderr.write(`[test-gate] ⚠️  no pude crear el candado del entorno «${name}» (${(e && e.code) || e}): sigo sin él, y otra corrida del mismo entorno puede pisar a ésta\n`);
+        return { ok: true, release: () => {}, setGroup: () => {}, file: null };
+      }
       let holder = null;
       try { holder = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { holder = null; }
       if (holder && holder.pid && pidAlive(holder.pid)) return { ok: false, holder };
