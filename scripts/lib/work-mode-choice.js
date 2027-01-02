@@ -132,6 +132,7 @@ const huellaModo = (copia) => sha(sra().canonico(copia));
 const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 function git(cwd, args) {
+  // sin-tope: lo esperan los comandos que eligen o leen el modo, que se pueden cortar; los ganchos que cargan esta pieza sólo leen los modos y no llegan acá
   const r = spawnGit(String(cwd), args, { timeout: 'none', maxBuffer: 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 }
