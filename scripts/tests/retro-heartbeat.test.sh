@@ -585,7 +585,13 @@ fi
   }
   anotado() { [ -f "${LED20}" ] && grep -q "\"repoPath\":\"${P20_REAL}\"" "${LED20}" && grep -q "\"branch\":\"$1\"" "${LED20}"; }
   callado() { [ ! -f "${LED20}" ] && [ "$(cat "${T20}/rc")" = "0" ]; }
-  dicho()   { [ ! -f "${LED20}" ] && [ "$(cat "${T20}/rc")" = "2" ] && grep -q "no pude resolver a qué repo" "${T20}/stderr"; }
+  # el pedido que no se ubica: sin entrada, y dicho por la salida sin que el comando salga como error (sólo se abrió).
+  # Cada argumento es otro texto que el aviso tiene que traer
+  dicho() {
+    [ ! -f "${LED20}" ] && [ "$(cat "${T20}/rc")" = "0" ] && [ ! -s "${T20}/stderr" ] || return 1
+    local texto
+    for texto in "no pude resolver a qué repo" "$@"; do grep -qF -- "${texto}" "${T20}/stdout" || return 1; done
+  }
 
   pedir Bash 'gh pr create --base main --head dev --title t --body-file cuerpo.md'
   anotado main && grep -q "\"sha\":\"${TIP20:0:12}\"" "${LED20}" && [ "$(cat "${T20}/rc")" = "2" ] \
@@ -742,23 +748,23 @@ fi
   # MUTACIÓN que lo pone en rojo: tratar un origin de GitHub como «sin identidad», que deja caer al repo
   # de la carpeta y anota un pendiente que ninguna retrospectiva cierra.
   pedir Bash 'az repos pr create --org https://x --project P --repository R --source-branch dev --target-branch main'
-  dicho && grep -q "no pude saber de qué repo es" "${T20}/stderr" && grep -q "github.com" "${T20}/stderr" \
-    && ok "T20 un pedido de Azure desde un repo de GitHub no se anota y lo dice (D6)" || bad "T20 Azure desde GitHub" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
+  dicho "no pude saber de qué repo es" "github.com" \
+    && ok "T20 un pedido de Azure desde un repo de GitHub no se anota y lo dice (D6)" || bad "T20 Azure desde GitHub" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stdout")"
   pedir Bash 'az repos pr create --repository "$REPO" --source-branch dev --target-branch main'
-  dicho && grep -q "no pude saber de qué repo es" "${T20}/stderr" \
-    && ok "T20 lo mismo con el --repository en una variable" || bad "T20 Azure desde GitHub, variable" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
+  dicho "no pude saber de qué repo es" \
+    && ok "T20 lo mismo con el --repository en una variable" || bad "T20 Azure desde GitHub, variable" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stdout")"
   pedir Bash 'az repos pr create --source-branch dev --target-branch main'
-  dicho && grep -q "no pude saber de qué repo es" "${T20}/stderr" \
-    && ok "T20 lo mismo sin --repository" || bad "T20 Azure desde GitHub, sin --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
+  dicho "no pude saber de qué repo es" \
+    && ok "T20 lo mismo sin --repository" || bad "T20 Azure desde GitHub, sin --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stdout")"
   pedir Bash 'az repos pr create --source-branch dev --target-branch refs/heads/main'
-  dicho && grep -q "no pude saber de qué repo es" "${T20}/stderr" \
-    && ok "T20 un --target-branch refs/heads/main es hacia main" || bad "T20 Azure hacia refs/heads/main" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
+  dicho "no pude saber de qué repo es" \
+    && ok "T20 un --target-branch refs/heads/main es hacia main" || bad "T20 Azure hacia refs/heads/main" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stdout")"
   # con algo que no se pudo mirar en el camino (la carpeta de arriba no se lista), el aviso sigue diciendo lo mismo
   chmod 300 "${T20}"
   pedir Bash 'az repos pr create --repository R --source-branch dev --target-branch main'
   chmod 755 "${T20}"
-  dicho && grep -q "no pude saber de qué repo es" "${T20}/stderr" && grep -q "github.com" "${T20}/stderr" \
-    && ok "T20 con algo que no se pudo mirar, el aviso dice igual que no se sabe de qué repo es" || bad "T20 Azure desde GitHub, con errores" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
+  dicho "no pude saber de qué repo es" "github.com" \
+    && ok "T20 con algo que no se pudo mirar, el aviso dice igual que no se sabe de qué repo es" || bad "T20 Azure desde GitHub, con errores" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stdout")"
   # git falla al leer el origin (tope de tiempo, un candado) en un repo que SÍ lo tiene: es «no sé», no «sin origin».
   # MUTACIÓN que lo pone en rojo: creerle al «sin origin» del lector compartido, que deja caer a la carpeta y anota.
   FAKE20="${T20}/git-que-falla"; mkdir -p "${FAKE20}"
@@ -766,8 +772,8 @@ fi
   chmod +x "${FAKE20}/git"
   node "${RAIZ}/scripts/tests/lib/fake-tool.js" shim "${FAKE20}/git" || bad "T20 git de mentira" "no se pudo armar"
   PATH="$(bash_path "${FAKE20}"):${PATH}" pedir Bash 'az repos pr create --source-branch dev --target-branch main'
-  dicho && grep -q "no pude leer el origin" "${T20}/stderr" \
-    && ok "T20 si git no pudo leer el origin, sin --repository: no anota y lo dice" || bad "T20 origin ilegible, sin --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
+  dicho "no pude leer el origin" \
+    && ok "T20 si git no pudo leer el origin, sin --repository: no anota y lo dice" || bad "T20 origin ilegible, sin --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stdout")"
   PATH="$(bash_path "${FAKE20}"):${PATH}" pedir Bash 'az repos pr create --repository R --source-branch dev --target-branch main'
   dicho && ok "T20 si git no pudo leer el origin, con --repository: no anota y lo dice" || bad "T20 origin ilegible, con --repository" "rc=$(cat "${T20}/rc") · $(cat "${LED20}" 2>/dev/null) · $(head -c 300 "${T20}/stderr")"
   # sin origin no hay identidad que contradiga al comando: vale la carpeta (los casos del banco)

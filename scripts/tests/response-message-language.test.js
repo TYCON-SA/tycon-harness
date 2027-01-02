@@ -169,6 +169,21 @@ test('T9 A474 PersonaConTextoPegadoEnorme_NoTarda (revisión)', () => {
   assert.ok(Number(process.hrtime.bigint() - t0) / 1e9 < 5, 'el cierre del turno no espera segundos por un texto pegado');
 });
 
+// 🔴 Falla con: mirar el texto entero. Cada búsqueda que no encuentra su cierre recorre lo que queda, y con 100 mil
+//    caracteres son segundos al cerrar el turno; con un texto cuatro veces más largo tarda dieciséis veces más.
+test('T10 TextoEnorme_SeMiraElPrincipio @T-2822 — comillas sin cerrar o puntos repetidos no demoran, y manda el último mensaje de la persona', () => {
+  const { tiempoDeProcesador, vecesMas } = require('./lib/time-budget.js');
+  for (const c of ['«', '“', 'a.']) {
+    const spent = (n) => tiempoDeProcesador(() => assert.equal(LANG.idiomaDe(`${CASTELLANO} ${c.repeat(n / c.length)}`).idioma, 'es', c));
+    const short = spent(25000);
+    const times = vecesMas(spent(100000), short);
+    assert.ok(times < 8, `${c}: con un texto 4 veces más largo tarda ${times.toFixed(1)} veces más`);
+  }
+  const l = lab('auto');
+  const tp = transcripcion(l, ['«'.repeat(20000), 'fijate si el pedido de la rama nueva ya entró a la cola, y si no, por qué']);
+  assert.equal(LANG.idiomaDeLaPersona(tp), 'es', 'uno viejo y enorme no tapa al último');
+});
+
 test('T7 A474 LargoYEnOtroIdioma_LosDosMotivos', () => {
   const l = lab('es', { env: { TYCON_RESPONSE_MAX_PROSE_CHARS: '120' } });
   const p = medir(l, 's7', INGLES);

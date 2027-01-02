@@ -109,7 +109,7 @@ El experimento se retiró del arnés porque nadie lo llamaba. Demostraba el patr
 3. Las dos llamadas piden salida estructurada (`--output-format json --json-schema`) y corren sin el entorno del dev (`--safe-mode --tools ""`).
 4. Reporte consolidado en stdout con `elapsed` (executor_ms, advisor_ms, total_ms), `usage` y `cost_usd` por llamada; el progreso va a stderr.
 
-Sin API key separada — usa la suscripción del dev (mismo patrón que `instinct-observer.js`).
+Sin API key separada — usa la suscripción del dev.
 
 **No es MCP porque**: agregar un MCP server más al arnés suma superficie de fallo (engram, codegraph, telegram y la herramienta de horas ya están). Antes de wrappear como MCP, validamos el patrón con un script.
 
