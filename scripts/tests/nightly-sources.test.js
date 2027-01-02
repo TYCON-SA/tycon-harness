@@ -704,6 +704,10 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   assert.deepStrictEqual(nombresNuevos(lab('skills/x/SKILL.md', 'en GitHub'), names, core).map((x) => x.archivo), ['skills/x/SKILL.md'], 'el resto de la skill sí cuenta');
   assert.deepStrictEqual(nombresNuevos(lab('.github/dependabot.yml', '  - package-ecosystem: github-actions'), names, core), [], 'la configuración de Dependabot nombra su ecosistema');
   assert.deepStrictEqual(nombresNuevos(lab('.github/otro.yml', '# las acciones de GitHub'), names, core).map((x) => x.archivo), ['.github/otro.yml'], 'el resto de .github sí cuenta');
+  // las librerías copiadas de la oficina traen las direcciones de sus autores; un archivo nuestro al lado, u otra carpeta vendor, sí cuenta
+  const deTerceros = '// https://github.com/acme/x/pull/1';
+  assert.deepStrictEqual(nombresNuevos(lab('scripts/tools/office/vendor/ws/lib/x.js', deTerceros), names, core), [], 'una librería copiada de la oficina');
+  for (const f of ['scripts/tools/office/x.js', 'scripts/lib/vendor/x.js', 'scripts/tools/office/vendor.js']) assert.deepStrictEqual(nombresNuevos(lab(f, deTerceros), names, core).map((x) => x.archivo), [f], `${f} sí cuenta`);
   // 🔴 un workflow lee su contexto con la sintaxis de la plataforma: dentro de `${{ … }}` o de un `if:` no es un nombre
   //    nuevo; un comentario, un texto suelto o una dirección en el mismo workflow sí cuentan (T-737)
   const wf = '.github/workflows/ci.yml';
@@ -1491,7 +1495,9 @@ function nombresNuevos(diff, names, core) {
     // tiene que nombrar el repositorio de origen con su dirección (lo exige third-party-attribution.test.js)
     // la charla (docs/charla/, T-410) cita fuentes de afuera con su dirección —el kit de specs, sus artículos, los videos
     // alojados en la plataforma—, como el aviso de licencia: es material para contar el arnés, no código del núcleo
-    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors|docs\/charla)\//.test(archivo)) continue;
+    // las librerías copiadas de la oficina (scripts/tools/office/vendor/) son código de terceros, igual al publicado: las
+    // direcciones de sus comentarios no las elige el arnés, y sacarlas rompería la copia y su huella
+    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors|docs\/charla|scripts\/tools\/office\/vendor)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
     // la guía para contribuir enlaza los papeles del repo desde la raíz, para que anden también en la pestaña
     // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección
