@@ -4,7 +4,7 @@ Before coding, an agent reviews the story's **plan**; after coding, the **deep r
 defects. This guide puts together when each review runs, who launches it, with what reviewer, who approves, when the
 owner counts as away and how it is configured. In Spanish: [automatic-reviews.md](automatic-reviews.md).
 
-Everything is configured on the organization site, Configuration tab, «How Claude works» (sections **Plan review**,
+Everything is configured on the organization site, Configuration tab, «How the agent works» (sections **Plan review**,
 **What runs the review**, **Adversarial pass**, which is the deep review, and **Reviewer rounds**), and it lives in `team-repos.json` of the
 profile repo. A bad value falls back to the built-in only in its key, and it is said.
 
@@ -14,11 +14,50 @@ review, and who approves the plan; there your organization can ask for more: tha
 not run, unless the change touches something delicate or cannot be measured: then the deep review is added anyway and a
 person approves the plan.
 
+## What runs in each mode
+
+This is how the four built-in modes come, with a routine story. Your organization can change them.
+
+| Mode | Plan review | Who approves the plan | Reviewers | Deep review |
+|---|---|---|---|---|
+| Funcionalidad nueva (new feature) | As matrix 1 says | The review, if it said «approved». If not, a person | Yes | As matrix 2 says |
+| Mejora (improvement) | No | A person | Yes | No |
+| Cambio chico (small change) | No | Nobody: it has no plan | No | No |
+| Urgencia (urgent) | No | Nobody: it has no plan | No | No |
+
+**If the change touches something delicate,** what the mode lacks is added:
+
+- The reviewers and the deep review run in all four.
+- The plan, if the mode has one, is approved by a person. The only exception is Claude's cloud, if your organization
+  leaves it to the review (below, «Leaving delicate plans to the review»).
+- In «Mejora», with a story, the plan review is added too. There it only informs: the person approves.
+
+**Without a story,** a person always approves the plan, in «Funcionalidad nueva» too. The plan review informs and does
+not approve. The reviewers, the deep review and the live check the mode brings are required before saving.
+
+An example of each mode:
+
+- **Funcionalidad nueva:** a screen to enter invoices. The review looks at the plan and says «approved»: coding starts
+  without a click from you. If the screen adds a table to the database, you approve the plan.
+- **Mejora:** a date filter on a list. The plan reaches you. Then the reviewers run. There is no deep review.
+- **Cambio chico:** a misspelled text on a button. No review runs. If the same fix touches who can see what, the
+  reviewers and the deep review run.
+- **Urgencia:** an error that is blocking users today. The mode comes without reviews, to get out fast. If the fix
+  touches the database, which is something delicate, they run anyway.
+
+The pull request text says what was added and why, in Spanish. For example: «Se sumó: Revisión a fondo — lo pide la regla
+Base de datos, por `010_facturas.sql`» (added: deep review, asked for by the Database rule, because of that file).
+
 ## Delicate or routine
 
 A story is **delicate** if `pipeline.js risk-class` marks it so: it touches security, data, brakes, signatures, the
 installer, production, a migration, code with threads, queues, locks or background services (or a path in
 `concurrency_paths:` of `.tycon/advisors.yaml`), or declares `sensible:`. In doubt, delicate. The rest is **routine**.
+
+With a work mode it is measured the same way, and each reason carries the name of a rule, in Spanish: Base de datos
+(database), Pagos (payments), Permisos (permissions), Secretos y cifrado (secrets and encryption), Producción
+(production), Controles del arnés (harness controls), Dependencias (dependencies), Concurrencia (concurrency) or
+Declarada por la historia (declared by the story). That name is the one shown in the pull request.
 
 ## When the owner counts as away
 
@@ -34,6 +73,9 @@ installer, production, a migration, code with threads, queues, locks or backgrou
   minutes count from when the question was recorded (`marker.js review-ask`).
 
 ## Matrix 1: the plan review
+
+It applies in a mode that brings «Revisar el plan» (review the plan; of the built-in ones, «Funcionalidad nueva») and in
+a change with no mode.
 
 | Delicate? | Does it run? (built-in) | Who approves on «approved» |
 |---|---|---|
@@ -152,6 +194,9 @@ every session runs as the same system user, so the harness closes the easy path 
 only from the runner), not a coordinated forgery of the record and of the logs.
 
 ## Matrix 2: the code review (the deep review)
+
+It applies in a mode that brings «Revisión a fondo» (deep review; of the built-in ones, «Funcionalidad nueva») and in a
+change with no mode. In the other modes it runs only if the change touches something delicate: the first row.
 
 | | Small change (up to `deep_review.small_max_files` code files, built-in 6) | Large change |
 |---|---|---|

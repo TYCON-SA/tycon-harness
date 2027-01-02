@@ -14,6 +14,35 @@ The team profile decides with two lists:
 - `approvals.owner_only`: the signatures only the owner gives. A signature cannot be in both lists: if it is, the routine
   list reads as broken and none goes out on its own.
 
+## What each work mode asks you to approve
+
+The [work mode](work-modes.en.md) says which steps a change takes, and with that, what reaches you to approve. Picking it
+is also your click, but it is not a signature: that is why it is not in the list of signatures.
+
+| Mode | The plan (`plan-approval`) | What could not be tested live (`runtime-waiver`) | Opening the pull request (`save`) |
+|---|---|---|---|
+| Funcionalidad nueva (new feature) | It reaches you if it is delicate, or if the automatic review did not say «approved» | It reaches you | Yes |
+| Mejora (improvement) | It always reaches you | No: the mode does not bring the live check | Yes |
+| Cambio chico (small change) | There is no plan | No | Yes |
+| Urgencia (urgent) | There is no plan | No | Yes |
+
+The table assumes your profile delegates nothing. If it delegates `save`, for example, opening the pull request does not
+reach you.
+
+- **An example.** You add a filter to a list with «Mejora»: you approve the plan and, at the end, the pull request. You
+  fix a text without a story, with «Cambio chico»: you approve opening the fix and, at the end, the pull request.
+- **Without a story,** the plan always reaches you, in «Funcionalidad nueva» too. And opening the fix is another
+  signature, `adhoc-lane`, with any mode.
+- **A step the mode does not bring is not skipped: it is not there.** With «Mejora», for example, there is no need to sign
+  that the deep review is skipped (`adversarial-skip`). The pull request says it did not have it.
+- **Delicate work does not depend on the mode.** If the change touches something delicate, you approve the plan of a mode
+  that has one, and the reviewers and the deep review run. Skipping it there does ask for your signature. The only
+  exception is the plan in Claude's cloud, if your organization leaves it to the review
+  ([automatic-reviews.en.md](automatic-reviews.en.md), «Leaving delicate plans to the review»).
+- **These do not depend on the mode either:** the production signatures, the ones to change a control and the emergency.
+
+Who gives each signature, with and without a coordinator, is in the Spanish guide, «Quién firma cada nivel».
+
 ## The harness gives the routine signatures
 
 A signature the profile lists in `approvals.delegated_signing` reaches nobody: it opens no permission window or box and

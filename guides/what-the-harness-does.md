@@ -192,6 +192,17 @@ cuatro:
 | **Cambio chico** | un arreglo chico que no necesita historia | implementar, correr las pruebas y preparar el pull request |
 | **Urgencia** | algo roto que no puede esperar | lo mismo que «Cambio chico», y pasa primero en la fila de la coordinadora |
 
+Tres casos del propio arnés, cada uno con el número de su pull request:
+
+- **Funcionalidad nueva:** leer una tarjeta entera, con su título y su texto, y juntar lo asignado de dos herramientas
+  (3719). Este modo deja el plan a la revisión automática. Pero el cambio tocaba un archivo de producción: el plan lo
+  aprobó una persona, y el pedido dice por qué archivo.
+- **Mejora:** sumar a una herramienta la lista de los trabajos abiertos sin modo (3680). Una persona aprobó el plan y los
+  revisores dieron dos vueltas. No hubo revisión a fondo, porque ese modo no la trae.
+- **Cambio chico:** pasar una librería a la versión que corrige cuatro vulnerabilidades (3743). No llevó historia ni plan.
+
+«Urgencia» es para lo que no puede esperar: por ejemplo, un error que hoy no deja entrar a los usuarios.
+
 El cuadro ofrece los mismos modos con historia o sin ella; lo que necesita una historia no corre si no la hay, y queda
 dicho. Una sesión coordinadora propone un modo con su porqué, y elegís vos. Cada organización puede cambiar los modos o
 sumar los suyos. **Ningún modo apaga los frenos**, y si el cambio toca algo delicado se suman los revisores y la revisión
