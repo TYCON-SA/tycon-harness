@@ -468,11 +468,13 @@ if command -v perl >/dev/null 2>&1 && command -v pgrep >/dev/null 2>&1; then
     *) no "T33z · con la huella calculada por perl, el paso salió: $paso_perl" ;;
   esac
   # T33z2 · en Linux node se llama «MainThread»: un hijo con ese nombre es el freno. Es una copia de node: macOS mata la
-  # copia de un programa del sistema como sleep
+  # copia de un programa del sistema como sleep. El node de Homebrew busca su biblioteca al lado, y copiado no arranca: se le
+  # dice dónde está, adentro del bash, porque macOS le saca esa variable a un programa del sistema
+  node_lib="$(node -p 'require("path").resolve(require("fs").realpathSync(process.execPath), "../../lib")')"
   if ! cp "$(command -v node)" "$TMP/MainThread" || ! [ -x "$TMP/MainThread" ]; then
     no "T33z2 · no pude armar el hijo llamado MainThread (copiar node)"
   else
-    paso_mt="$( . "$TMP/donde.sh"; bash -c "\"$TMP/MainThread\" -e 'setTimeout(()=>{}, 3000)'; :" & pid=$!; sleep 0.5; donde_estaba; kill "$pid" 2>/dev/null )"
+    paso_mt="$( . "$TMP/donde.sh"; bash -c "DYLD_FALLBACK_LIBRARY_PATH=\"$node_lib\" \"$TMP/MainThread\" -e 'setTimeout(()=>{}, 3000)'; :" & pid=$!; sleep 0.5; donde_estaba; kill "$pid" 2>/dev/null )"
     case "$paso_mt" in
       *"el freno (node arrancó"*) ok "T33z2 · un hijo llamado MainThread (node en Linux) es el paso del freno" ;;
       *) no "T33z2 · con un hijo llamado MainThread, el paso salió: $paso_mt" ;;
