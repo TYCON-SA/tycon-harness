@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * review-cap-holes.test.js — las tres formas de sacar una vuelta de revisores más allá del tope sin una persona:
  * pedir el set desde otra sesión (o sin el marcador de la corrida), lanzar los revisores a mano con la herramienta de

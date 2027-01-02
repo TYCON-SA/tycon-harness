@@ -96,6 +96,8 @@ const WAIT_EXIT = 75;
 // un archivo de paso de la cuenta que quedó de un proceso cortado se borra pasado este tiempo
 const STALE_TMP_MS = 5 * 60 * 1000;
 const ASK_TIMEOUT_MS = 15000;
+// lo que se espera a git para saber en qué carpeta está el repo: es una pregunta corta y sin red
+const GIT_TIMEOUT_MS = 10000;
 const CACHE_MS = 60 * 1000;
 // una ejecución en cola hace más de esto, con otra más nueva ya en curso, está colgada: no cuenta
 const STUCK_MS = 2 * 60 * 60 * 1000;
@@ -285,6 +287,7 @@ function runWithLimit(file, args, { timeout = ASK_TIMEOUT_MS } = {}) {
       try { process.kill(process.pid, sig); } catch (_) { process.exit(1); }
     };
     const end = (r) => { if (done) return; done = true; clearTimeout(timer); for (const s of SIGNALS) process.removeListener(s, onSignal); resolve(r); };
+    // sin-tope: lo corta el reloj de abajo (`timer`), con los que lanzó
     try { child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, detached: process.platform !== 'win32' }); } catch (e) { end({ error: e }); return; }
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => { out += d; });
@@ -446,9 +449,15 @@ async function main(argv) {
   if (argv.includes('--input-unreadable')) return 0;   // sin saber qué se empuja, no se cuenta nada: decide el freno de publicación
   let input = '';
   try { input = fs.readFileSync(0, 'utf8'); } catch (_) { return 0; }
-  const top = require('../lib/clean-git-env.js').spawnGit(null, ['rev-parse', '--show-toplevel'], { timeout: 'none' }).stdout;
+  const top = require('../lib/clean-git-env.js').spawnGit(null, ['rev-parse', '--show-toplevel'], { timeout: GIT_TIMEOUT_MS });
   const stateDir = stateDirOf();
-  const d = await decide({ remoteUrl, input, top: String(top || '').trim() || null, stateDir, maxOf: () => maxRunning({ stateDir }) });
+  // esa carpeta sólo afina de qué equipo es la máquina: sin ella se cuenta igual, y se dice por qué se esperó
+  if (top.error && top.error.code === 'ETIMEDOUT') {
+    const why = `git no contestó en ${GIT_TIMEOUT_MS / 1000} s en qué carpeta está el repo`;
+    logLine(stateDir, Date.now(), why);
+    process.stderr.write(`⚠ freno de empujes: ${why}; cuento los pedidos sin ese dato.\n`);
+  }
+  const d = await decide({ remoteUrl, input, top: String(top.stdout || '').trim() || null, stateDir, maxOf: () => maxRunning({ stateDir }) });
   for (const l of d.lines) process.stderr.write(`${l}\n`);
   return d.code ? WAIT_EXIT : 0;
 }

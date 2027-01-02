@@ -1,15 +1,14 @@
 'use strict';
 /*
- * pending-outside-door.test.js — los pendientes escritos fuera de la puerta (T-596): el detector
+ * pending-outside-door.test.js — los pendientes escritos fuera de la puerta (T-596): qué abre uno
  * (scripts/lib/pending/outside-door.js) y el control del commit (scripts/ci/check-frozen-pending.js).
- * Cada caso arma su repo temporal, con fechas de commit fijas.
+ * Los casos del control arman su repo temporal, con fechas de commit fijas.
  *
  * stable-data: las fechas de los commits son fijas.
  *
  * T1 FueraDeLaPuerta_DeudaNueva_SeVe                 T2 FueraDeLaPuerta_ReescribirCerrarMover_NoCuenta
  * T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo  T4 FueraDeLaPuerta_FinesDeRenglonDeWindows
- * T6 FueraDeLaPuerta_SinGit_NoMedido
- * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado     T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero
+ * T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado     T8 FueraDeLaPuerta_PreCommit_SoloLosCongelados
  * T9 FueraDeLaPuerta_PreCommit_MergeEnCurso          T10 FueraDeLaPuerta_PreCommit_CubreLoDelControlDeAprobaciones
  */
 const test = require('node:test');
@@ -37,83 +36,49 @@ function git(dir, args, extra = {}) {
   assert.strictEqual(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
-/** Un repo con un commit por paso: `{ date, files: { ruta: texto } }`. Devuelve `{ dir, shas }`. */
+/** Un repo con un commit por paso: `{ date, files: { ruta: texto } }`. Devuelve `{ dir }`. */
 function repo(pasos) {
   const dir = tmp('fuera-de-la-puerta-');
   git(dir, ['init', '--quiet', '-b', 'main']);
-  const shas = [];
   for (const p of pasos) {
     for (const [f, t] of Object.entries(p.files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); }
     git(dir, ['add', '-A']);
     git(dir, ['commit', '--quiet', '-m', p.msg || 'paso'], { GIT_AUTHOR_DATE: p.date, GIT_COMMITTER_DATE: p.date });
-    shas.push(git(dir, ['rev-parse', 'HEAD']));
   }
-  return { dir, shas };
+  return { dir };
 }
 const TODO = 'tasks/todo.md';
 const PROP = 'guides/guide-update-proposals.md';
 const base = '# TODO\n<!-- congelado: T-596 -->\n\n## Pendientes\n\n- [ ] [DEF-1.1-vieja] una deuda de antes\n  - [ ] un paso de la vieja\n- [x] [DEF-1.0-cerrada] cerrada\n';
 
 test('T1 FueraDeLaPuerta_DeudaNueva_SeVe @T-596: un renglón abierto con una clave nueva, o uno sin clave, es una deuda escrita fuera de la puerta', () => {
-  const r = repo([
-    { date: '2026-12-01T10:00:00Z', files: { [TODO]: base } },
-    { date: '2026-12-08T10:00:00Z', files: { [TODO]: `${base}- [ ] [DEF-2.1-nueva] otra deuda\n* [ ] sin clave, a mano\n` } },
-    { date: '2026-12-08T11:00:00Z', files: { [TODO]: `${base}- [ ] [DEF-2.1-nueva] otra deuda\n* [ ] sin clave, a mano\n- [ ] [DEF-1.0-cerrada] vuelve a abrirse\n` } },
-  ]);
-  const d = OD.detect(r.dir, { since: '2026-12-07' });
-  assert.strictEqual(d.ok, true, d.motivo);
-  assert.deepStrictEqual(d.hits.map((h) => [h.sha, h.kind, h.key]).sort(), [
-    [r.shas[1], 'deuda', 'DEF-2.1-nueva'],
-    [r.shas[1], 'deuda', 'texto:sin clave, a mano'],
-    [r.shas[2], 'deuda', 'DEF-1.0-cerrada'],
-  ].sort(), 'la nueva, la sin clave y la que se reabre; lo de antes de la fecha no');
+  const conDos = `${base}- [ ] [DEF-2.1-nueva] otra deuda\n* [ ] sin clave, a mano\n`;
+  assert.deepStrictEqual(OD.abiertos(TODO, base, conDos), [{ kind: 'deuda', key: 'DEF-2.1-nueva' }, { kind: 'deuda', key: 'texto:sin clave, a mano' }]);
+  assert.deepStrictEqual(OD.abiertos(TODO, conDos, `${conDos}- [ ] [DEF-1.0-cerrada] vuelve a abrirse\n`), [{ kind: 'deuda', key: 'DEF-1.0-cerrada' }], 'la que se reabre');
 });
 
 test('T2 FueraDeLaPuerta_ReescribirCerrarMover_NoCuenta @T-596: cambiar el texto, cerrar, mover o anotar un paso de un pendiente que ya estaba no es abrir uno', () => {
   const movida = '# TODO\n<!-- congelado: T-596 -->\n\n## Otra sección\n\n- [ ] [DEF-1.1-vieja] una deuda de antes, con el texto reescrito\n  - [ ] un paso nuevo de la vieja\n\n## Pendientes\n\n- [x] [DEF-1.0-cerrada] cerrada\n';
-  const r = repo([
-    { date: '2026-12-01T10:00:00Z', files: { [TODO]: base } },
-    { date: '2026-12-08T10:00:00Z', files: { [TODO]: movida } },
-    { date: '2026-12-08T11:00:00Z', files: { [TODO]: movida.replace('- [ ] [DEF-1.1-vieja]', '- [x] [DEF-1.1-vieja]') } },
-  ]);
-  const d = OD.detect(r.dir, { since: '2026-12-07' });
-  assert.strictEqual(d.ok, true, d.motivo);
-  assert.strictEqual(d.commits, 2);
-  assert.deepStrictEqual(d.hits, []);
+  assert.deepStrictEqual(OD.abiertos(TODO, base, movida), []);
+  assert.deepStrictEqual(OD.abiertos(TODO, movida, movida.replace('- [ ] [DEF-1.1-vieja]', '- [x] [DEF-1.1-vieja]')), []);
 });
 
 test('T3 FueraDeLaPuerta_PropuestaNueva_SeVe_ElEstadoNo @T-596: una sección pendiente nueva en la lista de propuestas se ve; cambiarle el estado a una que estaba no', () => {
   const lista = '# Propuestas\n<!-- congelado: T-596 -->\n\n## REGLA-1 — una regla vieja — ⏳ PENDIENTE\n\ntexto\n';
-  const r = repo([
-    { date: '2026-12-01T10:00:00Z', files: { [PROP]: lista } },
-    { date: '2026-12-08T10:00:00Z', files: { [PROP]: lista.replace('⏳ PENDIENTE', '✅ IMPLEMENTADO') } },
-    { date: '2026-12-08T11:00:00Z', files: { [PROP]: `${lista.replace('⏳ PENDIENTE', '✅ IMPLEMENTADO')}\n## Revisión semanal 2026-12-08 — un patrón — ⏳ PENDIENTE\n\n## Revisión semanal 2026-12-08 — otro patrón — ⏳ PENDIENTE\n\n## NOTA — una sección que no es propuesta\n` } },
-  ]);
-  const d = OD.detect(r.dir, { since: '2026-12-07' });
-  assert.strictEqual(d.ok, true, d.motivo);
-  assert.deepStrictEqual(d.hits.map((h) => [h.sha, h.kind, h.key]), [
-    [r.shas[2], 'propuesta-guia', 'Revisión semanal 2026-12-08 — un patrón'],
-    [r.shas[2], 'propuesta-guia', 'Revisión semanal 2026-12-08 — otro patrón'],
-  ], 'las dos del mismo día por separado; el cambio de estado y una sección sin estado pendiente no');
+  const hecha = lista.replace('⏳ PENDIENTE', '✅ IMPLEMENTADO');
+  assert.deepStrictEqual(OD.abiertos(PROP, lista, hecha), [], 'cambiarle el estado no la abre');
+  assert.deepStrictEqual(OD.abiertos(PROP, hecha, lista), [], 'ni volver a ponerla pendiente');
+  assert.deepStrictEqual(OD.abiertos(PROP, hecha, `${hecha}\n## Revisión semanal 2026-12-08 — un patrón — ⏳ PENDIENTE\n\n## Revisión semanal 2026-12-08 — otro patrón — ⏳ PENDIENTE\n\n## NOTA — una sección que no es propuesta\n`), [
+    { kind: 'propuesta-guia', key: 'Revisión semanal 2026-12-08 — un patrón' },
+    { kind: 'propuesta-guia', key: 'Revisión semanal 2026-12-08 — otro patrón' },
+  ], 'las dos del mismo día por separado; una sección sin estado pendiente no');
 });
 
 test('T4 FueraDeLaPuerta_FinesDeRenglonDeWindows @T-596: un todo.md con \\r\\n (un clon de Windows) se lee igual: pasar el archivo a \\r\\n no abre nada, y una deuda nueva se ve sin el \\r en la clave', () => {
   const crlf = (t) => t.replace(/\n/g, '\r\n');
-  const r = repo([
-    { date: '2026-12-01T10:00:00Z', files: { [TODO]: base } },
-    { date: '2026-12-08T10:00:00Z', files: { [TODO]: crlf(base) } },
-    { date: '2026-12-08T11:00:00Z', files: { [TODO]: crlf(`${base}- [ ] sin clave en Windows\n- [ ] [DEF-3.1-win] una deuda escrita en Windows\n`) } },
-  ]);
-  const d = OD.detect(r.dir, { since: '2026-12-07' });
-  assert.strictEqual(d.ok, true, d.motivo);
-  assert.deepStrictEqual(d.hits.map((h) => [h.sha, h.key]).sort(), [[r.shas[2], 'DEF-3.1-win'], [r.shas[2], 'texto:sin clave en Windows']].sort());
-});
-
-test('T6 FueraDeLaPuerta_SinGit_NoMedido @T-596: una carpeta que no es un repo es «no medido» en el detector', () => {
-  const d = tmp('sin-git-');
-  const r = OD.detect(d, { since: '2026-12-07' });
-  assert.strictEqual(r.ok, false);
-  assert.match(r.motivo, /no pude leer la historia/);
+  assert.deepStrictEqual(OD.abiertos(TODO, base, crlf(base)), []);
+  const nueva = crlf(`${base}- [ ] sin clave en Windows\n- [ ] [DEF-3.1-win] una deuda escrita en Windows\n`);
+  assert.deepStrictEqual(OD.abiertos(TODO, crlf(base), nueva).map((h) => h.key), ['texto:sin clave en Windows', 'DEF-3.1-win']);
 });
 
 test('T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado @T-596: check-frozen-pending.js mira el índice contra el último commit: abrir una deuda sale 1 y dice cuál; cerrar una o pasar el archivo a \\r\\n sale 0', () => {
@@ -133,26 +98,14 @@ test('T7 FueraDeLaPuerta_PreCommit_FrenaAbrirEnElCongelado @T-596: check-frozen-
   assert.strictEqual(spawnSync(process.execPath, [CHECK, '--unknown'], { encoding: 'utf8' }).status, 2);
 });
 
-test('T8 FueraDeLaPuerta_SoloLosCongelados_YElDiaEntero @T-596: un todo.md sin la marca (el plan de una sesión en un producto) no se mira; una fecha sola cuenta desde el principio del día; un padre ilegible es no medido', () => {
+test('T8 FueraDeLaPuerta_PreCommit_SoloLosCongelados @T-596: un todo.md sin la marca (el plan de una sesión en un producto) no se mira', () => {
+  const CHECK = path.join(ROOT, 'scripts', 'ci', 'check-frozen-pending.js');
   const plan = '# Plan\n\n- [ ] paso uno\n';
-  const r = repo([
-    { date: '2026-12-01T10:00:00Z', files: { [TODO]: plan } },
-    { date: '2026-12-08T00:30:00', files: { [TODO]: `${plan}- [ ] [DEF-5.5-x] parece una deuda\n` } },
-  ]);
-  const d = OD.detect(r.dir, { since: '2026-12-07' });
-  assert.deepStrictEqual([d.ok, d.hits], [true, []], 'sin la marca no es un archivo congelado');
-  const c = repo([
-    { date: '2026-12-01T10:00:00Z', files: { [TODO]: base } },
-    { date: '2026-12-08T00:30:00', files: { [TODO]: `${base}- [ ] [DEF-5.6-temprano] a la madrugada\n` } },
-  ]);
-  assert.deepStrictEqual(OD.detect(c.dir, { since: '2026-12-08' }).hits.map((h) => h.key), ['DEF-5.6-temprano'], 'la fecha cuenta desde las 00:00, no desde la hora de ahora');
-  // un clon superficial: el padre no se puede leer, y eso no es «todo nuevo»
-  const s = tmp('superficial-');
-  const rr = spawnSync('git', ['clone', '-q', '--depth', '1', `file://${c.dir}`, s], { env: env(), encoding: 'utf8' });
-  assert.strictEqual(rr.status, 0, rr.stderr);
-  const ds = OD.detect(s, { since: '2026-12-01' });
-  assert.strictEqual(ds.ok, false, JSON.stringify(ds));
-  assert.match(ds.motivo, /clon superficial/);
+  const r = repo([{ date: '2026-12-01T10:00:00Z', files: { [TODO]: plan } }]);
+  fs.writeFileSync(path.join(r.dir, TODO), `${plan}- [ ] [DEF-5.5-x] parece una deuda\n`);
+  git(r.dir, ['add', TODO]);
+  const mirado = spawnSync(process.execPath, [CHECK, '--repo', r.dir], { env: env(), encoding: 'utf8' });
+  assert.strictEqual(mirado.status, 0, mirado.stderr);
 });
 
 test('T9 FueraDeLaPuerta_PreCommit_MergeEnCurso @T-596: en un merge en curso, lo que ya traía el otro padre no lo abre este commit; una deuda que suma el merge sí', () => {

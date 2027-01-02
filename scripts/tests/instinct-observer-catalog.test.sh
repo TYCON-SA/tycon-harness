@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# instinct-observer-catalog.test.sh — red del observador contra lo que ya existe, sin modelo.
+# instinct-observer-catalog.test.sh — las piezas con las que la noche redacta y revisa las propuestas de instintos
+# contra lo que ya existe (scripts/instincts/instinct-observer.js), sin modelo.
 #
-# Sin la segunda llamada, el grabador de instintos re-propondría lo que ya existe: repetiría
-# un instinto ya decidido o un control que ya corre. Lo
-# que pasa la confianza y el hash va a una SEGUNDA llamada que lo revisa contra los instintos decididos
+# Sin la segunda llamada, la noche re-propondría lo que ya existe: repetiría un instinto ya decidido o un control que
+# ya corre. Lo que pasa la confianza y el hash va a una SEGUNDA llamada que lo revisa contra los instintos decididos
 # (con su proyecto; los rechazados con su motivo) y contra el catálogo detallado (qué audita cada revisor,
 # el pre-commit, scripts/ci/), todo leído del disco. Se descarta lo que la revisión cita con un hash o una
-# pieza que su prompt mostró; lo descartado queda en inbox/instincts/descartados/ y `instinct-promote.js list`
-# lo resume. El prompt que PROPONE no cambia: con los decididos adentro, el modelo los copiaría.
+# pieza que su prompt mostró. Lo que quedó en inbox/instincts/descartados/ lo resume `instinct-promote.js list`.
+# El prompt que PROPONE no cambia: con los decididos adentro, el modelo los copiaría.
 #
-# Cómo corre: el observador se COPIA a un árbol de prueba (así su REPO_ROOT es el árbol, no el arnés)
-# y HOME apunta a una casa de prueba. PATH no tiene ni claude ni codex: si el guion no exportara lo que
-# arma y lee la revisión, requerirlo correría el observador y el caso tiene que ponerse rojo sin gastar un
-# token. Los casos de punta a punta usan un `claude` y un `codex` de mentira. Nunca escribe en el arnés.
+# Cómo corre: la biblioteca se COPIA a un árbol de prueba (así su REPO_ROOT es el árbol, no el arnés)
+# y HOME apunta a una casa de prueba. Nunca escribe en el arnés.
 #
 # Manual: bash scripts/tests/instinct-observer-catalog.test.sh
 set -uo pipefail
@@ -58,10 +56,9 @@ arbol() {
 }
 
 # Evalúa $2 (JS) con el observador del árbol $1 cargado como `o`, dos candidatos (Totora y
-# el arnés) y dos propuestas fijas. Sin modelo: PATH sin claude ni codex.
+# el arnés) y dos propuestas fijas. Sin modelo.
 con_observador() {
-  HOME="$1/home" PATH="$LAB/bin:/usr/bin:/bin" TYCON_INSTINCT_OBS_DIR="$LAB/sin-observaciones" \
-    TYCON_OLLAMA_URL="http://127.0.0.1:9" con_limite node -e '
+  HOME="$1/home" PATH="$LAB/bin:/usr/bin:/bin" con_limite node -e '
       const o = require(process.argv[1]);
       const candidatos = [
         { key: "Totora|Bash|grep -rn obtenerDetalle", count: 7, items: [{ ts: 1, status: "ok", summary: "grep -rn obtenerDetalle" }] },
@@ -396,134 +393,19 @@ LEIDO=$(con_observador "$A" '(() => {
   && ok "C-20 los veredictos se leen con «p: 1» o «p: P1»; si numeró desde 0, cada uno va a su propuesta y no a la siguiente" \
   || bad "C-20 lectura de veredictos" "dio: $LEIDO"
 
-# ── De punta a punta, con modelos de mentira que contestan las dos llamadas ───────────────────────────
-# Cinco propuestas: una baja de confianza (no llega a la revisión), una que la revisión cita con un hash
-# mostrado, una con `none`, una que cita una categoría y una que dice «no (closest: [hash])».
-cat > "$LAB/respuesta-propuestas.txt" <<'YAML'
-```yaml
-- trigger: "PROPUESTA-BAJA confianza"
-  action: "algo"
-  confidence: 0.5
-  candidate_index: 1
-- trigger: "PROPUESTA-CUBIERTA buscar con CodeGraph en Totora"
-  action: "usar codegraph_search"
-  confidence: 0.95
-  scope: project
-  project: "Totora"
-  candidate_index: 1
-- trigger: "PROPUESTA-NUEVA regenerar el cliente antes del typecheck"
-  action: "correr la generación primero"
-  confidence: 0.95
-  candidate_index: 1
-- trigger: "PROPUESTA-CITA-FALSA algo que dice cubrir una categoría"
-  action: "otra cosa concreta"
-  confidence: 0.95
-  candidate_index: 1
-- trigger: "PROPUESTA-NEGADA parecida pero distinta"
-  action: "una tercera cosa"
-  confidence: 0.95
-  candidate_index: 1
-- trigger: "PROPUESTA-OTRO-PROYECTO el mismo hábito en tycon-claude-guides"
-  action: "usar codegraph_search"
-  confidence: 0.95
-  candidate_index: 2
-```
-YAML
-printf '%s\n' '- p: 1' '  covered_by: "[aaaaaaaaaa] MARCA-APROBADO"' '  why: "mismo caso"' \
-  '- p: 2' '  covered_by: none' '  why: "nuevo"' \
-  '- p: 3' '  covered_by: "build infrastructure"' '  why: "genérico"' \
-  '- p: 4' '  covered_by: "no (closest: [aaaaaaaaaa], but a different situation)"' '  why: "distinto"' \
-  '- p: 5' '  covered_by: "[aaaaaaaaaa]"' '  why: "mismo hábito"' > "$LAB/respuesta-revision.txt"
-
-# $1 = árbol · $2 = revisión: ok | fails (falla) | prose (contesta en prosa) · $3 = claude | codex · $4 = --dry-run (opcional)
-punta() {
-  local nombre="$1" modo="$2" ejecutor="$3" extra="${4:-}"
-  local E; E=$(arbol "$nombre")
-  cp "$A/inbox/instincts/promoted/"*.yaml "$E/inbox/instincts/promoted/"
-  local MES; MES=$(date -u +%Y-%m)
-  mkdir -p "$LAB/obs-$nombre" "$LAB/bin-$nombre"
-  for i in 1 2 3 4 5; do
-    echo "{\"ts\":\"${MES}-0${i}T10:00:00Z\",\"tool\":\"Bash\",\"project\":\"Totora\",\"summary\":\"grep -rn obtenerDetalle src/\",\"status\":\"ok\"}" >> "$LAB/obs-$nombre/${MES}.jsonl"
-  done
-  for i in 1 2 3 4; do
-    echo "{\"ts\":\"${MES}-0${i}T11:00:00Z\",\"tool\":\"Read\",\"project\":\"tycon-claude-guides\",\"summary\":\"Read scripts/x.js\",\"status\":\"ok\"}" >> "$LAB/obs-$nombre/${MES}.jsonl"
-  done
-  [ -n "${DESCARTADOS_COMO_ARCHIVO:-}" ] && printf 'no soy una carpeta\n' > "$E/inbox/instincts/descartados"
-  ln -sf "$(command -v node)" "$LAB/bin-$nombre/node"
-  cat > "$LAB/bin-$nombre/$ejecutor" <<STUB
-#!/usr/bin/env bash
-if [ "\$1" = "--version" ]; then echo "$ejecutor de mentira"; exit 0; fi
-entrada=\$(cat)
-salida="$LAB/respuesta-propuestas.txt"
-if printf '%s' "\$entrada" | grep "You are checking proposed" >/dev/null; then
-  printf '%s' "\$entrada" > "$LAB/$nombre.revision-recibida.txt"
-  case "$modo" in
-    fails) echo "sin cuota" >&2; exit 1 ;;
-    prose) printf 'All proposals look new to me.\n' > "$LAB/$nombre.prosa.txt"; salida="$LAB/$nombre.prosa.txt" ;;
-    *) salida="$LAB/respuesta-revision.txt" ;;
-  esac
-fi
-if [ "$ejecutor" = codex ]; then
-  prev=""; for a in "\$@"; do [ "\$prev" = "-o" ] && cat "\$salida" > "\$a"; prev="\$a"; done
-else
-  cat "\$salida"
-fi
-exit 0
-STUB
-  chmod +x "$LAB/bin-$nombre/$ejecutor"
-  node "$TCG/scripts/tests/lib/fake-tool.js" shim "$LAB/bin-$nombre/$ejecutor" || exit 1   # Windows: Node no lanza un guion sin extensión; el stub lleva su .exe
-  mkdir -p "$LAB/tmp-$nombre"
-  HOME="$E/home" PATH="$LAB/bin-$nombre:/usr/bin:/bin" TMPDIR="$LAB/tmp-$nombre" TYCON_INSTINCT_OBS_DIR="$LAB/obs-$nombre" TYCON_OBSERVER_EXECUTOR="$ejecutor" \
-    con_limite node "$E/scripts/instincts/instinct-observer.js" --since "$MES" $extra > /dev/null 2> "$LAB/$nombre.log"
-  local rc=$?
-  echo "rc=$rc pending=$(grep -ho '^trigger: "PROPUESTA-[A-Z-]*' "$E/inbox/instincts/pending/"*.yaml 2>/dev/null | sed 's/^trigger: "//' | sort | tr '\n' ' ')descartados=$(grep -ho '^trigger: "PROPUESTA-[A-Z-]*' "$E/inbox/instincts/descartados/"*.yaml 2>/dev/null | sed 's/^trigger: "//' | sort | tr '\n' ' ')"
-}
-
-SALIDA=$(punta punta ok claude)
-E1="$LAB/punta"
-if [ "$SALIDA" = "rc=0 pending=PROPUESTA-CITA-FALSA PROPUESTA-NEGADA PROPUESTA-NUEVA PROPUESTA-OTRO-PROYECTO descartados=PROPUESTA-CUBIERTA " ] \
-  && grep -qF 'Descartada "PROPUESTA-CUBIERTA buscar con CodeGraph en Totora" — ya lo cubre aaaaaaaaaa: mismo caso' "$LAB/punta.log" \
-  && grep -qF "la revisión citó algo que su prompt no mostró, o lo negó: build infrastructure" "$LAB/punta.log" \
-  && grep -qF "la revisión citó aaaaaaaaaa, que es de otro proyecto (totora)" "$LAB/punta.log" \
-  && ! grep -qF "no mostró, o lo negó: no (closest" "$LAB/punta.log" \
-  && grep -qF 'cubierto_por: "aaaaaaaaaa"' "$E1/inbox/instincts/descartados/"*.yaml \
-  && grep -qF "project: Totora" "$LAB/punta.revision-recibida.txt" && ! grep -qF "PROPUESTA-BAJA" "$LAB/punta.revision-recibida.txt"; then
-  ok "C-21 lo que la revisión cita con un decidido del mismo proyecto va a descartados con su cita; lo que cita una categoría, niega la cobertura o cita un decidido de OTRO proyecto, a la bandeja"
-else
-  bad "C-21 revisión de punta a punta" "$SALIDA · $(tail -5 "$LAB/punta.log" | tr '\n' ' ')"
-fi
-
-SALIDA=$(punta cae fails claude)
-[ "$SALIDA" = "rc=0 pending=PROPUESTA-CITA-FALSA PROPUESTA-CUBIERTA PROPUESTA-NEGADA PROPUESTA-NUEVA PROPUESTA-OTRO-PROYECTO descartados=" ] \
-  && grep -qF "La revisión contra lo que ya existe falló" "$LAB/cae.log" \
-  && ok "C-22 si la revisión falla, lo propuesto llega igual a la bandeja y el log lo dice" \
-  || bad "C-22 revisión caída" "$SALIDA · $(tail -3 "$LAB/cae.log" | tr '\n' ' ')"
-
-SALIDA=$(punta prosa prose claude)
-[ "$SALIDA" = "rc=0 pending=PROPUESTA-CITA-FALSA PROPUESTA-CUBIERTA PROPUESTA-NEGADA PROPUESTA-NUEVA PROPUESTA-OTRO-PROYECTO descartados=" ] \
-  && grep -qF "La revisión contestó algo que no se entendió" "$LAB/prosa.log" \
-  && ok "C-23 si la revisión contesta en otro formato, lo propuesto llega igual y el log dice que no se entendió" \
-  || bad "C-23 revisión ilegible" "$SALIDA · $(tail -3 "$LAB/prosa.log" | tr '\n' ' ')"
-
-SALIDA=$(punta codex ok codex)
-[ "$SALIDA" = "rc=0 pending=PROPUESTA-CITA-FALSA PROPUESTA-NEGADA PROPUESTA-NUEVA PROPUESTA-OTRO-PROYECTO descartados=PROPUESTA-CUBIERTA " ] \
-  && [ -z "$(ls -A "$LAB/tmp-codex")" ] \
-  && ok "C-24 con codex la revisión funciona igual (las dos llamadas usan el mismo archivo de salida, y no queda nada en el temporal)" \
-  || bad "C-24 codex" "$SALIDA · $(tail -3 "$LAB/codex.log" | tr '\n' ' ')"
-
-SALIDA=$(punta seco ok claude --dry-run)
-[ "$SALIDA" = "rc=0 pending=descartados=" ] && grep -qF "Descartada \"PROPUESTA-CUBIERTA" "$LAB/seco.log" \
-  && ok "C-25 en --dry-run la revisión corre y se loguea, pero no escribe ni la bandeja ni descartados" \
-  || bad "C-25 dry-run" "$SALIDA"
-
 # ── /tycon-instincts review muestra lo descartado ──────────────────────────────────────────────────
 # Con la carpeta de usuario del árbol de prueba: el comando lee TODOS los lugares donde puede haber
 # propuestas, también el clon que la máquina declara que mantiene. Con la carpeta de usuario real, en una máquina que
 # declara uno, la lista sumaría los descartados de ese clon («2 propuesta(s)» en vez de 1).
+E1=$(arbol descartados)
+mkdir -p "$E1/inbox/instincts/descartados"
+# stable-data: la lista sólo resume lo descartado en los últimos 14 días; el caso lleva la fecha de hoy, que no se afirma
+HOY=$(date -u +%Y%m%d)
+instinto "$E1/inbox/instincts/descartados/$HOY-cubierta-c3c3c3c3c3.yaml" "PROPUESTA-CUBIERTA buscar con CodeGraph" "Totora" \
+  "hash: c3c3c3c3c3" 'cubierto_por: "aaaaaaaaaa"' 'motivo_de_la_revision: "mismo caso"' "veces_descartada: 2"
 en_e1() { ( cd "$E1" && HOME="$E1/home" USERPROFILE="$E1/home" node scripts/instincts/instinct-promote.js "$@" ); }
 LISTA=$(en_e1 list 2>&1)
-HASH_DESC=$(grep -h '^hash:' "$E1/inbox/instincts/descartados/"*.yaml 2>/dev/null | head -1 | awk '{print $2}')
-MOSTRADO=$(en_e1 show "${HASH_DESC:-sin-hash}" 2>&1)
+MOSTRADO=$(en_e1 show c3c3c3c3c3 2>&1)
 if echo "$LISTA" | grep -F "1 propuesta(s) que la revisión del observer descartó" >/dev/null && echo "$LISTA" | grep -F "PROPUESTA-CUBIERTA" >/dev/null \
   && echo "$LISTA" | grep -F "la cubre: aaaaaaaaaa — mismo caso" >/dev/null && echo "$MOSTRADO" | grep -F "cubierto_por" >/dev/null; then
   ok "C-26 la lista de pending resume lo que la revisión descartó (con qué lo cubre), y show lo encuentra"
@@ -531,30 +413,13 @@ else
   bad "C-26 lista de descartados" "$(echo "$LISTA" | tail -6 | tr '\n' ' ')"
 fi
 
-SALIDA=$(DESCARTADOS_COMO_ARCHIVO=1 punta roto ok claude)
-[ "$SALIDA" = "rc=0 pending=PROPUESTA-CITA-FALSA PROPUESTA-NEGADA PROPUESTA-NUEVA PROPUESTA-OTRO-PROYECTO descartados=" ] \
-  && grep -qF "No pude dejar constancia en inbox/instincts/descartados/" "$LAB/roto.log" && grep -qF "Done." "$LAB/roto.log" \
-  && ok "C-27 si inbox/instincts/descartados/ no se puede escribir, el observador no se cae: lo dice y lo nuevo llega igual a la bandeja" \
-  || bad "C-27 descartados sin escritura" "$SALIDA · $(tail -3 "$LAB/roto.log" | tr '\n' ' ')"
-
-# Otra corrida sobre el mismo árbol, con el descarte anterior fechado ayer: queda UN archivo por propuesta.
-ANTERIOR=$(ls "$E1/inbox/instincts/descartados/"*.yaml | head -1)
-AYER=$(node -e 'console.log(new Date(Date.now() - 864e5).toISOString().slice(0, 10).replace(/-/g, ""))')
-mv "$ANTERIOR" "$E1/inbox/instincts/descartados/${AYER}${ANTERIOR##*/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}"
-MES=$(date -u +%Y-%m)
-HOME="$E1/home" PATH="$LAB/bin-punta:/usr/bin:/bin" TMPDIR="$LAB/tmp-punta" TYCON_INSTINCT_OBS_DIR="$LAB/obs-punta" TYCON_OBSERVER_EXECUTOR=claude \
-  con_limite node "$E1/scripts/instincts/instinct-observer.js" --since "$MES" > /dev/null 2> "$LAB/punta2.log"
-N_DESC=$(ls "$E1/inbox/instincts/descartados/"*.yaml | wc -l | tr -d ' ')
-VECES_OK=$(grep -c 'veces_descartada: 2' "$E1/inbox/instincts/descartados/"*.yaml 2>/dev/null)
-# Una copia vieja del mismo descarte (la dejaría una versión anterior o un borrado fallido): la lista cuenta la propuesta, no los archivos.
-ACTUAL=$(ls "$E1/inbox/instincts/descartados/"*.yaml | head -1)
-cp "$ACTUAL" "$E1/inbox/instincts/descartados/${AYER}${ACTUAL##*/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}"
+# Una copia vieja del mismo descarte (la dejaría un borrado fallido): la lista cuenta la propuesta, no los archivos.
+cp "$E1/inbox/instincts/descartados/$HOY-cubierta-c3c3c3c3c3.yaml" "$E1/inbox/instincts/descartados/$HOY-copia-vieja-c3c3c3c3c3.yaml"
 LISTA2=$(en_e1 list 2>&1)
-if [ "$N_DESC" = 1 ] && [ "$VECES_OK" = 1 ] \
-  && echo "$LISTA2" | grep -F "1 propuesta(s) que la revisión del observer descartó" >/dev/null && echo "$LISTA2" | grep -F "(descartada 2 veces)" >/dev/null; then
-  ok "C-28 la misma repetición en otra ejecución deja un solo archivo, con cuántas veces se descartó, y la lista la cuenta una vez (también si quedó una copia vieja)"
+if echo "$LISTA2" | grep -F "1 propuesta(s) que la revisión del observer descartó" >/dev/null && echo "$LISTA2" | grep -F "(descartada 2 veces)" >/dev/null; then
+  ok "C-28 la lista cuenta una vez la descartada y dice cuántas veces lo fue, también si quedó una copia vieja"
 else
-  bad "C-28 descartes repetidos" "archivos=$N_DESC · $(echo "$LISTA2" | tail -4 | tr '\n' ' ')"
+  bad "C-28 descartes repetidos" "$(echo "$LISTA2" | tail -4 | tr '\n' ' ')"
 fi
 
 DECIDE=$(con_observador "$A" '(() => {
@@ -575,21 +440,12 @@ DECIDE=$(con_observador "$A" '(() => {
   && ok "C-29 un decidido de otro proyecto no descarta (uno global o una pieza, sí), y un why que niega la cobertura tampoco" \
   || bad "C-29 decisión de descarte" "dio: $DECIDE"
 
-# ── El contexto de ollama se dimensiona con el prompt ──────────────────────────────────────────────
-# Se juzga por lo que imprime, no por el código de salida: un guion sin exportaciones corre el observador
-# al requerirlo, y ése sale 0 ("sin ejecutor").
-CTX=$(con_observador "$A" '[17702, 25526, 500000].map((n) => o.contextoOllama("x".repeat(n))).join(" ")' 2>&1)
-[ "$CTX" = "8192 16384 32768" ] \
-  && ok "C-30 ollama: 8192 para el prompt que propone, 16384 para uno de ~25.000 caracteres, techo 32768" \
-  || bad "C-30 contexto de ollama" "dio: $(echo "$CTX" | head -c 200)"
-
 # ── T18 R2_Instincts_ScriptsFindRepoRootAndLib ────────────────────────────────
-# Los tres guiones viven en scripts/instincts/ y los datos en inbox/instincts/: desde ahí tienen que encontrar
-# la raíz del arnés (dos niveles arriba), sus carpetas de datos y la biblioteca (scripts/lib/). El hook que los
-# lanza y el medidor del perfil también. Todo en un árbol de prueba: nada
-# escribe en el arnés. Con un ambiente vacío (env -i): un chat o un perfil de la máquina no cambian el caso.
+# Los guiones viven en scripts/instincts/ y los datos en inbox/instincts/: desde ahí tienen que encontrar
+# la raíz del arnés (dos niveles arriba), sus carpetas de datos y la biblioteca (scripts/lib/). Todo en un árbol de
+# prueba: nada escribe en el arnés. Con un ambiente vacío (env -i): un perfil de la máquina no cambia el caso.
 R2=$(arbol r2)
-limpio() { con_limite env -i HOME="$R2/home" PATH="$LAB/bin:/usr/bin:/bin" TYCON_INSTINCT_OBS_DIR="$LAB/sin-observaciones" "$@"; }
+limpio() { con_limite env -i HOME="$R2/home" PATH="$LAB/bin:/usr/bin:/bin" "$@"; }
 
 DUENO=$(limpio node -e 'process.stdout.write(require(process.argv[1]).ownerDePrefijo("NOEXISTE"))' "$R2/scripts/instincts/instinct-draft.js" 2>&1)
 [ "$DUENO" = "UNKNOWN-ADVISOR" ] \
@@ -610,13 +466,6 @@ if echo "$LISTA_R2" | grep -F "MARCA-R2-APROBAR" >/dev/null && echo "$LISTA_R2" 
   ok "T18 instinct-promote lista, aprueba (con su borrador) y rechaza sobre inbox/instincts/{pending,promoted,archived,drafts}"
 else
   bad "T18 promote en inbox/instincts" "$(echo "$LISTA_R2 $APRUEBA $RECHAZA" | tail -4 | tr '\n' ' ' | head -c 300)"
-fi
-
-AVISO=$(limpio TYCON_INSTINCT_NOTIFY=1 node "$R2/scripts/instincts/instinct-observer.js" --notify --dry-run 2>&1); RC=$?
-if [ "$RC" = 0 ] && echo "$AVISO" | grep -F "Telegram apagado en esta máquina" >/dev/null && ! echo "$AVISO" | grep -F "Cannot find module" >/dev/null; then
-  ok "T18 instinct-observer --notify lee la configuración del arnés (scripts/lib/tycon-config.js) desde scripts/instincts/"
-else
-  bad "T18 observer + tycon-config" "rc=$RC $(echo "$AVISO" | head -3 | tr '\n' ' ' | head -c 300)"
 fi
 
 echo

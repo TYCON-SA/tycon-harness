@@ -256,7 +256,7 @@ test('T9 Reescritura_SinSintaxisNueva_MismaSemantica @story-8.93 @ac-4', () => {
     assert.strictEqual(at('', 'length'), 0, 'un string vacío no es «no hay»: `?.` lo lee igual');
   }
   // y los reemplazos sin ayudante usan el chequeo explícito, nunca `||` sobre el valor que reemplaza a un `??`
-  for (const rel of ['scripts/instincts/instinct-promote.js', 'scripts/instincts/instinct-observer.js', 'skills/tycon-pipeline/scripts/mockup.js', 'scripts/nightly/dashboard/dashboard.js', 'skills/tycon-pipeline/scripts/step-7c-macro.js']) {
+  for (const rel of ['scripts/instincts/instinct-promote.js', 'skills/tycon-pipeline/scripts/mockup.js', 'scripts/nightly/dashboard/dashboard.js', 'skills/tycon-pipeline/scripts/step-7c-macro.js']) {
     const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.match(text, /=== undefined \|\| [^\n]* === null \?/, `${rel}: el chequeo explícito de null o undefined`);
   }

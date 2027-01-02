@@ -233,7 +233,7 @@ const tope = (() => { try { return require(path.join(__dirname, '..', 'lib', 'st
 // string, `cd ${dir} && … && git push -q origin main`. El recorrido por sentencias corta por `&&` sin mirar dónde
 // está, así que vería un `cd` a una variable que nadie define seguido de un `git push … main`: aviso de «no pude
 // resolver a qué repo fue ese push» + exit 2, sin que haya ningún push. Los heredocs que sólo MENCIONAN un push
-// callan (`mencion`) porque su texto no EMPIEZA una sentencia con `git`; éste sí. Por eso el cuerpo se quita
+// callan porque su texto no EMPIEZA una sentencia con `git`; éste sí. Por eso el cuerpo se quita
 // antes de analizar — salvo cuando el heredoc alimenta a un shell (`bash <<EOF`, `cat <<EOF | sh`): ahí el cuerpo
 // SON comandos y un push de verdad se sigue viendo.
 const { sinHeredocs } = require(path.join(__dirname, '..', 'lib', 'shell-parse.js'));
@@ -307,9 +307,13 @@ function gitOrNull(cwd, args) {
 // allá no está en la copia, se trae esa rama, para que el latido la encuentre. Sin respuesta del remoto, la referencia
 // local. Límite: un push que no mueve la referencia de `origin` (a una URL escrita a mano, a otro remoto) deja esa
 // referencia atrás: se anota la sha vieja, o nada si esa sha ya estaba anotada.
+// Se pregunta una vez por proceso: la busca `clonEnLaMaquina` y la vuelve a pedir quien anota, y puede ser red.
+const puntas = new Map();
 function puntaDeLaRama(root, rama) {
   const corta = ramaCorta(rama);
-  return puntaDelRemoto(root, corta) || git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${corta}`]) || git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${corta}`]) || null;
+  const clave = `${root}|${corta}`;
+  if (!puntas.has(clave)) puntas.set(clave, puntaDelRemoto(root, corta) || git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${corta}`]) || git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${corta}`]) || null);
+  return puntas.get(clave);
 }
 // Lo que contesta `origin` por esa rama, o null. SIEMPRE sin interacción y con tope corto: corre después de abrir el
 // pedido, y una clave que nadie puede tipear acá no tiene que colgar la herramienta (mismo cuidado que public-push-guard.js).
@@ -960,14 +964,13 @@ function enTemporal(p) {
   const r = real(p);
   return carpetasTemporales().some((t) => isInside(r, t));
 }
-/** El `origin` de una copia de trabajo, leído de su .git/config (sin lanzar git: el censo mira decenas). */
+/**
+ * El `origin` de una copia de trabajo, leído del `config` de su carpeta de git común: la suya, o la del clon si es un
+ * worktree. Sin lanzar git: el censo mira cientos de copias, y una llamada por cada una eran segundos.
+ */
 function origenDeCopia(dir) {
-  const dotgit = path.join(dir, '.git');
-  let st;
-  try { st = fs.statSync(dotgit); } catch { return null; }
-  if (!st.isDirectory()) return git(dir, ['remote', 'get-url', 'origin']) || null;   // un worktree o un submódulo
   let texto = '';
-  try { texto = fs.readFileSync(path.join(dotgit, 'config'), 'utf8'); } catch { return null; }
+  try { texto = fs.readFileSync(path.join(repoComun(dir), 'config'), 'utf8'); } catch { return null; }
   let enOrigin = false;
   for (const linea of texto.split(/\r?\n/)) {
     const sec = linea.match(/^\s*\[\s*([^\]]+?)\s*\]/);
@@ -1010,6 +1013,23 @@ function copiasDeTrabajo() {
   }
   if (cola.length) out.motivo = `censo cortado en ${CENSO_TOPE} carpetas`;
   return (censoMemo = out);
+}
+/**
+ * El clon del repo `ruta` (la de `identidadRemoto`) en cualquier carpeta de repos de la máquina: para el pedido que se
+ * abre desde la carpeta de otro producto. La misma ruta en otro servidor es otro repo: `esSuPlataforma` mira la identidad
+ * del clon para la capa. Clonado más de una vez, vale el único que tiene la rama de origen. null si no está, si no se sabe
+ * cuál de sus clones es, si el pedido no trae escrita esa rama o si no se llega a su punta: se anotaría la de lo que esa
+ * carpeta tenga abierto, que es otro commit.
+ */
+function clonEnLaMaquina(ruta, rama, esSuPlataforma) {
+  if (!rama) return null;
+  const copias = copiasDeTrabajo().copias.filter((c) => c.id.ruta === ruta).map((c) => c.dir);
+  // un clon y sus copias de trabajo comparten la carpeta de git: son uno
+  let clones = [...new Map(copias.map((d) => [repoComun(d), d])).values()];
+  if (clones.length > 1) clones = clones.filter((d) => git(d, ['rev-parse', '--verify', '--quiet', `refs/heads/${ramaCorta(rama)}`]));
+  if (clones.length !== 1) return null;
+  const dir = carpetaPrincipal(clones[0]) || clones[0];
+  return esSuPlataforma(identidadParaLaCapa(dir).valor || {}) && puntaDeLaRama(dir, rama) ? dir : null;
 }
 const laboratorioMemo = new Map();
 /** ¿El repo es de laboratorio? `{ laboratorio, por, ... }` — el criterio, en la cabecera. Ante la duda, `false`. */
@@ -1069,23 +1089,19 @@ function record(event) {
   // ¿Dónde corre cada entrega de este comando? Con el `cd`/`-C` seguidos, no con el cwd de la
   // sesión. `puntos` trae una entrada por entrega; `resuelto:false` es "no sé", y eso NO se
   // convierte en el repo de la sesión: se dice más abajo.
-  const puntos = isPrCreate
-    ? pedidosDeAz(cmd, cwd)   // cada pedido con SU repo, o «no sé» (nunca la carpeta de la sesión a ciegas)
-    // `envoltorios: true`: un `time git push` o un `/usr/bin/git push` son un push. Acá se REGISTRA
-    // lo que ya pasó, así que reconocer de más no frena a nadie; no verlo sí pierde una
-    // retrospectiva (o, peor, la publica como "no pude resolver" habiendo podido).
-    : (hayPush ? destinoGit.destinos(cmdShell, cwd, GIT_PUSH, { envoltorios: true }) : []);
-  // El filtro grueso vio un `git push` que el análisis por sentencia no ubicó (dentro de un
-  // `sh -c "…"`, de un heredoc, de una sustitución): tampoco se sabe a qué repo fue. `mencion`
-  // separa ese caso del otro "no sé": acá NINGÚN statement tiene forma de `git push`, así que lo
-  // más probable es que el comando HABLE de un push en vez de hacerlo — y de eso no se avisa
-  // (ver la condición del aviso, más abajo).
-  if (!puntos.length && (isPrCreate || hayPush)) puntos.push({ dir: cwd, st: cmd, resuelto: false, mencion: true });
+  // `envoltorios: true`: un `time git push` o un `/usr/bin/git push` son un push. Acá se REGISTRA
+  // lo que ya pasó, así que reconocer de más no frena a nadie; no verlo sí pierde una
+  // retrospectiva (o, peor, la publica como "no pude resolver" habiendo podido).
+  // Un `git push` que el filtro grueso vio y el análisis por sentencia no (dentro de un `sh -c "…"`, de un heredoc, de
+  // una sustitución) no está en `empujes`: NINGÚN statement tiene forma de `git push`, así que lo más probable es que el
+  // comando HABLE de un push en vez de hacerlo — y de eso no se avisa (ver la condición del aviso, más abajo).
+  const empujes = hayPush ? destinoGit.destinos(cmdShell, cwd, GIT_PUSH, { envoltorios: true }) : [];
+  // En un comando que abre pedidos con `az`, cada pedido con SU repo, o «no sé» (nunca la carpeta de la sesión a ciegas).
+  const puntos = isPrCreate ? pedidosDeAz(cmd, cwd) : empujes;
 
   const anotadas = [];
-  let irresoluble = false;
   // Un pedido de GitHub que no se pudo ubicar (la carpeta o el repo los arma la terminal, o el `--repo` no es el
-  // `origin` de esa carpeta) tampoco se anota contra el repo de la sesión: se dice, igual que el push de abajo.
+  // `origin` de esa carpeta ni está clonado en la máquina) tampoco se anota contra el repo de la sesión: se avisa.
   let pedidoSinUbicar = false;
   // El número de cada pedido, de la salida de la herramienta («LOS PEDIDOS ABIERTOS»): uno por pedido, en orden; si no
   // hay uno por pedido, ninguno (atribuir mal un número reclamaría la fusión de otro pedido).
@@ -1104,8 +1120,6 @@ function record(event) {
     if (e) anotadas.push(e);
   }
   if (ghResueltos.length !== pedidosGh.length) pedidoSinUbicar = true;
-  // el aviso nombra GitHub sólo si el pedido sin ubicar es de `gh`; uno de la capa puede ser de cualquier plataforma
-  const sinUbicarDeGh = pedidosGh.some((p) => !p.resuelto && !p.capa);
   // 🔴 Cada entrega se juzga por SÍ MISMA. Un dedup por directorio descartaría entregas
   // que nadie juzgó todavía: con `git push origin dev && git push origin main` desde una
   // sesión parada en dev, el primer push consumiría el repo, `anotar` devolvería null (no nombra main,
@@ -1115,7 +1129,7 @@ function record(event) {
   const azResueltos = isPrCreate ? puntos.filter((p) => p.resuelto).length : 0;
   let iAz = 0;
   for (const p of puntos) {
-    if (!p.resuelto) { irresoluble = true; continue; }
+    if (!p.resuelto) continue;
     const pr = isPrCreate && numeros.az.length === azResueltos ? numeros.az[iAz] : null;
     if (isPrCreate) iAz++;
     const e = anotar(event, cmd, p, { isPrCreate, prTarget, sha: p.sha, punta: p.punta, origen: p.origen, pr, plataforma: 'azure' });
@@ -1125,28 +1139,35 @@ function record(event) {
   // exactamente la atribución falsa que este manejo evita. Se dice. Y se dice SÓLO cuando había algo que
   // registrar (el push nombra main/master, o es un PR a main): avisar en cada push a una rama de
   // trabajo con una variable adentro sería el camino corto a TYCON_RETRO_PENDING=0.
-  // 🔴 Y SÓLO cuando había un push, no cuando se lo mencionó (`!p.mencion`): medido sobre 3192 comandos Bash
+  // 🔴 Y SÓLO cuando había un push, no cuando se lo mencionó (no está en `empujes`): medido sobre 3192 comandos Bash
   // reales de 60 días, el aviso por menciones saltaría 28 veces y 26 serían TEXTO — 20 heredocs que describen un
   // push (`cat > … <<'EOF'`), 4 `git stash push -m "… main"`, 1 rama `tmp-direct-push`, 1 `python3 -c` con el push
   // en un string. ~1 falso cada 2-3 días es la vía corta a TYCON_RETRO_PENDING=0. Lo que SÍ tiene forma de git y no se
   // puede ubicar (`git -C "$DEST" push`, `cd "$D" && git push`, el `do git -C $r push` de un
   // `for` — los 2 avisos legítimos de esos 60 días) sigue avisando: no es una mención, es un push
   // que no pude atribuir. Registrar de menos sigue siendo el peor modo de falla de esta pieza, y
-  // este recorte no lo toca: el punto sintético NUNCA anota nada (es `resuelto:false`), así que
-  // acá no se pierde ni una entrada — sólo el aviso.
-  if (pedidoSinUbicar || (irresoluble && (isPrCreate || puntos.some((p) => !p.resuelto && !p.mencion && /\bpush\b[^|;&\n]*\b(main|master)\b/.test(p.st || cmd))))) {
-    const motivosAz = puntos.filter((p) => isPrCreate && !p.resuelto && p.motivo).map((p) => p.motivo);
-    const que = pedidoSinUbicar
-      ? `ese pedido ${sinUbicarDeGh ? 'de GitHub ' : ''}hacia main (la carpeta o el repo los arma la terminal, o el --repo del comando no es el origin de esa carpeta)`
-      : isPrCreate
-        ? `ese pedido de merge a main (az repos pr create: ${[...new Set(motivosAz)].join('; ') || 'no se sabe en qué repo corrió'})`
-        : 'ese push a main (una variable que el comando no define, o un git adentro de otro comando)';
-    process.stderr.write(`retro-pending: no pude resolver a qué repo fue ${que} — NO lo registro contra este repo: sería una atribución falsa. Si fue un merge a main, corré el latido nombrando el repo y el merge: node "${LATIDO}" --repo <repo> --merge <sha>.\n`);
+  // este recorte no lo toca: de una mención nunca se anota nada, así que no se pierde ni una entrada — sólo el aviso.
+  const sinUbicar = (que, comoSeguir) => `retro-pending: no pude resolver a qué repo fue ${que} — NO lo registro contra este repo: sería una atribución falsa. ${comoSeguir}: node "${LATIDO}" --repo <repo> --merge <sha>.`;
+  // El pedido que no se ubica no debe nada todavía: sólo se abrió. Se avisa, y no sale como error.
+  const azSinUbicar = isPrCreate && puntos.some((p) => !p.resuelto);
+  let avisoDelPedido = null;
+  if (pedidoSinUbicar || azSinUbicar) {
+    const motivosAz = puntos.filter((p) => !p.resuelto && p.motivo).map((p) => p.motivo);
+    const que = !pedidoSinUbicar
+      ? `ese pedido de merge a main (az repos pr create: ${[...new Set(motivosAz)].join('; ') || 'no se sabe en qué repo corrió'})`
+      : 'ese pedido hacia main (la carpeta, el repo o la rama de origen los arma la terminal o no están escritos, o el repo que nombra no es el de esa carpeta y en la máquina no encontré un clon suyo con esa rama, o encontré más de uno)';
+    avisoDelPedido = sinUbicar(que, 'No es un error: el pedido sólo se abrió. Queda sin anotar, así que cuando entre a main corré el latido nombrando el repo y el merge');
+  }
+  // Un empuje a main sí metió algo: sigue saliendo como error, también al lado de un pedido.
+  if (empujes.some((p) => !p.resuelto && /\bpush\b[^|;&\n]*\b(main|master)\b/.test(p.st || cmd))) {
+    const avisoDelEmpuje = sinUbicar('ese push a main (una variable que el comando no define, o un git adentro de otro comando)', 'Si fue un merge a main, corré el latido nombrando el repo y el merge');
+    process.stderr.write(`${[avisoDelEmpuje, avisoDelPedido].filter(Boolean).join('\n')}\n`);
     process.exit(2);
   }
   const labLineas = laboratoriosVistos.map((l) => `retro-pending: push a main desde un repo de LABORATORIO (${l.root}: vive en una carpeta temporal y ${l.por === 'sin-remoto' ? 'no tiene origin' : 'ninguna copia de trabajo fuera de las temporales tiene su remoto'}) — NO lo registro. Si era un merge de verdad, corré el latido: node "${LATIDO}" --repo "${l.root}" --merge ${l.sha || '<sha>'}`);
-  if (!anotadas.length) {
-    if (labLineas.length) { process.stderr.write(labLineas.join('\n') + '\n'); process.exit(2); }
+  if (!anotadas.length && !labLineas.length) {
+    // con 0, lo único que le llega al agente después de un comando es el contexto adicional del evento
+    if (avisoDelPedido) process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: avisoDelPedido } })}\n`);
     return;
   }
   // stderr + exit 2, no stdout: en PostToolUse el stdout va SOLO al debug log — el
@@ -1172,7 +1193,7 @@ function record(event) {
     const lista = (e.archivos || []).slice(0, 5).join(', ') + ((e.archivos || []).length > 5 ? ` +${e.archivos.length - 5}` : '');
     lineas.push(`retro-pending: push a ${e.branch} EXENTO de retrospectiva (${fmt(e)}; sólo tests/docs: ${lista}). Queda contado en el ledger; NO lances el latido ni el agente por este push.`);
   }
-  lineas.push(...labLineas);
+  lineas.push(...labLineas, ...(avisoDelPedido ? [avisoDelPedido] : []));
   process.stderr.write(lineas.join('\n') + '\n');
   process.exit(2);
 }
@@ -1184,7 +1205,8 @@ function record(event) {
 // Por cada pedido hacia main:
 //   · la carpeta: la de la sesión con los `cd` del comando seguidos; un `cd` que no se puede resolver es «no sé»;
 //   · el repo: si `--repository` es un nombre escrito, el repo cuyo `origin` es ESE repositorio — la carpeta, uno de
-//     sus subdirectorios o uno de sus hermanos (mismo padre); si viene en una variable o no viene, el repo de la carpeta;
+//     sus subdirectorios o uno de sus hermanos (mismo padre) y, si ninguno lo es, su clon en la máquina
+//     (`clonEnLaMaquina`); si viene en una variable o no viene, el repo de la carpeta;
 //   · un repo cuyo `origin` es de OTRO host (GitHub, un servidor propio) no es el de un pedido de Azure: «no sé».
 //     Caso: la sesión en un repo de GitHub crea el pedido de Azure de otro repo que no está clonado cerca; anotarlo
 //     contra el de GitHub dejaría un pendiente que ninguna retrospectiva cierra. Límite declarado: un Azure DevOps Server propio (no dev.azure.com ni *.visualstudio.com)
@@ -1312,13 +1334,20 @@ function pedidoDeUnaSentencia(s) {
     if (!seg) return null;
     if (!esPrincipal(az.flagDe(seg, 'target-branch', 't'))) return null;
     if (!s.dir) return { resuelto: false, st: s.st, motivo: 'un cd que no se pudo seguir' };
-    const repoFlag = az.flagDe(seg, 'repository', 'r');
-    const escrito = repoFlag && !/[$`]/.test(repoFlag) && repoFlag !== 'true' ? repoFlag : null;
+    // el valor de una opción si está escrito; null si no vino o si lo arma la terminal
+    const literal = (nombre, corta) => { const v = az.flagDe(seg, nombre, corta); return v && !/[$`]/.test(v) && v !== 'true' ? v : null; };
+    const escrito = literal('repository', 'r');
     let root = null;
     let motivo = null;
     if (escrito) {
       const busqueda = repoPorNombre(s.dir, escrito);
-      root = busqueda.root;
+      // Lejos de la carpeta el nombre solo no alcanza (se repite entre productos): la organización y el proyecto también
+      // tienen que estar escritos y ser los del `origin`.
+      const org = az.orgName(literal('organization', '') || literal('org', ''));
+      const proyecto = String(literal('project', 'p') || '').toLowerCase();
+      const rama = literal('source-branch', 's');
+      const seBuscaLejos = Boolean(org && proyecto && rama);
+      root = busqueda.root || (seBuscaLejos ? clonEnLaMaquina(`${org}/${proyecto}/${escrito.toLowerCase()}`, rama, (v) => Boolean(v.project)) : null);
       // Sin coincidencia, el repo de la carpeta vale SÓLO si su origin no se puede leer (sin origin, o uno que no es un
       // remoto): ahí no hay identidad que contradiga al --repository.
       const propia = root ? null : raizGit(s.dir);
@@ -1333,7 +1362,7 @@ function pedidoDeUnaSentencia(s) {
           ? `--repository ${escrito} es un repo de Azure que no encontré en la carpeta, sus hijos ni sus hermanos${noMirado}, y el origin de ${propia} es de ${idPropia.host}: no pude saber de qué repo es`
           : errores.length
             ? `--repository ${escrito}: no lo encontré y hubo lo que no pude mirar — ${errores.slice(0, 3).join('; ')}`
-            : `--repository ${escrito}: ningún repo con ese origin en la carpeta, sus hijos ni sus hermanos`;
+            : `--repository ${escrito}: ningún repo con ese origin en la carpeta, sus hijos ni sus hermanos${seBuscaLejos ? ', y en la máquina no encontré un clon suyo con esa rama, o encontré más de uno' : ''}`;
       }
     } else {
       root = raizGit(s.dir);
@@ -1409,18 +1438,22 @@ function pedidosDeGh(cmd, cwd, powershell) {
     if (c.grupo !== 'pr' || (verbo !== 'create' && verbo !== 'new') || c.lectura || c.simulacro) continue;
     if (c.porOtroPrograma && !c.loLanzaOtro) continue;
     if (c.base && !/^(main|master)$/.test(c.base)) continue;
-    if (c.cwdDesconocido || c.cdIncierto || c.repoDesconocido) { out.push({ resuelto: false }); continue; }
+    const propia = c.head && !c.head.includes(':') ? c.head : null;
+    // sin saber la carpeta, alcanza con el repo y la rama escritos: abajo se comprueba que el `origin` sea ese repo
+    if (c.repoDesconocido || ((c.cwdDesconocido || c.cdIncierto) && !(c.repo && propia))) { out.push({ resuelto: false }); continue; }
     // los `cd` literales de la línea, en orden
     const dir = (c.cds || []).reduce((d, paso) => path.resolve(d, rutaEscrita(paso)), cwd);
     // desde la carpeta que agrupa los repos, `--repo` elige al hijo cuyo origin es ese repo
     let root = git(dir, ['rev-parse', '--show-toplevel']) || (c.repo ? hijoConOrigen(dir, c.repo) : null);
-    const propia = c.head && !c.head.includes(':') ? c.head : null;
     if (c.repo) {
       // `--repo`/`GH_REPO` nombran un repo: si no es el `origin` de esta carpeta, el pedido es de OTRO repo. Se busca su
-      // copia por la rama de `--head` (el clon de ese repo al lado de esta carpeta, y la copia de trabajo con esa rama);
-      // sin una sola que la tenga, no se sabe dónde corre
+      // copia por la rama de `--head` (el clon de ese repo al lado de esta carpeta, y la copia de trabajo con esa rama)
+      // y, si no está cerca, su clon en la máquina; sin uno solo, no se sabe dónde corre
       const origen = root ? identidadRemoto(git(root, ['remote', 'get-url', 'origin'])) : null;
-      if (!origen || origen.ruta !== c.repo) root = copiaConLaRama(root || dir, c.repo, propia);
+      if (!origen || origen.ruta !== c.repo) {
+        // acá un repo es `dueño/repo`, sin proyecto: así lo da la capa sólo si vive en la plataforma de este comando
+        root = copiaConLaRama(root || dir, c.repo, propia) || clonEnLaMaquina(c.repo, propia, (v) => Boolean(v.org) && !v.project);
+      }
     }
     if (!root) { out.push({ resuelto: false }); continue; }
     // la punta: la de la rama de `--head` o, sin `--head`, la de la rama en la que está la carpeta; con `dueño:rama` es
@@ -1443,8 +1476,9 @@ function pedidosDeGh(cmd, cwd, powershell) {
 
 /**
  * Los pedidos que abre la capa de plataforma (`platform.js change-request open`) hacia la rama principal, con la misma
- * forma que `pedidosDeGh`. El repo de `--repo` tiene que ser el `origin` de la carpeta o, si la carpeta no es un repo,
- * el de exactamente una de sus subcarpetas directas: si no, o si un `cd` lo arma la terminal, el pedido queda «sin ubicar».
+ * forma que `pedidosDeGh`. El repo de `--repo` tiene que ser el `origin` de la carpeta; si la carpeta no es un repo, el
+ * de exactamente una de sus subcarpetas directas; o el de un solo clon en la máquina, si `--repo` nombra la plataforma. Si
+ * no, o si un `cd` lo arma la terminal, el pedido queda «sin ubicar».
  */
 function pedidosDeCapa(cmd, cwd) {
   if (!/platform\.js/.test(cmd)) return [];
@@ -1474,10 +1508,16 @@ function pedidosDeCapa(cmd, cwd) {
     // origin; el de Azure y el de GitHub, como siempre
     const enGrupos = repo && typeof repo === 'object' && repo.namespace ? capaDePlataforma() : null;
     const quiere = (enGrupos ? enGrupos.nameOf(enGrupos.repoOf(repo)) : repo ? [repo.org, repo.project, repo.repo].filter(Boolean).join('/') : String(crudo || '')).toLowerCase();
+    const rama = typeof args.sourceBranch === 'string' ? ramaCorta(args.sourceBranch) : null;
+    const origenDe = (d) => (d ? identidadRemoto(git(d, ['remote', 'get-url', 'origin'])) : null);
     // desde la carpeta que agrupa los repos, `--repo` elige al hijo cuyo origin es ese repo
-    const root = git(dir, ['rev-parse', '--show-toplevel']) || hijoConOrigen(dir, quiere);
-    if (!root) { out.push({ resuelto: false }); continue; }
-    const origen = identidadRemoto(git(root, ['remote', 'get-url', 'origin']));
+    let root = git(dir, ['rev-parse', '--show-toplevel']) || hijoConOrigen(dir, quiere);
+    let origen = origenDe(root);
+    if (quiere && (!origen || origen.ruta !== quiere)) {
+      // el repo no está acá: su clon en la máquina, si `--repo` dice también en qué plataforma vive
+      root = repo && repo.platform ? clonEnLaMaquina(quiere, rama, (v) => v.platform === repo.platform) : null;
+      origen = origenDe(root);
+    }
     if (!quiere || !origen || origen.ruta !== quiere) { out.push({ resuelto: false }); continue; }
     // la plataforma y, si el `--repo` nombra su servidor, que sea el del origin: los dice la identidad de la capa
     const deLaCapa = enGrupos || !origen.org ? identidadParaLaCapa(root).valor : null;
@@ -1485,7 +1525,6 @@ function pedidosDeCapa(cmd, cwd) {
       out.push({ resuelto: false });
       continue;
     }
-    const rama = typeof args.sourceBranch === 'string' ? ramaCorta(args.sourceBranch) : null;
     out.push({ resuelto: true, dir: root, target: ramaCorta(args.targetBranch), sha: rama ? puntaDeLaRama(root, rama) : puntaDeLaRamaActual(root),
       origen: rama || git(root, ['rev-parse', '--abbrev-ref', 'HEAD']) || null, plataforma: (deLaCapa && deLaCapa.platform) || (origen.org ? 'azure' : 'github'), capa: true });
   }

@@ -19,6 +19,7 @@ const path = require('node:path');
 const { INDEX, piecesFiles, piecesText } = require('./lib/pieces-guide.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+const { repoFiles } = require('./lib/repo-files.js');
 const GUIDE = path.join(ROOT, INDEX);
 const DETAIL = path.join(ROOT, 'guides', 'maintaining', 'pieces-in-detail.md');
 const CEILING = 800;
@@ -90,21 +91,13 @@ test('T3 Pieces_AnchorsStillResolve', () => {
   for (const g of groups()) anchors[g.link] = new Set(sections(g.text).map((s) => slug(s.title)));
   const broken = [];
   let checks = 0;
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith('.md')) {
-        for (const m of read(p).matchAll(/\]\(([^)\s]*?(harness-pieces\.md|pieces-in-detail\.md|pieces\/[\w-]+\.md))#([^)\s]+)\)/g)) {
-          checks++;
-          const known = anchors[m[2]];
-          if (!known || !known.has(decodeURIComponent(m[3]))) broken.push(`${path.relative(ROOT, p)} → ${m[2]}#${m[3]}`);
-        }
-      }
+  for (const rel of repoFiles(ROOT, '*.md').filter((f) => !/(^|\/)\./.test(f))) {
+    for (const m of read(path.join(ROOT, rel)).matchAll(/\]\(([^)\s]*?(harness-pieces\.md|pieces-in-detail\.md|pieces\/[\w-]+\.md))#([^)\s]+)\)/g)) {
+      checks++;
+      const known = anchors[m[2]];
+      if (!known || !known.has(decodeURIComponent(m[3]))) broken.push(`${rel} → ${m[2]}#${m[3]}`);
     }
-  };
-  walk(ROOT);
+  }
   assert.ok(fs.existsSync(DETAIL), 'falta guides/maintaining/pieces-in-detail.md');
   assert.ok(checks > 50, `se revisaron ${checks} enlaces a un ancla; se esperaban más de 50`);
   assert.deepEqual(broken, [], `enlaces a un ancla que no existe:\n${broken.join('\n')}`);

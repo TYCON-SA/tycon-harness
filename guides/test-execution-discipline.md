@@ -336,10 +336,8 @@ la historia declara**, una vez por mutante, sobre una copia del repo. Nunca la s
 - **Una receta de la organización** (`stack.test_runners`) muta si declara `scoped`: el comando que corre sólo algunas
   pruebas, con `{files}` (los archivos) o `{classes}` (las clases de .NET). Sin `scoped`, el chequeo sale
   «estructural» y lo dice.
-- **Cuándo frena:** sólo si ningún mutante murió (las pruebas no ejercen el código nuevo). Con `node --test` frena
-  siempre. Con las demás recetas avisa y deja pasar hasta el 2026-11-18, para que cada equipo sume las pruebas que
-  faltan; desde ese día frena igual. La receta de bash tiene su propia fecha: avisa hasta el 2026-11-30. Los
-  sobrevivientes sólo avisan, con cualquier receta.
+- **Cuándo frena:** sólo si ningún mutante murió (las pruebas no ejercen el código nuevo), con cualquier
+  receta. Los sobrevivientes sólo avisan.
 - **Los topes:** con el tiempo de cada suite medido en la máquina (el registro de tiempos del portón), cada ejecución
   tiene lo medido más la mitad (con techo de 10 min) y el total es eso por (1 + mutantes) (con techo de 20 min); con
   varias suites, manda la más lenta. Sin medida de alguna, los de siempre: .NET, 8 min en total y 3 min por ejecución

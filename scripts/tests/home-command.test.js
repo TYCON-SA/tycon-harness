@@ -20,6 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { repoFiles, toyRepo } = require('./lib/repo-files.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HC = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'home-command.js'));
@@ -82,20 +83,7 @@ function comandosNuevos(texto) {
 
 const EXT = /\.(js|mjs|cjs|sh|json)$/;
 /** Los archivos que barre AC 5: código y datos, fuera de las carpetas ocultas, las pruebas y los casos del banco. */
-function archivosDe(raiz) {
-  const fuera = [];
-  const andar = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === 'tests') continue;
-      const p = path.join(dir, e.name);
-      const rel = path.relative(raiz, p).split(path.sep).join('/');
-      if (e.isDirectory()) { if (rel !== 'scripts/controls-bench/cases') andar(p); }
-      else if (EXT.test(e.name)) fuera.push(rel);
-    }
-  };
-  andar(raiz);
-  return fuera;
-}
+const archivosDe = (raiz) => repoFiles(raiz).filter((f) => EXT.test(f) && !/(^|\/)(\.|tests\/)|^scripts\/controls-bench\/cases\//.test(f));
 
 // un texto que es la ruta de un guion con «~» (`'~/.claude/…/marker.js'`): se interpola después de un `node`
 const CONSTANTE_CON_TILDE = /['"`]~\/\.(claude|tycon)\/[^'"`\s]*\.(js|sh)['"`]/;
@@ -206,6 +194,7 @@ test('T5 NodeConTilde_NuevoEnCodigo_Frena @story-8.218 @ac-5 — un «node ~/» 
   escribir('guides/l.md', 'node ~/.claude/x/l.js\n');
   escribir('adapters/codex/m.toml', 'cmd = "node ~/.claude/x/m.js"\n');
   escribir('scripts/n.txt', 'node ~/.claude/x/n.js\n');
+  toyRepo(raiz);
   assert.deepStrictEqual(barrer(raiz).sort(), ['scripts/a.js:2', 'scripts/b.mjs:1', 'scripts/c.cjs:1', 'scripts/d.sh:2', 'scripts/e.json:1', 'scripts/f.js:1']);
 });
 

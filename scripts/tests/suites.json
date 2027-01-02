@@ -1,5 +1,5 @@
 {
-  "__doc": "LA lista de las suites de prueba del arnés, en UN solo lugar (2026-09-05). La leen dos: el instalador (que las corre de fondo en cada máquina) y el pipeline nocturno pipelines/azure-pipelines-banco.yml. Antes vivía sólo dentro del instalador; copiarla al YAML habría dado dos listas que divergen — la misma deuda que ya mordió con release-notes.sh en 8 repos. `raiz`: \"arnes\" = este repo, \"agent-skills\" = las skills (hasta la story 8.18, otro repo; en el repo unido, la carpeta skills/ de éste: la regla está en `__raices`). Una suite que no exista en la máquina se saltea (el instalador filtra por existencia). 2026-09-05, segunda tanda: entran también las que el instalador lanzaba aparte como \"backfill\" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y \"matrix\" (la matriz runtime): eran familias separadas sólo porque en la máquina del dev lanzan git y procesos y había que espaciarlas; en ADO no le cuestan a nadie. Desde la story 8.3 cada suite declara `requiere`: una lista, vacía (portable: corre en una HOME vacía sin ningún servicio) o con valores del vocabulario cerrado de scripts/tests/suites-coverage.test.js (agent-skills = el CONTENIDO del equipo en agent-skills, no la carpeta · ado · engram · codegraph · telegram · clockify · buzon · codex · modelo · repos-del-equipo · red · docker). Las portables las corre a mano scripts/tests/portable-suites.test.sh; el instalador y el nocturno siguen corriendo todas como hoy. Desde la story 7.15 el test-gate del pipeline (run-suites-json.js de agent-skills) las corre en paralelo (la mitad de los núcleos) y lee dos campos opcionales que nadie más mira: `exclusive: true` = corre sola, al final, porque comparte estado con otras (hoy tablero, instinct-executor, exportador-real y la máquina limpia); `gate_only_when_touching: [\"<carpeta>/**\"]` = el gate de cada story la difiere si el cambio REAL de la corrida (git diff contra su base, no la lista de la story) no toca esas carpetas ni el archivo de la propia suite. Desde el 2026-09-30 (decisión del dueño del arnés: 23 min de gate por tanda) la llevan exportador-real y las 14 suites de más de 25 s medidas ese día, cada una con las carpetas que ejercita más scripts/lib/**; la suite completa la corre el control del PR y el nocturno. El nocturno y el control del PR los ignoran. La forma de los dos la controla T19 de suites-coverage.test.js. `census: true` = suite de censo: cuenta algo en el árbol real contra una línea de base sin nombrar los archivos que cuenta; la CI del pedido (scripts/ci/suites-for-change.js) no la saltea nunca (T-1846).",
+  "__doc": "LA lista de las suites de prueba del arnés, en UN solo lugar (2026-09-05). La leen dos: el instalador (que las corre de fondo en cada máquina) y el pipeline nocturno pipelines/azure-pipelines-banco.yml. Antes vivía sólo dentro del instalador; copiarla al YAML habría dado dos listas que divergen — la misma deuda que ya mordió con release-notes.sh en 8 repos. `raiz`: \"arnes\" = este repo, \"agent-skills\" = las skills (hasta la story 8.18, otro repo; en el repo unido, la carpeta skills/ de éste: la regla está en `__raices`). Una suite que no exista en la máquina se saltea (el instalador filtra por existencia). 2026-09-05, segunda tanda: entran también las que el instalador lanzaba aparte como \"backfill\" (descubrimiento de stories, lints, métricas, examen, freno de story-a-mano…) y \"matrix\" (la matriz runtime): eran familias separadas sólo porque en la máquina del dev lanzan git y procesos y había que espaciarlas; en ADO no le cuestan a nadie. Desde la story 8.3 cada suite declara `requiere`: una lista, vacía (portable: corre en una HOME vacía sin ningún servicio) o con valores del vocabulario cerrado de scripts/tests/suites-coverage.test.js (agent-skills = el CONTENIDO del equipo en agent-skills, no la carpeta · ado · engram · codegraph · telegram · clockify · buzon · codex · modelo · repos-del-equipo · red · docker). Las portables las corre a mano scripts/tests/portable-suites.test.sh; el instalador y el nocturno siguen corriendo todas como hoy. Desde la story 7.15 el test-gate del pipeline (run-suites-json.js de agent-skills) las corre en paralelo (la mitad de los núcleos) y lee dos campos opcionales que nadie más mira: `exclusive: true` = corre sola, al final, porque comparte estado con otras (hoy tablero, exportador-real y la máquina limpia); `gate_only_when_touching: [\"<carpeta>/**\"]` = el gate de cada story la difiere si el cambio REAL de la corrida (git diff contra su base, no la lista de la story) no toca esas carpetas ni el archivo de la propia suite. Desde el 2026-09-30 (decisión del dueño del arnés: 23 min de gate por tanda) la llevan exportador-real y las 14 suites de más de 25 s medidas ese día, cada una con las carpetas que ejercita más scripts/lib/**; la suite completa la corre el control del PR y el nocturno. El nocturno y el control del PR los ignoran. La forma de los dos la controla T19 de suites-coverage.test.js. `census: true` = suite de censo: cuenta algo en el árbol real contra una línea de base sin nombrar los archivos que cuenta; la CI del pedido (scripts/ci/suites-for-change.js) no la saltea nunca (T-1846).",
   "diarias": [
     {
       "raiz": "arnes",
@@ -118,12 +118,6 @@
       "raiz": "arnes",
       "ruta": "tests/harness-mods-plugin.test.sh",
       "requiere": ["modelo"]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/instinct-executor.test.sh",
-      "requiere": [],
-      "exclusive": true
     },
     {
       "raiz": "arnes",
@@ -418,6 +412,7 @@
       "gate_only_when_touching": [
         "scripts/nightly/**",
         "scripts/lib/**",
+        "integrations/azure-devops/**",
         "scripts/tests/lib/**"
       ]
     },
@@ -429,7 +424,9 @@
       "gate_only_when_touching": [
         "scripts/nightly/**",
         "scripts/lib/**",
+        "scripts/hooks/**",
         "integrations/**",
+        "pipelines/operations/**",
         "scripts/tests/lib/**"
       ]
     },
@@ -446,7 +443,9 @@
         "scripts/nightly/**",
         "scripts/controls-bench/**",
         "scripts/hooks/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/site/**",
+        "pipelines/operations/**"
       ]
     },
     {
@@ -1272,7 +1271,8 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/metrics/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/nightly/dashboard/**"
       ]
     },
     {
@@ -1311,6 +1311,7 @@
       "exclusive": true,
       "gate_only_when_touching": [
         "scripts/controls-bench/**",
+        "scripts/hooks/**",
         "scripts/lib/**",
         "scripts/tests/lib/**"
       ]
@@ -1351,6 +1352,7 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/lib/**",
+        "scripts/ci/**",
         "scripts/controls-bench/**",
         "scripts/hooks/**",
         "scripts/nightly/**"
@@ -2388,6 +2390,7 @@
       "gate_only_when_touching": [
         ".githooks/**",
         "scripts/hooks/**",
+        "scripts/setup/harness/**",
         "scripts/publishing/**",
         "scripts/ci/**",
         "scripts/metrics/**",
@@ -2403,6 +2406,7 @@
       "gate_only_when_touching": [
         ".githooks/**",
         "scripts/hooks/**",
+        "scripts/setup/harness/**",
         "scripts/publishing/**",
         "scripts/ci/**",
         "scripts/metrics/**",
@@ -2505,6 +2509,7 @@
       "ruta": "tests/prod-guard-answers-in-time.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        "build/**",
         "scripts/hooks/**",
         "scripts/production/**",
         "scripts/lib/**"
@@ -4655,6 +4660,7 @@
       "ruta": "tests/new-names.p1.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        ".githooks/**",
         "scripts/publishing/**",
         "scripts/lib/**",
         "scripts/hooks/**",
@@ -4667,6 +4673,7 @@
       "ruta": "tests/new-names.p2.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        ".githooks/**",
         "scripts/publishing/**",
         "scripts/lib/**",
         "scripts/hooks/**",
@@ -4679,6 +4686,7 @@
       "ruta": "tests/new-names.p3.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        ".githooks/**",
         "scripts/publishing/**",
         "scripts/lib/**",
         "scripts/hooks/**",
@@ -4921,12 +4929,6 @@
       "__nota": "story 4.15: la llamada única al modelo de la noche (scripts/lib/nightly-call.js) — las cinco combinaciones que se hacen (Anthropic por suscripción y por llave de API, OpenAI por llave de API, Ollama Cloud y Ollama local), la lista cerrada de fallos, el corte de tiempo que abarca el cuerpo, la respuesta cortada, la CLI sin llaves ajenas; las guías que lo cuentan. Con fetch y procesos de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/nightly-call.test.js",
-      "requiere": []
-    },
-    {
-      "__nota": "T-669: el observador local de instintos llama a Ollama por la llamada común (scripts/lib/nightly-call.js, forma local) con su POST propio sin el corte de 300 s del fetch de Node y con tope de 50 MB; el pedido, el contexto dimensionado, el tope de respuesta y las fallas con su código. Con servidores http de juguete, sin red.",
-      "raiz": "arnes",
-      "ruta": "tests/instinct-observer-call.test.js",
       "requiere": []
     },
     {
@@ -8468,7 +8470,8 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "integrations/github/**"
       ]
     },
     {
@@ -8478,7 +8481,8 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/tests/fixtures/findings/**"
       ]
     },
     {
@@ -8488,7 +8492,9 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "pipelines/operations/**",
+        "skills/tycon-pipeline/scripts/lib/**"
       ]
     },
     {
