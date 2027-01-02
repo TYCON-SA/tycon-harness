@@ -78,7 +78,8 @@ Tres pasos no se cierran como los demás:
   aprobarlo.
 - **Revisión a fondo**: las de antes corren justo antes de preparar lo que va a mirar, y las de después, con su resultado.
   Si la revisión se saltea porque el cambio no la necesita, no corren.
-- **Probar en vivo**: las de antes corren cuando se cierra todo lo anterior, y las de después, cuando la prueba pasó.
+- **Probar en vivo**: las de antes corren cuando se cierra todo lo anterior, y las de después, cuando la prueba pasó. En
+  una historia con pantalla, si nadie anotó el paso, corren al cerrar «Preparar el pull request».
 
 Si la corrida cambia de modo a mitad, corren las de la copia vigente; las que ya salieron bien no se repiten.
 
@@ -139,6 +140,31 @@ paso.
 Cada resultado anota la carpeta de paquetes con la que corrió, y un «salió bien» vale sólo con esa misma carpeta: si la
 ejecución sigue con un arnés instalado en otra carpeta, la acción vuelve a contar como pendiente.
 
+## En un arreglo sin historia
+
+Un arreglo sin historia no cierra pasos: sus acciones corren con un comando, `marker.js adhoc actions`, al empezar y
+antes de guardar. Al abrir el arreglo se dice cuántas trae el modo.
+
+- Las que van hasta antes de Implementar corren aunque el arreglo no haga ese paso. Con un modo que pide un plan, esperan
+  a que una persona lo apruebe las de después de Armar, Revisar y Aprobar el plan, y las de antes de Implementar.
+- Las que siguen corren cuando ya hay algo cambiado. Las de después de Correr las pruebas, Revisores, Revisión a fondo y
+  Probar en vivo esperan a que eso esté hecho.
+- Las de después de Preparar el pull request corren al cerrar el arreglo (`marker.js adhoc clear`), si se guardó algo.
+
+Cada una corre una sola vez por arreglo, aunque el código cambie después. Una que falló se repite hasta que sale bien.
+Para revisar el código están los revisores y la CI. Con «frena si falla», el arreglo no se guarda, o no se cierra, hasta
+que salga bien.
+
+Si el modo prende las horas, el mismo comando abre el registro, y se cierra con el arreglo. Si nadie corrió el comando, o
+la herramienta falló, el pull request dice «Acciones extra sin correr: Abrir el registro de horas (después de Arranque): no
+se abrió el registro de horas». Con una herramienta que maneja el agente, dice «no consta que se abriera» hasta que la
+entrada queda anotada y el comando se vuelve a correr. Nunca frena. El pull request mira la rama en la que se abrió el
+arreglo: si creás la rama después de abrirlo, no dice lo que quedó sin correr.
+
+Si el modo prende el aviso de cierre, sale al cerrar el arreglo, si se guardó algo.
+
+En dos casos no corre ninguna: en el arreglo de un rojo de la CI y en un arreglo que abrió sin modo.
+
 ## Qué queda en el pedido
 
 El renglón del modo en el pull request suma «Acciones extra que no se pudieron hacer: <nombre> (<antes|después> de
@@ -168,7 +194,8 @@ demás opciones ([work-modes.md](work-modes.md)):
 - El modo dice si corren. Con qué herramienta, plataforma o canal lo dice la organización, como siempre.
 - Lo que una máquina apaga sigue apagado ahí, aunque el modo lo prenda.
 - Si una falla, el trabajo sigue y se cierra igual: no llevan «frena si falla».
-- Todavía corren sólo en un trabajo con historia.
+- En un arreglo sin historia corren el registro de horas y el aviso de cierre. La tarjeta y el comentario no: ahí no hay
+  tarjeta ni pasos que contar.
 
 Las demás no dependen del modo, porque no corren antes ni después de un paso:
 

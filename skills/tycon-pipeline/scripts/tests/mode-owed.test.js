@@ -289,6 +289,13 @@ test('T10 Guardar_ChoqueResuelto_PideSoloLaVueltaDeChoque', (t) => {
   const choque = e.texto('gh pr create --fill');
   assert.match(choque || '', /advisors --adhoc --conflict/);
   assert.doesNotMatch(choque, /deep-review-gate/);
+  // con una acción extra que frena sin correr, se piden las dos cosas y la vuelta sigue siendo la corta
+  const sinAcciones = e.leer().workMode;
+  e.escribirCarril({ ...e.leer(), workMode: { ...sinAcciones, acciones: { 'implement.after': [{ action: 'avisos/uno', stop_on_fail: true }] } } });
+  const conAccion = e.texto('gh pr create --fill') || '';
+  for (const pide of [/advisors --adhoc --conflict/, /adhoc actions/, /hay que repetirlo/]) assert.match(conAccion, pide);
+  assert.doesNotMatch(conAccion, /deep-review-gate/);
+  e.escribirCarril({ ...e.leer(), workMode: sinAcciones });
   // un pase salteado no se renueva con esa vuelta: se pide de nuevo
   e.escribirCarril({ ...e.leer(), pase: { ...e.leer().pase, salteado: true } });
   assert.match(e.texto('gh pr create --fill') || '', /deep-review-gate --adhoc/);

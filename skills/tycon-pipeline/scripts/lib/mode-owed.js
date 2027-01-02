@@ -5,7 +5,8 @@
  * El freno de guardar pide los revisores y el pase cuando el cambio toca algo de riesgo alto, con cualquier modo. Esta
  * pieza suma lo que trae el modo del carril (`workMode.pasos`): los revisores, la revisión a fondo y la prueba en vivo.
  * Cada uno vale con su constancia en el carril (`revisores`, `pase`, `enVivo`), atada al código como siempre
- * (adhoc-base.js `estadoDeLaConstancia`): cambiar código después la vence.
+ * (adhoc-base.js `estadoDeLaConstancia`): cambiar código después la vence. El freno suma además las acciones extra del modo
+ * que dicen «frena si falla» y no salieron bien (extra-actions.js `laneOwed`); ésas valen una vez por arreglo.
  *
  * Suma además lo que piden las reglas propias de la organización por lo que el carril cambió (`porReglas`), con su regla.
  *
@@ -29,6 +30,8 @@ const EXIGIDOS = Object.freeze([
   { paso: 'adversarial-pass', campo: 'pase', nombre: 'la revisión a fondo' },
   { paso: 'live-check', campo: 'enVivo', nombre: 'la prueba en vivo' },
 ]);
+// las acciones extra que frenan, entre lo que falta: no son un paso y no tienen constancia propia en el carril
+const ACCIONES = 'actions';
 
 /**
  * Lo que un modo puede traer y sin historia todavía no corre, un renglón por cosa: el día que corra, se saca su renglón y
@@ -109,14 +112,15 @@ function noVale({ paso, nombre }, c, { carril, medida, huella, conRevisores }) {
   return { detalle: null, choques: e.choques };
 }
 
+/** Un carril que todavía no cambió nada no tiene qué revisar ni qué guardar; sin poder medirlo, sí se pide. */
+const sinCambios = (carril, m) => !m.fallas.length && !Object.values(require('./adhoc-base.js').rutasDe(m, carril, { como: 'todo' })).some((rutas) => rutas.length);
+
 function falta(carril, medida, debido = null) {
   if (!debe(carril)) return [];
   const base = require('./adhoc-base.js');
   const m = medida || base.medirLoPropio(carril);
   const d = debido || debe(carril, m);
-  if (!d.pasos.length) return [];
-  // un carril que todavía no cambió nada no tiene qué revisar; sin poder medirlo, sí se pide
-  if (!m.fallas.length && !Object.values(base.rutasDe(m, carril, { como: 'todo' })).some((rutas) => rutas.length)) return [];
+  if (!d.pasos.length || sinCambios(carril, m)) return [];
   const huella = base.huellaDelCarril(carril, m);
   return EXIGIDOS.filter((x) => d.pasos.includes(x.paso)).map((x) => {
     const no = noVale(x, carril[x.campo], { carril, medida: m, huella, conRevisores: d.pasos.includes('reviewers') });
@@ -124,11 +128,21 @@ function falta(carril, medida, debido = null) {
   }).filter(Boolean);
 }
 
+/**
+ * Las acciones extra «frena si falla» que no salieron bien, con la forma de lo que falta. Las suma el freno y no `falta`: no
+ * son un paso, y el pedido, que lee `falta`, las dice por su lado.
+ */
+function faltanAcciones(carril, m) {
+  if (!Object.keys(carril.workMode.acciones || {}).length || sinCambios(carril, m)) return [];
+  return require('./extra-actions.js').laneOwed(carril, m)
+    .map((a) => ({ paso: ACCIONES, nombre: `la acción extra ${a.nombre}`, detalle: `La acción extra ${a.nombre}: ${a.motivo}.`, choques: null }));
+}
+
 const enLista = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0]);
 
 /** ¿Alcanza con la vuelta de choque? Si es lo único que vence lo revisado. */
 function bastaLaVueltaDeChoque(faltan) {
-  const revisan = faltan.filter((f) => f.paso !== 'live-check');
+  const revisan = faltan.filter((f) => f.paso !== 'live-check' && f.paso !== ACCIONES);
   return revisan.length > 0 && revisan.every((f) => f.choques);
 }
 
@@ -144,6 +158,7 @@ function comoSeHace(faltan) {
     if (faltan.some((f) => f.paso === 'adversarial-pass')) out.push(`${guion('pipeline.js')} deep-review-gate --adhoc   → si corre, el pase; después: ${guion('marker.js')} mark-adversarial-result <N> --adhoc --result <archivo>`);
   }
   if (faltan.some((f) => f.paso === 'live-check')) out.push(`${guion('lane-live-check.js')} --pass-if '<qué tiene que pasar>' -- <el comando que usa la aplicación>`);
+  if (faltan.some((f) => f.paso === ACCIONES)) out.push(`${guion('marker.js')} adhoc actions   → corre las que faltan`);
   return out.map((x, i) => `   ${i + 1}. ${x}`);
 }
 
@@ -161,7 +176,7 @@ function freno(carril, medida, debido = null) {
   if (!debe(carril)) return null;
   const m = medida || require('./adhoc-base.js').medirLoPropio(carril);
   const d = debido || debe(carril, m);
-  const faltan = falta(carril, m, d);
+  const faltan = [...falta(carril, m, d), ...faltanAcciones(carril, m)];
   if (!faltan.length) return null;
   const deReglas = d.reglas.filter((r) => faltan.some((f) => f.paso === r.paso));
   const noCorre = aviso(carril, d);
@@ -174,7 +189,7 @@ function freno(carril, medida, debido = null) {
     ...faltan.filter((f) => f.detalle).map((f) => `  ${f.detalle}`),
     ...(unaVez.length ? [`  Lo revisado sigue valiendo; falta mirar el choque con main resuelto a mano: ${require('./adhoc-base.js').choquesEnTexto(unaVez)}.`] : []),
     ...comoSeHace(faltan),
-    '  Si cambiás código después, hay que repetirlo.',
+    ...(faltan.some((f) => f.paso !== ACCIONES) ? ['  Si cambiás código después, hay que repetirlo.'] : []),
     ...(noCorre ? [`  ${noCorre} Por eso no frena.`] : []),
   ].join('\n') };
 }

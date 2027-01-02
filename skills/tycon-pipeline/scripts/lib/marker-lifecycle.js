@@ -955,6 +955,21 @@ function tituloDeLaHistoria(marker) {
   } catch (_e) { return null; }
 }
 
+/** El aviso de un cierre por los canales de la sesión, con el texto que da `armar`. No frena: lo que no salió, se dice. */
+function avisarElCierre(armar) {
+  try {
+    const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
+    const texto = armar();
+    const via = notify.canalesListos({ texto });
+    if (via.problema) { process.stderr.write(`[corrida] el aviso del cierre no salió: ${via.problema}\n`); return; }
+    if (via.fallidos && via.fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${via.fallidos.join(' · ')}\n`);
+    if (!via.canales.length) return;
+    const r = notify.avisar({ canales: via.canales, texto, lado: 'sesion', mail: via.mail, chat: via.chat, reintentar: false });
+    const fallidos = r.resultados.filter((x) => !x.entregado).map((x) => `${x.canal}: ${x.motivo || 'no se entregó'}`);
+    if (fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${fallidos.join(' · ')}\n`);
+  } catch (e) { process.stderr.write(`[corrida] el aviso del cierre no salió (${e.message})\n`); }
+}
+
 /** Al cerrar la corrida: sus renglones y el renglón final, y un aviso por los canales de la sesión (uno por corrida). */
 function decirRenglonesDelCierre(marker, dump, runDir) {
   let RL;
@@ -974,17 +989,7 @@ function decirRenglonesDelCierre(marker, dump, runDir) {
   }
   // un modo de trabajo puede apagar el aviso; sin modo sale, como siempre
   if (require('./run-mode.js').checkOn(marker, 'close_notice') === false) return;
-  try {
-    const notify = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'notify.js'));
-    const texto = RL.noticeText({ storyId: marker.storyId, title: tituloDeLaHistoria(marker), lines: ls, final: fin });
-    const via = notify.canalesListos({ texto });
-    if (via.problema) { process.stderr.write(`[corrida] el aviso del cierre no salió: ${via.problema}\n`); return; }
-    if (via.fallidos && via.fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${via.fallidos.join(' · ')}\n`);
-    if (!via.canales.length) return;
-    const r = notify.avisar({ canales: via.canales, texto, lado: 'sesion', mail: via.mail, chat: via.chat, reintentar: false });
-    const fallidos = r.resultados.filter((x) => !x.entregado).map((x) => `${x.canal}: ${x.motivo || 'no se entregó'}`);
-    if (fallidos.length) process.stderr.write(`[corrida] el aviso del cierre no salió por ${fallidos.join(' · ')}\n`);
-  } catch (e) { process.stderr.write(`[corrida] el aviso del cierre no salió (${e.message})\n`); }
+  avisarElCierre(() => RL.noticeText({ storyId: marker.storyId, title: tituloDeLaHistoria(marker), lines: ls, final: fin }));
 }
 
 // El renglón del registro de pedidos (lib/story-requests.js) para una historia dada por su ruta. Si no se puede saber su
@@ -1503,7 +1508,7 @@ function cmdIsActive() {
 module.exports = {
   clearMarker, cmdSet, cmdGet, cmdTouch, esperasMain, frenarEsperaMain, frenarEstadoSiEsperaMain,
   anotarEsperaMainEnDoing, limpiarEsperaMainEnDoing, cmdWaitingOnMain, firmasDelVolcado, cmdAppendFile,
-  rescatarHiloYConsumo, guardarCambioDeCorrida, avisarCierreSinPasos, tituloDeLaHistoria, decirRenglonesDelCierre,
+  rescatarHiloYConsumo, guardarCambioDeCorrida, avisarCierreSinPasos, tituloDeLaHistoria, decirRenglonesDelCierre, avisarElCierre,
   anotarEnElRegistro, cmdPr, pedidosDeLaCorrida, avisarPedidosSinAnotar, frenarSiFaltanPedidos, reposSinPr,
   lanzarEsperaDeCompilacion, cmdClear, cmdIsActive, borrarNotaAnterior,
 };
