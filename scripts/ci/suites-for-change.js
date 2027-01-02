@@ -58,6 +58,13 @@
  * Un cambio en uno de esos archivos las pone en rojo sin que su código lo nombre: salteadas en el pedido, el rojo sale
  * recién en la cola (T-1846, T-2145). Cada una tarda pocos segundos: corre en todos los pedidos.
  *
+ * POR UN COMANDO O UNA COPIA (con `--direct`): una suite que corre `pipeline.js write-findings` usa la parte que atiende
+ * ese comando sin nombrarla, y una que copia `scripts/lib` a un arnés de juguete se rompe si un programa de ahí pasa a
+ * cargar algo de otra carpeta. Las dos corren (`reach`, en scripts/ci/suite-deps.js: la tabla de los comandos se lee de
+ * pipeline.js y marker.js, no hay lista a mano). Cuando lo tocado es una biblioteca que carga una de sus partes no se
+ * sabe qué suite llega a usarla, y seguir todo lo que carga cada programa elegiría unas 500 más por pedido: no corren, y
+ * un renglón dice cuántas son (T-2661).
+ *
  * LA COLA COMO RED (`--net-queue`, con `--direct`): en un pedido del repo público la red de lo salteado no es la noche
  * sino la cola de merge, que corre todas las suites antes de que el pedido entre a main. Con esta opción `--direct`
  * saltea sin foto nocturna, como si la red hubiera medido todas. La pasa sólo la CI pública en un `pull_request`
@@ -595,6 +602,11 @@ function overLimitProblems(cfg, weights, suiteNames) {
   return out;
 }
 
+// los renglones de las que pueden usar lo tocado y no corren, y de lo que no se pudo leer: `test-changed.js` los busca
+// para repetirlos en la máquina
+const LOOSE_NOTE = 'suite(s) pueden usar lo tocado por un comando y no corren acá';
+const UNREAD_NOTE = 'no pude leer';
+
 function main(argv) {
   const suitesFile = arg(argv, '--suites');
   const scriptsRoot = arg(argv, '--scripts');
@@ -755,7 +767,8 @@ function main(argv) {
       process.stderr.write('ℹ️  corren las suites que recorren el repo: miran el contenido de cada archivo\n');
       const ambiguous = repeatedNames(repoRoot);
       if (!ambiguous) process.stderr.write('ℹ️  no pude listar el repo con git: un nombre de archivo repetido cuenta igual que uno único\n');
-      depsSel = { direct: true, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D: require('./suite-deps.js'), cache: new Map(), ambiguous };
+      const D = require('./suite-deps.js');
+      depsSel = { direct: true, files, measured: net.measured, texts: new Map(), folders: new Map(), structural, D, cache: new Map(), ambiguous, reach: D.reach(repoRoot, files), loose: 0 };
     }
   } else if (argv.includes('--deps') && listed.known && changed.known) {
     const files = listed.files.map((f) => f.replace(/\\/g, '/'));
@@ -855,7 +868,10 @@ function main(argv) {
       // ningún pipeline sube a main desde otra rama)
       if (pipelineYaml && WALKS_PIPELINES.test(t)) return false;
       if (depsSel.structural && walksTouchedFolder(t, rel, files)) return false;
+      // lo que usa sin nombrarlo: un comando de una parte tocada, o una copia del arnés a la que le va a faltar un archivo
+      if (depsSel.reach.elects(t, rel)) return false;
     }
+    if (rels.some((rel) => depsSel.reach.loose(textOf(rel)))) depsSel.loose += 1;
     return true;
   }
   // Una suite que lee una carpeta con `readdir` (la de las palabras, que barre los programas de scripts/lib y
@@ -970,6 +986,9 @@ function main(argv) {
   for (const name of heavy.suites.keys()) {
     if (!seen.has(name)) process.stderr.write(`⚠️  ${heavyFile} nombra ${name}, que no está en suites.json: si se renombró, renombrala también ahí\n`);
   }
+  if (depsSel && depsSel.direct && depsSel.reach.unread.size) {
+    process.stderr.write(`ℹ️  ${UNREAD_NOTE} ${[...depsSel.reach.unread].join(', ')}: ante la duda, las suites que lo usan corren o se cuentan entre las que pueden usarlo\n`);
+  }
   // (f) si con --deps no queda ninguna suite que correr, corre todo: un cambio de código que nadie usa no es un «nada
   // que medir», y un plan vacío la 170 lo cuenta como «no se midió» (rojo)
   if (depsSel && !lines.some((l) => l.startsWith('RUN\t'))) {
@@ -979,6 +998,9 @@ function main(argv) {
       const name = path.basename(s.ruta);
       lines.push(toNightly.names.has(name) ? overSkip(name) : `RUN\t${s.raiz === 'agent-skills' ? path.join(skillsRoot, s.ruta) : path.join(scriptsRoot, s.ruta)}`);
     }
+  } else if (depsSel && depsSel.loose) {
+    // lo que no se puede saber leyendo textos: un comando carga lo tocado, y no se ve si esa suite llega a usarlo
+    process.stderr.write(`ℹ️  ${depsSel.loose} ${LOOSE_NOTE}: ${argv.includes('--net-queue') ? 'las corre la cola de merge antes de main' : 'las corre el banco nocturno'}\n`);
   }
   out.push(...lines);
   process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
@@ -989,6 +1011,6 @@ function main(argv) {
 // a los 8 KB (con la lista real quedan 140 de 219 líneas, sin la copia pública ni la máquina limpia). En
 // el pipeline va a un archivo y no muerde; a quien la lea por una tubería, sí.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-// `names`, `repeatedNames` y `readsTouchedFolder` también los usa `test-changed.js --lane` (las suites que nombran lo
-// tocado o leen su carpeta): la misma regla
-module.exports = { main, nightlyNet, readOverLimit, overLimitProblems, groupCriterion, floorCriterion, sharedCriterion, names, repeatedNames, readsTouchedFolder, coversTouchedLaunches };
+// `names`, `repeatedNames`, `readsTouchedFolder` y `reach` también los usa `test-changed.js --lane` (las suites que
+// nombran lo tocado, leen su carpeta o lo usan por un comando o una copia): la misma regla
+module.exports = { main, nightlyNet, readOverLimit, overLimitProblems, groupCriterion, floorCriterion, sharedCriterion, names, repeatedNames, readsTouchedFolder, coversTouchedLaunches, reach: (repoRoot, files) => require('./suite-deps.js').reach(repoRoot, files), LANE_NOTES: [UNREAD_NOTE, LOOSE_NOTE] };
