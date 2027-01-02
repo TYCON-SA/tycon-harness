@@ -65,6 +65,17 @@ primera vez que abrís ese repo (es inherente a cómo Claude Code carga MCP serv
 **Qué NO cubre el hook:** contenedores con subproyectos (un dir que no es proyecto él
 mismo pero tiene repos adentro). Para esos, corré el instalador con `--container` una vez.
 
+**Copias de trabajo (`git worktree`): sin índice propio.** El hook no lo arma ahí: en un repo grande cada uno ocupa unos
+500 MB, y más mientras se arma. Una copia sin índice no usa CodeGraph; la búsqueda de texto alcanza. Si lo querés en una
+copia, corré `codegraph init` parado ahí: esa copia consulta el suyo, que sabe los cambios de su rama. Para sacarlo,
+`codegraph uninit --force`; el hook no lo vuelve a armar. En un repo sin clon principal (`bare`) todas son copias: armalo
+a mano en la que uses siempre.
+
+El servidor se registra una vez por repo y sin ruta fija, porque Claude Code comparte ese registro entre todas las
+copias: con la ruta de una, las demás contestarían con su código. Una copia que vive adentro del clon
+(`.claude/worktrees/`) y no tiene índice encuentra el del clon y no avisa: por eso la regla del arnés le pide al agente
+que ahí no use CodeGraph.
+
 **Optar por NO usar el hook:** instalá con `--no-auto` (`-NoAuto` en Windows) — modo
 manual, configura solo el repo indicado y hay que re-correr el script para cada otro repo. Si el hook ya estaba,
 `--tool-only --no-auto` lo saca de `~/.claude/settings.json` y deja el resto igual.

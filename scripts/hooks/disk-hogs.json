@@ -59,6 +59,16 @@
         "win32": ["{repos}/*--wt-*/node_modules"]
       },
       "clean": "git worktree remove <carpeta> en las que ya no usás"
+    },
+    {
+      "id": "worktree-code-index",
+      "name": "los índices de CodeGraph de las carpetas de trabajo",
+      "paths": {
+        "darwin": ["{repos}/*--wt-*/.codegraph", "{repos}/*--slot-*/.codegraph", "{repos}/*/.*/worktrees/*/.codegraph"],
+        "linux": ["{repos}/*--wt-*/.codegraph", "{repos}/*--slot-*/.codegraph", "{repos}/*/.*/worktrees/*/.codegraph"],
+        "win32": ["{repos}/*--wt-*/.codegraph", "{repos}/*--slot-*/.codegraph", "{repos}/*/.*/worktrees/*/.codegraph"]
+      },
+      "clean": "codegraph uninit --force <carpeta> en cada una; el del clon principal queda"
     }
   ]
 }

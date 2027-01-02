@@ -183,12 +183,27 @@ test('T14 8.164-ClavesDesdeElSitio @story-8.164 @ac-14 — las tres claves se pr
 test('T15 8.164-PorSistema @story-8.164 @ac-15 — la lista conocida cambia por sistema: Windows sin Homebrew', () => {
   const hogs = loadHogs();
   const ids = (p) => hogsFor(p, hogs).map((h) => h.id);
-  assert.deepStrictEqual(ids('darwin'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules']);
-  assert.deepStrictEqual(ids('linux'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules']);
-  assert.deepStrictEqual(ids('win32'), ['browsers', 'docker', 'npm', 'nuget', 'worktree-node-modules']);
+  assert.deepStrictEqual(ids('darwin'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules', 'worktree-code-index']);
+  assert.deepStrictEqual(ids('linux'), ['browsers', 'docker', 'npm', 'nuget', 'homebrew', 'worktree-node-modules', 'worktree-code-index']);
+  assert.deepStrictEqual(ids('win32'), ['browsers', 'docker', 'npm', 'nuget', 'worktree-node-modules', 'worktree-code-index']);
   const de = (p, id) => hogsFor(p, hogs).find((h) => h.id === id).paths.join(' ');
   assert.match(de('darwin', 'browsers'), /Library\/Caches\/ms-playwright/);
   assert.match(de('linux', 'browsers'), /\.cache\/ms-playwright/);
   assert.match(de('win32', 'browsers'), /%LOCALAPPDATA%/);
   for (const p of ['darwin', 'linux', 'win32']) for (const h of hogsFor(p, hogs)) assert.ok(typeof h.clean === 'string' && h.clean, `${p} ${h.id}: sin comando`);
+});
+
+test('T16 IndicesDeLasCopias: el aviso nombra los índices de CodeGraph de las carpetas de trabajo, y nunca el de un clon principal', async () => {
+  // 🔴 rojo si: un patrón de la lista deja de encontrar las copias, o toma el índice de un clon principal, que se usa
+  const hogs = loadHogs().filter((h) => h.id === 'worktree-code-index');
+  const L = lugar();
+  const reposRoot = path.join(L.base, 'repos');
+  const copias = ['uno--wt-a', 'uno--slot-1', path.join('uno', '.claude', 'worktrees', 'b')].map((d) => path.join(reposRoot, d, '.codegraph'));
+  for (const d of [...copias, ...['uno', 'dos--tres'].map((x) => path.join(reposRoot, x, '.codegraph'))]) fs.mkdirSync(d, { recursive: true });
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    let medidas = [];
+    const r = await run({ home: L.home, now: DIA, platform, disk: disco(5), threshold: 15, hogs, reposRoot, force: true, stateFile: L.state, measure: async (rutas) => { medidas = rutas; return 12 * GB; } });
+    assert.deepStrictEqual([...medidas].sort(), [...copias].sort(), platform);
+    assert.match(r.line, /los índices de CodeGraph de las carpetas de trabajo 12 GB \(codegraph uninit/);
+  }
 });

@@ -6,6 +6,9 @@
 # proyecto y todavía no está seteado, lo indexa y registra el MCP server.
 # En sesiones siguientes (repo ya seteado) sale al instante.
 #
+# Una copia de trabajo (git worktree) no arma su índice: son unos 500 MB por copia, y más mientras se arma. El que lo
+# quiera en la suya corre `codegraph init` ahí, y esa copia usa el propio.
+#
 # Lo instala install-codegraph.sh con `"async": true` — corre en background y
 # NO bloquea el arranque de la sesión. NO editar ni invocar a mano.
 #
@@ -53,37 +56,56 @@ IS_PROJECT=0
 for f in "$CWD"/*.sln "$CWD"/*.csproj; do [ -e "$f" ] && IS_PROJECT=1; done
 [ "$IS_PROJECT" -eq 1 ] || exit 0
 
+INDEX="$CWD/.codegraph"
+MARK="$INDEX/.tycon-setup-done"
+# El exclude local de git: uno por repo, el mismo para todas sus copias. La ruta la da git.
+# tolera: fuera de un repo git falla, y vacía quiere decir eso
+EX="$(git -C "$CWD" rev-parse --git-path info/exclude 2>/dev/null)"
+case "$EX" in ''|/*|[A-Za-z]:*) ;; *) EX="$CWD/$EX" ;; esac
+# Claude Code guarda un registro del servidor por repo, compartido por sus copias: su marca va al lado del exclude.
+REGISTERED="${EX:+${EX%/*}/codegraph-registered}"
+# La carpeta de git de una copia de trabajo, y sólo ésa, trae `commondir`.
+# tolera: fuera de un repo git falla, y vacía no es una copia
+GIT_DIR_ABS="$(git -C "$CWD" rev-parse --absolute-git-dir 2>/dev/null)"
+BUILD=1
+[ -n "$GIT_DIR_ABS" ] && [ -f "$GIT_DIR_ABS/commondir" ] && [ ! -d "$INDEX" ] && BUILD=0
+
 # ¿Ya seteado por esta tooling? -> nada que hacer (fast path de cada sesión)
-[ -f "$CWD/.codegraph/.tycon-setup-done" ] && exit 0
+if [ "$BUILD" -eq 0 ] || [ -f "$MARK" ]; then
+  { [ -z "$REGISTERED" ] || [ -f "$REGISTERED" ]; } && exit 0
+fi
 
 # --- primera vez en este repo: setup completo ---
-if [ ! -d "$CWD/.codegraph" ]; then
+if [ "$BUILD" -eq 1 ] && [ ! -d "$INDEX" ]; then
   codegraph init -i "$CWD" >/dev/null 2>&1 || exit 0
 fi
 
 # El índice es de esta máquina: va al exclude local de git, nunca al .gitignore del equipo (un cambio ahí se termina
-# subiendo). La ruta la da git, así vale también en un worktree. Fuera de un repo no se anota nada.
-EX="$(git -C "$CWD" rev-parse --git-path info/exclude 2>/dev/null)"
+# subiendo). Fuera de un repo no se anota nada.
 if [ -n "$EX" ]; then
-  case "$EX" in /*) ;; *) EX="$CWD/$EX" ;; esac
   mkdir -p "$(dirname "$EX")" 2>/dev/null
   grep -qxF ".codegraph/" "$EX" 2>/dev/null || printf '.codegraph/\n' >> "$EX"
 fi
 
-# Registrar el MCP server del lado CLAUDE (scope local; forma larga `--path` porque el `-p` corto
-# colisiona con el flag global `-p/--print` del CLI `claude`). SOLO si `claude` está: bajo Codex el
+# Registrar el MCP server del lado CLAUDE (scope local). SOLO si `claude` está: bajo Codex el
 # server codegraph se registra por ~/.codex/config.toml (lo deja el instalador), no por este CLI —
 # acá sería un no-op, y en una máquina solo-Codex el CLI ni existe.
+# Sin `--path`: con la ruta de una copia, las demás consultarían el índice de ésa, el código de otra rama, sin aviso.
+# Así el servidor busca el índice desde la carpeta de cada sesión.
 # La marca de completado (la próxima sesión sale por el fast path de arriba) se escribe sólo con el trabajo hecho: con
 # `claude`, si el registro salió bien (si falló, la próxima sesión lo reintenta, sin volver a indexar); sin `claude`, el
-# índice es todo lo que hay que hacer.
+# índice es todo lo que hay que hacer, y el registro queda pendiente para cuando esté.
 DONE=1
 if command -v claude >/dev/null 2>&1; then
   BIN="$(command -v codegraph)"
-  ( cd "$CWD" || exit 1
-    claude mcp remove codegraph >/dev/null 2>&1
-    claude mcp add codegraph -- "$BIN" serve --mcp --path "$CWD" >/dev/null 2>&1 ) || DONE=0
+  if ( cd "$CWD" || exit 1
+       claude mcp remove codegraph >/dev/null 2>&1
+       claude mcp add codegraph -- "$BIN" serve --mcp >/dev/null 2>&1 ); then
+    # tolera: sin la marca, la próxima sesión registra de nuevo
+    [ -n "$REGISTERED" ] && touch "$REGISTERED" 2>/dev/null
+  else DONE=0; fi
 fi
-[ "$DONE" -eq 1 ] && [ -d "$CWD/.codegraph" ] && touch "$CWD/.codegraph/.tycon-setup-done" 2>/dev/null
+# tolera: sin la marca, la próxima sesión repite este camino sin volver a indexar
+[ "$DONE" -eq 1 ] && [ -d "$INDEX" ] && touch "$MARK" 2>/dev/null
 
 exit 0

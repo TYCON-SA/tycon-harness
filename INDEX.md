@@ -123,7 +123,9 @@ llama, qué rompe un cambio— se contestan primero con CodeGraph: devuelve el g
 búsqueda de texto no ve. La búsqueda de texto queda para lo que no es código (markdown, specs,
 logs, `.json`/`.yaml`/`.sql`), strings literales, nombres de archivo, lo que el índice no cubre, y
 como respaldo si CodeGraph falla. Sin índice ni tools de CodeGraph en la sesión, la regla no
-aplica. Setup (opcional, por dev): `guides/integrations/codegraph-mcp.md`.
+aplica. En una copia de trabajo (`git worktree`) sin `.codegraph/` propia no se usa CodeGraph, aunque
+la sesión tenga sus tools: contestaría con el código de otra rama. Ahí va la búsqueda de texto, y no
+se arma un índice sin que la persona lo pida. Setup (opcional, por dev): `guides/integrations/codegraph-mcp.md`.
 
 ---
 

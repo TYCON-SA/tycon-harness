@@ -67,6 +67,17 @@ the first time you open that repo (that is inherent to how Claude Code loads MCP
 **What the hook does NOT cover:** containers with subprojects (a dir that is not a project
 itself but has repos inside). For those, run the installer with `--container` once.
 
+**Worktrees (`git worktree`): no index of their own.** The hook does not build one there: in a large repo each one takes
+about 500 MB, and more while it is being built. A worktree without an index does not use CodeGraph; text search covers
+it. If you want it in one worktree, run `codegraph init` standing in it: that worktree queries its own index, which
+knows the changes of its branch. To remove it, `codegraph uninit --force`; the hook does not build it again. In a repo
+without a main clone (`bare`) they are all worktrees: build it by hand in the one you always use.
+
+The server is registered once per repo and without a fixed path, because Claude Code shares that registration among all
+the worktrees: with the path of one, the others would answer with its code. A worktree that lives inside the clone
+(`.claude/worktrees/`) and has no index finds the clone's and does not say so: that is why the harness rule tells the
+agent not to use CodeGraph there.
+
 **Opting out of the hook:** install with `--no-auto` (`-NoAuto` on Windows) — manual
 mode, it configures only the given repo and you have to re-run the script for each other repo. If the hook was already
 there, `--tool-only --no-auto` removes it from `~/.claude/settings.json` and leaves the rest as it was.
