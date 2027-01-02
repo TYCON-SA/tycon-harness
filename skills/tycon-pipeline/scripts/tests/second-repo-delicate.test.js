@@ -23,6 +23,7 @@ const SCRIPTS = path.join(__dirname, '..');
 const ROOT = path.resolve(SCRIPTS, '..', '..', '..');
 const BS = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
 const RC = require(path.join(SCRIPTS, 'lib', 'rule-check.js'));
+const RISK = require(path.join(SCRIPTS, 'lib', 'pipeline-risk.js'));
 const PLAN = require(path.join(SCRIPTS, 'lib', 'plan-review.js'));
 const { sinGitDelPadre } = require(path.join(ROOT, 'scripts', 'lib', 'clean-git-env.js'));
 
@@ -178,10 +179,85 @@ test('T4 ElSegundoQueNoSePuedeMedir_Frena_YLoNombra', () => {
     assert.ok(r.steps.includes('reviewers') && r.steps.includes('adversarial-pass'), String(r.steps));
     assert.match(r.added[0].texto, /no medido \(formularios: /);
   }
-  // declarado y sin su carpeta en la máquina: con un cambio en el primero, frena como antes
-  const absent = product({ withSecond: false });
-  write(path.join(absent.first, 'src', 'x.ts'), 'export const c = 1;\n');
-  assert.match(save(absent).texto || '', /formularios y no está en disco/);
+});
+
+// 🔴 Falla con: un compañero declarado que no está en la máquina vuelve delicado el plan de una historia que no lo toca, y
+// nadie que no sea una persona lo puede aprobar; o con la regla floja, que deja pasar la historia que sí puede tocarlo.
+test('T4b ElSegundoQueNoEstaEnLaMaquina_SoloFrenaSiLaHistoriaLoPuedeTocar', () => {
+  const P = product({ withSecond: false });
+  const conArchivos = (campos, texto = '', planText = null) => {
+    write(P.story, `---\nstory: "1.2"\ntitle: "x"\nstatus: in-progress\n${campos}---\n# Story 1.2\n${texto}`);
+    return RISK.computeDelicate({ story: P.story, repo: P.first, ...(planText ? { planText } : {}) });
+  };
+  const frena = (d, porque, caso) => { assert.equal(d.rule, 'no-pude-saber', caso); assert.match(d.reason, /formularios y no está en disco/, caso); assert.match(d.reason, porque, caso); };
+  const DE_ACA = 'files_to_modify:\n  - src/index.ts\n';
+  // dónde se buscan los repos de la máquina: fijo, para que no dependa de dónde corre la prueba
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = P.root;
+  try {
+    for (const campos of [DE_ACA, `${DE_ACA}files_to_create:\n  - src/nuevo.ts\n`, `files_to_modify:\n  - ${path.join(P.first, 'src', 'index.ts')}\n`]) {
+      const d = conArchivos(campos);
+      assert.equal(d.value, false, campos);
+      assert.match(d.reason, /declara \.\.\/formularios, que no está en disco, y la historia no lo toca/);
+    }
+    // lo nombra: al declarar un archivo, de cualquier forma, o sólo en su texto
+    for (const campos of ['files_to_modify:\n  - ../formularios/src/index.ts\n', `${DE_ACA}  - formularios/src/index.ts\n`, 'files_to_create:\n  - Formularios/src/nuevo.ts\n',
+      'files_to_create:\n  - (formularios) src/nuevo.ts\n', `${DE_ACA}files_to_delete:\n  - ../formularios/src/index.ts\n`]) frena(conArchivos(campos), /la historia nombra a/, campos);
+    frena(conArchivos(DE_ACA, 'Hace falta lo mismo en Formularios.\n'), /la historia nombra a/, 'sólo en el texto');
+    // o sólo en el plan que se aprueba
+    const plan = (paso) => `# Plan\n\n## Archivos\n\n- \`src/index.ts\`\n\n## Pasos\n\n${paso}\n`;
+    assert.equal(conArchivos(DE_ACA, '', plan('1. Cambiar el texto.')).value, false);
+    frena(conArchivos(DE_ACA, '', plan('1. Cambiar el mismo archivo en el repo formularios.')), /el plan nombra a/, 'sólo en el plan');
+    // no lo nombra y no se sabe de quién es
+    frena(conArchivos(''), /no dice qué archivos toca/, 'sin archivos');
+    for (const campos of ['files_to_modify:\n  - src/solo-alla.ts\n', 'files_to_create:\n  - ../otra-carpeta/src/nuevo.ts\n', `files_to_create:\n  - ${path.join(P.root, 'otra', 'nuevo.ts')}\n`]) {
+      frena(conArchivos(campos), /puede ser suyo/, campos);
+    }
+    // lo delicado de este repo no se pierde
+    assert.equal(conArchivos('files_to_create:\n  - src/payments.ts\n').value, true);
+    // al guardar, lo mismo sobre lo que cambió
+    conArchivos(DE_ACA);
+    withFile(P.first, 'src/x.ts', 'export const c = 1;\n', () => assert.equal(save(P).texto, null));
+    withFile(P.first, 'src/payments.ts', 'export const b = 1;\n', () => assert.match(save(P).texto || '', /diff entero sale delicado/));
+    // con dos copias suyas en la máquina no se elige ninguna: está, y no se sabe cuál
+    for (const d of ['uno', 'dos']) fs.mkdirSync(path.join(P.root, d, 'formularios', '.git'), { recursive: true });
+    frena(conArchivos(DE_ACA), /puede estar en otra carpeta/, 'dos copias');
+    // sin poder mirar dónde están los repos de la máquina (su configuración no se lee), tampoco se sabe
+    for (const d of ['uno', 'dos']) fs.rmSync(path.join(P.root, d), { recursive: true });
+    assert.equal(conArchivos(DE_ACA).value, false);
+    const config = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).configFile(process.env.HOME);
+    assert.ok(!fs.existsSync(config), config);
+    delete process.env.TYCON_REPOS_ROOT;
+    write(config, '{ rota');
+    try { frena(conArchivos(DE_ACA), /puede estar en otra carpeta/, 'sin poder buscarlo'); } finally { fs.rmSync(config); process.env.TYCON_REPOS_ROOT = P.root; }
+    // declarado con su ruta entera: no se lo busca en la máquina, y puede haber una copia en otra carpeta
+    for (const entrada of [path.join(P.root, 'mudado', 'formularios'), '~/mudado/formularios']) {
+      write(path.join(P.first, '.tycon', 'advisors.yaml'), `evidence:\n  companion_repos:\n    - ${entrada}\n`);
+      frena(conArchivos(DE_ACA), /puede estar en otra carpeta/, entrada);
+    }
+  } finally { if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes; }
+});
+
+// 🔴 Falla con: un archivo de un repo que sí está tomado por uno del que falta, porque la historia lo escribe como
+// `(<repo>) <ruta>` o porque se mide desde otro repo de la historia que no declara al de ella: el plan salía de rutina y
+// al guardar volvía a una persona, con un motivo que culpaba al archivo equivocado.
+test('T4c ConUnSegundoAusente_LosArchivosDeLosQueEstanNoSonSuyos', () => {
+  const P = product({ withSecond: false, third: { companions: [] } });
+  write(path.join(P.first, 'src', 'Solo.ts'), 'export const s = 1;\n');
+  git(P.first, 'add', '-A');
+  git(P.first, 'commit', '-qm', 'uno que sólo está acá');
+  const antes = process.env.TYCON_REPOS_ROOT;
+  process.env.TYCON_REPOS_ROOT = P.root;
+  try {
+    for (const archivo of ['src/Solo.ts', path.join(P.first, 'src', 'Solo.ts'), '../moviles/src/index.ts', '(moviles) src/index.ts', '(moviles) src/nuevo.ts']) {
+      write(P.story, `---\nstory: "1.2"\ntitle: "x"\nstatus: in-progress\nfiles_to_modify:\n  - ${archivo}\n---\n# Story 1.2\n`);
+      assert.equal(RISK.computeDelicate({ story: P.story, repo: P.first }).value, false, archivo);
+      withFile(P.last, 'src/x.ts', 'export const c = 1;\n', () => assert.equal(save(P).texto, null, archivo));
+    }
+    // un repo que no se encuentra no es uno que está
+    write(P.story, '---\nstory: "1.2"\ntitle: "x"\nstatus: in-progress\nfiles_to_modify:\n  - (otro) src/index.ts\n---\n# Story 1.2\n');
+    assert.match(RISK.computeDelicate({ story: P.story, repo: P.first }).reason, /\(otro\) src\/index\.ts puede ser suyo/);
+  } finally { if (antes === undefined) delete process.env.TYCON_REPOS_ROOT; else process.env.TYCON_REPOS_ROOT = antes; }
 });
 
 // 🔴 Falla con: contar sólo los hermanos declarados.

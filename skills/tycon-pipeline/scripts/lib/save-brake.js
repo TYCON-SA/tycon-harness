@@ -126,6 +126,20 @@ function leeDeLaEntrada(ps) {
   return true;
 }
 
+// El comando que recibe el guion que corre un shell, después de su `--` (`bash smoke-run.sh … -- bash -c '…'`), escrito
+// de nuevo con sus comillas. Null sin guion o sin `--`, si una de sus palabras no se sabe, o si lo que el guion recibe
+// antes de su `--` trae un `-c` o nombra un guardado (`bash retry.sh -c 'git push' -- 3`): no es de lo que va después y
+// nadie lo leyó.
+const CON_C = /^-[a-zA-Z]*c[a-zA-Z]*$/;
+function comandoDelGuion(ps) {
+  if (leeDeLaEntrada(ps)) return null;
+  const corte = ps.indexOf('--', ps.findIndex((x, i) => i > 0 && !/^[-+]/.test(x)) + 1);
+  if (corte < 0) return null;
+  const [antes, cola] = [ps.slice(1, corte), ps.slice(corte + 1)];
+  if (antes.some((x) => CON_C.test(x)) || nombraUnGuardado(antes)) return null;
+  return cola.length && !cola.includes(NO_SE_SABE) ? cola.map(citar).join(' ') : null;
+}
+
 const casa = () => process.env.HOME || os.homedir();
 // una ruta escrita, con la tilde de la casa resuelta; null si sale de una variable o de otra casa
 // En Windows, la forma de Git Bash (`/c/a/b`, `/tmp/a`) pasa a la nativa: para Node `/c/a/b` es `C:\c\a\b`, una carpeta
@@ -546,8 +560,14 @@ function porComando(command, cuerpo, depth = 0, ctx = nuevoCtx([process.cwd()], 
     if (SHELLS.test(cmd)) {
       // un shell que lee lo que no se sabe: el lector lo dice como duda; uno sin `-c` y sin nada leído por la entrada
       // (`bash` solo, `bash -s`) corre lo que le escriban: tampoco se sabe
-      const conC = ps.slice(1).some((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x));
-      if (scriptDelShell(ps) === null && (conC || leeDeLaEntrada(ps))) dudar();
+      const conC = ps.slice(1).some((x) => CON_C.test(x));
+      if (scriptDelShell(ps) === null && (conC || leeDeLaEntrada(ps))) {
+        // el `-c` de lo que va después del `--` de un guion no es de este shell: ese comando se lee como si estuviera
+        // solo, y si guarda o no se lee, queda la duda. Con `xargs` le llegan palabras que no están escritas
+        const recibido = c.via === 'xargs' || depth >= 4 ? null : comandoDelGuion(todas);
+        const leido = recibido && leerComando(recibido, sh.dirs[0], depth + 1, [], ctx.home);
+        if (leido && !leido.cs.length && !leido.dudas.length) porComando(recibido, cuerpo, depth + 1, copiar(sh)); else dudar();
+      }
       continue;
     }
     if (LANZAN[cmd] && siguio.has(LANZAN[cmd])) continue;

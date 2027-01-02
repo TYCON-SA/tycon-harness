@@ -99,6 +99,26 @@ test('PedidoSinPreparar_DiceLaSalidaSiNoEsDeLaHistoria', (t) => {
   assert.doesNotMatch((decide(h, 'git push origin main', a) || {}).texto || '', /no es de la historia/);
 });
 
+// 🔴 Falla con: el `-c` de lo que recibe un guion después de `--` tomado como el del shell que corre el guion. Medir un
+// criterio con `smoke-run.sh … -- bash -c '…'` pedía permiso para guardar sin guardar nada. Lo que guarda, lo que no se
+// lee y lo que llega por otro lado siguen preguntando.
+test('ElComandoQueRecibeUnGuion_SeLeeComoSiEstuvieraSolo', (t) => {
+  const h = home(t);
+  const a = repoConOrigin(t);
+  abrir(h, a);
+  const medir = (cmd) => decide(h, cmd.replace('MEDIR', "bash guiones/smoke-run.sh evidencia specs/story-9.99.md --acs 2 --pass-if 'es la misma hora' --"), a);
+  for (const cmd of ["MEDIR bash -c 'true'", "MEDIR sh -c 'curl -s localhost:3000/hora; sleep 2; curl -s localhost:3000/hora'", "MEDIR env X=1 timeout 5 bash -lc 'echo $X'",
+    'MEDIR grep -c hola src/uno.js', "MEDIR python3 -c 'print(1)'"]) assert.strictEqual(medir(cmd), null, cmd);
+  for (const cmd of ["MEDIR bash -c 'git push'", "MEDIR bash -c 'git add -A && git commit -m x'", "MEDIR bash -c 'gh pr create --fill'", "MEDIR bash -c 'bash -c \"git push\"'",
+    'MEDIR bash -c "$X"', "MEDIR bash -c '$X push'", 'MEDIR bash -c "$(cat x)"', 'MEDIR bash -c', "MEDIR python3 -c 'import os; os.system(\"git push\")'",
+    "echo push | xargs MEDIR bash -c 'git \"$@\"'", "bash guiones/smoke-run.sh bash -c 'true'",
+    // el `-c` que recibe el guion antes de su `--` no es de lo que va después: nadie lo leyó
+    "bash guiones/retry.sh -c 'gh pr create --fill' -- 3", "bash guiones/retry.sh -c 'git push origin main' -- true", "bash -x guiones/retry.sh bash -c 'git push' -- true",
+    "bash guiones/retry.sh 'git push origin main' -- bash -c 'true'", 'bash -s -- bash -c true', 'bash -c "$X" guion.sh -- true']) {
+    assert.match((medir(cmd) || {}).pregunta || '', /no pude leer este comando/, cmd);
+  }
+});
+
 // 🔴 Falla con: el freno de la lista al guardar que no dice cómo sacar del cambio lo que una prueba regrabó: la sesión
 // cerraba el carril y pedía otro, otra firma del dueño, cuando `git restore` solo ya lo deja (T-1342). En los dos perfiles.
 test('FueraDeLaLista_DiceComoDevolverALaBase', () => {
