@@ -5,8 +5,8 @@
  * Desde la mudanza, un pendiente del equipo se anota sólo por scripts/lib/pending/pending.js (el tablero, o la plataforma
  * que elija el perfil). Los dos archivos donde se escribían antes quedaron congelados: `tasks/todo.md` (las deudas, un
  * renglón `- [ ] [CLAVE] …` por pendiente abierto) y `guides/guide-update-proposals.md` (las propuestas de guías, una
- * sección `## <clave> — … — ⏳ PENDIENTE` por propuesta). Este módulo mira los commits de un repo y dice cuáles abrieron
- * un pendiente en uno de esos archivos.
+ * sección `## <clave> — … — ⏳ PENDIENTE` por propuesta). Este módulo compara dos versiones de uno de esos archivos y
+ * dice qué pendientes abrió la segunda. Lo usa el control del commit (scripts/ci/check-frozen-pending.js).
  *
  * Qué cuenta como abrir: comparado con el commit anterior, aparece una clave abierta que no estaba abierta (un renglón
  * nuevo, o uno tachado que vuelve a `- [ ]`), un renglón abierto más con una clave que ya estaba abierta (un código, un
@@ -21,11 +21,9 @@
  *
  * Los fines de renglón de Windows (`\r\n`) se leen igual que los de Unix.
  *
- * Uso desde otro módulo: `detect(repo, { since })` → `{ ok: true, hits: [{ sha, date, file, kind, key }], commits }` o
- * `{ ok: false, motivo }` (sin git, un repo que no se pudo leer: «no medido», nunca «ninguno»).
+ * Uso desde otro módulo: `abiertos(file, antes, despues)` → `[{ kind, key }]`.
  * Casos: scripts/tests/pending-outside-door.test.js
  */
-const { spawnGit, idiomaFijo } = require('../clean-git-env.js');
 
 const TODO = 'tasks/todo.md';
 const PROPOSALS = 'guides/guide-update-proposals.md';
@@ -89,57 +87,4 @@ function abiertos(file, antes, despues) {
   return [...cuentasDeTodo(despues)].filter(([k, n]) => n > (a.get(k) || 0)).map(([k]) => ({ kind: 'deuda', key: k }));
 }
 
-function git(repo, args) {
-  // el error se lee por su texto (`contenido`): git en inglés, en cualquier máquina
-  // String(): una carpeta que no es texto llega a git como palabra y falla; sin `-C`, git contestaría por la carpeta del proceso
-  const r = spawnGit(String(repo), args, { maxBuffer: 256 * 1024 * 1024, timeout: 60000, env: idiomaFijo() });
-  if (r.error) return { ok: false, motivo: r.error.code || r.error.message };
-  return r.status === 0 ? { ok: true, out: r.stdout } : { ok: false, motivo: (r.stderr || '').split('\n')[0] || `salió ${r.status}` };
-}
-
-/** El contenido de `file` en `rev`: '' si el archivo no existía ahí, null si git no pudo leerlo (no es «vacío»). */
-function contenido(repo, rev, file) {
-  const r = git(repo, ['show', `${rev}:${file}`]);
-  if (r.ok) return r.out;
-  return /does not exist|exists on disk, but not in|bad revision|invalid object name|unknown revision/i.test(r.motivo) ? '' : null;
-}
-
-/**
- * Los commits de `repo` (los de HEAD, sin merges) desde `since` (una fecha que entiende git) que abrieron un pendiente
- * en un `tasks/todo.md` o en la lista de propuestas. `until` opcional.
- */
-function detect(repo, { since, until = null } = {}) {
-  // una fecha sola, git la toma a la hora de ahora de ese día: desde el principio del día
-  const dia = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? `${d}T00:00:00` : d);
-  since = dia(since);
-  until = until ? dia(until) : until;
-  const args = ['log', '--no-merges', '--format=%H%x09%cI', '--name-only', `--since=${since}`, ...(until ? [`--until=${until}`] : []), 'HEAD', '--',
-    ':(glob)**/tasks/todo.md', `:(glob)**/${PROPOSALS}`];
-  const r = git(repo, args);
-  if (!r.ok) return { ok: false, motivo: `no pude leer la historia de ${repo}: ${r.motivo}` };
-  // en un clon superficial el primer commit traído parece no tener padre, y todo lo abierto parecería nuevo
-  const sup = git(repo, ['rev-parse', '--is-shallow-repository']);
-  if (!sup.ok || sup.out.trim() !== 'false') return { ok: false, motivo: `${repo} es un clon superficial (o no pude saberlo): no puedo comparar con el commit anterior` };
-  const commits = [];
-  let actual = null;
-  for (const l of lineas(r.out)) {
-    const m = l.match(/^([0-9a-f]{40})\t(\S+)$/);
-    if (m) { actual = { sha: m[1], date: m[2], files: [] }; commits.push(actual); continue; }
-    if (l.trim() && actual) actual.files.push(l.trim());
-  }
-  const hits = [];
-  for (const c of commits) {
-    for (const f of c.files) {
-      if (!(f.endsWith(TODO) || f.endsWith(PROPOSALS))) continue;
-      const antes = contenido(repo, `${c.sha}^`, f);
-      const despues = contenido(repo, c.sha, f);
-      // un padre que no se pudo leer (un clon superficial) haría parecer nuevo todo lo abierto: no medido
-      if (antes === null || despues === null) return { ok: false, motivo: `no pude leer ${f} en ${c.sha.slice(0, 8)} o en su padre (¿un clon superficial?)` };
-      if (!congelado(antes, despues)) continue;
-      for (const h of abiertos(f, antes, despues)) hits.push({ sha: c.sha, date: c.date, file: f, ...h });
-    }
-  }
-  return { ok: true, hits, commits: commits.length };
-}
-
-module.exports = { detect, abiertos, abiertasDeTodo, seccionesDePropuestas, congelado, TODO, PROPOSALS, MARCA };
+module.exports = { abiertos, abiertasDeTodo, seccionesDePropuestas, congelado, TODO, PROPOSALS, MARCA };
