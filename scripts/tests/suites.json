@@ -418,6 +418,7 @@
       "gate_only_when_touching": [
         "scripts/nightly/**",
         "scripts/lib/**",
+        "integrations/azure-devops/**",
         "scripts/tests/lib/**"
       ]
     },
@@ -429,7 +430,9 @@
       "gate_only_when_touching": [
         "scripts/nightly/**",
         "scripts/lib/**",
+        "scripts/hooks/**",
         "integrations/**",
+        "pipelines/operations/**",
         "scripts/tests/lib/**"
       ]
     },
@@ -446,7 +449,9 @@
         "scripts/nightly/**",
         "scripts/controls-bench/**",
         "scripts/hooks/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/site/**",
+        "pipelines/operations/**"
       ]
     },
     {
@@ -1272,7 +1277,8 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/metrics/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/nightly/dashboard/**"
       ]
     },
     {
@@ -1311,6 +1317,7 @@
       "exclusive": true,
       "gate_only_when_touching": [
         "scripts/controls-bench/**",
+        "scripts/hooks/**",
         "scripts/lib/**",
         "scripts/tests/lib/**"
       ]
@@ -1351,6 +1358,7 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/lib/**",
+        "scripts/ci/**",
         "scripts/controls-bench/**",
         "scripts/hooks/**",
         "scripts/nightly/**"
@@ -2382,6 +2390,7 @@
       "gate_only_when_touching": [
         ".githooks/**",
         "scripts/hooks/**",
+        "scripts/setup/harness/**",
         "scripts/publishing/**",
         "scripts/ci/**",
         "scripts/metrics/**",
@@ -2397,6 +2406,7 @@
       "gate_only_when_touching": [
         ".githooks/**",
         "scripts/hooks/**",
+        "scripts/setup/harness/**",
         "scripts/publishing/**",
         "scripts/ci/**",
         "scripts/metrics/**",
@@ -2499,6 +2509,7 @@
       "ruta": "tests/prod-guard-answers-in-time.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        "build/**",
         "scripts/hooks/**",
         "scripts/production/**",
         "scripts/lib/**"
@@ -4649,6 +4660,7 @@
       "ruta": "tests/new-names.p1.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        ".githooks/**",
         "scripts/publishing/**",
         "scripts/lib/**",
         "scripts/hooks/**",
@@ -4661,6 +4673,7 @@
       "ruta": "tests/new-names.p2.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        ".githooks/**",
         "scripts/publishing/**",
         "scripts/lib/**",
         "scripts/hooks/**",
@@ -4673,6 +4686,7 @@
       "ruta": "tests/new-names.p3.test.js",
       "requiere": [],
       "gate_only_when_touching": [
+        ".githooks/**",
         "scripts/publishing/**",
         "scripts/lib/**",
         "scripts/hooks/**",
@@ -8456,7 +8470,8 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "integrations/github/**"
       ]
     },
     {
@@ -8466,7 +8481,8 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "scripts/tests/fixtures/findings/**"
       ]
     },
     {
@@ -8476,7 +8492,9 @@
       "requiere": [],
       "gate_only_when_touching": [
         "scripts/nightly/**",
-        "scripts/lib/**"
+        "scripts/lib/**",
+        "pipelines/operations/**",
+        "skills/tycon-pipeline/scripts/lib/**"
       ]
     },
     {
