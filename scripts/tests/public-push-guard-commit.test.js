@@ -286,6 +286,18 @@ test('ChequeoPrevioDelOk_Hallazgo_NoSeFirma_YSinPoderMirarTampoco', (t) => {
   }
 });
 
+test('ElLaboratorio_NoDejaAGitTrabajandoDeFondo', (t) => {
+  // 🔴 mutación: con la configuración de las pruebas vacía, cada commit deja un mantenimiento de fondo que cruza el borrado
+  // de la carpeta, y la suite sale en rojo por una carpeta que quedó.
+  const l = lab(t);
+  l.escribir('LEEME.md', 'cambiado\n');
+  l.git('add', 'LEEME.md');
+  const r = l.raw(l.d, ['commit', '-q', '-m', 'x'], { GIT_TRACE: '1' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /built-in: git commit/, 'sin la traza de git no se mide nada');
+  assert.doesNotMatch(r.stderr, /maintenance run|gc --auto/);
+});
+
 test('ElControlDelCommitLoLlama', () => {
   // 🔴 mutación: un control con sus pruebas verdes que nadie llama no frena nada.
   const checks = fs.readFileSync(path.join(REPO, '.githooks', 'pre-commit-checks'), 'utf8');
