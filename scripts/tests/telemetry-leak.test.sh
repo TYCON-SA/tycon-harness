@@ -139,12 +139,12 @@ for i, d in enumerate([ayer, ayer, ayer, anteayer]):
 fr.append({"ts": f"{ayer}T15:00:00Z", "freno": "${M_CLIENTE}", "regla": "${M_PROMPT}",
            "veredicto": "bloqueo", "sha256": "d" * 64})
 open(f"{p}/frenos.jsonl", "w").write("\n".join(json.dumps(x) for x in fr) + "\n")
-# story 2.7 · el carril de cada commit: el reductor lee SÓLO `carril`. La story, la ruta y el
+# story 2.7 · el carril de cada commit: el reductor lee SÓLO `carril` y `modo`. La story, la ruta y el
 # comando se siembran igual (en campos que no lee), y un carril con nombre de cliente sale «otro».
 ca = []
 for i, d in enumerate([ayer, ayer, ayer, anteayer]):
     ca.append({"ts": f"{d}T16:0{i}:00Z", "carril": "pipeline", "story": "${M_CLIENTE}",
-               "repo": "${M_RUTA}", "cmd": "${M_CMD}", "sessionId": "${M_SESION}"})
+               "repo": "${M_RUTA}", "cmd": "${M_CMD}", "sessionId": "${M_SESION}", "modo": "${M_CLIENTE}"})
 ca.append({"ts": f"{ayer}T16:30:00Z", "carril": "${M_CLIENTE}", "story": "${M_PROMPT}"})
 open(f"{p}/carriles.jsonl", "w").write("\n".join(json.dumps(x) for x in ca) + "\n")
 json.dump({"recentPrompts": ["${M_LANE} ${M_PROMPT}"]}, open(f"{p}/lane/${M_SESION}.json", "w"))
@@ -302,6 +302,9 @@ python3 -c "import json,sys; m=json.load(open(sys.argv[1]))['metricas']; assert 
 # control positivo del registro de carriles: sin esto, un carril que no llega se leería como «no fugó»
 python3 -c "import json,sys; c=json.load(open(sys.argv[1]))['metricas']['carriles']['porDim']; assert c['pipeline']['num']==8 and c['otro']['num']==2, c" "${BASE}/b.out" 2>/dev/null \
   && ok "control positivo (2.7): los carriles sembrados llegaron — 8 «pipeline» y el carril con nombre de cliente como «otro»" || mal "control positivo (2.7): los carriles no llegaron: $(head -c 400 "${BASE}/b.out")"
+# el modo de trabajo con nombre de cliente también llegó, y se cuenta como «propio»
+python3 -c "import json,sys; c=json.load(open(sys.argv[1]))['metricas']['carriles_por_modo']['porDim']; assert {k: v['num'] for k, v in c.items()}=={'propio': 8}, c" "${BASE}/b.out" 2>/dev/null \
+  && ok "control positivo (9.24): los 8 commits con un modo de nombre de cliente se cuentan como «propio»" || mal "control positivo (9.24): los modos no llegaron: $(head -c 400 "${BASE}/b.out")"
 # control positivo: la mutación y la guía LLEGARON — sin esto, una métrica que no cuenta nada pasaría la fuga
 python3 -c "import json,sys; m=json.load(open(sys.argv[1]))['metricas']; assert len(m['mutacion_puntaje']['muestras'])==8 and m['qa_guia_estados']['porDim']['otro']['num']==2 and m['qa_guia_estados']['porDim']['presente']['num']==2, m.get('mutacion_puntaje')" "${BASE}/b.out" 2>/dev/null \
   && ok "control positivo (2.8): 8 puntajes de mutación de las dos máquinas, 2 guías presentes y el estado con nombre de cliente como «otro»" || mal "control positivo (2.8): la mutación o la guía no llegaron: $(head -c 400 "${BASE}/b.out")"

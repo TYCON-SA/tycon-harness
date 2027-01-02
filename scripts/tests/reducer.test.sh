@@ -653,6 +653,36 @@ PY2
 RC="$(contar "${C}" --json)"
 [ "${RC}" = "2" ] && ok "2.7-T13b pedir la story como dimensión → el reductor se niega (sólo se lee el carril)" || mal "2.7-T13b rc=${RC}"
 
+# ── T26 · Carriles_ConModo @story-9.24 @ac-29: commits por modo, con la métrica tal como la declara sources.json ──
+# 🔴 falla si: el identificador de un modo propio sale a la página, o una línea de un arnés anterior, sin el dato, se
+#    cuenta como «sin modo».
+C="$(nuevo_caso t924-26)"
+python3 - "${C}/sources.json" "${RAIZ}/scripts/nightly/dashboard/sources.json" <<'PY2'
+import json,sys
+p=sys.argv[1]; d=json.load(open(p))
+d['reducer']['metrics']['carriles_por_modo']=json.load(open(sys.argv[2]))['reducer']['metrics']['carriles_por_modo']
+json.dump(d,open(p,'w'))
+PY2
+cat > "${C}/local/carriles.jsonl" <<JSON
+{"ts":"${D1}T10:00:00Z","carril":"adhoc","story":null,"modo":"small-change"}
+{"ts":"${D1}T10:01:00Z","carril":"pipeline","story":"9.1","modo":"improvement"}
+{"ts":"${D1}T10:02:00Z","carril":"pipeline","story":"9.1","modo":"new-feature"}
+{"ts":"${D1}T10:03:00Z","carril":"adhoc","story":null,"modo":"urgent"}
+{"ts":"${D1}T10:04:00Z","carril":"adhoc","story":null,"modo":"cliente-secreto"}
+{"ts":"${D1}T10:05:00Z","carril":"adhoc","story":null,"modo":"otro-modo-propio"}
+{"ts":"${D1}T10:06:00Z","carril":"ninguno","story":null,"modo":null}
+{"ts":"${D1}T10:07:00Z","carril":"adhoc","story":null}
+{"ts":"${D1}T10:08:00Z","carril":"ilegible","story":null}
+JSON
+RC="$(contar "${C}" --json)"
+POR="$(j "${C}" "' '.join(f'{k}={v[\"num\"]}' for k,v in sorted(d['metricas']['carriles_por_modo']['porDim'].items()))")"
+[ "${RC}" = "0" ] \
+  && [ "${POR}" = "improvement=1 new-feature=1 propio=2 sin-modo=1 small-change=1 urgent=1" ] \
+  && [ "$(j "${C}" "d['metricas']['carriles_por_modo']['num']")" = "7" ] \
+  && ! grep -q -e 'cliente-secreto' -e 'otro-modo-propio' "${C}/out" \
+  && ok "9.24-T26 commits por modo: los propios juntos, los sin modo aparte, y los que no traen el dato no cuentan" \
+  || mal "9.24-T26 rc=${RC} ${POR} $(head -c 300 "${C}/err")"
+
 # ── T12 · la observación de cobertura: evaluaron / habría frenado ─────────────────────────────
 # 🔴 falla si: contar `no-medido` como evaluado (5 de 6 → 6 de 6), o los tipos inexistentes → exit 2.
 C="$(nuevo_caso t24-12)"

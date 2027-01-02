@@ -7,9 +7,10 @@
 #
 # Lo que prueba:
 #   T9  — tres commits, tres carriles: pipeline (con su story), adhoc y ninguno; la línea durable
-#         (carriles.jsonl) lleva {ts, carril, story} y NADA más — ni ruta, ni sha, ni mensaje
+#         (carriles.jsonl) lleva {ts, carril, story, modo} y NADA más — ni ruta, ni sha, ni mensaje
 #   T9b — el registro por sesión suma carril y story sin perder repo ni sha
 #   T9c — una story con forma rara no se copia: sale null
+#   T26 — el modo de trabajo con que se hizo cada commit; `null` sin modo, y sin el dato si no se pudo saber
 #   T10 — un commit que el hook no ve (hecho fuera de una sesión) no deja ninguna línea
 #   T11 — no poder escribir la constancia no rompe el hook
 #   T11b — un comando que no es un commit no anota carril
@@ -65,7 +66,7 @@ if [ -f "$CARR" ]; then
   [ "$(campo "$CARR" 1 'o.carril + "|" + o.story')" = "pipeline|2.7" ] && ok "T9 el commit con ejecución cae en pipeline con su story" || no "T9 línea 1: $(sed -n 1p "$CARR")"
   [ "$(campo "$CARR" 2 'o.carril + "|" + o.story')" = "adhoc|null" ] && ok "T9 el commit con atajo cae en adhoc, sin story" || no "T9 línea 2: $(sed -n 2p "$CARR")"
   [ "$(campo "$CARR" 3 'o.carril + "|" + o.story')" = "ninguno|null" ] && ok "T9 el commit sin carril cae en ninguno" || no "T9 línea 3: $(sed -n 3p "$CARR")"
-  [ "$(campo "$CARR" 1 'Object.keys(o).sort().join(",")')" = "carril,story,ts" ] && ok "T9 la línea lleva sólo ts, carril y story" || no "T9 claves: $(campo "$CARR" 1 'Object.keys(o).join(",")')"
+  [ "$(campo "$CARR" 1 'Object.keys(o).sort().join(",")')" = "carril,modo,story,ts" ] && ok "T9 la línea lleva sólo ts, carril, story y modo" || no "T9 claves: $(campo "$CARR" 1 'Object.keys(o).join(",")')"
   if grep -q -e "cliente-secreto" -e "$(git -C "$REPO" rev-parse HEAD)" -e "sin carril" "$CARR"; then no "T9 la línea durable filtra ruta, sha o mensaje"; else ok "T9 ni ruta, ni sha, ni mensaje en la línea durable"; fi
 else
   no "T9 no se creó carriles.jsonl"
@@ -123,6 +124,46 @@ registrar s-cerrada "feat: después del cierre" >/dev/null
 gcommit "feat: mucho después"
 registrar s-vieja "feat: mucho después" >/dev/null
 [ "$(campo "$CARR" 9 'o.carril')" = "ninguno" ] && ok "T9f una ejecución cerrada hace 5 h ya no le da carril al commit" || no "T9f línea 9: $(sed -n 9p "$CARR" 2>/dev/null)"
+
+# ── T26 — Carriles_ConModo @story-9.24 @ac-29: con qué modo de trabajo se hizo cada commit ─────────────
+# 🔴 Falla si el commit de un modo se anota como «sin modo» o con el de otro trabajo de la sesión, o si lo que no se pudo
+#    saber se cuenta como «sin modo».
+conmodo(){ # $1 sesión  $2 qué tiene que decir la última línea  $3 qué es
+  gcommit "feat: modo $1"; registrar "$1" "feat: modo $1" >/dev/null
+  r="$(campo "$CARR" "$(nlin)" 'o.carril + "|" + ("modo" in o ? o.modo : "sin dato")')"
+  [ "$r" = "$2" ] && ok "T26 $3" || no "T26 $3: $r"
+}
+# un camino corto de la copia $3 con ese modo (un JSON), declarado hace $4 minutos
+camino(){ node -e '
+  const fs=require("fs"),path=require("path"),[,archivo,modo,cwd,hace]=process.argv;
+  const at=new Date(Date.now()-hace*60e3).toISOString();
+  fs.mkdirSync(path.dirname(archivo),{recursive:true});
+  fs.writeFileSync(archivo,JSON.stringify({reason:"un arreglo",files:[],cwd,declaredAt:at,lastTouch:at,...(modo?{workMode:JSON.parse(modo)}:{})}));
+  ' "$CASA/$EST/adhoc/$1.json" "$2" "$3" "$4"; }
+OTRA="$TMP/cliente-secreto/Otra"; mkdir -p "$OTRA"; git -C "$OTRA" init -q -b main
+printf '{"storyId":"9.1","sessionId":"s-m-pipe","workMode":{"id":"improvement","nombre":"Mejora","pasos":["start"]}}' > "$CASA/$EST/active/s-m-pipe.json"
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({archivedAt:new Date(Date.now()-600e3).toISOString(),marker:{storyId:"9.2",sessionId:"s-m-cerrada",workMode:{id:"new-feature"}}}))' "$CASA/$EST/timing-history/9.2-modo.json"
+camino s-m-chico '{"id":"small-change","pasos":["start"]}' "$REPO" 1
+camino s-m-propio '{"id":"revision-liviana","pasos":["start"]}' "$REPO" 1
+camino s-m-sin '' "$REPO" 1
+camino s-m-raro '{"id":"Cliente Secreto SA"}' "$REPO" 1
+camino s-m-null '{"id":null}' "$REPO" 1
+# dos caminos cortos en la misma sesión: el de esta copia es el más viejo
+camino s-m-dos '{"id":"small-change"}' "$REPO" 30
+camino trabajos/s-m-dos/otra '{"id":"urgent"}' "$OTRA" 1
+camino s-m-ajeno '{"id":"urgent"}' "$OTRA" 1
+conmodo s-m-pipe "pipeline|improvement" "una ejecución con modo lo anota"
+conmodo s-m-chico "adhoc|small-change" "un camino corto con modo lo anota"
+conmodo s-m-propio "adhoc|revision-liviana" "un modo propio de la organización va con su identificador"
+conmodo s-m-cerrada "pipeline|new-feature" "el commit de una ejecución recién cerrada lleva su modo"
+conmodo s-m-dos "adhoc|small-change" "con dos caminos cortos, el de la copia donde se hizo el commit"
+conmodo s-m-sin "adhoc|null" "un camino corto sin modo anota null"
+conmodo s-nada "ninguno|null" "sin ejecución ni camino corto, null"
+conmodo s-m-ajeno "adhoc|sin dato" "con el camino corto de otra copia no se sabe, y no pasa por «sin modo»"
+conmodo s-rota "ilegible|sin dato" "un estado que no se lee no se anota como «sin modo»"
+conmodo s-m-raro "adhoc|sin dato" "un identificador con forma rara no se copia ni pasa por «sin modo»"
+conmodo s-m-null "adhoc|sin dato" "un modo sin identificador no pasa por «sin modo»"
+grep -q "Cliente Secreto" "$CARR" && no "T26 el texto raro llegó a la línea durable" || ok "T26 el texto raro no llega a la línea durable"
 
 # ── T10 — un commit que ningún hook vio ────────────────────────────────────────────────────────
 antes=$(nlin)
