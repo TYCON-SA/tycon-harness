@@ -33,9 +33,13 @@ const MINIMO_MENSAJE = 8;
 const MINIMO_PERSONA = 4;
 const MAYORIA = 0.7;
 
+// Lo que se lee de un texto: alcanza para decidir el idioma, y uno enorme con comillas o etiquetas sin cerrar no hace
+// lento el cierre del turno.
+const TEXT_MAX = 20000;
+
 /** El texto sin lo que no es prosa: lo que queda es lo que se lee como frase. */
 function soloProsa(texto) {
-  return String(texto)
+  return String(texto).slice(0, TEXT_MAX)
     // una cerca sin cerrar llega hasta el final, como la muestra la pantalla
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
     .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
@@ -78,9 +82,6 @@ function idiomaDe(texto, minimo) {
  * resultado de una herramienta, un texto que agrega el sistema). Sin recordatorios del sistema ni envoltorios de
  * comandos; de un mensaje de otra sesión, sólo su contenido.
  */
-// Lo que se lee de un mensaje de la persona: alcanza para decidir el idioma, y un texto pegado enorme con etiquetas
-// sin cerrar no hace lento el cierre del turno.
-const TOPE_PERSONA = 20000;
 function textoDePersona(rec) {
   if (!rec || rec.type !== 'user' || rec.isMeta === true || rec.isCompactSummary === true || rec.isSidechain === true) return null;
   // con `origin` (las transcripciones de ahora), sólo lo que escribió una persona; sin él, el mensaje del usuario
@@ -94,7 +95,7 @@ function textoDePersona(rec) {
     t = c.filter((x) => x && x.type === 'text' && typeof x.text === 'string').map((x) => x.text).join('\n');
   }
   if (!t) return null;
-  t = t.slice(0, TOPE_PERSONA);
+  t = t.slice(0, TEXT_MAX);
   const otra = t.match(/<cross-session-message[^>]*>([\s\S]*?)<\/cross-session-message>/);
   if (otra) t = otra[1];
   // todo bloque entre etiquetas (<system-reminder>, <browser_instruction>, <command-name>…) lo agrega la herramienta,
@@ -145,7 +146,8 @@ function idiomaDeLaPersona(transcriptPath) {
     if (t) suyos.push(t);
   }
   if (!suyos.length) return null;
-  return idiomaDe(suyos.reverse().join('\n'), MINIMO_PERSONA).idioma;
+  // el último primero: si el tope corta, lo que queda afuera es lo más viejo
+  return idiomaDe(suyos.join('\n'), MINIMO_PERSONA).idioma;
 }
 
 const NOMBRES = Object.freeze({ es: { es: 'castellano', en: 'inglés' }, en: { es: 'Spanish', en: 'English' } });
