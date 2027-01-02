@@ -123,7 +123,7 @@ The experiment was retired from the harness because nobody called it. It showed 
 4. A consolidated report on stdout with `elapsed` (executor_ms, advisor_ms, total_ms), `usage` and `cost_usd` per call;
    progress goes to stderr.
 
-No separate API key — it uses the dev's subscription (the same pattern as `instinct-observer.js`).
+No separate API key — it uses the dev's subscription.
 
 **It is not an MCP because**: adding one more MCP server to the harness adds failure surface (engram, codegraph,
 telegram and the time-tracking tool are already there). Before wrapping it as an MCP, we validate the pattern with a

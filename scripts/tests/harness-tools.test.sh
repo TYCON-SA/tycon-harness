@@ -112,9 +112,6 @@ if suite_part 1 && runs T41; then
     [ -d "$H/.tycon/state/$d" ] && ok "el medidor $d escribe en el estado" || bad "el medidor $d no escribió en el estado"
   done
   [ -f "$H/.tycon/state/.tycon-retro-staleness-last-notice" ] && ok "el aviso de retrospectivas sella en el estado" || bad "sin el sello del aviso de retrospectivas en el estado"
-  # el observador lee lo que la grabadora acaba de dejar en el estado (lo que lee, de dónde lo lee)
-  N_OBS="$(in_home "$H" node -e 'process.stdout.write(String(require(process.argv[1]).loadObservations().length))' "$ROOT/scripts/instincts/instinct-observer.js" 2>/dev/null)"
-  [ "${N_OBS:-0}" -ge 1 ] 2>/dev/null && ok "el observador lee las observaciones del estado (${N_OBS})" || bad "el observador no leyó las observaciones del estado: «${N_OBS}»"
   [ -z "$(claude_listing "$H")" ] && ok "y nada en ~/.claude" || bad "apareció en ~/.claude: $(claude_listing "$H" | tr '\n' ' ')"
 fi
 

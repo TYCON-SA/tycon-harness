@@ -326,10 +326,8 @@ the story declares**, once per mutant, on a copy of the repo. Never the whole su
 - **An organization recipe** (`stack.test_runners`) mutates if it declares `scoped`: the command that runs only some
   tests, with `{files}` (the files) or `{classes}` (the .NET classes). Without `scoped`, the check exits
   «estructural» and says so.
-- **When it blocks:** only if no mutant died (the tests do not exercise the new code). With `node --test` it always
-  blocks. With the other recipes it warns and lets it through until 2026-11-18, so that each team can add the missing
-  tests; from that day on it blocks too. The bash recipe has its own date: it warns until 2026-11-30. The
-  survivors only warn, with any recipe.
+- **When it blocks:** only if no mutant died (the tests do not exercise the new code), with any recipe.
+  The survivors only warn.
 - **The caps:** with each suite's time measured on the machine (the gate's time log), each run
   gets the measured time plus half (with a ceiling of 10 min) and the total is that times (1 + mutants) (with a ceiling of 20 min); with
   several suites, the slowest one rules. With no measurement for some of them, the usual ones: .NET, 8 min in total and 3 min per run
