@@ -316,6 +316,38 @@ function conElModo(files, opciones, deLaSombra) {
   return require('./risk-by-content.js').riesgoConElModo(files, opciones, deLaSombra);
 }
 
+/**
+ * Con repos compañeros declarados que no están en disco (`faltan`): por qué no se sabe si la historia los toca, o null si
+ * se sabe que no. Se sabe con las tres: cada uno falta en toda la máquina (`seguro`), ni la historia ni el plan lo nombran
+ * en ningún lado (el criterio del pase adversarial), y cada archivo es de un repo que está (`presentes`, con el medido
+ * adelante) o es nuevo de éste (`nuevos`).
+ */
+function dudaDeLosQueFaltan({ faltan, content, planText, files, nuevos, presentes }) {
+  const [repo, ...otros] = presentes;
+  const plano = (s) => String(s || '').normalize('NFC').toLowerCase();
+  const sinBuscar = faltan.find((f) => !f.seguro);
+  if (sinBuscar) return `${sinBuscar.entrada} puede estar en otra carpeta de la máquina`;
+  for (const [quien, texto] of [['la historia', plano(content)], ['el plan', plano(planText)]]) {
+    const nombrado = faltan.find((f) => {
+      const nombre = plano(f.entrada).split(/[\\/]+/).filter(Boolean).pop();
+      return !nombre || texto.includes(nombre);
+    });
+    if (nombrado) return `${quien} nombra a ${nombrado.entrada}`;
+  }
+  if (!files.length) return 'la historia no dice qué archivos toca';
+  const esta = (f) => {
+    // una ruta absoluta de un repo que está ya viene relativa a él (`rutaComparable`)
+    if (f.abs) return f.rel !== f.abs && fs.existsSync(f.abs);
+    // `(<repo>) <ruta>` dice de quién es el archivo: alcanza con que ese repo esté
+    const conRepo = companionLib.parseRepoPrefixed(f.rel);
+    if (conRepo) return Boolean(companionLib.resolveRepoRef(conRepo.ref, repo, otros).root);
+    return Boolean(companionLib.resolveDeclared(f.rel, repo, otros).where);
+  };
+  const saleDeAca = (rel) => /^(\.\.(\/|$)|\/|~|\(|[a-z]:)/i.test(path.posix.normalize(rel));
+  const dudoso = files.find((f) => !esta(f) && (saleDeAca(f.rel) || !nuevos.has(f.rel)));
+  return dudoso ? `${dudoso.rel} puede ser suyo` : null;
+}
+
 function computeDelicate(args) {
   const si = (rule, detalle) => ({ value: true, rule, reason: `${rule}: ${detalle}` });
   const noPude = (motivo) => ({ value: true, rule: 'no-pude-saber', reason: `no pude saber: ${motivo}` });
@@ -332,12 +364,13 @@ function computeDelicate(args) {
   try { content = fs.readFileSync(storyPath, 'utf8'); } catch (e) { return noPude(`no pude leer la story (${storyPath}: ${e.code || e.message})`); }
   const repo = repoDeLaStory(storyPath, args.repo);
   let raices = repo ? [repo] : [];
+  const faltan = [];
   if (repo) {
-    const faltan = [];
-    try { raices = [repo, ...companionLib.companionRoots(repo, storyPath, { onMissing: (m) => faltan.push(m) })]; } catch (e) { return noPude(`no pude leer los repos compañeros (${e.message})`); }
-    // un compañero declarado que no está en disco: sus controles no se pueden mirar
-    if (faltan.length) return noPude(`el repo declara ${faltan.join(', ')} y no está en disco`);
+    // uno declarado con su ruta entera (o con `~`) no se busca en el resto de la máquina: no es seguro que falte
+    const seguro = (m, quien) => !/^([~/\\]|[A-Za-z]:)/.test(m) && require('./evidence-config.js').parseEvidenceConfig(quien).absent.includes(m);
+    try { raices = [repo, ...companionLib.companionRoots(repo, storyPath, { onMissing: (m, quien) => faltan.push({ entrada: m, seguro: seguro(m, quien) }) })]; } catch (e) { return noPude(`no pude leer los repos compañeros (${e.message})`); }
   }
+  const losQueFaltan = faltan.map((f) => f.entrada).join(', ');
   // la base contra la punta de cada repo de la historia, juzgada aparte
   for (const raiz of raices) sombraDelRiesgo({ repo: raiz, origen: 'historia' });
   // sin parte ni --files, un plan con su «## Archivos» se mide por lo que el plan cambia, no por lo que la historia
@@ -348,11 +381,22 @@ function computeDelicate(args) {
   const deLaHistoria = conLista ? [] : [...parseFrontmatterList(content, 'files_to_create'), ...parseFrontmatterList(content, 'files_to_modify')];
   // con una parte válida (argumento explícito), su lista MÁS lo que el cambio toca; sin ella, como siempre
   const parte = parteDelArg(args);
-  const comparables = (lista) => [...new Map(lista.map((f) => rutaComparable(f, raices)).filter((x) => x.rel).map((x) => [x.rel, x])).values()];
+  const comparables = (lista, en = raices) => [...new Map(lista.map((f) => rutaComparable(f, en)).filter((x) => x.rel).map((x) => [x.rel, x])).values()];
   const files = comparables([
     ...(parte ? [...parte.files, ...(args.files || [])] : args.files && args.files.length ? args.files : deLaHistoria),
     ...delPlan,
   ]);
+  // un compañero declarado que no está en disco: si la historia puede tocarlo, sus controles no se pueden mirar. Lo que la
+  // ejecución cambie de verdad lo vuelve a medir el freno del cierre, con la lista de lo que cambió
+  if (faltan.length) {
+    // el repo de la historia también está, aunque se mida otro que no lo declara: lo que ella declara puede ser de él
+    const presentes = [...raices, repoDeLaStory(storyPath)].filter(Boolean);
+    const declarados = ['files_to_create', 'files_to_modify', 'files_to_delete'].map((campo) => parseFrontmatterList(content, campo));
+    const nuevos = new Set(comparables([...declarados[0], ...(args.files || [])], presentes).map((f) => f.rel));
+    const todos = comparables([...files.map((f) => f.abs || f.rel), ...declarados.flat()], presentes);
+    const duda = dudaDeLosQueFaltan({ faltan, content, planText: args.planText, files: todos, nuevos, presentes });
+    if (duda) return noPude(`el repo declara ${losQueFaltan} y no está en disco: ${duda}`);
+  }
   const fmTexto = ((content || '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
   // la decisión escrita en la historia gana sobre las reglas por archivo: lo que la máquina no lee (plata, clientes…)
   const porDecision = riskPaths.leerRiesgoAltoPor(fmTexto);
@@ -386,7 +430,7 @@ function computeDelicate(args) {
   const conc = concurrenciaDelAlcance(files, { repo, raices });
   if (conc.noPude) return noPude(conc.noPude);
   if (conc.archivo) return si('concurrencia', `${conc.archivo} ${conc.por}`);
-  return { value: false, rule: null, reason: 'ninguna' };
+  return { value: false, rule: null, reason: faltan.length ? `ninguna (el repo declara ${losQueFaltan}, que no está en disco, y la historia no lo toca)` : 'ninguna' };
 }
 
 // lo que delata hilos, colas, candados o servicios de fondo en el código, y cuánto se lee de cada archivo: en topics.js,
