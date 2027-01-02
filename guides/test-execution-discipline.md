@@ -412,8 +412,8 @@ al vigilante de archivos del sistema (fseventsd en macOS) con la máquina cargad
   hijos que heredan el ambiente) y la borra al salir. Va antes de cualquier `require` que lea `os.tmpdir()` al cargar.
 - Los ayudantes que más pruebas usan (`window-passed.js`, `shell-path.js`, `path-forms.js`, `harness-copy.js`,
   `office-fixtures.js`, `console-paths.js` y `public-copy.js`) ya la piden, por `scripts/tests/lib/loose-tmp.js`: la
-  prueba que carga uno arriba de todo no agrega nada. Esa pieza actúa sólo en una prueba corrida suelta; por un corredor
-  no cambia nada.
+  prueba que carga uno arriba de todo no agrega nada. Esa pieza actúa sólo en una prueba que se lanza suelta; por un
+  corredor no cambia nada.
 - Un proceso que muere por una señal no llega a borrarla: queda una carpeta y no cientos. La borra la próxima prueba que
   tenga la suya, sin tocar la de una que sigue corriendo; si no, el barrido del arranque
   (`scripts/hooks/temp-sweep.js`).
