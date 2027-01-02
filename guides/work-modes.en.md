@@ -13,24 +13,25 @@ it is tested), a plan, reviewers, a deep review and a
 live check before the pull request. You choose it when you ask for the work, with one click. More steps bring more
 checks and more waiting; fewer steps, faster work with fewer eyes on it.
 
-Four come out of the box. Their names are in Spanish, as the harness shows them:
+Four come out of the box. The office and the "How it works" page of the organization site show their names in English.
+The choice box, the "Work modes" page, the pull request and the notices still show the Spanish one, here in brackets:
 
 | Mode | Story | Steps | What it leaves out | Priority |
 |---|---|---|---|---|
-| Funcionalidad nueva (new feature) | full | 11 | — | no |
-| Mejora (improvement) | short | 9 | Revisar el plan (plan review), Revisión a fondo (deep review), Probar en vivo (live check) | no |
-| Cambio chico (small change) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | no |
-| Urgencia (urgent) | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | yes |
+| New feature («Funcionalidad nueva») | full | 11 | — | no |
+| Improvement («Mejora») | short | 9 | Revisar el plan (plan review), Revisión a fondo (deep review), Probar en vivo (live check) | no |
+| Small change («Cambio chico») | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | no |
+| Urgent («Urgencia») | none | 4 | Validar la historia (story validation), Revisar el plan (plan review), Revisores (reviewers), Revisión a fondo (deep review), Probar en vivo (live check) | yes |
 
-The steps are the ones the choice box counts. «Funcionalidad nueva» is the default: it comes first in the box, and it
-is the one that runs when nobody is there to choose.
+The steps are the ones the choice box counts. «New feature» is the default: it comes first in the box, and it is the
+one that runs when nobody is there to choose.
 
 One example of each:
 
-- **Funcionalidad nueva:** something that did not exist. A new screen to enter invoices, with its logic and its tests.
-- **Mejora:** changing something that already works. Adding a date filter to an existing list.
-- **Cambio chico:** a bounded fix. Correcting a misspelled text or a wrong default value.
-- **Urgencia:** a small change that cannot wait. An error that blocks users today. With a coordinator on the machine
+- **New feature:** something that did not exist. A new screen to enter invoices, with its logic and its tests.
+- **Improvement:** changing something that already works. Adding a date filter to an existing list.
+- **Small change:** a bounded fix. Correcting a misspelled text or a wrong default value.
+- **Urgent:** a small change that cannot wait. An error that blocks users today. With a coordinator on the machine
   (the session that hands out work to the others), its work goes first in the queue.
 
 **In every mode:** «Arranque» (start), «Implementar» (implementing), «Correr las pruebas» (running the tests) and
@@ -39,10 +40,10 @@ One example of each:
 Besides the steps, a mode turns small checks on or off inside each step. Two belong to «Preparar el pull request»:
 
 - «Resumen con lo difícil de deshacer» (summary of what is hard to undo): when work with a story closes, the assistant
-  adds two lines: what is hardest to undo and what it decided without asking you. It comes on in «Funcionalidad
-  nueva», «Mejora» and «Cambio chico». In work without a story it adds nothing yet.
-- «Arreglar la verificación sola» (fix the verification on its own): it comes on in «Funcionalidad nueva», «Mejora»,
-  «Cambio chico» and «Urgencia», but it does not work yet. A red in the pull request's verification (the CI) is fixed
+  adds two lines: what is hardest to undo and what it decided without asking you. It comes on in «New feature»,
+  «Improvement» and «Small change». In work without a story it adds nothing yet.
+- «Arreglar la verificación sola» (fix the verification on its own): it comes on in «New feature», «Improvement»,
+  «Small change» and «Urgent», but it does not work yet. A red in the pull request's verification (the CI) is fixed
   as today, with any mode.
 
 No mode turns this off:
@@ -57,17 +58,17 @@ No mode turns this off:
 
 You ask for the work as always, and how you ask depends on whether it has a story:
 
-- **With a story** (usual in «Funcionalidad nueva» and «Mejora»): the work starts from a story. If you do not have one yet, ask
+- **With a story** (usual in «New feature» and «Improvement»): the work starts from a story. If you do not have one yet, ask
   the assistant to write it («create a story for …»), and then: «implementemos la story specs/story-3-2.md» (let's
   implement the story; the harness recognizes the phrase as written).
-- **Without a story** (usual in «Cambio chico» and «Urgencia»): you ask for it directly, for example «fix the text of the Save
+- **Without a story** (usual in «Small change» and «Urgent»): you ask for it directly, for example «fix the text of the Save
   button».
 
 When it starts, the harness shows a box: «¿Con qué modo de trabajo va…?» (which work mode does this go with?), with
 each mode and what it costs. You click one. The assistant cannot choose for you, and the choice is saved with the
 change. The box offers the same modes with or without a story. Without a story, whatever needs one does not run: each
 option and the text of the pull request say so. If the work started without a story and gets one later, it keeps the mode
-you chose. A story can also go in «Cambio chico» or «Urgencia», only if you choose it yourself: if the change touches
+you chose. A story can also go in «Small change» or «Urgent», only if you choose it yourself: if the change touches
 something sensitive, the reviewers are added anyway.
 
 - **In Codex** there is no box. The session shows you its seal (a code that ties your choice to that session), and in
@@ -78,7 +79,7 @@ something sensitive, the reviewers are added anyway.
   first and choose; the coordinator opens the session with `coordination.js open … --mode-choice <task>`. If you said
   you are away, `open … --proposal <id> --why "<reason>"` leaves its proposal noted, and the default runs.
 - **With nobody there to choose,** such as a nightly job, the default runs. A fix without a story that the
-  coordinator opens on your delegation goes in «Cambio chico», and the pull request says so.
+  coordinator opens on your delegation goes in «Small change», and the pull request says so.
 - **With a single active mode,** no box shows up: that one is recorded, and the pull request says it was the only one.
   Nobody checks that it was, so it does not lower any of the gate's controls. A branch that already had another mode keeps
   it.
@@ -95,8 +96,8 @@ a fix does not lower the mode of the story on the same branch.
 If it brings a mode, that mode lowers none of them.
 
 **The pull request says it.** Its text starts with a line such as «Modo de trabajo: Mejora · eligió <dev> (click) ·
-<date>». In a public repo, neither the file nor the pull request carries your name: they say «eligió la persona» (the person
-chose).
+<date>» (work mode: Improvement, chosen by <dev>). In a public repo, neither the file nor the pull request carries your
+name: they say «eligió la persona» (the person chose).
 
 ## Where it is configured
 

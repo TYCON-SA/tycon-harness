@@ -20,6 +20,7 @@ const BUSY = require('../busy.js');
 const views = require('../views.js');
 const RP = require('../../lib/repo-proposal.js');
 const ORG = require('../../lib/org-config.js');
+const { shownMode } = require('../../lib/work-modes.js');
 const { defensaDeEscritura, alEntrarEn } = require('./config.js');
 
 const TREE = path.join(__dirname, '..', '..', '..');
@@ -174,7 +175,8 @@ function renderPage(model, { idioma, publicRepo, version }) {
   const porModo = (html) => M.list.map((m, i) => `<div class="ct-modo" data-modo="${esc(m.key)}"${i ? ' hidden' : ''}>${html(m)}</div>`).join('');
   const deModo = (s) => (!M || !s.inSequence ? '' : `<div class="ct-modos">${porModo((m) => `<p class="ct-nota">${esc(lineaDeModo(m.steps[s.id]))}</p>`)}</div>`);
   const fueraDe = (s) => (!M || !s.inSequence ? '' : ` data-fuera="${esc(M.list.filter((m) => m.steps[s.id].state === 'off').map((m) => m.key).join(' '))}"`);
-  const selModo = !M ? '' : `<section class="ct-org card" aria-label="${esc(T('modos.titulo'))}"><h2>${esc(T('modos.titulo'))}</h2>${M.problems.map((p) => `<p class="ct-error">${esc(p)}</p>`).join('')}<p class="ct-fila"><a href="/como-trabaja/modos">${esc(T('editorModos.enlace'))}</a></p><label class="ct-fila"><b>${esc(T('modos.elegir'))}</b><select data-action="mode">${M.list.map((m) => `<option value="${esc(m.key)}">${esc(m.default ? T('modos.predeterminado', { nombre: m.name }) : m.name)}</option>`).join('')}</select></label><p class="ct-nota">${esc(T('modos.ayuda'))}</p></section>`;
+  const modeOption = (m) => { const { name } = shownMode(m, idioma, M.list); return m.default ? T('modos.predeterminado', { nombre: name }) : name; };
+  const selModo = !M ? '' : `<section class="ct-org card" aria-label="${esc(T('modos.titulo'))}"><h2>${esc(T('modos.titulo'))}</h2>${M.problems.map((p) => `<p class="ct-error">${esc(p)}</p>`).join('')}<p class="ct-fila"><a href="/como-trabaja/modos">${esc(T('editorModos.enlace'))}</a></p><label class="ct-fila"><b>${esc(T('modos.elegir'))}</b><select data-action="mode">${M.list.map((m) => `<option value="${esc(m.key)}">${esc(modeOption(m))}</option>`).join('')}</select></label><p class="ct-nota">${esc(T('modos.ayuda'))}</p></section>`;
   const nombreControl = (c) => T(c === 'human-plan' ? 'modos.planPorPersona' : `paso.${c}`);
   const regla = (r) => `<li>${esc(T('modos.regla', { regla: r.name, controles: r.adds.map(nombreControl).join(', '), tipo: T(r.skippable ? 'modos.salteable' : 'modos.obligatoria') }))}</li>`;
   const subir = !M ? '' : `<section class="ct-org card"><h2>${esc(T('modos.subir'))}</h2>${M.rulesError ? `<p class="ct-error">${esc(T('modos.reglasIlegibles', { motivo: M.rulesError }))}</p>`

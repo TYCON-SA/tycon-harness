@@ -34,6 +34,7 @@
  *   completeMode(mode, { key }) → { mode, completed: [{ ruta, valor }], ignored: [{ ruta }], problems }
  *   validateMode(mode, { key }) → [<problema>, …], los del modo ya completado
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
+ *   shownMode(mode, lang, others) → { name, purpose }, para mostrar: en inglés, lo de fábrica que nadie cambió va traducido
  *   priceLine(mode, o)  lo que cuesta el modo, en una frase (`conLaFila: false` calla «pasa primero en la fila»)
  *
  * Línea de comandos:
@@ -136,6 +137,14 @@ const FACTORY_MODES = deepFreeze([
   factoryMode({ id: 'small-change', name: 'Cambio chico', purpose: 'Para un arreglo chico que no necesita historia.', story: 'none', delegate: false, on: [], checks: conCiFix('small-change', ['final_summary']) }),
   factoryMode({ id: 'urgent', name: 'Urgencia', purpose: 'Para algo roto que no puede esperar: pasa primero.', story: 'none', delegate: false, priority: true, on: [], checks: conCiFix('urgent', []), rounds: 1 }),
 ]);
+
+/** Los cuatro de fábrica en inglés, sólo para mostrar: lo que se guarda y se compara es lo de `FACTORY_MODES`. */
+const FACTORY_ENGLISH = deepFreeze({
+  'new-feature': { name: 'New feature', purpose: 'For something new that someone will use.' },
+  improvement: { name: 'Improvement', purpose: 'To improve something that already exists and is in use.' },
+  'small-change': { name: 'Small change', purpose: 'For a small fix that does not need a story.' },
+  urgent: { name: 'Urgent', purpose: 'For something broken that cannot wait: it goes first.' },
+});
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const show = (v) => JSON.stringify(v);
@@ -362,6 +371,24 @@ function priceLine(mode, { conLaFila = true } = {}) {
   return [...(mode.priority && conLaFila ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
 }
 
+// dos nombres son el mismo sin mirar mayúsculas ni espacios de más, y con cada letra en la misma forma (una «é» de un
+// carácter y una «e» con la tilde aparte son la misma)
+const nameKey = (name) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * El nombre y la frase de un modo para mostrar en `lang`. En inglés, lo que un modo de fábrica conserva como vino sale de
+ * `FACTORY_ENGLISH`; lo que escribió la organización va tal cual. `others`: los modos que se muestran con él. Si otro ya
+ * se llama como la traducción, el de fábrica queda en castellano, para que no haya dos iguales.
+ */
+function shownMode(mode, lang, others = []) {
+  const { name, purpose } = mode;
+  const factory = lang === 'en' && FACTORY_MODES.find((m) => m.id === mode.id);
+  if (!factory) return { name, purpose };
+  const english = FACTORY_ENGLISH[mode.id];
+  const taken = others.some((m) => m !== mode && nameKey(m.name) === nameKey(english.name));
+  return { name: name === factory.name && !taken ? english.name : name, purpose: purpose === factory.purpose ? english.purpose : purpose };
+}
+
 const withSource = (mode, source) => ({ ...clone(mode), source });
 const factoryResult = (problems) => {
   const all = FACTORY_MODES.map((m) => withSource(m, 'factory'));
@@ -416,11 +443,9 @@ function readModes({ tree = ROOT, text } = {}) {
     ignored.push(...r.ignored.map((c) => ({ modo: key, ...c })));
   }
 
-  // un nombre repetido entre los activos confundiría a quien elige: el segundo queda afuera. Se comparan sin mayúsculas,
-  // con los espacios juntados y cada letra en la misma forma (una «é» de un carácter y una «e» con la tilde aparte son
-  // la misma). Si el que queda afuera reemplazaba a uno de fábrica, vuelve el de fábrica, como con un modo inválido, sólo
-  // si su nombre no lo usa ningún otro modo activo: no desplaza a uno que vale.
-  const nameKey = (name) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+  // un nombre repetido entre los activos (`nameKey`) confundiría a quien elige: el segundo queda afuera. Si el que queda
+  // afuera reemplazaba a uno de fábrica, vuelve el de fábrica, como con un modo inválido, sólo si su nombre no lo usa
+  // ningún otro modo activo: no desplaza a uno que vale.
   const factoryById = new Map(FACTORY_MODES.map((m) => [m.id, m]));
   const all = [];
   const names = new Map();
@@ -549,7 +574,7 @@ function main(argv) {
 module.exports = {
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
   CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
-  completeMode, validateMode, readModes, stepsOf, priceLine, layerRequires,
+  completeMode, validateMode, readModes, stepsOf, shownMode, priceLine, layerRequires,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

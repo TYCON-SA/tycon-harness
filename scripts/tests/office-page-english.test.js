@@ -56,6 +56,12 @@ test('T3 EveryAgentState_HasItsEnglish — cada estado de una sesión dice su no
   assert.deepStrictEqual(missing, []);
 });
 
+test('EveryFactoryMode_SameEnglishAsTheSite — la oficina dice los modos de fábrica en inglés igual que el sitio', () => {
+  const { FACTORY_MODES, shownMode } = require('../lib/work-modes.js');
+  const { traducir } = block({ source: 'site', lang: 'en' });
+  assert.deepStrictEqual(FACTORY_MODES.map((m) => traducir(m.name)), FACTORY_MODES.map((m) => shownMode(m, 'en').name));
+});
+
 test('T4 Translate_InEnglish — traduce el texto entero, conserva los espacios de los bordes y arma las frases con datos', () => {
   const { traducir } = block({ source: 'local', browser: 'en-US' });
   assert.strictEqual(traducir('  Te toca a vos \n'), '  Your turn \n');

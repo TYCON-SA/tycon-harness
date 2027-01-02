@@ -53,6 +53,30 @@ test('T1 WorkModes_SinSeccion_DaLosCuatroDeFabrica @story-9.1 @ac-1', () => {
   }
 });
 
+test('WorkModes_ShownMode_EachLanguage — en inglés, los cuatro de fábrica van con su nombre y su frase en inglés; lo guardado no cambia', () => {
+  const stored = JSON.stringify(WM.FACTORY_MODES);
+  const shown = (lang) => WM.FACTORY_MODES.map((m) => WM.shownMode(m, lang, WM.FACTORY_MODES));
+  assert.deepEqual(shown('en').map((x) => x.name), ['New feature', 'Improvement', 'Small change', 'Urgent']);
+  assert.equal(new Set(shown('en').map((x) => x.purpose)).size, 4, 'cada uno con su frase');
+  // un modo de fábrica nuevo sin su inglés, o una frase sin traducir, se vería en castellano
+  WM.FACTORY_MODES.forEach((m, i) => assert.ok(shown('en')[i].purpose && shown('en')[i].purpose !== m.purpose, `${m.id}: su frase en inglés`));
+  for (const lang of ['es', undefined, 'fr']) assert.deepEqual(shown(lang), WM.FACTORY_MODES.map(({ name, purpose }) => ({ name, purpose })), String(lang));
+  assert.equal(JSON.stringify(WM.FACTORY_MODES), stored);
+});
+
+test('WorkModes_ShownMode_WhatTheOrganizationWrote — lo que escribió la organización va como está, y no quedan dos nombres iguales', () => {
+  const english = (mode, others) => WM.shownMode(mode, 'en', others);
+  // uno propio que se llama como uno de fábrica; uno de fábrica con otro nombre o con otra frase, cada dato por su lado
+  assert.deepEqual(english({ id: 'retoque', name: 'Mejora', purpose: 'Para retoques.' }), { name: 'Mejora', purpose: 'Para retoques.' });
+  assert.deepEqual(english({ ...factory('improvement'), name: 'Retoque' }), { name: 'Retoque', purpose: 'To improve something that already exists and is in use.' });
+  assert.deepEqual(english({ ...factory('urgent'), purpose: 'Para guardias.' }), { name: 'Urgent', purpose: 'Para guardias.' });
+  assert.deepEqual(english({ id: 'propio', name: 'Propio' }), { name: 'Propio', purpose: undefined }, 'sin frase, sin frase');
+  // otro modo ya se llama como la traducción, aunque cambien las mayúsculas y los espacios: el de fábrica queda como se guarda
+  const urgent = factory('urgent');
+  assert.equal(english(urgent, [urgent, { id: 'guardia', name: ' URGENT ' }]).name, 'Urgencia');
+  assert.equal(english(urgent, [urgent, { id: 'guardia', name: 'Urgente' }]).name, 'Urgent');
+});
+
 test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
   for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.validateMode(m, { key: m.id }), [], `${m.id} de fábrica vale`);
   const rounds = (m) => [...new Set(WM.STEP_IDS.map((s) => m.steps[s].max_rounds))];
@@ -290,7 +314,10 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
   // run-mode.js (`modeOf`), es decir del registro aceptado
   const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
-  assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso y el aviso (salvo los que sólo los anotan)');
+  // la pestaña «Cómo trabaja» toma de work-modes.js sólo el nombre para mostrar: los modos le llegan en el modelo
+  const PESTANA = 'scripts/site/tabs/how-it-works.js';
+  assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS, PESTANA].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso, el aviso y la pestaña (salvo los que sólo los anotan)');
+  assert.deepEqual(fs.readFileSync(path.join(ROOT, PESTANA), 'utf8').match(/^.*work-modes\.js.*$/gm), ["const { shownMode } = require('../../lib/work-modes.js');"], 'la pestaña sólo toma el nombre para mostrar');
   const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
   assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
   assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
@@ -979,13 +1006,14 @@ const GUIDE_WORDS = Object.freeze({
   },
 });
 const readGuide = (lang) => fs.readFileSync(path.join(ROOT, 'guides', GUIDE_WORDS[lang].file), 'utf8');
-// el texto de una celda sin negritas ni la traducción entre paréntesis del inglés
+// el texto de una celda sin negritas ni lo que el inglés pone entre paréntesis
 const plainCell = (cell) => cell.replace(/\*\*/g, '').replace(/\s*\([^)]*\)/g, '').trim();
 /** Lo que la guía en `lang` dice distinto de `modes`: un renglón por diferencia, vacío si coinciden. */
 function guideProblems(text, lang, modes = WM.FACTORY_MODES) {
   const words = GUIDE_WORDS[lang];
   const problems = [];
-  const names = modes.map((m) => m.name);
+  const nameOf = (m) => WM.shownMode(m, lang).name;
+  const names = modes.map(nameOf);
   const lines = text.split(/\r?\n/);
   // las filas de la tabla de los modos: desde su encabezado, salteando el separador, hasta el primer renglón sin «|»
   const header = lines.findIndex((line) => line.startsWith(words.header));
@@ -997,8 +1025,13 @@ function guideProblems(text, lang, modes = WM.FACTORY_MODES) {
     if (!names.includes(plainCell(cells[0]))) problems.push(`${words.file}: la fila «${plainCell(cells[0])}» no es un modo de fábrica`);
   }
   for (const mode of modes) {
-    const found = rows.filter((cells) => plainCell(cells[0]) === mode.name);
-    if (found.length !== 1) { problems.push(`${words.file}: «${mode.name}» sale ${found.length} veces en la tabla, y va una`); continue; }
+    const found = rows.filter((cells) => plainCell(cells[0]) === nameOf(mode));
+    if (found.length !== 1) { problems.push(`${words.file}: «${nameOf(mode)}» sale ${found.length} veces en la tabla, y va una`); continue; }
+    // en inglés, el nombre que se guarda va una sola vez, al lado del traducido: suelto en el texto, quedó sin traducir
+    const stored = text.replace(/\s+/g, ' ').split(`«${mode.name}»`).length - 1;
+    if (nameOf(mode) !== mode.name && !(stored === 1 && found[0][0] === `${nameOf(mode)} («${mode.name}»)`)) {
+      problems.push(`${words.file}: «${mode.name}» sale ${stored} veces, y va una sola, en la tabla: «${nameOf(mode)} («${mode.name}»)»`);
+    }
     const [, story, steps, missing, priority] = found[0];
     const wantMissing = WM.MODE_STEPS.filter((s) => WM.CONTROL_STEPS.includes(s.id) && mode.steps[s.id].on !== true).map((s) => s.name);
     const gotMissing = missing === '—' ? [] : missing.split(',').map(plainCell);
@@ -1020,23 +1053,37 @@ function guideProblems(text, lang, modes = WM.FACTORY_MODES) {
     if (got.join(', ') !== want.join(', ')) problems.push(`${words.file}: ${what} dice ${got.join(', ') || 'nada'} y el código da ${want.join(', ') || 'nada'}`);
   };
   same(`«${words.core}»`, quoted(words.core), WM.MODE_STEPS.filter((s) => s.core).map((s) => s.name));
-  same(`«${words.withStory}»`, quoted(words.withStory).filter((n) => names.includes(n)), modes.filter((m) => m.story !== 'none').map((m) => m.name));
-  same(`«${words.withoutStory}»`, quoted(words.withoutStory).filter((n) => names.includes(n)), modes.filter((m) => m.story === 'none').map((m) => m.name));
+  same(`«${words.withStory}»`, quoted(words.withStory).filter((n) => names.includes(n)), modes.filter((m) => m.story !== 'none').map(nameOf));
+  same(`«${words.withoutStory}»`, quoted(words.withoutStory).filter((n) => names.includes(n)), modes.filter((m) => m.story === 'none').map(nameOf));
   // las casillas de «Preparar el pull request»: cada una con su viñeta, que nombra los modos que la traen prendida
   for (const check of WM.MODE_CHECKS.filter((c) => c.step === 'prepare-commit')) {
     const bullet = `- «${check.name[0].toUpperCase()}${check.name.slice(1)}»`;
     if (!block(bullet)) { problems.push(`${words.file}: falta la viñeta ${bullet}`); continue; }
-    same(bullet, quoted(bullet).filter((n) => names.includes(n)), modes.filter((m) => m.steps[check.step].checks[check.id] === true).map((m) => m.name));
+    same(bullet, quoted(bullet).filter((n) => names.includes(n)), modes.filter((m) => m.steps[check.step].checks[check.id] === true).map(nameOf));
   }
   same(`«${words.ids}»`, [...block(words.ids).matchAll(/`([^`]+)`/g)].map((m) => m[1]), modes.map((m) => m.id));
   const defaultLine = lines.find((line) => line.includes(words.isDefault)) || '';
   const defaultMode = modes.find((m) => m.default === true);
-  if (!defaultMode || !defaultLine.includes(`«${defaultMode.name}»`)) problems.push(`${words.file}: el renglón «${words.isDefault}» no nombra al predeterminado del código`);
+  if (!defaultMode || !defaultLine.includes(`«${nameOf(defaultMode)}»`)) problems.push(`${words.file}: el renglón «${words.isDefault}» no nombra al predeterminado del código`);
   return problems;
 }
 
 test('T5 WorkModesDocs_Guia_ValoresDeFabrica @story-9.23 @ac-7 — la tabla y los pasos fijos de la guía, en los dos idiomas, salen de los modos de fábrica', () => {
   for (const lang of Object.keys(GUIDE_WORDS)) assert.deepEqual(guideProblems(readGuide(lang), lang), [], lang);
+});
+
+test('WorkModesDocs_EnglishGuide_ASpanishNameLeft_Fails — en la guía en inglés, un modo nombrado en castellano fuera de la tabla da un problema', () => {
+  const text = readGuide('en');
+  const toyGuides = [
+    ['suelto en el texto', `${text}\nThey come on in «Mejora».\n`],
+    ['partido en dos renglones', `${text}\nThey come on in «Funcionalidad\n  nueva».\n`],
+    ['sin el guardado en la tabla', text.replace('| Urgent («Urgencia») |', '| Urgent |')],
+    ['con el de otro modo', text.replace('| Urgent («Urgencia») |', '| Urgent («Urgente») |')],
+  ];
+  for (const [what, toy] of toyGuides) {
+    assert.notEqual(toy, text, `la copia «${what}» no cambió nada`);
+    assert.equal(guideProblems(toy, 'en').length, 1, what);
+  }
 });
 
 test('WorkModesDocs_Guia_UnValorDistinto_Falla @story-9.23 @ac-7 — una guía o un modo de juguete con un valor cambiado dan un problema', () => {

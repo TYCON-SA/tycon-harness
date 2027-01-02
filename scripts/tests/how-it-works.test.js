@@ -1897,6 +1897,19 @@ test('T14 HowItWorks_Modos @story-9.18 @ac-14 — los activos del perfil, el pre
   assert.strictEqual(m.modos.list[0].key, 'revision-liviana', 'sin choque de id, la clave es el id');
 });
 
+test('HowItWorks_ModeNames_InTheLanguageOfWhoeverLooks — en inglés, el selector dice los modos de fábrica en inglés y el de la organización como lo escribió', () => {
+  const names = (model, idioma) => [.../<select data-action="mode">(.*?)<\/select>/.exec(pagina(model, idioma))[1].matchAll(/<option value="([^"]+)">([^<]+)</g)].map((x) => [x[1], x[2]]);
+  assert.deepStrictEqual(names(conModos(null), 'en'), [['new-feature', 'New feature (default)'], ['improvement', 'Improvement'], ['small-change', 'Small change'], ['urgent', 'Urgent']]);
+  assert.deepStrictEqual(names(conModos(null), 'es'), [['new-feature', 'Funcionalidad nueva (predeterminado)'], ['improvement', 'Mejora'], ['small-change', 'Cambio chico'], ['urgent', 'Urgencia']]);
+  // la organización tiene el suyo, y otro que ya se llama «Improvement»: el de fábrica queda en castellano
+  const own = { ...MODOS_ORG, retoque: { ...MODO_LIVIANO, id: 'retoque', name: 'Improvement', default: false } };
+  assert.deepStrictEqual(Object.fromEntries(names(conModos(perfilModos({ modos: own })), 'en')), { 'revision-liviana': 'Revisión liviana (default)',
+    'new-feature': 'New feature', improvement: 'Mejora', 'small-change': 'Small change', urgent: 'Urgent', retoque: 'Improvement' });
+  // sin predeterminado propio, el de fábrica de respaldo va al lado del de la organización con el mismo id, que ya se llama así
+  const twin = { 'new-feature': { ...MODOS_ORG['new-feature'], name: 'New feature' } };
+  assert.deepStrictEqual(names(conModos(perfilModos({ modos: twin })), 'en').slice(0, 2), [['new-feature~factory', 'Funcionalidad nueva (default)'], ['new-feature~organization', 'New feature']]);
+});
+
 test('T15 HowItWorks_PasosDelModo @story-9.18 @ac-15 — cada paso dice si el modo lo hace; el núcleo, con candado; el cambio de modo es en la página', () => {
   const m = conModos(null);
   const html = pagina(m);
