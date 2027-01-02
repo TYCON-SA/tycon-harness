@@ -69,6 +69,34 @@ test('T3 OwnerStillAlive_FailsAndLeavesTheLock — el corte no lo mató', () => 
   assert.strictEqual(textOf(dir), text);
 });
 
+/** La hora a la que se toma el candado de `pid`, en milisegundos del reloj, en vez de «hace tanto». */
+const lockAt = (pid, at) => lockOf(pid, { agoMs: Date.now() - at });
+
+test('T7 ReusedNumberRightAfterTheLock — el ajeno arrancó 50 ms después de que se tomó el candado', { skip: process.platform === 'darwin' && 'la Mac da la hora de arranque en segundos enteros (T9)' }, () => {
+  // reloj: lejos del principio del segundo, para que una hora de arranque redondeada a segundos quede antes del candado
+  while (Date.now() % 1000 < 400 || Date.now() % 1000 > 600) { /* menos de un segundo */ }
+  const taken = Date.now() - 50;
+  const other = alive();
+  const dir = lockAt(other.pid, taken);
+  assert.strictEqual(disownCutLock(dir, { pid: other.pid, token: TAKE, waitMs: 1500 }), DEAD_PID);
+});
+
+test('T8 OwnerAlive_TookTheLockRightAfterStarting — el dueño lo tomó 50 ms después de arrancar: falla y no lo toca', () => {
+  const owner = alive();
+  const dir = lockAt(owner.pid, Date.now() + 50);
+  const text = textOf(dir);
+  assert.throws(() => disownCutLock(dir, { pid: owner.pid, token: TAKE, waitMs: 1500 }), /sigue vivo después del corte/);
+  assert.strictEqual(textOf(dir), text);
+});
+
+test('T9 SameSecondOnMac_FailsAndLeavesTheLock — con el segundo entero no se sabe quién fue primero', { skip: process.platform !== 'darwin' && 'sólo en una Mac' }, () => {
+  const someone = alive();
+  const dir = lockAt(someone.pid, startOf(someone.pid).at + 500);
+  const text = textOf(dir);
+  assert.throws(() => disownCutLock(dir, { pid: someone.pid, token: TAKE, waitMs: 1500 }), /sigue vivo después del corte/);
+  assert.strictEqual(textOf(dir), text);
+});
+
 test('T4 LockOfAnother_FailsAndLeavesTheLock — otro número, otra toma del mismo número, o ningún candado', () => {
   const dir = lockOf(deadPid());
   const text = textOf(dir);
