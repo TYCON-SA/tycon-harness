@@ -97,8 +97,9 @@ if (require.main === module) try { require('../lib/script-output.js').salidaEnte
 // CARRIL: cada commit registrado anota además POR QUÉ CARRIL entró — `pipeline` si la
 // sesión tiene una corrida viva (active/<sesión>.json, con su story), `adhoc` si declaró un atajo
 // (adhoc/<sesión>.json), `ninguno` si no hay ninguno de los dos — en el registro de la sesión y en una
-// constancia DURABLE, `carriles.jsonl`, que sube al buzón. Esa línea lleva {ts, carril,
-// story} y nada más: ni ruta, ni sha, ni mensaje. Un commit hecho fuera de toda sesión no pasa por
+// constancia DURABLE, `carriles.jsonl`, que sube al buzón. Esa línea lleva {ts, carril, story, modo} y nada más: ni ruta,
+// ni sha, ni mensaje. `modo` es el identificador del modo de trabajo con que se hizo, o null sin modo; si no se pudo
+// saber, la línea va sin ese dato. Un commit hecho fuera de toda sesión no pasa por
 // acá: no se ve, y la página lo dice como «no medido», nunca como cero. Sólo se anota un commit que
 // de verdad se creó (sha conocido): «el comando dijo commit» no alcanza — por eso un commit cuyo
 // asunto no aparece en el comando (`-m "$VAR"`) tampoco se ve, y también es no medido; con `-F archivo` se lee el
@@ -205,6 +206,12 @@ const vencido = (o, horas) => {
   return Number.isFinite(t) && Date.now() - t > horas * 3600e3;
 };
 const storyValida = (x) => (typeof x === 'string' && FORMA_STORY.test(x) ? x : null);
+/** El identificador del modo de trabajo de una ejecución o de un camino corto: null sin modo, undefined si no tiene su forma. */
+function modoDe(x) {
+  if (x.workMode == null) return null;
+  const { id } = x.workMode;
+  return typeof id === 'string' && /^[a-z0-9-]{1,40}$/.test(id) ? id : undefined;
+}
 /** La corrida de esta sesión que se cerró hace poco (del archivo de corridas), o null. Nunca tira. */
 function corridaRecienCerrada(sid, key) {
   try {
@@ -221,13 +228,13 @@ function corridaRecienCerrada(sid, key) {
       const t = Date.parse((d && d.archivedAt) || '');
       if (!m || (m.sessionId !== sid && String(m.sessionId || '').replace(/[/\\]/g, '_') !== key)) continue;
       if (!Number.isFinite(t) || t < limite) continue;
-      if (!mejor || t > mejor.t) mejor = { t, story: storyValida(m.storyId) };
+      if (!mejor || t > mejor.t) mejor = { t, story: storyValida(m.storyId), modo: modoDe(m) };
     }
     return mejor;
   } catch { return null; }
 }
-/** El carril de la sesión al momento del commit. Nunca tira. */
-function carrilDeSesion(sid) {
+/** El carril de la sesión al momento del commit, hecho en `root`. Nunca tira. */
+function carrilDeSesion(sid, root) {
   const key = String(sid).replace(/[/\\]/g, '_');
   // «No existe» y «existe pero no se pudo leer» NO son lo mismo: el segundo no dice nada del carril, y
   // contarlo como `ninguno` pondría un commit hecho en plena corrida del lado de «fuera del pipeline».
@@ -240,20 +247,27 @@ function carrilDeSesion(sid) {
   };
   const m = leer('active');
   if (m === ILEGIBLE) return { carril: 'ilegible', story: null };
-  if (m && m.storyId && !vencido(m, MARKER_VENCE_H)) return { carril: 'pipeline', story: storyValida(m.storyId) };
+  if (m && m.storyId && !vencido(m, MARKER_VENCE_H)) return { carril: 'pipeline', story: storyValida(m.storyId), modo: modoDe(m) };
   // los carriles que lleva la sesión (uno por copia), del almacén del camino corto: el más nuevo de los que siguen
+  let io;
   let lleva;
-  try { lleva = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')).carrilesQueLleva(STATE_DIR, key, { todos: true }); } catch { return { carril: 'ilegible', story: null }; }
+  try { io = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate-io.js')); lleva = io.carrilesQueLleva(STATE_DIR, key, { todos: true }); } catch { return { carril: 'ilegible', story: null }; }
   if (lleva.ilegibles.length) return { carril: 'ilegible', story: null };
   const hora = (c) => Date.parse(c.declaredAt || c.lastTouch || '') || 0;
-  const atajo = lleva.carriles.map((c) => c.carril).filter((c) => c.reason && !vencido(c, ADHOC_VENCE_H)).sort((x, y) => hora(y) - hora(x))[0] || null;
+  const siguen = lleva.carriles.filter(({ carril: c }) => c.reason && !vencido(c, ADHOC_VENCE_H)).sort((x, y) => hora(y.carril) - hora(x.carril));
+  const atajo = siguen.length ? siguen[0].carril : null;
   const cerrada = corridaRecienCerrada(sid, key);
   // Si hay las dos cosas, gana la más nueva: un atajo declarado DESPUÉS del cierre es otro trabajo.
   if (cerrada && (!atajo || Date.parse(atajo.declaredAt || atajo.lastTouch || '') < cerrada.t)) {
-    return { carril: 'pipeline', story: cerrada.story };
+    return { carril: 'pipeline', story: cerrada.story, modo: cerrada.modo };
   }
-  if (atajo) return { carril: 'adhoc', story: null };
-  return { carril: 'ninguno', story: null };
+  if (atajo) {
+    // el modo es el del camino corto de la copia donde se hizo el commit; si ninguno es de esa copia, no se sabe
+    let suyo;
+    try { [suyo] = io.losQueContienen(siguen, root); } catch { suyo = undefined; }
+    return { carril: 'adhoc', story: null, modo: suyo && modoDe(suyo.carril) };
+  }
+  return { carril: 'ninguno', story: null, modo: null };
 }
 function ledgerFile(sid) { return path.join(STATE_DIR, `unpushed-commits-${String(sid).replace(/[/\\]/g, '_')}.jsonl`); }
 function readJsonl(file) {
@@ -552,10 +566,10 @@ function record(event) {
         // no creó ninguno (distinto de una entrada legacy sin la clave, que se trata como propia).
         const ts = new Date().toISOString();
         const sha = freshCommitSha(root, cmd, inv.seg, inv.cwd);
-        const { carril, story } = carrilDeSesion(sid);
+        const { carril, story, modo } = carrilDeSesion(sid, root);
         fs.appendFileSync(ledgerFile(sid), JSON.stringify({ ts, repo: root, kind: 'commit', sha, carril, story, common: carpetaComun(root) }) + '\n');
         // La constancia durable, sin ruta ni sha: sube al buzón. Sólo si el commit existe.
-        if (sha) fs.appendFileSync(path.join(STATE_DIR, 'carriles.jsonl'), JSON.stringify({ ts, carril, story }) + '\n');
+        if (sha) fs.appendFileSync(path.join(STATE_DIR, 'carriles.jsonl'), JSON.stringify({ ts, carril, story, modo }) + '\n');
       } catch { /* fail-open: la constancia es ayuda, no evidencia */ }
       continue;
     }

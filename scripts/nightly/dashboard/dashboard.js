@@ -1908,6 +1908,15 @@ function selloDe(d, ahora) {
   };
 }
 
+/** El renglón de las fichas que comparan por carril: desde qué día deciden los modos de trabajo (modes-launch.js). Sin fechas, nada. */
+function modesSince() {
+  const { MODES_FROM_HARNESS: harness, MODES_FROM_PRODUCTS: products } = require('../../lib/modes-launch.js');
+  // los productos no se prenden sin el arnés
+  if (!harness) return '';
+  const day = (date) => date.split('-').reverse().map(Number).join('/');
+  return `<br>Desde el ${day(harness)} deciden los modos de trabajo en los repos del arnés${products ? `, y desde el ${day(products)} en los productos` : ''}.`;
+}
+
 function render(d) {
   const cfg = d.cfg, E = d.paneles.extra || {}, L = d.paneles.local || {}, X = d.paneles.encuentra || {}, M = d.paneles.mejora || {};
   const P = d.paneles.poda || { candidatas: noMedida('sin panel de poda'), probadas: noMedida('sin panel de poda'), revisores: noMedida('sin panel de poda') };
@@ -2070,7 +2079,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
     ${F('rework', 'Lo que vuelve: stories con un seguimiento posterior', M.rework, pct, { bad: 'concentrado', warn: 'atención', ok: 'bien' }, reworkTop ? `Los que más vuelven: ${reworkTop}.` : null)}
     ${F('', 'Por qué volvió: defecto nuestro contra cambio de requisito', E.rework_por_causa, entero, {}, pieCausas)}
     ${F('', 'Lo rehecho al lado de lo entregado, mes por mes', E.rework_por_mes, entero, {}, pieMes)}
-    ${F('', '¿Vuelve menos lo que pasó por el pipeline? Por repo, con ejecución contra sin constancia', E.rework_por_carril, entero, {}, `La hipótesis y el mínimo por grupo se escribieron <b>antes</b> de mirar un número (<code>scripts/metrics/lane-hypothesis.json</code>) y el resultado se publica aunque salga en contra del pipeline. «Sin constancia» no quiere decir «a mano»: una ejecución que no se guardó en el repo cae ahí. Nunca se suma entre productos.`)}
+    ${F('', '¿Vuelve menos lo que pasó por el pipeline? Por repo, con ejecución contra sin constancia', E.rework_por_carril, entero, {}, `La hipótesis y el mínimo por grupo se escribieron <b>antes</b> de mirar un número (<code>scripts/metrics/lane-hypothesis.json</code>) y el resultado se publica aunque salga en contra del pipeline. «Sin constancia» no quiere decir «a mano»: una ejecución que no se guardó en el repo cae ahí. Nunca se suma entre productos.${modesSince()}`)}
     ${F('', dInc && dInc.titulo ? dInc.titulo : 'Incidentes de producción detectados por una máquina', dInc, entero, {}, 'Es un dato <b>declarado</b> por una persona, no producido por un registro: se muestra, no se juzga, y vence.')}
   </div>
 </section>
@@ -2101,7 +2110,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
     ${F('', 'Revisores para revisar: frenan poco y cuestan mucho', P.revisores, entero, {}, 'Los que casi nunca ven arreglado lo que avisan y gastan muchos tokens por lanzamiento: el detalle dice los tres umbrales. <b>La marca propone; decide una persona</b>: ningún revisor se apaga ni se mueve solo. La tabla por revisor, abajo.')}
     ${F('', 'Una ejecución del pipeline, de punta a punta (mediana, horas)', L.corridas, num1, {}, [L.vueltas && L.vueltas.estado === 'medido' ? `<b>${L.vueltas.valor} vueltas de revisión de mediana</b>${L.agentes && L.agentes.estado === 'medido' ? ` y ${L.agentes.valor} agentes por ejecución` : ''}: si los revisores piden en la vuelta 2 y 3 algo que se sabía antes, eso se mueve a la spec.` : null, pieTiempos].filter(Boolean).join(' ') || null)}
     ${F('', 'Respuestas del modelo por ejecución del pipeline (mediana): la variable que explica lo que consume', L.pasos, redondo, {}, 'Una ejecución consume según cuántos pasos da, porque en cada paso el modelo relee todo lo anterior: <b>los tokens son la consecuencia, esto es la palanca</b>. Sale de las ejecuciones de todas las máquinas que las suben. <b>No tiene tope ni color a propósito</b>: primero la serie, y recién si alguna palanca la mueve se discute un umbral.')}
-    ${F('', 'Commits por carril: pipeline, atajo declarado o ninguno', L.carriles, entero, {}, 'Sale del hook que ya registra cada commit de una sesión. <b>Los commits hechos fuera de una sesión no se ven</b> (desde la terminal o el editor), ni los que toman el mensaje de un archivo o de una variable: no están en este número, y eso es «no medido», no cero. Un commit hasta 3 h después de cerrar una ejecución cuenta como de esa ejecución; un atajo vencido no es un carril.')}
+    ${F('', 'Commits por carril: pipeline, atajo declarado o ninguno', L.carriles, entero, {}, `Sale del hook que ya registra cada commit de una sesión. <b>Los commits hechos fuera de una sesión no se ven</b> (desde la terminal o el editor), ni los que toman el mensaje de un archivo o de una variable: no están en este número, y eso es «no medido», no cero. Un commit hasta 3 h después de cerrar una ejecución cuenta como de esa ejecución; un atajo vencido no es un carril.${modesSince()}`)}
     ${F('', 'Firmas del dueño en los pedidos que entraron a main (últimos 30 días)', L.costo_dueno, entero, L.costo_dueno && L.costo_dueno.en_parte ? { '': 'medido en parte' } : {}, 'Firma del dueño: la suya en la ventana, la terminal, un click, un «aprobado» escrito o un comando, más cada constancia de cambio de control. <b>No cuentan</b> las de la coordinadora, las de trámite del arnés ni lo hecho y avisado. Cada firma es del pedido de la carpeta donde trabajaba su sesión; la espera va desde que salió el cuadro o se abrió la ventana. Sale de los registros de esta máquina. El mes entero, para el informe: <code>scripts/metrics/owner-cost.js --month</code>.')}
     ${F('', 'Máquinas con una vuelta atrás vigente: no se actualizan solas', L.vueltas_atras, entero, {}, 'Con la actualización fijada por el equipo, <code>harness.js rollback</code> deja retenida la actualización de <b>esa</b> máquina hasta que sale una versión posterior a la que deshizo. El detalle dice cuál, qué versión deshizo y desde cuándo. Cada máquina lo declara una vez por día, con sus registros; la que sube con un arnés anterior sale «sin medir».')}
     ${F('', 'Máquinas con el freno de producción fuera del origen de hoy', L.origen_freno, entero, {}, 'De qué repo se instaló el freno de producción de cada máquina: el que la persona aceptó por teclado la primera vez, comparado con las mudanzas oficiales del origen. Cuando ninguna está en el origen viejo, el instalador lo deja de aceptar. Cada máquina lo declara una vez por día, con sus registros; la que sube con un arnés anterior sale «sin medir», y la que no tiene el freno no cuenta.')}

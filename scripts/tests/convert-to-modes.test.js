@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -452,4 +453,119 @@ test('Convert_SinOpcionesViejas_NoHayNadaQueConvertir', () => {
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /No hay nada que escribir/);
   assert.deepEqual(bytes(dir), before);
+});
+
+/**
+ * Cada opción de la organización, por su ruta, y qué le pasa con modos. `MOVES`: el programa la escribe en los modos, con un
+ * valor que cambia algo. `SAYS`: no tiene un destino igual, y el programa dice por qué. `STAYS`: sigue decidiendo con modos,
+ * con el motivo. Una opción nueva se anota en una de las tres.
+ */
+const MOVES = {
+  'review.max_rounds': { review: { max_rounds: 5 } },
+  'models.reviewers': { models: { reviewers: 'strong' } },
+  'models.adversarial.model': { models: { adversarial: { model: 'balanced' } } },
+  'models.adversarial.story': { models: { adversarial: { story: 'strong' } } },
+  'deep_review.default': { deep_review: { default: 'always' } },
+  'plan_review.routine': { plan_review: { routine: 'always' } },
+  'plan_review.lenses': { plan_review: { lenses: ['riesgo-sin-defensa'] } },
+  'qa.manual_check': { qa: { manual_check: 'required' } },
+};
+const SAYS = {
+  'models.reviewers_reloop': { models: { reviewers_reloop: 'economy' } },
+  'models.adversarial.heavy': { models: { adversarial: { heavy: 'strong' } } },
+  'coverage.min_touched_lines_pct': { coverage: { min_touched_lines_pct: 80 } },
+};
+const STAYS = Object.fromEntries([
+  ['qué archivo es y dónde vive cada repo', ['version', 'public', 'profile', 'operations', 'maintainers', 'harness_copies', 'merge_suites', 'story_index']],
+  ['un aviso o una cuenta: no es un control de una ejecución', ['wait_notice', 'context_notice', 'weekly_review', 'estimates']],
+  ['qué es código y con qué se prueba, igual en todos los modos', ['stack']],
+  ['con qué programa corre la revisión, no si corre', ['review_runner']],
+  ['es de los modos: los define, dice qué les suma una regla o dónde se prenden', ['work_modes', 'work_rules', 'work_rules_factory_baseline', 'modes_in_cloud']],
+  ['una regla en sombra anota y no frena, con cualquier modo', ['shadow']],
+  ['ya no hace nada', ['control_profiles', 'models.adversarial.fable_question']],
+  ['el techo y los proveedores mandan también sobre el nivel del modo', ['models.mandatory_ceiling', 'models.ceiling', 'models.effort_ceiling', 'models.providers', 'models.allowed', 'models.codex_reviewers']],
+  ['el modelo propio de un revisor le gana al nivel del modo', ['models.reviewer']],
+  ['un modelo que ningún paso de un modo elige', ['models.helpers', 'models.session.low', 'models.session.normal', 'models.session.heavy', 'models.nightly']],
+  ['qué hallazgo frena: un modo no lo elige', ['review.blocking_prefixes', 'review.blocking_severity']],
+  ['cuándo se revisa a fondo, según el tamaño y la persona presente', ['deep_review.delicate', 'deep_review.small_max_files', 'deep_review.small_routine_day', 'deep_review.small_routine_owner_away', 'deep_review.large_routine']],
+  ['quién aprueba el plan y cuánto se lo espera', ['plan_review.delicate', 'plan_review.routine_owner_away', 'plan_review.routine_approval', 'plan_review.coordinator_approves',
+    'plan_review.rejected_reaches_owner', 'plan_review.owner_away_minutes', 'plan_review.coordinator_wait_minutes']],
+  ['con un modo decide sólo en la nube de Claude', ['plan_review.delicate_approval']],
+].flatMap(([why, paths]) => paths.map((p) => [p, why])));
+// las secciones que un modo puede decidir van opción por opción; las demás, enteras
+const SECTIONS = ['review', 'models', 'deep_review', 'plan_review', 'coverage'];
+
+/** Las opciones que aceptan los lectores de hoy, por su ruta. */
+function optionPaths() {
+  // team-repos.js no exporta las claves de cada sección: se leen de donde las declara
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'), 'utf8');
+  const declared = (name) => { const m = src.split('\n').find((l) => l.startsWith(`const ${name} = `)); assert.ok(m, `team-repos.js ya no declara ${name}`); return vm.runInNewContext(`(${m.slice(`const ${name} = `.length).replace(/;\s*$/, '')})`); };
+  const sub = declared('MODELS_SUBKEYS');
+  const keys = {
+    review: declared('REVIEW_KEYS'), deep_review: declared('DEEP_REVIEW_KEYS'), coverage: declared('COVERAGE_KEYS'), plan_review: Object.keys(POLICY.DEFAULTS.plan_review),
+    models: declared('MODELS_KEYS').flatMap((k) => (sub[k] ? sub[k].map((s) => `${k}.${s}`) : [k])),
+    qa: Object.keys(require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js')).VOCABULARIO.qa),
+  };
+  return [...TR.KEYS.filter((k) => !SECTIONS.includes(k)), ...Object.entries(keys).flatMap(([section, list]) => list.map((k) => `${section}.${k}`))];
+}
+/** Lo que no está anotado en ningún lado, y lo anotado que ya no existe o está dos veces. */
+const unlisted = (paths) => paths.filter((p) => !(p in MOVES) && !(p in SAYS) && !(p in STAYS));
+const stale = (paths) => [...Object.keys(MOVES), ...Object.keys(SAYS), ...Object.keys(STAYS)].filter((p, i, all) => !paths.includes(p) || all.indexOf(p) !== i);
+
+test('Convert_CadaOpcionTieneDestinoOMotivo @story-9.24 @ac-18', () => {
+  const paths = optionPaths();
+  assert.ok(paths.length > 40, `miró las opciones: ${paths.length}`);
+  assert.deepEqual(unlisted(paths), [], 'una opción de la organización que nadie anotó: ¿la decide un modo? sumala a convert-to-modes.js y a MOVES o SAYS; si no, a STAYS con su motivo');
+  assert.deepEqual(stale(paths), [], 'una opción anotada que ya no existe, o anotada dos veces');
+  // una que alguien suma sin anotarla se ve
+  assert.deepEqual(unlisted([...paths, 'review.inventada', 'seccion_inventada']), ['review.inventada', 'seccion_inventada']);
+
+  const said = ({ qa, ...extra }) => {
+    const { active } = WM.readModes({ tree: profile() });
+    const options = C.optionsOf(TR.parse(JSON.stringify(team(extra))).data, (qa || {}).manual_check);
+    const { rows, writes, modes } = C.convert(team(extra), options, active);
+    return { rows, writes, notes: C.notesOf(options, modes) };
+  };
+  for (const [option, extra] of Object.entries(MOVES)) {
+    const { rows, writes } = said(extra);
+    assert.ok(writes > 0 && rows.length > 0 && rows.every((r) => r.startsWith(`${option}: `)), `${option}: la escribe en algún modo\n${rows.join('\n')}`);
+  }
+  for (const [option, extra] of Object.entries(SAYS)) {
+    const { rows, writes, notes } = said(extra);
+    assert.deepEqual([rows, writes], [[], 0], `${option}: no inventa un destino`);
+    assert.ok(notes.some((n) => n.startsWith(`${option}: `) && / → .{10,}/.test(n)), `${option}: dice por qué\n${notes.join('\n')}`);
+  }
+});
+
+test('OpcionVieja_ConModo_NoDecideYSigueGuardada @story-9.24 @ac-19', () => {
+  // la instalación de juguete es el perfil ya convertido: el tope de vueltas lo lee de ahí, como en una máquina
+  const { dir } = written({ review: { max_rounds: 5 } });
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.writeFileSync(path.join(dir, 'scripts', 'install-tycon-hooks.sh'), '');
+  const RR = require(path.join(LIB, 'review-rounds.js'));
+  const mode = WM.readModes({ tree: dir }).active.find((m) => m.id === 'improvement');
+  const cap = (marker) => { const { value, source, problems } = RR.tope({ env: { TYCON_GUIDES_DIR: dir }, home: tmp(), marker }); assert.deepEqual(problems, []); return [value, source]; };
+  const withMode = { storyId: '1.1', workMode: { id: mode.id, topes: RM.topesOf(mode) } };
+  assert.deepEqual([cap(withMode), cap(null)], [[5, 'modo'], [5, 'organizacion']], 'recién convertido, dicen lo mismo');
+  // la organización la cambia después: el modo no se entera, y sin modo vale la nueva
+  const doc = read(dir);
+  doc.review.max_rounds = 2;
+  fs.writeFileSync(path.join(dir, 'team-repos.json'), ORG.formatJson(doc));
+  assert.deepEqual(WM.readModes({ tree: dir }).active.find((m) => m.id === 'improvement'), mode, 'cambiarla no cambia los modos');
+  assert.deepEqual([cap(withMode), cap(null)], [[5, 'modo'], [2, 'organizacion']], 'con modo manda el modo; sin modo, la opción');
+  const parsed = TR.parse(fs.readFileSync(path.join(dir, 'team-repos.json'), 'utf8'));
+  assert.deepEqual([parsed.ok, (parsed.sectionProblems || {}).review || [], parsed.data.review.max_rounds], [true, [], 2], 'sigue guardada y sigue siendo válida');
+});
+
+test('ConvertAndLaunch_Neutral @story-9.24 @ac-24', () => {
+  const NEUTRAL = require(path.join(ROOT, 'scripts', 'ci', 'check-core-neutrality.js'));
+  const connectors = fs.readdirSync(path.join(ROOT, 'integrations')).map((d) => path.join(ROOT, 'integrations', d, 'integration.json')).filter((f) => fs.existsSync(f))
+    .map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))).filter((m) => m.kind === 'platform');
+  const organization = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'setup', 'public-remotes.json'), 'utf8')).remotes.map((url) => url.split(/[/:]/).slice(-2)[0]);
+  const names = [...new Set([...connectors.flatMap((m) => [m.name, m.label]), ...organization].filter(Boolean).map((n) => n.toLowerCase()))];
+  const signals = NEUTRAL.signalsOf(ROOT);
+  const named = (text) => [...names.filter((n) => text.toLowerCase().includes(n)), ...signals.filter((s) => text.split('\n').some((l) => s.re.test(l))).map((s) => s.source)];
+  assert.ok(connectors.length > 1 && organization.length > 0 && signals.length > 1, 'hay con qué comparar');
+  for (const n of names) assert.ok(named(`// va por ${n}`).length, `el caso mide algo: ${n}`);
+  for (const file of ['scripts/tools/convert-to-modes.js', 'scripts/lib/modes-launch.js']) assert.deepEqual(named(fs.readFileSync(path.join(ROOT, file), 'utf8')), [], file);
 });

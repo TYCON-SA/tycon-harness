@@ -315,6 +315,20 @@
           "ilegible"
         ]
       },
+      "carriles_por_modo": {
+        "source": "carriles",
+        "dim": "modo",
+        "type": "conteo_con_modo",
+        "_note": "story 9.24: los mismos commits, por el modo de trabajo con que se hicieron. `propio`: cualquier modo de la organización que no es de fábrica, sin su nombre. `sin-modo`: no había ninguno elegido. Una línea sin el dato no cuenta.",
+        "values": [
+          "new-feature",
+          "improvement",
+          "small-change",
+          "urgent",
+          "propio",
+          "sin-modo"
+        ]
+      },
       "hallazgos_por_gravedad": {
         "source": "hallazgos",
         "dim": "severidad",

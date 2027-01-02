@@ -7,6 +7,7 @@
 //   · la fecha del arnés no prende un producto, ni en la entrada ni en el portón;
 //   · ninguna variable de la máquina cambia la fecha ni el grupo de un repo;
 //   · un pedido sin modo elegido no se frena por eso, traiga documentos o programas;
+//   · el tablero dice desde qué día deciden los modos en las fichas que comparan por carril, y sin fechas no dice nada;
 //   · en la nube de Claude un producto se prende sólo con la clave del perfil, y en una máquina la clave no hace nada.
 //
 // stable-data: las fechas se fijan dentro del proceso y el día se pasa como argumento; los repos son temporales y sin red.
@@ -352,4 +353,18 @@ test('ModesCloud_LaHistoria_CorreConLosPasosDelModoElegido', (t) => {
   const has = (on) => Object.entries(MR.fabrica('improvement').steps).filter(([, s]) => s.on === on).map(([id]) => id);
   assert.deepEqual([has(true).filter((id) => !workMode.pasos.includes(id)), has(false).filter((id) => workMode.pasos.includes(id))], [[], []]);
   assert.deepEqual(has(false), ['plan-review', 'adversarial-pass', 'live-check']);
+});
+
+// 🔴 Falla con: una ficha que compara por carril sin decir desde qué día cambió lo que se compara, o que lo dice sin fechas
+test('Tablero_MarcaDelDia @story-9.24 @ac-30', () => {
+  const D = require(path.join(ROOT, 'scripts', 'nightly', 'dashboard', 'dashboard.js'));
+  const home = tmp('modes-switch-board-');
+  const data = D.colectar({ dir: home, logs: home, mailbox: home, home });
+  const tiles = (dates) => withDates(dates, () => D.render(data)).split('<div class="tile').slice(1).filter((t) => /deciden los modos/.test(t))
+    .map((t) => [/t-label">([^<:]+)/.exec(t)[1], /(Desde el [^<]*deciden los modos[^<]*)/.exec(t)[1]]);
+  const cards = ['¿Vuelve menos lo que pasó por el pipeline? Por repo, con ejecución contra sin constancia', 'Commits por carril'];
+  const says = (text) => cards.map((c) => [c, text]);
+  assert.deepEqual(tiles({}), [], 'sin fechas no hay renglón');
+  assert.deepEqual(tiles({ harness: '2026-12-31' }), says('Desde el 31/12/2026 deciden los modos de trabajo en los repos del arnés.'));
+  assert.deepEqual(tiles({ harness: '2026-12-31', products: '2027-01-05' }), says('Desde el 31/12/2026 deciden los modos de trabajo en los repos del arnés, y desde el 5/1/2027 en los productos.'));
 });

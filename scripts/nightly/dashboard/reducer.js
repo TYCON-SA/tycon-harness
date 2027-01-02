@@ -199,13 +199,14 @@ const FUENTES = {
       ratio_aviso: (d) => ({ num: d.veredicto === 'aviso' ? 1 : 0, den: 1 }),
     },
   },
-  // el carril de cada commit hecho desde una sesión. Del archivo se lee UN campo: el
-  // carril. La story viaja en el registro (sirve para leerlo a mano en el buzón) pero no es una
-  // dimensión: nunca puede salir a la página.
+  // el carril de cada commit hecho desde una sesión y el modo de trabajo con que se hizo. Del archivo se leen esos DOS
+  // campos. La story viaja en el registro (sirve para leerlo a mano en el buzón) pero no es una dimensión: nunca puede
+  // salir a la página. El modo que no es de la lista es uno de la organización: sale `propio`, nunca con su nombre.
   carriles: {
     archivo: 'carriles.jsonl',
-    dims: { carril: { etiqueta: (d) => d.carril, sinValor: 'sin-carril' } },
-    tipos: { conteo: () => ({ num: 1, den: null }) },
+    dims: { carril: { etiqueta: (d) => d.carril, sinValor: 'sin-carril' }, modo: { etiqueta: (d) => d.modo, sinValor: 'sin-modo', fueraDeLista: 'propio' } },
+    // `conteo_con_modo`: una línea sin el dato (un arnés anterior, o no se pudo saber) no es un commit sin modo
+    tipos: { conteo: () => ({ num: 1, den: null }), conteo_con_modo: (d) => ('modo' in d ? { num: 1, den: null } : null) },
   },
   // los hallazgos de los revisores, ya proyectados por `collect-findings.js` a seis
   // claves. 🔴 La dimensión publicada por ACÁ es la GRAVEDAD, no la regla: esta métrica contesta
@@ -347,11 +348,11 @@ function validarConfig(cfg) {
   return { reductor: r };
 }
 
-/** El valor publicable de una dimensión: de la lista cerrada, `sin-…` si falta, `otro` si no está. */
+/** El valor publicable de una dimensión: de la lista cerrada, `sin-…` si falta, `otro` (o su `fueraDeLista`) si no está. */
 function valorPublicable(crudo, def, valores) {
   if (crudo === undefined || crudo === null || crudo === '') return valores.includes(def.sinValor) ? def.sinValor : 'otro';
   if (typeof crudo !== 'string') return 'otro';
-  return valores.includes(crudo) ? crudo : 'otro';
+  return valores.includes(crudo) ? crudo : def.fueraDeLista || 'otro';
 }
 
 /** La cobertura de una máquina bajada, validada: sólo campos con forma. null si no sirve. */

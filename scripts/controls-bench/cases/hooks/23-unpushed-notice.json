@@ -559,7 +559,7 @@
             "file_contains": [
               {
                 "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/carriles.jsonl",
-                "re": "^\\{\"ts\":\"[^\"]+\",\"carril\":\"pipeline\",\"story\":\"2\\.7\"\\}$"
+                "re": "^\\{\"ts\":\"[^\"]+\",\"carril\":\"pipeline\",\"story\":\"2\\.7\",\"modo\":null\\}$"
               },
               {
                 "path": "${SANDBOX_HOME}/.claude/.tycon-pipeline/unpushed-commits-bench-s27.jsonl",
