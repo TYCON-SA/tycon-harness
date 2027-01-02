@@ -681,7 +681,9 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     }
     const t = ahora();
     const previa = asignadas.get(conn.id);
-    if (previa && t - previa.recibido < ASIGNADOS_CADA_MS) {
+    // al arrancar, la oficina manda la última lista que guardó y enseguida la recién leída: una vieja no tapa a la nueva
+    const leidaRecien = (a) => t - Date.parse(a.listas[0].datos.medido_en) < ASIGNADOS_CADA_MS;
+    if (previa && t - previa.recibido < ASIGNADOS_CADA_MS && leidaRecien(previa)) {
       if (!previa.avisado) { previa.avisado = true; log(`oficinas: asignados de ${conn.id}: llegó más de uno en 30 s; se descartan hasta que pase el plazo`); }
       return undefined;
     }
@@ -712,8 +714,18 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
    * confirmada a esa misma persona (con la configuración de ahora) y que era suya cuando la mandó. Una máquina que pasó a
    * otra persona no le muestra la lista vieja a nadie. Las que no son de la herramienta del equipo llevan `deMas`.
    */
-  function asignadosDe(quien) {
-    if (!quien || quien.rol !== 'person') return [];
+  const asignadosDe = (quien) => (quien && quien.rol === 'person' ? listasDe(quien) : []);
+
+  /**
+   * Para los turnos (work-store.js): `{ person, lists }`, el primer correo de esa persona y sus listas buenas, una o más por
+   * herramienta, cada una con la hora en que se leyó. También las de quien mantiene el sitio, que trabaja sus tarjetas.
+   */
+  function cardListsOf(persona) {
+    const quien = quienEs({ email: persona });
+    return { person: quien.email, lists: listasDe(quien).filter((l) => l.estado === 'medido') };
+  }
+
+  function listasDe(quien) {
     const reglas = reglasAhora();
     const suyos = new Set((Array.isArray(quien.correos) && quien.correos.length ? quien.correos : [quien.email]).map((x) => String(x || '').trim().toLowerCase()));
     const out = [];
@@ -919,7 +931,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   }
 
   return {
-    alUpgrade, revisar, repartir, conversacion, asignadosDe, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
+    alUpgrade, revisar, repartir, conversacion, asignadosDe, cardListsOf, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
     /**
