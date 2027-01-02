@@ -59,6 +59,7 @@ const topics = require('./topics.js');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
 const { stateDir, claudeDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+const { whileHeld } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'held-file.js'));
 
 const DEBOUNCE_MS = 250;
 const QUERY_TTL_MS = 60 * 1000;
@@ -976,7 +977,7 @@ async function serve() {
   const fd = fs.openSync(tmp, 'wx', 0o600);
   fs.writeSync(fd, JSON.stringify({ pid: process.pid, port, token, startedAt: new Date().toISOString() }));
   fs.closeSync(fd);
-  fs.renameSync(tmp, lockFile);
+  whileHeld(() => fs.renameSync(tmp, lockFile));
   releaseStarting();
   if (testing) fs.appendFileSync(path.join(dir, 'starts.log'), `${process.pid}\n`);
   // lo que quedó vencido en el buzón mientras la oficina estaba cerrada no se entrega

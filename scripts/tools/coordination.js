@@ -5042,9 +5042,8 @@ const OPEN_LOCK_STALE_MS = 120000;
 const OPEN_LOCK_WAIT_MS = LAUNCH_TIMEOUT_MS + 15000;
 // `close` espera poco: sin el candado, la sesión cerrada sólo cuenta de más hasta que vence su renglón
 const CLOSE_LOCK_WAIT_MS = 2000;
-// En Windows, crear la carpeta mientras otro proceso (o el antivirus) termina de borrarla da EPERM, EACCES o EBUSY: es
-// «todavía está», no una falla
-const LOCK_BUSY_CODES = process.platform === 'win32' ? ['EEXIST', 'EPERM', 'EACCES', 'EBUSY'] : ['EEXIST'];
+// en Windows, un candado que otro termina de soltar contesta «sin permiso»: es «todavía está», no una falla
+const { isHeld, whileHeld } = require(path.join(SKILL_LIB, 'held-file.js'));
 function withOpenLock(home, waitMs, fn) {
   // al lado de la carpeta de la coordinadora y no adentro: con esa carpeta sin permiso de escritura se abre igual y se
   // avisa que no se pudo anotar
@@ -5054,11 +5053,11 @@ function withOpenLock(home, waitMs, fn) {
   const pausa = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   let mio = null;
   for (;;) {
-    try { fs.mkdirSync(lock); mio = fs.statSync(lock); break; } catch (e) {
-      if (!LOCK_BUSY_CODES.includes(e.code)) return { ok: false, code: 'lock-error', message: `No pude tomar el candado de las aperturas (${e.code}): no la abrí.` };
+    try { fs.mkdirSync(lock); mio = whileHeld(() => fs.statSync(lock)); break; } catch (e) {
+      if (e.code !== 'EEXIST' && (!isHeld(e) || Date.now() >= until)) return { ok: false, code: 'lock-error', message: `No pude tomar el candado de las aperturas (${e.code}): no la abrí.` };
       let age = 0;
       let leido = true;
-      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch (s) { if (s.code === 'ENOENT') continue; leido = false; }
+      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch (s) { if (s.code === 'ENOENT' && e.code === 'EEXIST') continue; leido = false; }
       if (leido && age > OPEN_LOCK_STALE_MS) {
         // el robo lo gana uno solo: renombrarlo es atómico, y el que llega segundo no lo encuentra. Si lo renombrado
         // resulta nuevo (otro lo robó y lo volvió a tomar entre medio), se devuelve a su lugar
@@ -5079,7 +5078,7 @@ function withOpenLock(home, waitMs, fn) {
     // entrar a un tercero
     try {
       const ahora = fs.statSync(lock);
-      if (ahora.ino === mio.ino && ahora.birthtimeMs === mio.birthtimeMs) fs.rmdirSync(lock);
+      if (ahora.ino === mio.ino && ahora.birthtimeMs === mio.birthtimeMs) whileHeld(() => fs.rmdirSync(lock));
     } catch { /* ya no está */ }
   }
 }
@@ -6689,11 +6688,11 @@ async function ciCompartida({ home, clave, intervaloMs, now = Date.now, finalDes
   const deEsta = previa && previa.clave === clave && previa.lectura && typeof previa.lectura === 'object' && !vieja(previa) ? previa : null;
   if (deEsta && now() - Date.parse(deEsta.at) < intervaloMs) return deEsta.lectura;
   fs.mkdirSync(dir, { recursive: true });
-  const tomar = () => { try { fs.writeFileSync(candado, String(process.pid), { flag: 'wx' }); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } };
+  const tomar = () => { try { whileHeld(() => fs.writeFileSync(candado, String(process.pid), { flag: 'wx' })); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } };
   let mio = tomar();
   if (!mio) {
     let viejo = false;
-    try { viejo = now() - fs.statSync(candado).mtimeMs > CI_WAIT_LOCK_STALE_MS; } catch { viejo = true; }
+    try { viejo = now() - fs.statSync(candado).mtimeMs > CI_WAIT_LOCK_STALE_MS; } catch (e) { viejo = e.code === 'ENOENT'; }
     if (viejo) { fs.rmSync(candado, { force: true }); mio = tomar(); }
   }
   if (!mio) return deEsta ? deEsta.lectura : null;
@@ -6701,7 +6700,7 @@ async function ciCompartida({ home, clave, intervaloMs, now = Date.now, finalDes
     const lectura = await leer();
     writeJson(foto, { clave, at: new Date(now()).toISOString(), lectura });
     return lectura;
-  } finally { fs.rmSync(candado, { force: true }); }
+  } finally { whileHeld(() => fs.rmSync(candado, { force: true })); }
 }
 
 /**

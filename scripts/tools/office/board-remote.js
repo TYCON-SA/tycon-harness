@@ -28,6 +28,7 @@ const core = require('./board-core.js');
 const F = require('./fields.js');
 const SL = require('./site-link.js');
 const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'));
+const { isHeld, whileHeld } = require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'held-file.js'));
 
 const DIA_MS = 24 * 3600 * 1000;
 // la máquina no manda un renglón de más de 23 h: el sitio recuerda los ids 24 h y en el borde ya no sabría si lo aplicó
@@ -144,15 +145,17 @@ async function conCandado(sdir, fn) {
   const hasta = Date.now() + CANDADO_ESPERA_MS;
   for (;;) {
     try { fs.closeSync(fs.openSync(f, 'wx')); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      const tomado = isHeld(e);
+      if (!tomado && e.code !== 'EEXIST') throw e;
       let viejo = false;
-      try { viejo = Date.now() - fs.statSync(f).mtimeMs > CANDADO_VIEJO_MS; } catch { continue; }
-      if (viejo) { try { fs.unlinkSync(f); } catch { /* lo sacó otro */ } continue; }
-      if (Date.now() > hasta) return { ocupado: true };
+      // el que Windows está soltando tampoco se deja mirar: ése espera, no se reintenta en el acto
+      try { viejo = Date.now() - fs.statSync(f).mtimeMs > CANDADO_VIEJO_MS; } catch (s) { if (!tomado && s.code === 'ENOENT') continue; }
+      if (viejo) { try { fs.unlinkSync(f); continue; } catch { /* lo sacó otro, o no se deja sacar: espera */ } }
+      if (Date.now() > hasta) { if (tomado) throw e; return { ocupado: true }; }
       await esperar(50);
     }
   }
-  try { return await fn(); } finally { try { fs.unlinkSync(f); } catch { /* ya no estaba */ } }
+  try { return await fn(); } finally { try { whileHeld(() => fs.unlinkSync(f)); } catch { /* ya no estaba */ } }
 }
 
 // ── El pedido ───────────────────────────────────────────────────────────────────────────────────────────────────────

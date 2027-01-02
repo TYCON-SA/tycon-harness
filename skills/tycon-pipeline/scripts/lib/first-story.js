@@ -33,6 +33,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { stateDir } = require('./state-dir.js');
+const { isHeld, whileHeld } = require('./held-file.js');
 
 const TREE = path.resolve(__dirname, '..', '..', '..', '..');
 const RECORD_FILE = 'first-story.json';
@@ -79,11 +80,13 @@ function withLock(home, fn) {
   const gone = (e) => e && e.code === 'ENOENT';
   const exists = (f) => { try { fs.lstatSync(f); return true; } catch (_) { return false; } };
   for (;;) {
-    try { fs.writeFileSync(lock, mine, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    let held = null;
+    try { fs.writeFileSync(lock, mine, { flag: 'wx' }); break; } catch (e) { if (isHeld(e)) held = e; else if (e.code !== 'EEXIST') throw e; }
     let seen = null;
     let old = false;
-    // reintentar en el acto sólo si el candado de verdad ya no está (un enlace roto existe y no se puede leer)
-    try { old = isOld(lock); seen = fs.readFileSync(lock, 'utf8'); } catch (e) { if (gone(e) && !exists(lock)) continue; }
+    // reintentar en el acto sólo si el candado de verdad ya no está (un enlace roto existe y no se puede leer). El que
+    // Windows está soltando tampoco se ve, y ése espera
+    try { old = isOld(lock); seen = fs.readFileSync(lock, 'utf8'); } catch (e) { if (!held && gone(e) && !exists(lock)) continue; }
     if (old) {
       // pisar un candado viejo lo hace uno solo: quien toma el candado corto de pisar, y recién después de comprobar
       // que el viejo sigue siendo el mismo (otro pudo pisarlo y tomar uno nuevo mientras tanto). Queda un hueco que no
@@ -99,11 +102,11 @@ function withLock(home, fn) {
         if (stolen) continue;
       }
     }
-    if (Date.now() > until) return null;
+    if (Date.now() > until) { if (held) throw held; return null; }
     nap();
   }
   try { return { value: fn() }; } finally {
-    try { if (fs.readFileSync(lock, 'utf8') === mine) fs.rmSync(lock, { force: true }); } catch (_) { /* ya no está */ }
+    try { whileHeld(() => { if (fs.readFileSync(lock, 'utf8') === mine) fs.rmSync(lock, { force: true }); }); } catch (_) { /* ya no está */ }
   }
 }
 const isTrue = (v) => v !== undefined && v !== null && String(v).trim() !== '' && !/^(0|false|no)$/i.test(String(v).trim());
@@ -152,7 +155,7 @@ function writeRecord(home, rec) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(rec, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  whileHeld(() => fs.renameSync(tmp, file));
 }
 
 /** `first_install` del estado de la instalación, leído del archivo tal cual (sin la validación del árbol). */
