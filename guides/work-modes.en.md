@@ -68,6 +68,13 @@ No mode turns this off:
   which rule asked for them.
 - The usual brakes, such as the production one or the one for dangerous commands, do not depend on the mode.
 
+Your organization can write its own rules: a folder, a screen or a large change adds a control the mode does not have.
+You can skip those in one change. The notice that asks for the control carries the command
+(`marker.js skip-rule <rule>`): the assistant runs it and shows you a box with the two ways out, running what the rule
+asks for or skipping it. Only your click counts, and it holds in every repository of that change. The pull request says
+which rule was skipped and what it asked for. In the next change, or if you choose another mode in this one, the rule
+asks again. The ones the harness ships with, in the list above, are not skipped this way.
+
 ## How it is chosen
 
 You ask for the work as always, and how you ask depends on whether it has a story:

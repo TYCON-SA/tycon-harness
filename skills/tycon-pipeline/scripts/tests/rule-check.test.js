@@ -901,6 +901,162 @@ test('T65 ReglaPropia_LaQueNoSePuedeUsar_SeDiceAlArrancar @story-9.17', () => {
   assert.equal(said(profile(ownRule('pagos', 'no-existe', {}, ['reviewers']))), '', 'una de fábrica rota no es una propia: la decide el riesgo de hoy');
 });
 
+// ── saltear una regla propia en un cambio, con el click de la persona ──────────────────────────────────────────────
+
+/** Una ejecución con «Cambio chico» elegido por la persona y estas reglas en el perfil, también para los guiones que se lanzan. */
+function withRun(t, ...rules) {
+  const MR = require('./lib/mode-run.js');
+  t.after(MR.limpiar);
+  const E = MR.entorno({ modos: {}, nombre: 'Cambio chico' });
+  const here = path.basename(E.dir);
+  const tree = profile(...rules.map((r) => ({ ...r, params: r.topic === 'folder' ? r.params.map((glob) => ({ repo: here, glob })) : r.params })));
+  const slash = (p) => p.replace(/\\/g, '/');
+  const preload = path.join(tree, 'preload.js');
+  fs.writeFileSync(preload, `const WR = require(${JSON.stringify(slash(path.join(RAIZ, 'scripts', 'lib', 'work-rules.js')))});\n`
+    + `const { ownRules, ownHits } = WR;\nWR.ownRules = (id, o) => ownRules(id, { ...o, tree: __dirname });\nWR.ownHits = (o) => ownHits({ ...o, tree: __dirname });\n${MR.datesCode(true)}\n`);
+  // con un detector de datos que cubre el código de juguete: sin él, «no medido» suma los revisores por su cuenta
+  const before = process.env.TYCON_PACKS_DIR;
+  const packs = require('./lib/core-signals-pack.js').instalar();
+  if (before === undefined) delete process.env.TYCON_PACKS_DIR; else process.env.TYCON_PACKS_DIR = before;
+  const env = { TYCON_PACKS_DIR: packs, TYCON_PACKS_DEFAULT: 'all', TYCON_GUIDES_DIR: RAIZ,
+    NODE_OPTIONS: `--require "${slash(path.join(__dirname, 'lib', 'account-home-stub.js'))}" --require "${slash(preload)}"` };
+  const run = (script, ...args) => E.correr(script, args, 'ses-salteo', { env });
+  const started = run('pipeline.js', 'start', '--story', E.story, '--repo', E.dir, '--brief', '--no-autonomous');
+  assert.equal(started.status, 0, started.stderr + started.stdout);
+  const answer = (text) => {
+    const asked = run('marker.js', 'skip-rule', rules[0].id);
+    assert.equal(asked.status, 3, `${asked.stderr}${asked.stdout}`);
+    const [q] = JSON.parse(asked.stdout).questions;
+    // reloj: el click vence a los minutos y el guion lo mira contra la hora de la máquina; no mide cuánto tarda nada
+    MR.clickear(E.casa, 'ses-salteo', q.question, text, Date.now() - 1000);
+    return q;
+  };
+  const added = () => (E.leer('ses-salteo').workMode.sumados || []).map((s) => [s.paso, s.regla]);
+  return { E, run, answer, added, marker: () => E.leer('ses-salteo') };
+}
+const SKIP = 'Saltear la regla en este cambio';
+
+// 🔴 Falla con: la persona saltea la regla y la ejecución sigue pidiendo sus pasos; o se lleva puesto lo que pide otra regla.
+test('T70 SaltearRegla_EnUnaEjecucion_SacaSoloLoSuyo @story-9.17', (t) => {
+  const L = withRun(t, ownRule('codigo', 'folder', ['src/**'], ['reviewers', 'live-check']), ownRule('todo', 'folder', ['**'], ['live-check']));
+  assert.deepEqual(L.added(), [['reviewers', 'codigo'], ['findings', 'codigo'], ['live-check', 'codigo']]);
+  // sin el click no cambia nada, y el cuadro dice qué pide la regla y qué pasa al saltearla
+  const q = L.answer('Correr los revisores y la prueba en vivo');
+  assert.match(q.question, /^Este cambio toca src\/a\.js\. La regla «Regla codigo» de tu organización pide los revisores y la prueba en vivo, que el modo «Cambio chico» no trae\. ¿Qué hacemos\? \(modo de trabajo · sesión ses-salteo · código [0-9a-f]{12}\)$/);
+  assert.deepEqual(q.options.map((o) => o.label), ['Correr los revisores y la prueba en vivo', SKIP]);
+  assert.equal(q.options[1].description, 'En este cambio la regla no suma ningún control. En el pedido queda escrito que se salteó la regla «Regla codigo».');
+  const kept = L.run('marker.js', 'skip-rule', 'codigo');
+  assert.deepEqual([kept.status, L.added().length], [1, 3], kept.stderr);
+  assert.match(kept.stderr, /la persona no la salteó: falta correr los revisores y la prueba en vivo/);
+  // con el click, se va lo que pedía sólo esa regla; lo que también pide otra queda, con su nombre
+  L.answer(SKIP);
+  const done = L.run('marker.js', 'skip-rule', 'codigo');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /salteada en este cambio la regla «Regla codigo»: ya no pide los revisores y la prueba en vivo/);
+  assert.deepEqual(L.added(), [['live-check', 'todo']]);
+  assert.equal(L.run('pipeline.js', 'next').status, 0);
+  const m = L.marker();
+  assert.deepEqual(['reviewers', 'findings', 'live-check'].map((p) => m.workMode.pasos.includes(p) || m.stepsPending.includes(p)), [false, false, true], 'la vuelta que sigue no los trae de la constancia');
+  assert.ok(!RM.stampedSteps({ storyPath: L.E.story }).pasos.includes('reviewers'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(RM.stampPath({ storyPath: L.E.story }).file, 'utf8')).sumados, ['live-check'], 'la CI tampoco se los pide');
+  // el pedido de la historia nombra la regla y qué pedía, y no dice que se sumaron los revisores; queda anotado
+  const { lines } = require(path.join(RAIZ, 'scripts', 'lib', 'work-mode-choice.js')).prLine({ repo: L.E.dir, casa: L.E.casa });
+  assert.ok(lines.some((l) => l.startsWith('Regla salteada en este cambio: «Regla codigo», que pedía los revisores y la prueba en vivo · ')), lines.join('\n'));
+  assert.deepEqual(lines.filter((l) => l.startsWith('Se sumó:')), ['Se sumó: Probar en vivo — lo pide la regla Regla todo, por src/a.js'], lines.join('\n'));
+  const noted = fs.readFileSync(path.join(L.E.estado(), 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.name === 'rule-skipped');
+  assert.deepEqual(noted.map((l) => l.regla), ['codigo']);
+  // con una que no pide nada, o de fábrica, no hay nada que saltear
+  for (const [id, why] of [['no-existe', /no le pide a este trabajo ningún paso que falte/], ['base-de-datos', /la trae el arnés: en un cambio no se saltea/]]) {
+    const r = L.run('marker.js', 'skip-rule', id);
+    assert.deepEqual([r.status, r.stdout], [1, ''], id);
+    assert.match(r.stderr, why);
+  }
+  // si la vez anterior se cortó con el salteo anotado y los pasos todavía en la ejecución, repetir el comando termina
+  L.E.escribir('ses-salteo', { ...m, workMode: { ...m.workMode, pasos: [...m.workMode.pasos, 'reviewers'], nucleo: ['reviewers', 'live-check'],
+    sumados: [...m.workMode.sumados, { paso: 'reviewers', regla: 'codigo', nombre: 'Regla codigo', archivo: 'src/a.js', por: 'start', texto: 'revisores' }] }, stepsPending: [...m.stepsPending, 'reviewers'] });
+  const again = L.run('marker.js', 'skip-rule', 'codigo');
+  assert.deepEqual([again.status, again.stdout], [0, 'la regla «codigo» ya está salteada en este cambio.\n'], again.stderr);
+  assert.deepEqual([L.added(), L.marker().stepsPending.includes('reviewers')], [[['live-check', 'todo']], false]);
+});
+
+// 🔴 Falla con: la revisión del plan que sumó una regla, que no es un paso, cuenta como algo que falta: el aviso sale en cada
+//    cierre y el cuadro pide nada; o se ofrece saltear el plan de una persona cuando también lo pide el modo.
+test('T72 SaltearRegla_ElPlanDeUnaPersona @story-9.17', () => {
+  const R = repo({ declara: ['src/a.js'] });
+  const own = (...adds) => profile(ownRule('codigo', 'folder', [{ repo: path.basename(R.dir), glob: 'src/**' }], adds));
+  const o = (tree) => ({ paso: 'start', log: sinRegistro, tree });
+  // «Mejora» no revisa el plan: una regla que pide una persona le suma esa revisión, y el plan se aprueba
+  const plan = own('human-plan');
+  const reviewed = RC.sumarRevisionDelPlan(marcador('improvement', { repoPath: R.dir, storyPath: R.story, extra: { stepsCompleted: ['start', 'approve-plan'] } }),
+    { regla: 'codigo', nombre: 'Regla codigo', archivo: 'src/a.js', por: 'x' }, { log: sinRegistro });
+  assert.equal(stderrOf(() => RC.alCerrar(reviewed, o(plan))), '');
+  assert.deepEqual(RC.addedBy(reviewed, 'codigo', { log: sinRegistro, tree: plan }).adds, []);
+  // un modo que deja el plan a la revisión y no trae el pase: la regla pide las dos cosas, y el cuadro las dice
+  const tree = own('adversarial-pass', 'human-plan');
+  const asked = ({ by_person = false, done = ['start'], topes = {} } = {}) => {
+    const m = marcador('new-feature', { repoPath: R.dir, storyPath: R.story, extra: { stepsCompleted: done } });
+    const workMode = { ...m.workMode, pasos: m.workMode.pasos.filter((p) => p !== 'adversarial-pass'), checks: { ...m.workMode.checks, by_person }, topes: { ...m.workMode.topes, ...topes } };
+    let out;
+    assert.match(stderrOf(() => { out = RC.alCerrar({ ...m, workMode }, o(tree)); }), /skip-rule codigo/);
+    return RC.addedBy(out, 'codigo', { log: sinRegistro, tree }).adds;
+  };
+  assert.deepEqual(asked(), ['adversarial-pass', 'human-plan']);
+  for (const [why, c] of [['el modo ya pide una persona', { by_person: true }], ['el modo no revisa el plan', { topes: { 'plan-review': null } }], ['el plan ya está aprobado', { done: ['start', 'approve-plan'] }]]) {
+    assert.deepEqual(asked(c), ['adversarial-pass'], why);
+  }
+});
+
+// 🔴 Falla con: la regla se dispara recién al preparar el pull request, el paso frena sin guardar lo sumado, y no se puede
+//    saltear; o al saltearla se va también lo que pide el riesgo del cambio.
+test('T71 SaltearRegla_AlPrepararElPedido_YLoDelicadoQueda @story-9.17', (t) => {
+  const L = withRun(t, ownRule('codigo', 'folder', ['lib/**', 'db/**'], ['reviewers', 'live-check']));
+  assert.deepEqual(L.added(), [], 'la historia no declara esa carpeta');
+  fs.mkdirSync(path.join(L.E.dir, 'lib'));
+  fs.writeFileSync(path.join(L.E.dir, 'lib', 'b.js'), '1;\n');
+  const before = L.marker();
+  L.E.escribir('ses-salteo', { ...before, stepsCompleted: ['start', 'implement', 'run-tests'], stepsPending: ['prepare-commit'] });
+  const blocked = L.run('marker.js', 'complete-step', 'prepare-commit');
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /la regla «Regla codigo» es de tu organización\. Si la persona no la quiere en este cambio: node .*marker\.js" skip-rule codigo/);
+  assert.match(blocked.stderr, /reviewers/);
+  L.answer(SKIP);
+  const done = L.run('marker.js', 'skip-rule', 'codigo');
+  assert.equal(done.status, 0, done.stderr);
+  assert.deepEqual([L.added(), L.marker().stepsPending], [[], ['prepare-commit']]);
+  assert.doesNotMatch(L.run('marker.js', 'complete-step', 'prepare-commit').stderr, /step\(s\)[^\n]*(reviewers|live-check)|skip-rule/, '«Preparar» ya no lo pide');
+  // un cambio en la base de datos lo pide el arnés, con la regla salteada igual
+  fs.mkdirSync(path.join(L.E.dir, 'db'));
+  fs.writeFileSync(path.join(L.E.dir, 'db', '0042.sql'), 'insert into t values (1);\n');
+  const risky = L.run('marker.js', 'complete-step', 'prepare-commit');
+  assert.match(risky.stderr, /falta hacer revisores: lo pide la regla Base de datos, por db\/0042\.sql/);
+  assert.doesNotMatch(risky.stderr, /skip-rule/, 'las de fábrica no se saltean así');
+});
+
+// 🔴 Falla con: la regla salteada vuelve a pedir lo suyo por un archivo de otro repositorio de la misma historia.
+test('T73 SaltearRegla_TambienEnLosOtrosRepos @story-9.17', () => {
+  const R = repo();
+  const other = repo({ archivos: { 'src/b.js': '1;\n' } });
+  const tree = profile(ownRule('codigo', 'folder', [{ repo: path.basename(other.dir), glob: 'src/**' }], ['live-check']));
+  const m = marcador('improvement', { repoPath: R.dir, storyPath: R.story, extra: { baseSha: git(R.dir, 'rev-parse', 'HEAD').trim() } });
+  m.workMode.en = '2027-01-01T12:00:00.000Z';
+  const scope = require(path.join(SCRIPTS, 'lib', 'batch-scope.js'));
+  const { cambiosDeLosOtros } = scope;
+  const { userInfo } = os;
+  const casa = tmp('rc-casa-');
+  const added = () => {
+    let out;
+    stderrOf(() => { out = RC.alCerrar(m, { paso: 'prepare-commit', log: sinRegistro, tree }); });
+    return (out.workMode.sumados || []).map((s) => [s.paso, s.regla, s.archivo]);
+  };
+  scope.cambiosDeLosOtros = () => [{ nombre: 'formularios', repo: other.dir, archivos: ['src/b.js'] }];
+  os.userInfo = () => ({ ...userInfo(), homedir: casa });
+  try {
+    assert.deepEqual(added(), [['live-check', 'codigo', '(formularios) src/b.js']]);
+    WR.saveSkip(m.workMode, { id: 'codigo', adds: ['live-check'] }, { home: casa });
+    assert.deepEqual(added(), []);
+  } finally { scope.cambiosDeLosOtros = cambiosDeLosOtros; os.userInfo = userInfo; }
+});
+
 // 🔴 Falla con: los revisores que sumó el núcleo por un hallazgo fuerte se le atribuyen después a una regla (renglón en
 //    `sumados` y `rule-added` en el registro), o se dicen «no se sabe qué lo pidió». Lo puso el núcleo y lo dice el núcleo.
 test('T57 RuleCheck_LoDelNucleo_NoSeLoAtribuyeAUnaRegla @story-9.9 @ac-18', () => {

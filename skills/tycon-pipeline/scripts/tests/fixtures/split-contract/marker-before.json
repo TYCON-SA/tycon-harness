@@ -200,6 +200,13 @@
       "stderr": "marker.js extra-actions: uso: marker.js extra-actions retry\n",
       "archivos": {}
     },
+    "skip-rule-sin-regla": {
+      "status": 2,
+      "signal": null,
+      "stdout": "",
+      "stderr": "marker.js skip-rule: uso: marker.js skip-rule <regla> [--repo <copia>]\n",
+      "archivos": {}
+    },
     "set-batch": {
       "status": 0,
       "signal": null,

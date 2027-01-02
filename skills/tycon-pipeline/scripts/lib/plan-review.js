@@ -1791,7 +1791,7 @@ function approverOf({ marker, storyFile = null, planText = null, batch, config, 
   }
   let res;
   try {
-    res = (evaluar || require('./rule-check.js').evaluate)({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos, modeId: wm.id });
+    res = (evaluar || require('./rule-check.js').evaluate)({ story: storyFile, repo: marker.repoPath, planText, batch, pasos: wm.pasos, modeId: wm.id, choice: wm });
   } catch (e) {
     const por = String((e && e.message) || e).split('\n')[0];
     return persona('no-medido', `no pude medir las reglas (${por}): el plan lo aprueba una persona`,

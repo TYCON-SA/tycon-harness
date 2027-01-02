@@ -120,6 +120,7 @@ const CASOS = [
   // sin registro del modo en la rama no cambia nada (sale callado, sin escribir; run-mode.test.js)
   { id: 'sync-mode', marcador: true, argv: ['sync-mode'] },
   { id: 'extra-actions-sin-sub', marcador: true, argv: ['extra-actions'] },
+  { id: 'skip-rule-sin-regla', marcador: true, argv: ['skip-rule'] },
   { id: 'set-check-sin-manual', marcador: true, argv: ['set-check', 'build', 'green'] },
   { id: 'set-check-manual', marcador: true, argv: ['set-check', 'build', 'green', '--manual'] },
   { id: 'run-check-ok', marcador: true, argv: ['run-check', 'build', '--', 'node', '-e', 'process.exit(0)'] },

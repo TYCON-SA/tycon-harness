@@ -11,7 +11,7 @@ const {
   ADHOC_CUPO_MAX, ADHOC_MOTIVO_MAX, DATOS_TEXTO, DATOS_VALORES, MARKER_JS,
   PROPIA, SCRIPTS_DIR, STALE_HOURS, STATE_DIR, anotarFirma, appendLog,
   avisarOficina, citar, cupoAlDeclarar, estado, fs, nowIso, os, path,
-  sessionLiveness, syncSessionState, untilIso, warnPastUntil,
+  readMarker, sessionLiveness, syncSessionState, untilIso, warnPastUntil, writeMarker,
 } = require('./marker-shared.js');
 const { relativeInside, spawnGit } = require('./path-resolver.js');
 
@@ -573,6 +573,57 @@ function paraTomar(clave, trabajoDe, carpeta) {
   const candidatos = toma.candidatosPorLaClave({ stateDir: STATE_DIR, propio: PROPIA, clave, trabajoDe, vida: sessionLiveness })
     .filter((c) => !toma.negativaDeVida(c.sid, { vida: sessionLiveness, deClaude: conversacionDeClaude }));
   return candidatos.length ? candidatos.map(toma.quienLoLleva).join(' y de ') : null;
+}
+
+/**
+ * `skip-rule <regla> [--repo <copia>]`: la persona saltea, en este cambio, una regla que escribió su organización
+ * (work-mode-choice.js `skipRule`). Sin su click, imprime el cuadro y sale 3: se muestra tal cual y se repite el comando.
+ * Con él, la ejecución de la sesión, o si no su camino corto, deja de pedir lo que pedía sólo esa regla. Una regla de
+ * fábrica no se saltea así.
+ */
+function cmdSkipRule(id) {
+  const salir = (texto, codigo = 1) => { console.error(`marker.js skip-rule: ${texto}`); process.exit(codigo); };
+  if (!id || id.startsWith('--')) salir('uso: marker.js skip-rule <regla> [--repo <copia>]', 2);
+  const WR = require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'work-rules.js'));
+  if (WR.FACTORY_IDS.includes(id)) salir(`la regla «${id}» la trae el arnés: en un cambio no se saltea.`);
+  const RC = require('./rule-check.js');
+  const log = (l) => appendLog('gates.log', l);
+  // ya salteada, no se pregunta de nuevo; si quedó algo suyo en la ejecución (la vez anterior se cortó), se saca acá
+  const ya = (wm) => {
+    if (!WR.skippedRules(wm).some((s) => s.id === id)) return;
+    if (marker && wm === marker.workMode) writeMarker(RC.withoutRule(marker, id, { log }));
+    process.stdout.write(`la regla «${id}» ya está salteada en este cambio.\n`);
+    process.exit(0);
+  };
+  const marker = readMarker();
+  let work = null;
+  if (marker && marker.workMode) {
+    ya(marker.workMode);
+    const r = RC.addedBy(marker, id, { log });
+    if (r.adds.length) work = { ...r, workMode: marker.workMode, repo: marker.repoPath };
+    // lo que recién se midió queda anotado con su regla antes de preguntar
+    if (work && work.marker !== marker) writeMarker(work.marker);
+  }
+  const el = work ? null : require('./story-gate-io.js').carrilDeLaSesion(STATE_DIR, estado.SID, { cwd: carpetaDelComando() });
+  if (el && el.problema) salir(el.problema, 2);
+  if (el && el.carril.workMode) {
+    ya(el.carril.workMode);
+    const owed = require('./mode-owed.js');
+    const medida = require('./adhoc-base.js').medirLoPropio(el.carril);
+    const d = owed.debe(el.carril, medida);
+    const faltan = owed.falta(el.carril, medida, d).map((f) => f.paso);
+    const suyas = (d ? d.reglas : []).filter((r) => r.regla === id && faltan.includes(r.paso));
+    if (suyas.length) work = { rule: { id, name: suyas[0].nombre }, adds: suyas.map((r) => r.paso), file: suyas[0].archivo, workMode: el.carril.workMode, repo: suyas[0].repo };
+  }
+  if (!work) salir(`la regla «${id}» no le pide a este trabajo ningún paso que falte: no hay qué saltear. Que una persona apruebe el plan se contesta en el plan.`);
+  const WMC = cargarWMC();
+  if (!WMC) salir('sin el registro de modos la regla no se saltea: sigue pidiendo lo suyo.');
+  const r = WMC.skipRule({ ...work, sesion: estado.SID });
+  if (r.cuadro) process.stdout.write(`${JSON.stringify(r.cuadro)}\n`);
+  if (!r.ok) salir(r.motivo, r.cuadro ? 3 : 1);
+  if (work.marker) writeMarker(RC.withoutRule(work.marker, id, { log }));
+  log({ name: 'rule-skipped', status: 'ok', regla: id, repo: work.repo });
+  process.stdout.write(`salteada en este cambio la regla «${work.rule.name}»: ya no pide ${r.asked}. El pedido lo va a decir.\n`);
 }
 
 // `adhoc adopt` y `adhoc successor` ya no existen: la sesión que sigue el trabajo toma su camino corto sola
@@ -1707,6 +1758,6 @@ function marcarComoHoy(m) {
 const llevaElModo = (m) => !!m && !!m.workMode && m.comoHoy !== true;
 
 module.exports = {
-  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, tomarAlLeer, modoAlAbrir, textoDeLoQuePide,
+  cmdAdhocClearOrphan, cmdAdhocAllowDataChange, cmdAdhocAllowForeignSave, cmdAdhoc, cmdSkipRule, tomarAlLeer, modoAlAbrir, textoDeLoQuePide,
   modoParaAbrir, modoTrasLaFirma, SIN_MODO_HEREDADO,
 };

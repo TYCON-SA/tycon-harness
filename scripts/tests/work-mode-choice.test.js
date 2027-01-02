@@ -2281,6 +2281,67 @@ test('T14 PrLine_QuienAproboElPlan @story-9.10 @ac-14', () => {
   assert.ok(!lc.some((l) => /^(Aprobó el plan|Aprobación del plan)/.test(l)), lc.join('\n'));
 });
 
+// 🔴 Falla con: un click viejo, de otra sesión, de otro cambio o ya usado saltea una regla de la organización; o se saltea
+//    sin una persona.
+test('SkipRule_SoloConUnClickNuevo_DeEsteCambio @story-9.17', () => {
+  const WR = require(path.join(ROOT, 'scripts', 'lib', 'work-rules.js'));
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const workMode = { nombre: 'Mejora', en: '2026-12-06T12:00:00.000Z', huella_modo: 'h1' };
+  const skip = (o = {}) => WMC.skipRule({ casa, sesion: 'ses-1', ahora: AHORA, repo: dir, workMode, rule: { id: 'cobros', name: 'Cobros\nde la tienda' }, adds: ['live-check', 'human-plan'], ...o });
+  const first = skip();
+  const [q] = first.cuadro.questions;
+  assert.equal(q.question.replace(/ \(modo de trabajo.*$/, ''), 'La regla «Cobros de la tienda» de tu organización pide la prueba en vivo y que una persona apruebe el plan, que el modo «Mejora» no trae. ¿Qué hacemos?');
+  assert.deepEqual(q.options.map((x) => x.label), ['Correr la prueba en vivo', WMC.SKIP]);
+  assert.equal(clickear(casa, 'ses-1', q.question, WMC.SKIP, { ahora: hace(40) })[0].tipo, 'modo', 'no es una aprobación: ninguna firma lo usa');
+  assert.ok(skip().cuadro, 'un click de hace 40 minutos venció');
+  clickear(casa, 'ses-2', q.question.replace('ses-1', 'ses-2'), WMC.SKIP);
+  assert.ok(skip().cuadro, 'el de otra sesión no vale');
+  clickear(casa, 'ses-1', q.question, WMC.SKIP, { ahora: hace(5) });
+  for (const [caso, o] of [['otro cambio', { workMode: { ...workMode, en: '2026-12-06T12:00:00.001Z' } }], ['otra regla', { rule: { id: 'otra', name: 'Cobros\nde la tienda' } }], ['otro repo', { repo: repo() }]]) {
+    assert.ok(skip(o).cuadro, `${caso}: se pregunta de nuevo`);
+  }
+  assert.match(skip({ sesion: null }).motivo, /no hay una persona que conteste/);
+  // un trabajo abierto sin la hora de su elección no tiene a qué atar el salteo: se dice, y no se gasta el click
+  const undated = skip({ workMode: { ...workMode, en: undefined } });
+  assert.deepEqual([undated.ok, undated.cuadro], [false, undefined]);
+  assert.match(undated.motivo, /volvé a elegir el modo/);
+  assert.deepEqual(WR.skippedRules(workMode, { home: casa }), [], 'nada de eso la salteó');
+  assert.deepEqual(skip(), { ok: true, asked: 'la prueba en vivo y que una persona apruebe el plan' });
+  assert.deepEqual(WR.skippedRules(workMode, { home: casa }).map((s) => [s.id, s.name]), [['cobros', 'Cobros de la tienda']]);
+  assert.ok(skip().cuadro, 'el click se gastó');
+  // otra regla del mismo cambio se suma a la primera
+  const other = { rule: { id: 'otra', name: 'Otra' }, adds: ['reviewers'] };
+  clickear(casa, 'ses-1', skip(other).cuadro.questions[0].question, WMC.SKIP);
+  assert.equal(skip(other).ok, true);
+  assert.deepEqual(WR.skippedRules(workMode, { home: casa }).map((s) => s.id), ['cobros', 'otra']);
+  // sin poder anotarla no está salteada, y el click sigue valiendo
+  const otherChange = { ...other, workMode: { ...workMode, en: '2026-12-07T12:00:00.000Z' } };
+  clickear(casa, 'ses-1', skip(otherChange).cuadro.questions[0].question, WMC.SKIP);
+  const folder = path.join(stateDir(casa), 'work-mode-choices', 'skipped-rules');
+  fs.renameSync(folder, `${folder}-aparte`);
+  fs.writeFileSync(folder, '');
+  assert.match(skip(otherChange).motivo, /no pude anotar que se salteó/);
+  fs.rmSync(folder);
+  assert.equal(skip(otherChange).ok, true);
+  // quien no dice qué casa lee la de la cuenta, donde se anota: con otro HOME no se pierde ni se inventa un salteo
+  const { userInfo } = os;
+  os.userInfo = () => ({ ...userInfo(), homedir: casa });
+  try { assert.deepEqual(WR.skippedRules(otherChange.workMode).map((s) => s.id), ['otra']); } finally { os.userInfo = userInfo; }
+  // el nombre de una regla sale en la terminal tal cual: con un salto de línea o un escape, la regla no vale
+  const named = (name) => WR.validateRule({ version: 1, id: 'x', name, topic: 'screen', params: {}, modes: 'all', adds: ['reviewers'], skippable: true, state: 'applied', source: 'org' }, { key: 'x' });
+  assert.deepEqual([named('Cobros'), named(`Cobros${String.fromCharCode(27)}[2J`).length, named('Cobros\nFalta otra cosa').length], [[], 1, 1]);
+  // un archivo que no se lee no saltea nada: la regla corre, y al saltear otra se avisa que vuelven a pedir
+  fs.writeFileSync(path.join(folder, fs.readdirSync(folder)[0]), '{');
+  assert.deepEqual(WR.skippedRules(otherChange.workMode, { home: casa }), []);
+  const said = [];
+  const write = process.stderr.write;
+  process.stderr.write = (x) => { said.push(String(x)); return true; };
+  try { WR.saveSkip(otherChange.workMode, { id: 'nueva', adds: [] }, { home: casa }); } finally { process.stderr.write = write; }
+  assert.match(said.join(''), /no pude leer qué reglas se saltearon antes/);
+  assert.deepEqual(WR.skippedRules(otherChange.workMode, { home: casa }).map((s) => s.id), ['nueva']);
+});
+
 test('T14d PrLine_LoSumado_ConElNombreDelPaso_YNoEntreLosQueNoTiene @story-9.10 @ac-14', () => {
   const S = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
   const PASO = S.byId('adversarial-pass').name;

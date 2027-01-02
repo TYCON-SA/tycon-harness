@@ -43,6 +43,7 @@
  *   record({ repo, sesion, cambio, tanda, historia, tree, casa, live, base, proposal, why, firma }) → { ok, archivo } | { ok: false, motivo }
  *   read({ repo, base, tanda, casa }) → { aceptados, rechazados, vigente }
  *   prLine({ repo, base, casa }) → { code, lines }
+ *   skipRule({ rule, adds, file, workMode, repo, sesion }) → saltear en un cambio una regla de la organización, con un click
  *   proposeModes({ tasks, tree, sesion, casa, live }) · openChoice({ tarea, coordinadora, name, cwd, casa, live })
  *   atEntry(...) — lo que llama cada entrada: la elección nueva; si no hay, el modo que la rama ya tiene; si no, el
  *   predeterminado sin persona presente, o el cuadro.
@@ -983,7 +984,8 @@ function prLine(o = {}) {
   const sinHistoria = delArreglo.map((l, i) => (i === 0 ? `Arreglo sin historia en esta rama — ${l}` : l));
   // «Aprobó el plan: una persona», y no que no se pudo leer o que el plan cambió después
   const loAproboUna = /^Aprobó el plan: una persona(;|$)/.test(delArreglo[0] || '');
-  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true),
+  const salteadas = vig.flatMap((r) => require('./work-rules.js').skippedRules(r, { home: casaDe(o) }).map((s) => ({ ...s, tanda: r.tanda })));
+  const plan = registroDelPlan({ repo: real(o.repo || process.cwd()), tandas, casa: casaDe(o), conAprobacion, hayArreglo: ![...con.values()].includes(true), salteadas,
     desde: Math.min(...aceptados.map((r) => Date.parse(r.en))) });
   const lines = [];
   for (const r of vig) {
@@ -997,7 +999,7 @@ function prLine(o = {}) {
   }
   const antes = anterioresDe(aceptados).map((x) => renglonDe(x.registro));
   if (antes.length) lines.push('Antes, en esta rama:', ...antes);
-  lines.push(...plan.lineas, ...sinHistoria);
+  lines.push(...plan.lineas, ...salteadas.map((s) => `Regla salteada en este cambio: «${s.name}», que pedía ${s.asked} · la salteó una persona con un click · ${fecha(s)}`), ...sinHistoria);
   lines.push(...deLasHistorias(real(o.repo || process.cwd())).sinLeer.map((f) => `No pude leer la constancia ${una(f, 120)}: si hubo una historia con este modo, lo de arriba no la cuenta`));
   // lo que llegó después y no le cambió el modo
   const demas = aceptados.filter((r) => vigentes.some((v) => v.tanda === r.tanda && Date.parse(v.en) < Date.parse(r.en)));
@@ -1125,7 +1127,7 @@ function porQueAprobo(l) {
  * de lo que escribe el agente. → `{ lineas, porRegla }`: `porRegla`, por tanda, el motivo de la regla que pidió una
  * persona para aprobar el plan («lo exige la regla X (archivo)»), para que el renglón de los controles del modo lo diga;
  * `sumados`, por tanda, los pasos que sumó una regla, y `revision(tanda)`, si corrió la revisión de cada plan aprobado
- * (revisionDelPlan). Sin registro legible, estos dos no vienen.
+ * (revisionDelPlan). Sin registro legible, estos dos no vienen. `salteadas`: las reglas que una persona salteó; lo que dejaron de pedir no va.
  */
 /**
  * El plan de un cambio sin historia (tycon-pipeline/scripts/lib/storyless-plan.js lineasDelPedido), con las palabras de
@@ -1147,7 +1149,7 @@ function lineasDelPlanSinHistoria({ repo, base, casa }) {
   }
 }
 
-function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false, desde = 0 }) {
+function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo = false, desde = 0, salteadas = [] }) {
   const porRegla = new Map();
   const noMedido = (motivo) => ({ lineas: [conAprobacion && !hayArreglo ? `Aprobación del plan: no medido — ${motivo}` : `Lo que sumaron las reglas: no medido — ${motivo}`], porRegla });
   let texto;
@@ -1194,7 +1196,8 @@ function registroDelPlan({ repo, tandas, casa, conAprobacion = true, hayArreglo 
     if (tanda != null && !tandas.includes(tanda)) continue;
     if (l.name === 'plan-approval' && l.status === 'ok' && l.aprobador) aprobaciones.set(`${tanda}\0${l.story || ''}`, l);
     if (l.name === 'adversarial-skip' || l.name === 'adversarial-pass') salteada.set(tanda, l.name === 'adversarial-skip');
-    if (l.name === 'rule-added' && l.renglon) {
+    // lo que pedía una regla y se salteó no se sumó: la regla sale en su propio renglón. Lo suyo que ya había corrido, acá
+    if (l.name === 'rule-added' && l.renglon && !salteadas.some((s) => s.id === l.regla && s.tanda === tanda && s.adds.includes(l.paso === 'findings' ? 'reviewers' : l.paso))) {
       // el texto del registro, en un renglón y sin caracteres de control: un nombre de archivo con un salto de línea no
       // arma un renglón falso, ni uno con un escape le cambia la terminal a quien lo lee
       // «pase: lo pide la regla X, por a.sql» (rule-check.js renglon): el control antes de los dos puntos, el motivo después
@@ -1571,6 +1574,46 @@ function choose(o = {}) {
   return { ok: false, motivo: `${r.motivo}. Mostrá este cuadro tal cual y volvé a correr choose`, cuadro: c };
 }
 
+const SKIP = 'Saltear la regla en este cambio';
+const RULE_ASKS = Object.freeze({ reviewers: 'los revisores', 'adversarial-pass': 'la revisión a fondo', 'live-check': 'la prueba en vivo', 'human-plan': 'que una persona apruebe el plan' });
+const enLista = (xs) => xs.join(', ').replace(/, ([^,]*)$/, ' y $1');
+
+/**
+ * Saltear en un cambio la regla `rule` (`{ id, name }`) que escribió la organización. Lo elige una persona, con el cuadro y el
+ * registro de clicks del modo: no aprueba ninguna firma. `workMode`: el del cambio; `adds`: lo que la regla le suma y el
+ * modo no trae; `file`: el archivo por el que entró. `{ ok: true, asked }` con el click ya dado, que se gasta; `{ ok: false,
+ * motivo, cuadro }` si falta contestar el cuadro; `{ ok: false, motivo }` si no se saltea. Sin una persona, la regla corre.
+ */
+function skipRule({ rule, adds, file = null, workMode, repo, ...o }) {
+  const casa = casaDe(o);
+  const sesion = sesionDe(o);
+  const ahora = ahoraDe(o);
+  if (sinPersonaDe({ casa, sesion, ahora })) return { ok: false, motivo: 'no hay una persona que conteste el cuadro: la regla no se saltea' };
+  // un trabajo abierto con una versión que no guardaba la hora de la elección: el salteo no tendría a qué atarse
+  if (!workMode.en || !workMode.huella_modo) return { ok: false, motivo: 'no sé con qué elección del modo va este trabajo: volvé a elegir el modo (work-mode-choice.js choose) y repetí el comando' };
+  const name = una(sinControles(rule.name), 60);
+  const asked = enLista(adds.map((a) => RULE_ASKS[a]));
+  const codigo = sha(sra().canonico({ regla: rule.id, en: workMode.en, huella: workMode.huella_modo, repo: real(repo), cambio: ramaDe(repo), sesion })).slice(0, 12);
+  const question = `${file ? `Este cambio toca ${una(sinControles(file), 120)}. ` : ''}La regla «${name}» de tu organización pide ${asked}, que el modo «${una(workMode.nombre, 60)}» no trae. ¿Qué hacemos? (modo de trabajo · sesión ${sesion} · código ${codigo})`;
+  const click = clickDe(casa, sesion, question, ahora);
+  if (!click) {
+    return { ok: false, motivo: 'mostrá este cuadro tal cual y, con la respuesta, repetí el comando', cuadro: { questions: [{ question, header: 'Regla', multiSelect: false, options: [
+      { label: `Correr ${enLista(adds.filter((a) => a !== 'human-plan').map((a) => RULE_ASKS[a]))}`, description: 'Es lo que pide la regla. Después se guarda.' },
+      { label: SKIP, description: `En este cambio la regla no suma ningún control. En el pedido queda escrito que se salteó la regla «${name}».` },
+    ] }] } };
+  }
+  const usado = oa().consumir(casa, click, { ahora, firma: FIRMA, sesion });
+  if (!usado.ok) return { ok: false, motivo: usado.motivo };
+  if (!igual(click.respuesta, SKIP)) return { ok: false, motivo: `la persona no la salteó: falta correr ${asked}` };
+  try {
+    require('./work-rules.js').saveSkip(workMode, { id: rule.id, name, adds, asked, en: new Date(ahora).toISOString(), zona: husoDe(undefined, ahora) }, { home: casa });
+  } catch (e) {
+    oa().devolver(casa, click);
+    return { ok: false, motivo: `no pude anotar que se salteó (${e.code || e.message})` };
+  }
+  return { ok: true, asked };
+}
+
 /**
  * El registro sin persona de un proceso que abre un pedido (open-pr-per-finding.sh): el predeterminado, con
  * `sin_persona_por: 'proceso'` y la rama `cambio` del pedido, escrito en la carpeta `destino` (el guion arma la rama sin
@@ -1869,6 +1912,6 @@ function main(argv) {
 /** La forma de un registro sin el click de esta máquina (`rechazo` con `sinMaquina`): null si está bien formado. */
 const formaDelRegistro = (reg) => rechazo(reg, null, { sinMaquina: true });
 
-module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, proposalRefusal, openRefusal, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
+module.exports = { get LIVE() { return ML().anyLive(); }, liveIn, ilegibleDespues, una, pideMas, onlyFromStart, skipRule, SKIP, precioDe, porQueAprobo, VERSION, CARPETA, FIRMA, CLAVES, CLAVES_OPCIONALES, malOpcional, anterioresDe, COMOS, CAUSAS, VENCE_MIN, VENCE_TAREA_MIN, askFor, record, read, prLine, renglonDe, vigentesDe, choose, recordProcess, copyTo, proposeModes, proposalRefusal, openRefusal, openChoice, openProposal, atEntry, modosActivos, sube, sinPersonaDe, primerCodigo, formaDelRegistro, malSinPersona, delegacionNoBaja, withFullCopy, esDelArreglo, isPublishedRepo, publishableRecord };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
