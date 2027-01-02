@@ -328,7 +328,7 @@ test('T6 PruebasPrimero_Apagada_NoFrena @story-9.8 @ac-5', () => {
 const mut = (n) => Array.from({ length: n }, (_, i) => ({ file: 'src/a.js', line: i + 1, operator: '===', before: 'a', after: 'b' }));
 
 test('T7 Mutantes_Prendida_FrenaComoHoy @story-9.8 @ac-6', () => {
-  const { runMutationGate, MUTATION_NOTICE_UNTIL } = require(path.join(SCRIPTS, 'lib', 'mutation-gate.js'));
+  const { runMutationGate } = require(path.join(SCRIPTS, 'lib', 'mutation-gate.js'));
   const R = repoDePrueba();
   const m = marcador({ copia: fabrica('improvement'), extra: { repoPath: R.dir, storyPath: R.story } });
   const correr = (marker, result, code, extra = {}) => {
@@ -348,11 +348,10 @@ test('T7 Mutantes_Prendida_FrenaComoHoy @story-9.8 @ac-6', () => {
   r = correr(m, { verdict: 'SIN_MUTANTES', motivo: 'nada que mutar', killed: 0, total: 0, survived: [], runner: 'node-test' }, 0);
   assert.equal(r.g.block, false, 'sin mutantes: no medido, no frena');
   assert.equal(r.log.find((x) => x.name === 'mutation').status, 'warn-no-mutants');
-  // una receta nueva en su período de aviso: con la casilla prendida frena igual (sin tercer valor «avisa»)
-  const antes = new Date(Date.parse(`${MUTATION_NOTICE_UNTIL}T00:00:00Z`) - 86400000);
+  // otra receta: frena igual, con la casilla prendida y sin modo
   const cero = { verdict: 'TESTS_NO_EJERCEN_EL_CODIGO', killed: 0, total: 4, survived: mut(4), runner: 'vitest' };
-  assert.equal(correr(m, cero, 1, { today: antes }).g.block, true, 'la receta nueva frena con la casilla prendida');
-  assert.equal(correr({ ...m, workMode: undefined }, cero, 1, { today: antes }).g.block, false, 'sin modo, la receta nueva avisa como hoy');
+  assert.equal(correr(m, cero, 1).g.block, true, 'otra receta frena con la casilla prendida');
+  assert.equal(correr({ ...m, workMode: undefined }, cero, 1).g.block, true, 'y sin modo también');
   // con la casilla prendida y el chequeo apagado por la variable de máquina, el pedido dice «no medido»: queda un
   // renglón sin medir con el repo y la rama de la corrida (sin modo, como hoy: sin renglón)
   r = correr(m, {}, 0, { env: { TYCON_MUTATION_CHECK: 'off' } });

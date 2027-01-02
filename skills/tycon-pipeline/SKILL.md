@@ -160,7 +160,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
   (`.tycon/atdd-gate` con `block` para frenar). La guía de QA se pide sólo si hay superficie operable a
   mano (`qa_guide: auto|off|always`).
 - **I.ii — mutantes**: `run-tests` corre `mutation-check.js` (Jest, Vitest, .NET, pytest, `node --test`, `scoped`)
-  sobre lo declarado; frena si NINGÚN mutante murió (otra receta: avisa hasta el 2026-11-18 y frena desde ese día);
+  sobre lo declarado; frena si NINGÚN mutante murió, con cualquier receta;
   sobrevivientes → aviso. Saltearlo pide la firma `escape:no-mutation` (`--no-mutation --reason`; o `TYCON_MUTATION_CHECK=off`).
 - **Modo autónomo Nivel 1 (default ON)**: el Stop-hook `on-stop-dod-gate.js` no deja cerrar el turno con
   un check registrado en rojo (cap 6 iteraciones, no-progreso → escala). Opt-out `--no-autonomous` /
