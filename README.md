@@ -70,12 +70,12 @@ solo archivo de prueba, sin programa» (suggested: a single test file, no progra
 the box does not show up and a story takes every step ([since when](guides/work-modes.en.md)). Four come ready to use,
 with their names in Spanish:
 
-| Mode | What it is for | What it brings |
-|---|---|---|
-| **Funcionalidad nueva** (new feature) | Something new that someone will use | Every step. It is the one that runs if nobody is there to pick |
-| **Mejora** (improvement) | Improving something that already exists and is already used | The plan and the reviewers; it leaves out the plan review, the deep review and the live check |
-| **Cambio chico** (small change) | A small fix that does not need a story | The implementation, the tests and the pull request |
-| **Urgencia** (urgent) | Something broken that cannot wait | The same as "Cambio chico"; with a coordinating session, it goes first in the queue |
+| Mode | What it is for | An example | What it brings |
+|---|---|---|---|
+| **Funcionalidad nueva** (new feature) | Something new that someone will use | A screen to enter invoices | Every step. It is the one that runs if nobody is there to pick |
+| **Mejora** (improvement) | Improving something that already exists and is already used | A date filter on a list that is already there | The plan and the reviewers; it leaves out the plan review, the deep review and the live check |
+| **Cambio chico** (small change) | A small fix that does not need a story | A misspelled text on a button | The implementation, the tests and the pull request |
+| **Urgencia** (urgent) | Something broken that cannot wait | An error that keeps users from signing in today | The same as "Cambio chico"; with a coordinating session, it goes first in the queue |
 
 - **You pick the mode, never the agent.** You can pick one other than the suggested. If you work with a coordinating
   session, it proposes one for each task. Each organization can change these modes or add its own.
@@ -91,7 +91,10 @@ with their names in Spanish:
   - **Except for data.** A change to where a piece of data comes from, or who can see it, goes through a story, even a
     small one (permissions, roles, a process's own security), unless the owner lets it through with a click; when in
     doubt, a story.
+- **The pull request says it.** Its text carries the mode, who picked it and which steps it did not have. If something
+  delicate added a step, it says which rule asked for it and because of which file.
 - **What no mode turns off.**
+  - The tests step is in all of them. The usual brakes, such as the production one, do not look at the mode.
   - Without a story or an open fix, the harness **does not let you write code**.
   - If the change touches something delicate, the reviewers and the deep review are added, even if the mode does not
     bring them.

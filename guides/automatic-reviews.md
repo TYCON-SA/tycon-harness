@@ -4,7 +4,7 @@ Antes de programar, un agente revisa el **plan** de la historia; después de pro
 el código para buscarle defectos. Esta guía junta cuándo corre cada revisión, quién la lanza, con qué revisor, quién
 aprueba, cuándo el dueño cuenta como ausente y cómo se configura. En inglés: [automatic-reviews.en.md](automatic-reviews.en.md).
 
-Todo se configura en el sitio de la organización, pestaña Configuración, «Cómo trabaja Claude» (secciones **Revisión del
+Todo se configura en el sitio de la organización, pestaña Configuración, «Cómo trabaja el agente» (secciones **Revisión del
 plan**, **Con qué corre la revisión**, **Revisión a fondo** y **Vueltas de revisores**), y queda en `team-repos.json` del
 repo del perfil. Un valor malo cae al de fábrica sólo en su clave, y se dice.
 
@@ -14,11 +14,49 @@ y la revisión a fondo, y quién aprueba el plan; ahí tu organización puede pe
 trae, no corren, salvo que el cambio toque algo delicado o no se pueda medir: ahí la revisión a fondo se suma igual y el
 plan lo aprueba una persona.
 
+## Qué corre en cada modo
+
+Así vienen los cuatro de fábrica, con una historia de rutina. Tu organización los puede cambiar.
+
+| Modo | Revisión del plan | Quién aprueba el plan | Revisores | Revisión a fondo |
+|---|---|---|---|---|
+| Funcionalidad nueva | La que dice la matriz 1 | La revisión, si dio «aprobado». Si no, una persona | Sí | La que dice la matriz 2 |
+| Mejora | No | Una persona | Sí | No |
+| Cambio chico | No | Nadie: no lleva plan | No | No |
+| Urgencia | No | Nadie: no lleva plan | No | No |
+
+**Si el cambio toca algo delicado,** se suma lo que al modo le falta:
+
+- Los revisores y la revisión a fondo corren en los cuatro.
+- El plan, si el modo lo lleva, lo aprueba una persona.
+- En «Mejora» se suma además la revisión del plan. Ahí sólo informa: aprueba la persona.
+
+**Sin historia,** el plan lo aprueba siempre una persona, también en «Funcionalidad nueva». La revisión del plan informa y
+no aprueba. Los revisores, la revisión a fondo y la prueba en vivo que trae el modo se piden antes de guardar.
+
+Un ejemplo de cada modo:
+
+- **Funcionalidad nueva:** una pantalla para cargar facturas. La revisión mira el plan y da «aprobado»: se empieza a
+  programar sin un click tuyo. Si la pantalla suma una tabla a la base, el plan lo aprobás vos.
+- **Mejora:** un filtro por fecha en una lista. El plan te llega a vos. Después corren los revisores. No hay revisión a
+  fondo.
+- **Cambio chico:** un texto mal escrito en un botón. No corre ninguna revisión. Si el mismo arreglo toca quién puede ver
+  qué, corren los revisores y la revisión a fondo.
+- **Urgencia:** un error que hoy frena a los usuarios. El modo viene sin revisiones, para salir rápido. Si el arreglo toca
+  la base de datos, que es algo delicado, corren igual.
+
+El texto del pedido dice lo que se sumó y por qué, por ejemplo: «Se sumó: Revisión a fondo — lo pide la regla Base de
+datos, por `010_facturas.sql`».
+
 ## Delicada o de rutina
 
 Una historia es **delicada** si `pipeline.js risk-class` la marca así: toca seguridad, datos, frenos, firmas, el
 instalador, producción, una migración, código con hilos, colas, candados o servicios de fondo (o una ruta de
 `concurrency_paths:` en `.tycon/advisors.yaml`), o declara `sensible:`. En duda, delicada. Lo demás es **de rutina**.
+
+Con un modo de trabajo se mide igual, y cada motivo lleva el nombre de una regla: Base de datos, Pagos, Permisos, Secretos
+y cifrado, Producción, Controles del arnés, Dependencias, Concurrencia, o Declarada por la historia. Ese nombre es el que
+sale en el pedido.
 
 ## Cuándo el dueño cuenta como ausente
 
@@ -34,6 +72,8 @@ instalador, producción, una migración, código con hilos, colas, candados o se
   minutos se cuentan desde que se anotó la pregunta (`marker.js review-ask`).
 
 ## Matriz 1: la revisión del plan
+
+Vale en un modo que trae «Revisar el plan» (de los de fábrica, «Funcionalidad nueva») y en un cambio sin modo.
 
 | ¿Delicada? | ¿Se corre? (de fábrica) | Quién aprueba si sale «aprobado» |
 |---|---|---|
@@ -150,6 +190,9 @@ delegación: todas las sesiones corren con el mismo usuario del sistema, así qu
 carpeta protegida y el resultado sólo del corredor), no una falsificación coordinada de la constancia y de los registros.
 
 ## Matriz 2: la revisión del código (la revisión a fondo)
+
+Vale en un modo que trae «Revisión a fondo» (de los de fábrica, «Funcionalidad nueva») y en un cambio sin modo. En los
+demás modos corre sólo si el cambio toca algo delicado: la primera fila.
 
 | | Cambio chico (hasta `deep_review.small_max_files` archivos de código, de fábrica 6) | Cambio grande |
 |---|---|---|

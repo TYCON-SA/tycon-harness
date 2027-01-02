@@ -69,12 +69,12 @@ con los modos y elegís uno con un click. Primero va el que sugiere, con su porq
 sin programa». Donde los modos no están prendidos, el cuadro no sale y una historia lleva todos los pasos
 ([desde cuándo](guides/work-modes.md)). Vienen cuatro:
 
-| Modo | Para qué conviene | Qué trae |
-|---|---|---|
-| **Funcionalidad nueva** | Algo nuevo que va a usar alguien | Todos los pasos. Es el que corre si no hay nadie para elegir |
-| **Mejora** | Mejorar algo que ya existe y ya se usa | El plan y los revisores; no trae la revisión del plan, la revisión a fondo ni la prueba en vivo |
-| **Cambio chico** | Un arreglo chico que no necesita historia | Implementar, las pruebas y el pull request |
-| **Urgencia** | Algo roto que no puede esperar | Lo mismo que «Cambio chico»; con una sesión coordinadora, pasa primero en la fila |
+| Modo | Para qué conviene | Un ejemplo | Qué trae |
+|---|---|---|---|
+| **Funcionalidad nueva** | Algo nuevo que va a usar alguien | Una pantalla para cargar facturas | Todos los pasos. Es el que corre si no hay nadie para elegir |
+| **Mejora** | Mejorar algo que ya existe y ya se usa | Un filtro por fecha en una lista que ya está | El plan y los revisores; no trae la revisión del plan, la revisión a fondo ni la prueba en vivo |
+| **Cambio chico** | Un arreglo chico que no necesita historia | Un texto mal escrito en un botón | Implementar, las pruebas y el pull request |
+| **Urgencia** | Algo roto que no puede esperar | Un error que hoy no deja entrar a los usuarios | Lo mismo que «Cambio chico»; con una sesión coordinadora, pasa primero en la fila |
 
 - **El modo lo elegís vos, nunca el agente.** Podés elegir uno distinto del sugerido. Si trabajás con una sesión
   coordinadora, ella te propone uno para cada tarea. Cada organización puede cambiar estos modos o sumar los suyos.
@@ -89,7 +89,10 @@ sin programa». Donde los modos no están prendidos, el cuadro no sale y una his
   - **Salvo los datos.** Un cambio que cambia de dónde sale un dato o quién lo puede ver va por historia, aunque sea
     chico (permisos, roles, la seguridad de un proceso), salvo que el dueño lo deje pasar con un click; ante la duda,
     historia.
+- **El pull request lo dice.** Su texto lleva el modo, quién lo eligió y qué pasos no tuvo. Si algo delicado sumó un
+  paso, dice qué regla lo pidió y por qué archivo.
 - **Lo que ningún modo apaga.**
+  - El paso de las pruebas está en todos. Los frenos de siempre, como el de producción, no miran el modo.
   - Sin una historia o un arreglo abierto, el arnés **no deja escribir código**.
   - Si el cambio toca algo delicado, se suman los revisores y la revisión a fondo, aunque el modo no los traiga.
   - Un arreglo sin historia va por el **camino corto**, con su lista de archivos y un **tope**: uno si lo abrió la sesión

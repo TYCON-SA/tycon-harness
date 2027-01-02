@@ -192,6 +192,19 @@ ready to use, with their names in Spanish:
 | **Cambio chico** (small change) | a small fix that does not need a story | implement, run the tests and prepare the pull request |
 | **Urgencia** (urgent) | something broken that cannot wait | the same as «Cambio chico», and it goes first in the coordinator's queue |
 
+Three cases from the harness itself, each with its pull request:
+
+- **Funcionalidad nueva:** reading a whole card, with its title and its text, and putting together what is assigned in
+  two tools ([3719](https://github.com/TYCON-SA/tycon-harness/pull/3719)). This mode leaves the plan to the automatic
+  review. But the change touched a production file: a person approved the plan, and the pull request says which file.
+- **Mejora:** adding to a tool the list of open work with no mode
+  ([3680](https://github.com/TYCON-SA/tycon-harness/pull/3680)). A person approved the plan and the reviewers ran two
+  rounds. There was no deep review, because that mode does not bring it.
+- **Cambio chico:** moving a library to the version that fixes four vulnerabilities
+  ([3743](https://github.com/TYCON-SA/tycon-harness/pull/3743)). It had no story and no plan.
+
+«Urgencia» is for what cannot wait: for example, an error that keeps users from signing in today.
+
 The box offers the same modes with a story or without one; what needs a story does not run if there is none, and that is
 stated. A coordinator session proposes a mode with its reason, and you pick. Each organization can change the modes or
 add its own. **No mode turns the brakes off**, and if the change touches something delicate the reviewers and the deep

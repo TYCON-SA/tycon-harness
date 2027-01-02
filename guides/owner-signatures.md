@@ -55,6 +55,30 @@ Depende del repo, no de la máquina:
 El repo se reconoce por su remoto (`scripts/lib/harness-repo.js`), no por el nombre de la carpeta. La firma se pide igual
 en los dos casos: lo que cambia es quién la da.
 
+## Qué te pide aprobar cada modo de trabajo
+
+El [modo de trabajo](work-modes.md) dice qué pasos lleva un cambio, y con eso qué te llega para aprobar. Elegirlo también
+es un click tuyo, pero no es una firma: por eso no está en las tablas de esta guía.
+
+| Modo | El plan (`plan-approval`) | Lo que no se pudo probar en vivo (`runtime-waiver`) | Abrir el pull request (`save`) |
+|---|---|---|---|
+| Funcionalidad nueva | Te llega si es delicado, o si la revisión automática no dio «aprobado» | Te llega | Sí |
+| Mejora | Te llega siempre | No: el modo no trae la prueba en vivo | Sí |
+| Cambio chico | No hay plan | No | Sí |
+| Urgencia | No hay plan | No | Sí |
+
+- **Un ejemplo.** Sumás un filtro a una lista con «Mejora»: aprobás el plan y, al final, el pull request. Corregís un
+  texto con «Cambio chico»: sólo el pull request.
+- **Sin historia,** el plan te llega siempre, también en «Funcionalidad nueva». Y abrir el arreglo es otra firma,
+  `adhoc-lane`, con cualquier modo.
+- **Un paso que el modo no trae no se saltea: no está.** Con «Mejora», por ejemplo, no hace falta firmar que se saltea la
+  revisión a fondo (`adversarial-skip`). El pedido dice que no la tuvo.
+- **Lo delicado no depende del modo.** Si el cambio toca algo delicado, el plan de un modo que lo lleva lo aprobás vos, y
+  corren los revisores y la revisión a fondo. Saltearla ahí sí pide tu firma.
+- **Tampoco dependen del modo** las firmas de producción, las de cambiar un control y la emergencia.
+
+Quién da cada firma, con coordinadora y sin ella, está en «Quién firma cada nivel».
+
 ## Los niveles
 
 Cada firma tiene un nivel, según cuánto pesa lo que aprueba:
