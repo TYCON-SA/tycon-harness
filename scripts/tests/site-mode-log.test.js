@@ -20,6 +20,7 @@ const PAGE = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'work-modes-page
 const SOURCES = require(path.join(ROOT, 'scripts', 'site', 'sources.js'));
 const H = require('./lib/site-harness.js');
 const { arrancarEmisor } = require('./lib/fake-oidc.js');
+const { tiempoDeProcesador } = require('./lib/time-budget.js');
 const { enCastellano, textosVisibles } = require('./lib/spanish-text.js');
 
 const ANA = 'ana@acme.example';
@@ -91,9 +92,30 @@ test('Cambios_DosPersonasEnUnMerge @story-9.16 — sólo quien tocó los modos, 
   repo.merge(`Merged PR 91: ${asked('Mejora', BRUNO)}`, () => {
     repo.edit({ improvement: { name: 'Retoque' } }); repo.save(asked('Mejora', BRUNO));
     repo.edit({ improvement: { purpose: 'Otra frase' } }); repo.save('retoque', 'Carla Ríos');
+    repo.edit({ improvement: { purpose: 'La última' } }); repo.save('otro retoque', 'Carla Ríos');
   });
   const { entries } = await read(repo);
   assert.deepStrictEqual(entries.map(names), [[BRUNO, 'Carla Ríos (a mano)'], ['Carla Ríos (a mano)']]);
+});
+
+test('Cambios_AManoAlJuntar @story-9.16 — quien cambia los modos al traer main a la rama del pedido sale; quien sólo junta, o resuelve un choque de otra parte, no', async () => {
+  // Bruno pide un cambio; mientras, entra otro a main, y Carla lo trae a la rama del pedido con lo que haga `byHand`
+  const joined = async (other, byHand) => {
+    const repo = teamRepo();
+    repo.more = { models: { ceiling: 'haiku' } }; repo.save('otra parte', 'Ana Paz');
+    const asWas = JSON.stringify([repo.section, repo.more]);
+    repo.git('checkout', '-q', '-b', 'asked'); repo.edit({ improvement: { steps: { reviewers: { max_rounds: 2 } } } }); repo.more = { models: { ceiling: 'sonnet' } }; repo.save(asked('Mejora', BRUNO));
+    const inBranch = JSON.stringify([repo.section, repo.more]);
+    repo.git('checkout', '-q', 'main'); [repo.section, repo.more] = JSON.parse(asWas); repo.section = repo.section || undefined; other(repo); repo.save('en main', 'Ana Paz');
+    repo.git('checkout', '-q', 'asked'); [repo.section, repo.more] = JSON.parse(inBranch);
+    run(repo.dir, ['-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', 'merge', '-q', '--no-commit', 'main']);
+    byHand(repo); repo.save('traer main', 'Carla Ríos');
+    repo.git('checkout', '-q', 'main'); repo.git('merge', '-q', '--no-ff', '-m', 'Merge pull request 92 from asked into main', 'asked');
+    return names((await read(repo)).entries[0]);
+  };
+  const elsewhere = (repo) => { repo.more = { models: { ceiling: 'opus' } }; };
+  assert.deepStrictEqual(await joined(elsewhere, () => {}), [BRUNO], 'resolver un choque de otra parte no es tocar los modos');
+  assert.deepStrictEqual(await joined(elsewhere, (repo) => repo.edit({ urgent: { priority: false } })), [BRUNO, 'Carla Ríos (a mano)']);
 });
 
 test('Cambios_LoQueNoEsUnCambio @story-9.16 — otra parte del archivo y su permiso no cuentan; un repo sin el archivo da vacío', async (t) => {
@@ -124,6 +146,32 @@ test('Cambios_ArchivoRotoOBorrado @story-9.16 — el ilegible se dice, con quié
   assert.ok(plain(html(await read(repo))).includes('Prototipo: ya no está en el archivo, o quedó mal escrito.'));
   repo.git('rm', '-q', FILE); repo.git('commit', '-q', '-m', 'sin el archivo');
   assert.deepStrictEqual(said((await read(repo)).entries[0]), ['Ajuste: Nombre, de «Ajuste» a «Mejora»'], 'sin el archivo valen los de fábrica');
+});
+
+test('Cambios_ArregloQueVuelveAtras @story-9.16 — el arreglo sale aunque deje los modos como estaban; guardarlo otra vez roto no es de quien lo guardó', async () => {
+  const repo = teamRepo();
+  repo.edit({ improvement: { name: 'Retoque' } }); repo.save(asked('Mejora', ANA));
+  const broken = repo.text().replace('"work_modes": {', '"work_modes": {{');
+  repo.save('ajuste', 'Carla Ríos', broken);
+  repo.save('otra parte', 'Eva Sol', `${broken}\n`);
+  repo.save('arreglo', 'Bruno Sosa');
+  const log = await read(repo);
+  assert.deepStrictEqual(log.entries.map((x) => [names(x)[0], x.after === null, x.fixed]), [['Bruno Sosa (a mano)', false, true], ['Carla Ríos (a mano)', true, false], [ANA, false, false]]);
+  for (const mode of [null, 'urgent']) assert.ok(plain(html(log, { mode })).includes(T('cambiosModos.arreglado')), `en la lista de ${mode || 'todos'}`);
+});
+
+test('Lista_CambioSinFrase @story-9.16 — un modo mal escrito no se usa, pero quién lo escribió queda a la vista', async () => {
+  const repo = teamRepo();
+  const write = (modes, title) => repo.save(title, 'Carla Ríos', ORG.formatJson(docOf(modes)));
+  write({ hotfix: { name: 'Hotfix', steps: { reviewers: { on: 'yes' } } } }, 'hotfix');
+  write({ hotfix: { name: 'Hotfix', steps: { reviewers: { on: 'no' } } } }, 'más hotfix');
+  const log = await read(repo);
+  assert.strictEqual(plain(html(log)).split(T('cambiosModos.sinFrase')).length - 1, 2);
+  assert.ok(!html(log, { mode: 'urgent' }).includes(T('cambiosModos.sinFrase')), 'en la lista de otro modo, no');
+  // una acción extra agregada a mano tampoco pasa sin quién la puso
+  write({ improvement: { steps: { implement: { actions: { before: [{ action: 'pack/lint', stop_on_fail: true }], after: [] } } } } }, 'una acción');
+  const action = await read(repo);
+  assert.strictEqual((html(action, { mode: 'improvement' }).match(/Carla Ríos/g) || []).length, 1);
 });
 
 test('Cambios_HistoriaIncompleta @story-9.16 — una copia corta no se lee; con más guardados que el tope, el más viejo no se toma por un cambio', async () => {
@@ -159,7 +207,12 @@ test('Cambios_TituloArmadoAProposito @story-9.16 — un título, un autor o un a
   const log = await LOG.readLog(reader(repo.dir));
   assert.deepStrictEqual(fs.readdirSync(outside), [], 'git no escribió ningún archivo');
   assert.ok(!log.problem, log.problem);
-  assert.deepStrictEqual(log.entries.map((x) => x.after && said(x)), [null, null, null, ['Mejora: Nombre, de «Mejora» a «Retoque»']]);
+  assert.deepStrictEqual(log.entries.map((x) => x.after && said(x)), [[], null, [], null, [], null, ['Mejora: Nombre, de «Mejora» a «Retoque»']]);
+  // miles de marcas de choque sin cerrar no traban la lectura
+  const marks = teamRepo();
+  const inMerge = (text) => marks.merge('Merge pull request 93 from marks into main', () => marks.save('marcas', 'Carla Ríos', text));
+  inMerge('<<<<<<< x\n||||||| y\n=======\n'.repeat(6000)); inMerge(marks.text());
+  assert.ok(await tiempoDeProcesador(async () => assert.strictEqual((await read(marks)).entries.length, 2)) < 5000, 'en una sola pasada');
   // y si el más viejo que se mira dice «new file» adentro, no por eso creó el archivo
   assert.deepStrictEqual((await read(repo, { max: 2 })).entries, []);
   assert.ok(!html(log).includes('\x01'), 'ningún carácter de control llega a la página');
@@ -224,12 +277,13 @@ test('Pagina_VerCambios @story-9.16 — quien mantiene la ve, en todos o en un m
     const sources = H.fuentesFijas({ config: { version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD] }, people: { machines: { 'maq-a': { person: DEV, reported_sha256: null, confirmed_by: LEAD, confirmed_on: '2026-10-01' } } } } });
     sources.clones = () => ({ operaciones: null, perfil: profile });
     const logged = [];
-    site = await H.arrancarSitio({ env, fuentes: sources, rutasExtra: PAGE.crearRutas({ cfg, fuentes: sources, live: true, log: (l) => logged.push(l) }) });
+    site = await H.arrancarSitio({ env, fuentes: sources, rutasExtra: PAGE.crearRutas({ cfg, fuentes: sources, live: true, log: (l) => logged.push(l), runsFor: async (ctx) => ({ runs: [], partial: ctx.quien.rol === 'maintainer' }) }) });
     const enter = async (email) => (await H.ingresar(site, issuer, { sub: `s-${email}`, email, email_verified: true })).sesion;
     const lead = await enter(LEAD);
     const get = (where, cookie = lead) => site.pedir(where, { cookie });
     const URL_ = `${PAGE.BASE}/cambios`;
     assert.ok((await get(PAGE.BASE)).texto.includes(`<a href="${URL_}?modo=new-feature">${T('cambiosModos.ver')}</a>`), 'se llega desde los datos del modo');
+    assert.ok((await get(PAGE.BASE)).texto.includes(T('gastoModos.parcial')), 'la página pide las ejecuciones de quien la mira');
     const all = await get(URL_);
     assert.strictEqual(all.status, 200);
     assert.ok(all.texto.includes(ANA) && all.texto.includes('Mejora: Nombre, de «Mejora» a «Retoque»'));
@@ -241,6 +295,11 @@ test('Pagina_VerCambios @story-9.16 — quien mantiene la ve, en todos o en un m
     profile = { ...profile, estado: 'sin_red', motivo: 'el perfil no se pudo leer (sin_red)' };
     const old = await get(URL_);
     assert.ok(old.texto.includes(ANA) && old.texto.includes(T('cambiosModos.viejo', { motivo: profile.motivo })), 'si la última bajada falló, la lista vieja lo dice');
+    profile = { dir: repo.dir, estado: 'sin_red', motivo: 'el perfil no se pudo leer (sin_red)' };
+    const unread = (await get(URL_)).texto;
+    assert.ok(unread.includes(T('cambiosModos.sinLeer')) && !unread.includes(T('config.perfilBajando')), 'sin ninguna lectura buena, no dice que se está bajando');
+    profile = { dir: repo.dir, estado: 'medido', motivo: null };
+    assert.ok((await get(URL_)).texto.includes(T('cambiosModos.ninguno')), 'el repo de ejemplo de la demo no tiene historia');
     profile = { dir: null, estado: 'pendiente', motivo: 'todavía se está bajando' };
     const waiting = await get(URL_);
     assert.deepStrictEqual([waiting.status, waiting.texto.includes('todavía se está bajando')], [200, true]);

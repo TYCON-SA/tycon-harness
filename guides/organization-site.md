@@ -574,6 +574,17 @@ Si otra persona cambió otra cosa mientras editabas, el sitio junta los dos camb
 cambiaron lo mismo, muestra las dos versiones y elegís cuál queda. Con un pull request abierto sobre el mismo archivo no
 abre otro: da el enlace.
 
+**Cuánto gasta un modo.** Los datos de un modo dicen cuánto gasta un trabajo suyo, en tokens, y cuánto cada paso. El
+número es lo normal (la mediana) de los trabajos con ese modo que terminaron en los últimos 30 días.
+
+- Sale con 10 trabajos medidos. Con menos, dice cuántos hay. Lo que no se midió se dice aparte y no cuenta como cero.
+- Un trabajo sin historia todavía no guarda lo que gasta: en «Cambio chico» y en «Urgencia» dice «No se mide».
+- Son tokens y no plata. No cuenta lo que el modelo vuelve a leer de la misma conversación, igual que «Ejecuciones».
+- Los agentes que revisan van aparte, porque informan un total suyo que no se puede repartir por paso. Cuentan sólo los
+  trabajos que los midieron a todos, y la página dice cuántos son.
+- Si las ejecuciones no se leyeron enteras, la página avisa que puede faltar algún trabajo.
+- Si un modo cambió hace poco, su número junta trabajos de antes y de después del cambio.
+
 **Ver quién cambió un modo.** Desde los datos de un modo, «Ver los cambios de este modo» abre otra página
 (`/como-trabaja/modos/cambios`), también sólo para quien mantiene. Dice quién lo cambió, cuándo entró y qué cambió, con
 las palabras de «Revisar»; lo que sacó un control va aparte. «Todos» muestra los de todos los modos.

@@ -4,13 +4,13 @@
  * rama principal del repo del equipo: no hay un registro aparte. Las frases son las de «Revisar» (mode-changes.js).
  *
  * Quién. Un cambio del sitio termina su título con «— lo pide <correo>» (tabs/config.js), y ese título queda en el merge o
- * en el commit que trae. Sin esa marca es un cambio a mano, y quién es el autor de cada commit que tocó los modos (si se
- * tocaron sólo al resolver un choque en la rama, el del merge). A ese repo lo escribe quien tiene permiso: esto informa,
- * no controla.
+ * en el commit que trae. Sin esa marca es un cambio a mano, y quién es el autor de cada commit que tocó los modos, también
+ * el de un merge que los cambió a mano al juntar. A ese repo lo escribe quien tiene permiso: esto informa, no controla.
  *
  *   readLog(git, { max })  { entries, cut } o { problem }. `git(args)` corre git en la copia: { status, stdout, stderr, error }.
- *                          `entries`: { when, who: [{ name, site }], before, after }, la más nueva primero; `after` null si el
- *                          archivo quedó ilegible. `cut`: hay cambios más viejos que no se miraron
+ *                          `entries`: { when, who: [{ name, site }], before, after, fixed }, la más nueva primero; `after` null
+ *                          si el archivo quedó ilegible, y `fixed` en el que lo arregla. `cut`: hay cambios más viejos que no
+ *                          se miraron
  *   renderLog(log, o)      la lista en HTML. `o`: { idioma, modes: [{ id, key, name }], mode: un id o null, added }
  */
 const CHANGES = require('./mode-changes.js');
@@ -35,7 +35,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function docOf(patch, side = '+') {
   const lines = patch.slice(patch.search(/^@@ /m)).split('\n').slice(1).filter((l) => l[0] === ' ' || l[0] === side).map((l) => l.slice(1));
   if (!lines.length) return {};
-  try { const doc = JSON.parse(lines.join('\n').replace(/^﻿/, '')); return isObject(doc) ? doc : null; } catch { return null; }
+  // el lado de antes de un merge con choques trae las dos versiones, con sus marcas: vale la de la rama, que va primero
+  let theirs = false;
+  const ours = (l) => { const mark = /^(?:<{7} |\|{7}|={7}$|>{7} )/.exec(l); if (mark) theirs = l[0] === '|' || l[0] === '='; return !mark && !theirs; };
+  try { const doc = JSON.parse(lines.filter(side === '-' ? ours : () => true).join('\n').replace(/^﻿/, '')); return isObject(doc) ? doc : null; } catch { return null; }
 }
 
 /** ¿Este commit tocó los modos? Uno que deja el archivo ilegible, o lo arregla, también. */
@@ -67,16 +70,20 @@ async function readLog(git, { max = MAX } = {}) {
     // si el más viejo que se leyó no creó el archivo, hay más atrás: ése sólo dice de dónde se parte
     let last = all.length && !/\nnew file/.test(all[0].patch) ? docOf(all.shift().patch) : {};
     const entries = [];
+    let broken = false;
     // uno que sólo cambió el permiso del archivo no trae su contenido
     for (const c of all.filter((x) => /^@@ /m.test(x.patch))) {
       const doc = docOf(c.patch);
       // si ése no se lee, se parte del primero que sí
       if (!last) { last = doc; continue; }
-      if (!doc || !same(doc.work_modes, last.work_modes)) {
-        // de lo que trae un merge, los commits que tocaron los modos: el resto pudo cambiar otra parte del archivo
-        const brought = c.parents.length > 1 ? (await history('--no-merges', `${c.parents[0]}..${c.sha}`)).filter((x) => /^@@ /m.test(x.patch) && touchesModes(x)) : [];
-        entries.unshift({ when: c.when, who: whoOf(brought.length ? brought : [c]), before: last, after: doc });
+      // arreglarlo cuenta aunque los modos queden como estaban; guardarlo otra vez ilegible, no: ya lo estaba
+      if (doc ? broken || !same(doc.work_modes, last.work_modes) : !broken) {
+        // de lo que trae un merge, los commits que tocaron los modos: el resto pudo cambiar otra parte del archivo. De un
+        // merge, `--remerge-diff` muestra sólo lo que se cambió a mano al juntar
+        const brought = c.parents.length > 1 ? (await history('--remerge-diff', `${c.parents[0]}..${c.sha}`)).filter((x) => /^@@ /m.test(x.patch) && touchesModes(x)) : [];
+        entries.unshift({ when: c.when, who: whoOf(brought.length ? brought : [c]), before: last, after: doc, fixed: broken });
       }
+      broken = !doc;
       if (doc) last = doc;
     }
     return { entries, cut };
@@ -97,13 +104,14 @@ function renderLog(log, { idioma, modes, mode = null, added = {} }) {
   const list = (lines) => `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
   const items = log.entries.map((x) => {
     const who = `<p><b>${x.who.map((w) => esc(w.name)).join(', ')}</b> · ${W.momento(x.when)}${x.who.every((w) => w.site) ? '' : ` · <span class="ct-chip">${T('cambiosModos.aMano')}</span>`}</p>`;
-    // el archivo ilegible deja a todos los modos como de fábrica: sale también en la lista de uno
+    // el archivo ilegible deja a todos los modos como de fábrica: sale también en la lista de uno, y su arreglo
     if (!x.after) return `<li class="card">${who}<p class="wm-bad">${T('cambiosModos.roto')}</p></li>`;
     const { ids, gone } = touchedBy(x);
-    if (mode && !ids.includes(mode)) return '';
+    if (mode && !x.fixed && !ids.includes(mode)) return '';
     const { lines, removes } = CHANGES.describe(x.before, x.after, idioma, added);
-    const rest = [...lines.slice(removes), ...gone.map((name) => TX.t(idioma, 'cambiosModos.yaNoEsta', { modo: name }))];
-    if (!removes && !rest.length) return '';
+    const rest = [...(x.fixed ? [TX.t(idioma, 'cambiosModos.arreglado')] : []), ...lines.slice(removes), ...gone.map((name) => TX.t(idioma, 'cambiosModos.yaNoEsta', { modo: name }))];
+    // un cambio sin frase (un modo mal escrito, que no se usa) igual se muestra, con quién lo hizo
+    if (!removes && !rest.length) rest.push(TX.t(idioma, 'cambiosModos.sinFrase'));
     return `<li class="card">${who}${removes ? `<div class="wm-removes"><h3>${T(removes > 1 ? 'editorModos.seSacan' : 'editorModos.seSaca')}</h3>${list(lines.slice(0, removes))}</div>` : ''}${rest.length ? list(rest) : ''}</li>`;
   }).join('');
   const tab = ({ id, key, name }) => `<a href="?${key ? `modo=${encodeURIComponent(key)}` : ''}"${id === mode ? ' aria-current="page"' : ''}>${esc(name)}</a>`;

@@ -713,6 +713,14 @@ const sinRutas = (x) => String(x == null ? '' : x)
   .replace(/(?<![\w.\\/])(?:[A-Za-z]:[\\/]|~[\\/]|\/(?=[^\s/]))[^)»;\n]*/g, '…').slice(0, 200);
 const corto = (x) => (typeof x === 'string' && x.length <= 60 && !/[\\/]/.test(x) ? x : null);
 
+/** Con qué modo de trabajo corrió y lo que gastó en cada paso, por su nombre (las filas de la vista juntan algunos); sin modo, nada. */
+function modoDe(m, consumo) {
+  const id = m.workMode && m.workMode.id;
+  if (typeof id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) return {};
+  const conocido = (k) => k.split('+').every((p) => PASOS.some((s) => s.id === p));
+  return { modo: { id, gasto: Object.fromEntries(Object.entries((consumo && consumo.por_paso) || {}).filter(([k, v]) => conocido(k) && Number.isFinite(v))) } };
+}
+
 /**
  * Con qué versión del arnés y qué configuración arrancó la ejecución (`marker.ranWith`). Una ejecución anterior a la
  * anotación sale `no_anotado`, nunca como «sin cambios»; un objeto que no se pudo leer, `no_medido` con su motivo.
@@ -1145,6 +1153,7 @@ function modeloDeCorrida(d, nombresPasos) {
     validador,
     revision_previa: revisionPreviaDe(d),
     corrio_con: corrioConDe(m),
+    ...modoDe(m, c),
     firmas: firmasDe(d),
     riesgo_del_pedido: riesgoDelPedidoDe(m),
     historia: historiaDe(d),

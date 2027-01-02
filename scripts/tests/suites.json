@@ -6531,6 +6531,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 9.16: cuánto gasta un trabajo de cada modo, en la página de los modos del sitio. La cuenta (la mediana, qué trabajos entran, lo que no se midió, cada paso), lo que dice la página cuando no hay con qué contar, en los dos idiomas, y lo que la vista toma de un volcado. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-mode-cost.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el editor de texto largo del sitio (static/long-text-editor.js): la vista previa escapada, qué cambió renglón por renglón contra el texto con que se abrió y la búsqueda sin mirar mayúsculas, con las posiciones del texto tal cual. Funciones puras, sin navegador ni red.",
       "raiz": "arnes",
       "ruta": "tests/long-text-editor.test.js",
