@@ -2823,3 +2823,267 @@ test('PrLine_HistoriaYArreglo_ElPlanDelArregloNoCallaElControlDeLaHistoria', () 
   assert.ok(lineas.some((l) => /^Controles que este modo no tiene: .*lo aprueba una persona/.test(l)), lineas.join('\n'));
   assert.ok(!lineas.some((l) => l.startsWith('Aprobar el plan: falta')), 'eso es de un arreglo');
 });
+
+// --- dónde se ofrece cada modo: en una computadora, en la nube o en los dos -------------------------------------------
+
+/** Lo que da `fn` en una computadora (`local`) o en la nube (`cloud`); después queda todo como estaba. */
+function en(lugar, fn) {
+  const antes = [WM.PLATFORM, process.env.CLAUDE_CODE_REMOTE];
+  const poner = (v) => { if (v == null) delete process.env.CLAUDE_CODE_REMOTE; else process.env.CLAUDE_CODE_REMOTE = v; };
+  WM.PLATFORM = lugar === 'cloud' ? 'linux' : 'darwin';
+  poner(lugar === 'cloud' ? 'true' : null);
+  try { return fn(); } finally { WM.PLATFORM = antes[0]; poner(antes[1]); }
+}
+const LUGARES = ['local', 'cloud'];
+/** El perfil con estos modos de fábrica marcados: `{ <id>: [<lado>…] }`. */
+const marcado = (marcas, mas = {}) => perfil({ ...Object.fromEntries(Object.entries(marcas).map(([id, offered_in]) => [id, { ...fabrica(id), offered_in }])), ...mas });
+const ofrece = (c) => c.questions[0].options.map((o) => o.label);
+const UNO_POR_LADO = { 'small-change': ['cloud'], urgent: ['local'] };
+const SOLO_EL_PREDETERMINADO = { improvement: ['cloud'], 'small-change': ['cloud'], urgent: ['cloud'] };   // en una computadora
+const VALEN = { local: ['Funcionalidad nueva', 'Mejora', 'Urgencia'], cloud: ['Funcionalidad nueva', 'Mejora', 'Cambio chico'] };
+const URGENCIA_EN_LA_NUBE = '«Urgencia» no se ofrece en la nube: tu organización lo marcó sólo para una computadora. Valen «Funcionalidad nueva», «Mejora» y «Cambio chico».';
+const CHICO_EN_LA_MAC = '«Cambio chico» no se ofrece en una computadora: tu organización lo marcó sólo para la nube. Valen «Funcionalidad nueva», «Mejora» y «Urgencia».';
+const diceEntero = (motivo, frase) => assert.ok(`${motivo}.`.includes(frase), motivo);
+
+// 🔴 Falla con: un camino que arma su lista sin el filtro y ofrece un modo que ahí no va.
+test('DondeSeOfrece_ElCuadroChooseYLaTerminal_MuestranLosDeEseLado', () => {
+  const tree = marcado(UNO_POR_LADO);
+  const firma = require(path.join(ROOT, 'scripts', 'lib', 'harness' + '-sign.js'));
+  for (const lugar of LUGARES) en(lugar, () => {
+    const casa = tmp('wmc-casa-');
+    const c = WMC.askFor(base({ casa, tree, sesion: 'ses-1', cambio: 'wt/a' }));
+    assert.deepEqual(ofrece(c), VALEN[lugar], lugar);
+    assert.deepEqual(ofrece(choose({ casa, repo: repo(), tree, sesion: 'ses-1', ahora: AHORA }).cuadro).sort(), [...VALEN[lugar]].sort(), lugar);
+    let pregunta = '';
+    firma.workMode({ casa, session: 'ses-1', seal: c.sello, tree, tty: { windows: false, hay: () => true, preguntar: (q) => { pregunta = q; return ''; } }, origen: () => ({ ok: true }), ahora: AHORA, signer: 'el-dev' });
+    assert.deepEqual([...pregunta.matchAll(/^ {2}\d+\. ([^(—]+?) (?:\(|—)/gm)].map((m) => m[1]), VALEN[lugar], `la terminal de Codex, ${lugar}`);
+  });
+  // sin la marca, los mismos en los dos lados y con el mismo sello
+  const [aca, alla] = LUGARES.map((lugar) => en(lugar, () => WMC.askFor(base({ casa: tmp('wmc-casa-'), tree: perfil(), sesion: 'ses-1', cambio: 'wt/a' }))));
+  assert.deepEqual(aca, alla);
+  assert.equal(ofrece(aca).length, 4);
+});
+
+// 🔴 Falla con: un modo forzado que entra, que se cambia callado por otro, o que se niega sin decir por qué ni cuáles valen.
+test('DondeSeOfrece_ForzarUnoQueNoVaAhi_SeNiegaConElMismoTexto', () => {
+  const tree = marcado(UNO_POR_LADO);
+  const nuevo = () => ({ casa: tmp('wmc-casa-'), dir: repo() });
+  for (const [lugar, id, nombre, frase] of [['cloud', 'urgent', 'Urgencia', URGENCIA_EN_LA_NUBE], ['local', 'small-change', 'Cambio chico', CHICO_EN_LA_MAC]]) en(lugar, () => {
+    // escrito en «Other», al entrar y en `choose`
+    const a = nuevo();
+    const r = elegir({ ...a, tree, respuesta: nombre.toUpperCase() });
+    assert.deepEqual([r.ok, r.sinClick, archivos(a.dir).length], [false, true, 0], lugar);
+    diceEntero(r.motivo, frase);
+    const b = nuevo();
+    const o = { casa: b.casa, repo: b.dir, tree, sesion: 'ses-1', ahora: AHORA };
+    clickear(b.casa, 'ses-1', choose(o).cuadro.pregunta, nombre);
+    const c = choose(o);
+    assert.deepEqual([c.ok, Boolean(c.cuadro), archivos(b.dir).length], [false, true, 0], lugar);
+    diceEntero(c.motivo, frase);
+    // propuesto por la coordinadora, con la persona y sin ella
+    const d = { casa: tmp('wmc-casa-'), dir: tmp('wmc-dir-') };
+    const p = WMC.proposeModes({ casa: d.casa, tree, sesion: 'coord-1', tasks: [{ task: 'x', mode: id, why: 'y' }], ahora: AHORA, live: true });
+    assert.deepEqual([p.ok, p.cuadros], [false, undefined]);
+    diceEntero(p.motivo, frase);
+    irse(d.casa);
+    const q = WMC.openProposal({ live: true, ahora: AHORA, casa: d.casa, tree, cwd: d.dir, coordinadora: 'coord-1', mode: id, why: 'x' });
+    assert.deepEqual([q.ok, q.pendiente], [false, undefined]);
+    diceEntero(q.motivo, frase);
+    // escrito en «Other» del cuadro de la coordinadora: la sesión no se abre con él
+    const e = { casa: tmp('wmc-casa-'), dir: tmp('wmc-dir-') };
+    const t = propuestaContestada({ casa: e.casa, tree, respuestas: [nombre] });
+    const ab = WMC.openChoice({ casa: e.casa, tree, tarea: t.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: e.dir, ahora: hace(3), live: true });
+    assert.deepEqual([ab.ok, ab.pendiente], [false, undefined]);
+    diceEntero(ab.motivo, frase);
+  });
+  // cuando el cuadro ofrece sólo algunos (un cambio que pide revisores), dice que valen ésos
+  en('cloud', () => {
+    const f = nuevo();
+    const o = base({ casa: f.casa, repo: f.dir, tree, sesion: 'ses-1', cambio: 'wt/a', modos: ['new-feature', 'improvement'] });
+    clickear(f.casa, 'ses-1', WMC.askFor(o).pregunta, 'Urgencia');
+    diceEntero(WMC.record(o).motivo, 'sólo para una computadora. Valen «Funcionalidad nueva» y «Mejora».');
+  });
+  // y donde queda sólo el predeterminado, que vale ése
+  en('local', () => {
+    const casa = tmp('wmc-casa-');
+    const t = propuestaContestada({ casa, tree: perfil(), respuestas: ['Urgencia'] });
+    const r = WMC.openChoice({ casa, tree: marcado(SOLO_EL_PREDETERMINADO), tarea: t.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: tmp('wmc-dir-'), ahora: hace(3), live: true });
+    assert.equal(r.ok, false);
+    diceEntero(r.motivo, 'sólo para la nube. Vale sólo «Funcionalidad nueva».');
+    const p = WMC.proposeModes({ casa, tree: marcado(SOLO_EL_PREDETERMINADO), sesion: 'coord-1', tasks: [{ task: 'x', mode: 'urgent', why: 'y' }], ahora: AHORA, live: true });
+    diceEntero(p.motivo, 'sólo para la nube. Vale sólo «Funcionalidad nueva».');
+    irse(casa);
+    const q = WMC.openProposal({ live: true, ahora: AHORA, casa, tree: marcado(SOLO_EL_PREDETERMINADO), cwd: tmp('wmc-dir-'), coordinadora: 'coord-1', mode: 'urgent', why: 'x' });
+    diceEntero(q.motivo, 'sólo para la nube. Vale sólo «Funcionalidad nueva».');
+  });
+});
+
+// 🔴 Falla con: un modo que se ofrece acá y se niega porque otro, del otro lado, tiene su id o su nombre.
+test('DondeSeOfrece_UnoQueSiVa_NoSeConfundeConElDelOtroLado', () => {
+  const nube = (m) => ({ ...m, offered_in: ['cloud'] });
+  const casos = [
+    ['el id de uno es el nombre del otro', perfil({ mejora: modoNuevo('mejora', 'Retoque'), 'mejora-nube': nube(modoNuevo('mejora-nube', 'mejora')), improvement: { ...fabrica('improvement'), name: 'Otra cosa' } }), 'mejora', 'Retoque'],
+    ['el nombre de uno es el id del otro', perfil({ retoque: modoNuevo('retoque', 'hotfix'), hotfix: nube(modoNuevo('hotfix', 'Arreglo nocturno')) }), 'retoque', 'hotfix'],
+    // sin un predeterminado que valga rige el de fábrica, con el mismo id y el mismo nombre que el de la organización
+    ['el predeterminado de repuesto', perfil({ 'new-feature': nube({ ...fabrica('new-feature'), default: false }) }), 'new-feature', 'Funcionalidad nueva'],
+  ];
+  for (const [caso, tree, id, nombre] of casos) en('local', () => {
+    const casa = tmp('wmc-casa-');
+    const p = WMC.proposeModes({ casa, tree, sesion: 'coord-1', tasks: [{ task: 'x', mode: id, why: 'y' }], ahora: hace(5), live: true });
+    assert.equal(p.ok, true, `${caso}: ${p.motivo}`);
+    assert.equal(ofrece(p.cuadros[0])[0], nombre, caso);
+    clickear(casa, 'coord-1', p.cuadros[0].questions[0].question, nombre, { ahora: hace(4) });
+    const a = WMC.openChoice({ casa, tree, tarea: p.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: tmp('wmc-dir-'), ahora: hace(3), live: true });
+    assert.equal(a.ok, true, `${caso}: ${a.motivo}`);
+    irse(casa);
+    const q = WMC.openProposal({ live: true, ahora: AHORA, casa, tree, cwd: tmp('wmc-dir-'), coordinadora: 'coord-1', mode: id, why: 'x' });
+    assert.equal(q.ok, true, `${caso}: ${q.motivo}`);
+  });
+  // el de repuesto cuenta: con él y uno más hay qué elegir, aunque el de la organización vaya sólo en la nube
+  const archivado = (id) => ({ ...fabrica(id), archived: true });
+  const dos = perfil({ 'new-feature': nube({ ...fabrica('new-feature'), default: false }), improvement: archivado('improvement'), 'small-change': archivado('small-change') });
+  assert.deepEqual(en('local', () => WMC.modosActivos(dos)).map((m) => [m.id, m.source]), [['new-feature', 'factory'], ['urgent', 'factory']]);
+});
+
+// 🔴 Falla con: una tarea con prioridad que traba la fila: no se puede abrir, y nada dice cómo sacarla.
+test('DondeSeOfrece_TareaConPrioridadQueYaNoVa_DiceComoSacarlaDeLaFila', () => {
+  en('local', () => {
+    const casa = tmp('wmc-casa-');
+    const t = propuestaContestada({ casa, tree: perfil(), respuestas: ['Urgencia'] }).tareas[0];
+    const abrir = () => WMC.openChoice({ casa, tree: marcado({ urgent: ['cloud'] }), tarea: t.id, coordinadora: 'coord-1', name: 'S', cwd: tmp('wmc-dir-'), ahora: hace(3), live: true });
+    assert.doesNotMatch(abrir().motivo, /drop-mode-task/, 'sin ficha no hay nada que sacar');
+    require(path.join(ROOT, 'scripts', 'lib', 'work-priority.js')).writeTask(casa, { id: t.id, encargo: 'encargo 0', modo: 'urgent', nombre: 'Urgencia', prioridad: true, desde: new Date(hace(4)).toISOString(), coordinadora: 'coord-1' });
+    const r = abrir();
+    assert.equal(r.ok, false);
+    assert.match(r.motivo, new RegExp(`^«Urgencia» no se ofrece en una computadora: .*Para sacarla de la fila: coordination\\.js drop-mode-task ${t.id} --why "…"$`));
+  });
+});
+
+// 🔴 Falla con: un cambio que pide revisores y ofrece un modo que los trae pero ahí no va.
+test('DondeSeOfrece_ChooseConUnCambioQuePideRevisores_SoloLosDeEseLado', () => {
+  const tree = marcado({ improvement: ['cloud'] });
+  // sin poder medir qué toca el cambio (acá, unas señales que no se leen), `choose` ofrece sólo los modos con revisores
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, 'app.js'), 'module.exports = 1;\n');
+  const opciones = (lugar) => en(lugar, () => ofrece(choose({ casa: tmp('wmc-casa-'), repo: dir, tree, sesion: 'ses-1', ahora: AHORA, senales: 7 }).cuadro));
+  assert.deepEqual(opciones('cloud').sort(), ['Funcionalidad nueva', 'Mejora']);
+  assert.deepEqual(opciones('local'), ['Funcionalidad nueva']);
+});
+
+// 🔴 Falla con: la marca mirada después de elegir: el trabajo empezado perdería su modo o su lugar en la fila.
+test('DondeSeOfrece_LoYaEmpezado_SigueConSuModoYSuPrioridad', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  const fichas = () => { const d = path.join(stateDir(casa), 'work-mode-choices', 'vigentes'); return fs.readdirSync(d).map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'))); };
+  en('local', () => {
+    assert.equal(elegir({ casa, dir, tree: perfil(), respuesta: 'Urgencia', ahora: hace(20) }).ok, true);
+    const tree = marcado({ urgent: ['cloud'] });
+    const sigue = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1' }));
+    assert.equal(sigue.ok, true, sigue.motivo);
+    assert.deepEqual([sigue.registro.nombre, sigue.registro.copia.offered_in], ['Urgencia', undefined], 'con la copia de su día');
+    assert.deepEqual(fichas().map((f) => [f.modo, f.prioridad]), [['urgent', true]]);
+    assert.equal(WMC.read({ repo: dir, casa }).vigente.modo, 'urgent');
+    // un trabajo nuevo ya no lo ve
+    const otra = WMC.atEntry(base({ casa, repo: dir, tree, sesion: 'ses-1', cambio: 'wt/otra' }));
+    assert.deepEqual(ofrece(otra.cuadro).includes('Urgencia'), false);
+  });
+});
+
+// 🔴 Falla con: una elección que esperaba y entra igual en un lado donde ya no va, o que se descarta sin decir por qué; o, en la
+// nube, el modo que la persona ya eligió en la página y se vuelve a preguntar.
+test('DondeSeOfrece_ElegidoSinEmpezar_EnUnaComputadoraPregunta_EnLaNubeVale', () => {
+  const casa = tmp('wmc-casa-');
+  const dir = repo();
+  en('local', () => {
+    const t = propuestaContestada({ casa, tree: perfil(), respuestas: ['Cambio chico'] });
+    assert.equal(WMC.openChoice({ casa, tree: perfil(), tarea: t.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: dir, ahora: hace(3), live: true }).ok, true);
+    const r = WMC.atEntry(base({ casa, repo: dir, tree: marcado({ 'small-change': ['cloud'] }), sesion: 'nueva' }));
+    assert.deepEqual([r.ok, archivos(dir).length], [false, 0]);
+    diceEntero(r.motivo, CHICO_EN_LA_MAC);
+    assert.ok(!ofrece(r.cuadro).includes('Cambio chico'));
+    // si ahí quedó sólo el predeterminado no hay qué preguntar: corre ése, y dice qué descartó
+    const b = { casa: tmp('wmc-casa-'), dir: repo() };
+    const u = propuestaContestada({ casa: b.casa, tree: perfil(), respuestas: ['Cambio chico'] });
+    assert.equal(WMC.openChoice({ casa: b.casa, tree: perfil(), tarea: u.tareas[0].id, coordinadora: 'coord-1', name: 'S', cwd: b.dir, ahora: hace(3), live: true }).ok, true);
+    const s = WMC.atEntry(base({ casa: b.casa, repo: b.dir, tree: marcado(SOLO_EL_PREDETERMINADO), sesion: 'nueva' }));
+    assert.deepEqual([s.ok, s.registro && s.registro.modo], [true, 'new-feature'], s.motivo);
+    assert.match(String(s.aviso), /^«Cambio chico» no se ofrece en una computadora: /);
+  });
+  // el programa de la nube deja un solo modo activo, el elegido, que es el predeterminado de esa copia
+  const nube = repo();
+  const copia = perfil(Object.fromEntries(WM.FACTORY_MODES.map((m) => [m.id, { ...fabrica(m.id), archived: m.id !== 'urgent', default: m.id === 'urgent', ...(m.id === 'urgent' ? { offered_in: ['local'] } : {}) }])));
+  const r = en('cloud', () => WMC.atEntry(base({ casa: tmp('wmc-casa-'), repo: nube, tree: copia, sesion: 'ses-nube' })));
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(r.registro.nombre, 'Urgencia');
+  // y vale porque ahí se ofrece, aunque su marca diga sólo una computadora
+  assert.match(en('cloud', () => WMC.askFor(base({ casa: tmp('wmc-casa-'), tree: copia, sesion: 'ses-nube', cambio: 'wt/a' }))).motivo, /que se ofrezcan acá \(1\)/);
+});
+
+// 🔴 Falla con: el predeterminado que desaparece de un lado, o un lado que se queda sin modo.
+test('DondeSeOfrece_ElPredeterminado_EnLosDos_AunqueQuedeSolo', () => {
+  for (const marca of LUGARES) {
+    const tree = marcado({ 'new-feature': [marca] });
+    for (const lugar of LUGARES) assert.equal(ofrece(en(lugar, () => WMC.askFor(base({ casa: tmp('wmc-casa-'), tree, sesion: 'ses-1', cambio: 'wt/a' }))))[0], 'Funcionalidad nueva', `${marca} ${lugar}`);
+  }
+  const solo = marcado(SOLO_EL_PREDETERMINADO);
+  en('local', () => {
+    const c = WMC.askFor(base({ casa: tmp('wmc-casa-'), tree: solo, sesion: 'ses-1', cambio: 'wt/a' }));
+    assert.equal(c.questions, undefined);
+    assert.match(c.motivo, /hay menos de dos modos activos que se ofrezcan acá \(1\)/);
+    const dir = repo();
+    const r = WMC.atEntry(base({ casa: tmp('wmc-casa-'), repo: dir, tree: solo, sesion: 'ses-1' }));
+    assert.deepEqual([r.ok, r.registro.modo, r.registro.sin_persona_por], [true, 'new-feature', 'only-mode'], r.motivo);
+    // con la persona ausente, un arreglo abre también con ése, el de más controles
+    const n = deNoche();
+    const d = abrirDelegado({ ...n, repo: n.dir, tree: solo });
+    assert.deepEqual([d.ok, d.registro && d.registro.modo], [true, 'new-feature'], d.motivo);
+  });
+  assert.equal(ofrece(en('cloud', () => WMC.askFor(base({ casa: tmp('wmc-casa-'), tree: solo, sesion: 'ses-1', cambio: 'wt/a' })))).length, 4);
+});
+
+// 🔴 Falla con: un sugerido que ahí no se puede elegir.
+test('DondeSeOfrece_ElSugerido_SaleDeLosDeEseLado', () => {
+  const tree = marcado({ 'small-change': ['cloud'] });
+  const dir = repo();
+  const primero = (lugar) => en(lugar, () => ofrece(WMC.askFor(base({ casa: tmp('wmc-casa-'), repo: dir, tree, sesion: 'ses-1', cambio: 'wt/a', sugerir: true, change: { files: ['README.md'] } })))[0]);
+  assert.equal(primero('cloud'), 'Cambio chico');
+  assert.equal(primero('local'), 'Mejora', 'el que sigue con menos pasos; el de prioridad no se sugiere');
+});
+
+// 🔴 Falla con: la delegación que abre con un modo que ahí no se ofrece, o que se niega teniendo otro que sirve.
+test('DondeSeOfrece_DuenoAusenteSinCambioChico_NoAbreYLoDice', () => {
+  en('local', () => {
+    const n = deNoche();
+    const r = abrirDelegado({ ...n, repo: n.dir, tree: marcado({ 'small-change': ['cloud'] }) });
+    assert.deepEqual([r.ok, r.negado, archivos(n.dir).length], [false, true, 0]);
+    assert.match(r.motivo, /^no hay un modo activo sin historia y sin prioridad que se ofrezca acá: sin una persona no se abre$/);
+    // otro modo sin historia ni prioridad sirve igual
+    const m = deNoche();
+    const otro = abrirDelegado({ ...m, repo: m.dir, tree: marcado({ 'small-change': ['cloud'] }, { retoque: { ...fabrica('small-change'), id: 'retoque', name: 'Retoque' } }) });
+    assert.deepEqual([otro.ok, otro.registro && otro.registro.modo], [true, 'retoque'], otro.motivo);
+  });
+});
+
+// 🔴 Falla con: la marca metida en lo que miran el portón o el cambio de modo: dos registros iguales decidirían distinto.
+test('DondeSeOfrece_ConLaMarcaYSinElla_ElPortonDecideLoMismo', () => {
+  const WMG = require(path.join(ROOT, 'scripts', 'lib', 'work-mode-gate.js'));
+  for (const [i, m] of WM.FACTORY_MODES.entries()) en(LUGARES[i % 2], () => {
+    const o = { casa: tmp('wmc-casa-'), dir: repo(), tree: marcado({ [m.id]: [LUGARES[i % 2]] }), respuesta: m.name };
+    const r = elegir(o);
+    assert.equal(r.ok, true, r.motivo);
+    assert.deepEqual(r.registro.copia.offered_in, [LUGARES[i % 2]]);
+    // el mismo registro con la marca y sin ella, en el mismo repo
+    const f = path.join(o.dir, '.tycon', 'work-mode-choices', archivos(o.dir)[0]);
+    const [con, sin] = [r.registro, deOtraVersion(r.registro, (c) => { delete c.offered_in; })].map((reg) => {
+      const v = WMG.verificarRegistro({ texto: JSON.stringify(reg), log: (x) => assert.fail(`${x.name}: ${x.rutas}`) });
+      assert.equal(v.ok, true, v.motivo);
+      fs.writeFileSync(f, `${JSON.stringify(reg)}\n`);
+      assert.deepEqual(WMC.read({ repo: o.dir, casa: o.casa }).rechazados, []);
+      return { reg: v.registro, renglones: WMC.prLine({ repo: o.dir, casa: o.casa }).lines };
+    });
+    assert.equal(WMG.noTuvo(con.reg), WMG.noTuvo(sin.reg), m.id);
+    for (const p of WMG.PERDONES) for (const regla of p.reglas) assert.equal(WMG.perdona(regla, [con.reg]), WMG.perdona(regla, [sin.reg]), `${m.id}: ${regla}`);
+    assert.deepEqual(con.renglones, sin.renglones, m.id);
+    assert.deepEqual([WMC.sube(con.reg.copia, sin.reg.copia), WMC.sube(sin.reg.copia, con.reg.copia)], [true, true], m.id);
+  });
+});

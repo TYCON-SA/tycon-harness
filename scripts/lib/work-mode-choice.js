@@ -80,7 +80,7 @@ const APAGADO = 'los modos de trabajo todavía están apagados: no se pide ni se
 const SIN_ELEGIR = 'el modo no quedó elegido: el cuadro no tiene una respuesta de la persona (no se toma el predeterminado por eso)';
 const NO_TAREA = 'esa tarea no tiene modo elegido: falta el click del dev en el cuadro de la coordinadora, o venció';
 const BAJAR = 'bajar de modo sólo vale antes de programar: el cambio ya tiene código';
-const POCOS = (n) => `hay menos de dos modos activos (${n}): no hay nada que elegir, así que no se arma el cuadro`;
+const POCOS = (n) => `hay menos de dos modos activos que se ofrezcan acá (${n}): no hay nada que elegir, así que no se arma el cuadro`;
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const una = (s, n) => { const t = String(s == null ? '' : s).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -150,17 +150,35 @@ function baseDe(repo, base) {
   return null;
 }
 
-/** Los modos activos en el orden del cuadro: el predeterminado primero, después los demás como vienen. */
+/**
+ * Los modos activos que se ofrecen donde corre esto (work-modes.js `offeredIn`), en el orden del cuadro: el predeterminado
+ * primero, después los demás como vienen. `fuera`: los activos que se ofrecen sólo en el otro lado.
+ */
 function modosDe(tree) {
   const WM = require('./work-modes.js');
   const r = tree ? WM.readModes({ tree }) : WM.readModes();
   const def = r.default;
-  return { def, activos: [def, ...r.active.filter((m) => !(m.id === def.id && m.source === def.source))] };
+  const todos = [def, ...r.active.filter((m) => !(m.id === def.id && m.source === def.source))];
+  const aca = (m) => WM.offeredIn(m, WM.placeNow(), def);
+  return { def, activos: todos.filter(aca), fuera: todos.filter((m) => !aca(m)) };
 }
-/** Los modos activos en el orden del cuadro (la lista numerada de la terminal de Codex). */
+/** Los modos que se ofrecen acá, en el orden del cuadro (la lista numerada de la terminal de Codex). */
 const modosActivos = (tree) => modosDe(tree).activos;
 const nombres = (activos) => activos.map((m) => `«${m.name}»`).join(', ');
 const delNombre = (activos, texto) => activos.find((m) => igual(m.name, texto)) || null;
+/**
+ * Por qué no vale `cual` (un id o un nombre) si es un modo que se ofrece sólo en el otro lado, con los que `valen`; si no lo
+ * es, null. El id de un modo puede ser el nombre de otro: uno que se ofrece acá nunca se niega por el del otro lado.
+ */
+function noVaAca(cual, { activos, fuera }, valen = activos) {
+  const es = (x) => x.id === cual || igual(x.name, cual);
+  const m = activos.some(es) ? null : fuera.find(es);
+  if (!m) return null;
+  const { PLACES, placeNow } = require('./work-modes.js');
+  const otro = PLACES[placeNow() === 'cloud' ? 'local' : 'cloud'];
+  const lista = valen.length > 1 ? `Valen ${nombres(valen.slice(0, -1))} y ${nombres(valen.slice(-1))}` : `Vale sólo ${nombres(valen)}`;
+  return `«${m.name}» no se ofrece en ${PLACES[placeNow()]}: tu organización lo marcó sólo para ${otro}. ${lista}`;
+}
 
 // --- quién está ------------------------------------------------------------------------------------------------------
 
@@ -551,7 +569,7 @@ function record(o = {}) {
   const cambio = o.cambio || ramaDe(repo);
   if (!cambio) return { ok: false, motivo: `no sé en qué rama está ${repo}: no registro el modo` };
   const tanda = o.tanda == null ? null : String(o.tanda);
-  const { def, activos } = modosDe(o.tree);
+  const { def, activos, fuera } = modosDe(o.tree);
   const unico = activos.length < 2;
   const vacio = { version: VERSION, cambio, tanda, propuso: null, nota: null, sin_persona_por: null, sesion, en: new Date(ahora).toISOString() };
 
@@ -596,7 +614,7 @@ function record(o = {}) {
   const pedido = p && p.ok && !viejo ? delNombre(activos, p.click.respuesta) : null;
   // por qué no vale la elección más nueva: con la persona presente se vuelve a preguntar, aunque la rama ya tenga modo
   let motivo = ajeno ? `la rama tiene un modo que esta máquina no puede dar por elegido: ${una(ajeno.porque, 120)}` : (!vig && noLei) || SIN_ELEGIR;
-  if (p && !pedido && !viejo) motivo = p.ok ? `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
+  if (p && !pedido && !viejo) motivo = p.ok ? noVaAca(p.click.respuesta, { activos, fuera }) || `«${una(p.click.respuesta, 60)}» no es un modo activo: valen ${nombres(activos)}` : p.motivo;
   // la propuesta sin persona vale mientras la persona siga ausente: si volvió antes de que arranque la sesión, se
   // descarta y la elección va por su cuadro. Tampoco vale si la rama ya tiene modo. La elección vencida o sin un modo
   // activo se descarta igual
@@ -614,21 +632,22 @@ function record(o = {}) {
   const valen = ofrecidos(activos, o);
   const texto = contestado && (click ? click.respuesta : term.texto);
   const elegido = contestado && delNombre(valen, texto);
-  if (contestado && !elegido) motivo = `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
+  if (contestado && !elegido) motivo = noVaAca(texto, { activos, fuera }, valen) || `«${una(texto, 60)}» no es un modo de los que ofreció el cuadro: valen ${nombres(valen)}`;
   // la que venció sin usarse tampoco se pierde callada: sin mirarla, seguiría el modo de antes
   const sinUsar = () => clickDe(casa, sesion, c.pregunta, ahora, Infinity) || terminalDe(casa, sesion, c.sello, ahora, Infinity);
   const vencida = hayCuadro && !contestado && o.sigueVigente === true ? sinUsar() : null;
   if (vencida && !anterior(vencida)) motivo = `la elección «${una(vencida.respuesta || vencida.texto, 60)}» venció sin usarse (vale ${VENCE_MIN} minutos)`;
   const r = elegido ? contestado : null;
-  // sin la persona no hay a quién preguntarle: la respuesta dice qué se descartó. El registro ilegible se dice siempre
-  const avisos = [...new Set([causa && motivo !== SIN_ELEGIR ? motivo : null, noLei])].filter(Boolean);
+  // sin la persona no hay a quién preguntarle, y con un solo modo no se pregunta: la respuesta dice qué se descartó. El
+  // registro ilegible se dice siempre
+  const avisos = [...new Set([(causa || (unico && p && !pedido && !viejo)) && motivo !== SIN_ELEGIR ? motivo : null, noLei])].filter(Boolean);
   const dicho = avisos.length ? { aviso: avisos.join('; ') } : {};
   const delegada = !unico && causa === 'owner-away' && Boolean(o.firma) && o.firma.via === 'delegacion' && !pedido && !r;
   const chico = delegada ? valen.find((m) => m.story === 'none' && m.priority !== true) : null;
   if (delegada) {
     const noBaja = conHistoria(deLaRama);
     if (noBaja) return { ok: false, negado: true, ...noBaja };
-    if (!sigue && !chico) return { ok: false, negado: true, motivo: 'no hay un modo activo sin historia y sin prioridad: sin una persona no se abre' };
+    if (!sigue && !chico) return { ok: false, negado: true, motivo: 'no hay un modo activo sin historia y sin prioridad que se ofrezca acá: sin una persona no se abre' };
   }
   if (delegada && !sigue) {
     reg = { ...vacio, modo: chico.id, nombre: chico.name, como: 'sin-persona', eligio: null, propuso: o.firma.automatica ? null : 'coordinadora',
@@ -1709,7 +1728,9 @@ function proposeModes(o = {}) {
   const tasks = Array.isArray(o.tasks) ? o.tasks : [];
   if (!tasks.length) return { ok: false, motivo: 'falta al menos una tarea (--task "<encargo>" --repo <carpeta> --mode <id> --why "<porqué>")' };
   if (ausente(casa, ahoraDe(o))) return { ok: false, sinPersona: 'owner-away', motivo: AUSENTE };
-  const { activos } = modosDe(o.tree);
+  const { activos, fuera } = modosDe(o.tree);
+  const noVa = tasks.map((t) => noVaAca(t.mode, { activos, fuera })).find(Boolean);
+  if (noVa) return { ok: false, motivo: noVa };
   if (activos.length < 2) return { ok: false, sinModos: true, motivo: POCOS(activos.length) };
   const hora = new Date(ahoraDe(o)).toISOString();
   const preguntas = [];
@@ -1767,6 +1788,10 @@ function openChoice(o = {}) {
   const heredada = o.designada === true;
   const p = propuestaElegida(casa, { tarea: o.tarea, coordinadora: o.coordinadora, ventana_min: ventana, heredada }, ahora);
   if (!p.ok) return p;
+  // un modo que acá no se ofrece se niega antes de abrir: la sesión lo descartaría al entrar y volvería a preguntar
+  const noVa = noVaAca(p.click.respuesta, modosDe(o.tree));
+  // con prioridad, mientras siga en la fila no se abre ninguna otra: se dice cómo sacarla
+  if (noVa) return { ok: false, motivo: `${noVa}${tareaConFicha(casa, o.tarea) ? `. Para sacarla de la fila: coordination.js drop-mode-task ${o.tarea} --why "…"` : ''}` };
   const f = pendientePath(casa, o.cwd);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, `${JSON.stringify({ tarea: o.tarea, coordinadora: o.coordinadora, cwd: real(o.cwd), cambio: ramaDe(o.cwd), name: o.name || null, ts: new Date(ahora).toISOString(), ventana_min: ventana, ...(heredada ? { heredada } : {}) })}\n`);
@@ -1784,8 +1809,9 @@ function openProposal(o = {}) {
   const ahora = ahoraDe(o);
   if (!o.cwd) return { ok: false, motivo: 'falta la carpeta de la sesión' };
   if (!ausente(casa, ahora)) return { ok: false, motivo: 'la persona está (sin marca owner-away): la propuesta va por el cuadro (propose-modes y --mode-choice)' };
-  const { activos } = modosDe(o.tree);
-  if (activos.length < 2) return { ok: false, motivo: POCOS(activos.length) };
+  const { activos, fuera } = modosDe(o.tree);
+  const noVa = noVaAca(o.mode, { activos, fuera });
+  if (noVa || activos.length < 2) return { ok: false, motivo: noVa || POCOS(activos.length) };
   const modo = activos.find((m) => m.id === o.mode);
   if (!modo) return { ok: false, motivo: `«${una(o.mode, 60)}» no es un modo activo (${activos.map((m) => m.id).join(', ')})` };
   const f = pendientePath(casa, o.cwd);
