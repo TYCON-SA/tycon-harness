@@ -4,9 +4,10 @@
  *
  * Qué resuelve: la noche de la organización (scripts/instincts/instinct-nightly.js) cuenta lo que se repite en las
  * máquinas del equipo y deja una propuesta por patrón en `inbox/instincts/propuestas/<huella>.json` del repo de
- * operaciones. Acá quien mantiene las decide sin abrir el repo, como en Mantenimiento: marca Aprobar o Rechazar en cada
- * tarjeta (las marcas quedan en el navegador) y envía todo junto. Cada tarjeta dice qué recomienda la noche
- * (`.dashboard/instincts/recomendaciones.json`), y se puede seguir la recomendación o rechazar varias con un motivo.
+ * operaciones, `pendiente` sólo si recomienda aprobarla: es lo único que se muestra. Acá quien mantiene las decide sin
+ * abrir el repo, como en Mantenimiento: marca Aprobar o Rechazar en cada tarjeta (las marcas quedan en el navegador) y
+ * envía todo junto. Cada tarjeta dice qué recomienda la noche (`.dashboard/instincts/recomendaciones.json`), y se puede
+ * seguir la recomendación o rechazar varias con un motivo.
  *
  * Al enviar:
  *   1. si hay aprobadas, UN pedido al repo del perfil agrega cada regla, con el texto que confirmó quien mantiene y su
@@ -422,15 +423,13 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
           pedido: dePlataforma(d.pedido) ? d.pedido : null, enPerfil, esperando, reproponer: aprobada && enPerfil === false && !esperando && perfilLeido && unaLinea(d.texto) };
       });
     const suma = (o) => Object.values(o).filter(Number.isInteger).reduce((a, b) => a + b, 0);
-    // lo que no se pudo redactar espera sin archivo: cuenta también; lo que espera por el tope es lo normal
-    const sinRedactar = (i) => {
-      if (!isObject(i.sin_redaccion) && !isObject(i.en_espera_por)) return null;
-      const { tope: _tope, ...porFalta } = isObject(i.en_espera_por) ? i.en_espera_por : {};
-      return suma(isObject(i.sin_redaccion) ? i.sin_redaccion : {}) + suma(porFalta);
-    };
+    // lo que la noche no terminó de analizar no se muestra, pero se dice cuánto es: lo que ya tiene archivo y lo que espera
+    // sin él, que cuenta el informe. Sin ese conteo y sin ningún archivo, no se sabe (null), que no es 0
+    const conArchivo = l.lista.filter((x) => x.doc.estado === 'en_analisis').length;
+    const sinArchivo = informe ? entero(informe.en_espera) : null;
     const noche = informe ? { fecha: corto(informe.fecha, 10), estado: corto(informe.estado, 20),
       modelo: isObject(informe.modelo) && informe.modelo.model ? `${corto(informe.modelo.provider, 30)} · ${corto(informe.modelo.model, 60)}` : null,
-      sinRedactar: sinRedactar(informe), filtradas: isObject(informe.filtradas) ? suma(informe.filtradas) : null } : null;
+      enAnalisis: sinArchivo === null && !conArchivo ? null : conArchivo + sinArchivo, filtradas: isObject(informe.filtradas) ? suma(informe.filtradas) : null } : null;
     const leidos = m.operaciones.estado === 'leido' && m.perfil.estado !== 'no_se_pudo';
     // las medidas que no se pudieron leer no frenan la decisión: se dice, y cada carta queda «sin medir»
     const fraseMedidas = medidas.estado === 'ilegible' ? T(idioma, 'aprend.medidasIlegibles', { archivo: NIGHT.MEDIDAS }) : null;
@@ -444,7 +443,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const t = (k, v) => T(idioma, k, v);
     const frases = [m.frase, m.pedidos && m.pedidos.frase, m.paquetes && m.paquetes.aviso].filter(Boolean).map((x) => `<p class="q-note">${esc(x)}</p>`).join('');
     const n = m.noche;
-    const noche = n ? `<p class="a-noche">${esc(t('aprend.noche', { dia: dia(n.fecha, idioma), estado: t(`aprend.estadoNoche.${['medido', 'apagado', 'no_medido'].includes(n.estado) ? n.estado : 'otro'}`), modelo: n.modelo || t('aprend.sinModelo'), n: n.sinRedactar === null ? '?' : n.sinRedactar, filtradas: n.filtradas === null ? '?' : n.filtradas }))}</p>` : '';
+    const noche = n ? `<p class="a-noche">${esc(t('aprend.noche', { dia: dia(n.fecha, idioma), estado: t(`aprend.estadoNoche.${['medido', 'apagado', 'no_medido'].includes(n.estado) ? n.estado : 'otro'}`), modelo: n.modelo || t('aprend.sinModelo'), n: n.enAnalisis === null ? '?' : n.enAnalisis, filtradas: n.filtradas === null ? '?' : n.filtradas }))}</p>` : '';
     const puedeEnviar = m.pedidos && m.pedidos.estado === 'leido';
     const puedeRechazar = puedeEnviar && !m.escritura.rechazar;
     const boton = (accion, falta, recomendada) => `<button type="button" class="a-elegir${recomendada ? ' recomendada' : ''}" data-accion="${accion}"${falta || !puedeEnviar ? ` disabled title="${esc(falta || m.pedidos.frase)}"` : ''} aria-pressed="false">${esc(t(`aprend.${CLAVE_DEL_BOTON[accion]}`))}</button>`;

@@ -392,12 +392,14 @@ test('T26 Nightly_ReviewDiscards_RecordedNotReasked', async () => {
   const por = (i) => ps.find((p) => p.patron === `comando repetido número ${String(i).padStart(3, '0')}`);
   assert.strictEqual(por(0).estado, 'descartada'); assert.strictEqual(por(0).motivo_corto, 'confianza');
   assert.strictEqual(por(1).estado, 'descartada'); assert.strictEqual(por(1).motivo_corto, 'cubierta'); assert.strictEqual(por(1).cita, 'codegraph-session-hook');
-  assert.strictEqual(por(2).estado, 'descartada'); assert.strictEqual(por(2).motivo_corto, 'sin_propuesta');
+  assert.strictEqual(por(2), undefined, 'una entrada que no se entiende no descarta: ese patrón espera a otra noche');
   assert.strictEqual(por(3).estado, 'pendiente'); assert.ok(por(3).redaccion && por(3).redaccion.trigger);
-  assert.strictEqual(informeDe(b).descartadas, 3);
+  assert.strictEqual(informeDe(b).descartadas, 2);
+  assert.strictEqual(informeDe(b).en_espera_por.fallo, 1);
+  assert.deepStrictEqual(informeDe(b).modelo.fallos, { respuesta_ilegible: 1 }, 'y el informe lo dice');
   const m2 = modelo();
   await noche(b, { m: m2, today: '2026-11-01' });
-  assert.strictEqual(m2.propuestas.length, 0, 'la noche siguiente no vuelve a pedirlas');
+  assert.deepStrictEqual(pedidosDe(m2.propuestas), ['comando repetido número 002'], 'la noche siguiente sólo pide la que esperaba');
 });
 
 test('T27 Nightly_NumbersOnlyCompletedLater_DecidedNeverTouched', async () => {
@@ -411,10 +413,10 @@ test('T27 Nightly_NumbersOnlyCompletedLater_DecidedNeverTouched', async () => {
   const fa = escribirPropuesta(b, { ...comun, huella: h(2), patron: pat(2), estado: 'aprobada', redaccion: { trigger: 'a', action: 'b' }, sin_redaccion: null, decision: { texto: 'b' } });
   const fr = escribirPropuesta(b, { ...comun, huella: h(3), patron: pat(3), estado: 'rechazada', redaccion: { trigger: 'c', action: 'd' }, sin_redaccion: null, decision: { motivo: 'no' } });
   const antesA = fs.readFileSync(fa); const antesR = fs.readFileSync(fr);
-  // primero con el modelo caído: las pendientes siguen como estaban
-  const pendAntes = fs.readFileSync(path.join(path.dirname(fa), `${h(0)}.json`));
+  // primero con el modelo caído: las que no tienen redacción esperan, con todo lo que ya traían
+  const pendAntes = estadoDe(b, h(0));
   await noche(b, { m: modelo({ caido: true }) });
-  assert.deepStrictEqual(fs.readFileSync(path.join(path.dirname(fa), `${h(0)}.json`)), pendAntes);
+  assert.deepStrictEqual(estadoDe(b, h(0)), { ...pendAntes, estado: 'en_analisis' });
   // las pendientes viejas que no se pudieron completar se cuentan aparte: «sin redactar» habla de las nuevas
   assert.strictEqual(informeDe(b).sin_completar.fallo, 2);
   assert.strictEqual(informeDe(b).sin_redaccion.fallo, 0);
@@ -797,9 +799,8 @@ test('T4 4.14-SingleProject_DiscardedUnlessOptedIn @story-4.14 @ac-4 — una reg
   assert.strictEqual(estado(b, h.nueva).estado, 'descartada');
   assert.strictEqual(estado(b, h.nueva).motivo_corto, 'un_solo_proyecto');
   assert.strictEqual(estado(b, h.beta).estado, 'pendiente', 'el repo se compara por su último segmento y sin mayúsculas');
-  assert.strictEqual(estado(b, h.vieja).estado, 'pendiente', 'lo que ya estaba pendiente no se descarta solo');
-  assert.strictEqual(entradaDe(b, h.vieja).recomendacion.regla, 'un_solo_proyecto');
-  assert.strictEqual(informeDe(b).filtradas.un_solo_proyecto, 1);
+  assert.deepStrictEqual([estado(b, h.vieja).estado, estado(b, h.vieja).motivo_corto], ['descartada', 'un_solo_proyecto'], 'lo que ya estaba pendiente, igual');
+  assert.strictEqual(informeDe(b).filtradas.un_solo_proyecto, 2);
   // sin el archivo, nadie pidió sus reglas
   const sinLista = preparar('414-t4-sin');
   await noche(sinLista.b, { m: deProyecto() });
@@ -824,7 +825,7 @@ test('T4 4.14-SingleProject_DiscardedUnlessOptedIn @story-4.14 @ac-4 — una reg
   assert.strictEqual(entradaDe(b, h.nueva).recomendacion.por, 'modelo');
 });
 
-test('T5 4.14-OldPending_GetRuleRecommendation_NotDiscarded @story-4.14 @ac-5 @ac-10 — lo pendiente recibe la recomendación de su regla sin que se toque su archivo', async () => {
+test('T5 4.14-OldPending_GetRuleRecommendation_Discarded @story-4.14 @ac-5 @ac-10 — lo pendiente que cae en una regla se descarta con ella, sin llamar al modelo, y no vuelve', async () => {
   const b = base('414-t5');
   espejo(b.espejo, candidatos([['acme/api', 'npm run lint']]));
   const conModelo = redaccion('cuando otra cosa', 'hacer otra cosa');
@@ -840,23 +841,25 @@ test('T5 4.14-OldPending_GetRuleRecommendation_NotDiscarded @story-4.14 @ac-5 @a
   const f = path.join(b.ops, '.dashboard', 'instincts', 'recomendaciones.json');
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify({ fecha: diaMenos(1), por_huella: { [yaRecomendada]: { recomendacion: { accion: 'aprobar', por: 'modelo', modelo: 'm', porque: 'Sirve', el: diaMenos(1), de: hashDe(conModelo) }, sin_recomendacion: null } } }));
+  const deLaAprobada = bytesDe(b, [aprobada]);
+  const m = modelo();
+  await noche(b, { m });
+  for (const [regla, h] of Object.entries(pendientes)) {
+    assert.strictEqual(entradaDe(b, h).recomendacion.por, 'regla', regla);
+    assert.strictEqual(entradaDe(b, h).recomendacion.regla, regla);
+    assert.strictEqual(entradaDe(b, h).recomendacion.accion, 'rechazar');
+    assert.deepStrictEqual([estadoDe(b, h).estado, estadoDe(b, h).motivo_corto], ['descartada', regla]);
+    assert.ok(estadoDe(b, h).porque.length > 10, `${regla}: dice por qué`);
+  }
+  assert.strictEqual(estadoDe(b, fueraDeVentana).motivo_corto, 'carpeta_de_trabajo', 'también la que ya no es candidata');
+  assert.strictEqual(estadoDe(b, yaRecomendada).motivo_corto, 'carpeta_de_trabajo', 'la regla manda sobre la del modelo');
+  assert.strictEqual(entradaDe(b, aprobada), undefined, 'lo decidido no tiene entrada');
+  assert.ok(!m.recomendaciones.some((p) => /private\/tmp|npm run uno|cd \/tmp/.test(p)), 'por ellas no se llama al modelo');
+  assert.deepStrictEqual(bytesDe(b, [aprobada]), deLaAprobada, 'lo decidido no se toca');
   const todas = [...Object.values(pendientes), fueraDeVentana, yaRecomendada, aprobada];
   const antes = bytesDe(b, todas);
-  for (const today of [HOY, '2026-11-01']) {
-    const m = modelo();
-    await noche(b, { m, today });
-    for (const [regla, h] of Object.entries(pendientes)) {
-      assert.strictEqual(entradaDe(b, h).recomendacion.por, 'regla', regla);
-      assert.strictEqual(entradaDe(b, h).recomendacion.regla, regla);
-      assert.strictEqual(entradaDe(b, h).recomendacion.accion, 'rechazar');
-      assert.ok(entradaDe(b, h).recomendacion.porque.length > 10, `${regla}: dice por qué`);
-    }
-    assert.strictEqual(entradaDe(b, fueraDeVentana).recomendacion.regla, 'carpeta_de_trabajo', 'también la que ya no es candidata');
-    assert.strictEqual(entradaDe(b, yaRecomendada).recomendacion.por, 'regla', 'la regla manda sobre la del modelo');
-    assert.strictEqual(entradaDe(b, aprobada), undefined, 'lo decidido no tiene entrada');
-    assert.ok(!m.recomendaciones.some((p) => /private\/tmp|npm run uno|cd \/tmp/.test(p)), 'por ellas no se llama al modelo');
-    assert.deepStrictEqual(bytesDe(b, todas), antes, 'ningún archivo de propuesta cambia');
-  }
+  await noche(b, { today: '2026-11-01' });
+  assert.deepStrictEqual(bytesDe(b, todas), antes, 'la noche siguiente no toca ninguna');
 });
 
 test('T6 4.14-NewOnlyIfDrafted_OldPendingFirst @story-4.14 @ac-6 — primero lo pendiente, y lo nuevo nace redactado', async () => {
@@ -890,21 +893,17 @@ test('T6 4.14-NewOnlyIfDrafted_OldPendingFirst @story-4.14 @ac-6 — primero lo 
   await noche(sinLlave, { resolver: () => ({ ok: false, status: 'no-secret', provider: 'ollama', model: null }) });
   assert.strictEqual(propuestasDe(sinLlave).length, 0);
   assert.strictEqual(informeDe(sinLlave).en_espera_por.sin_llave, 3);
-  // una pendiente que el modelo no redacta o descarta al completarla sigue pendiente (D1)
+  // una pendiente que el modelo no redacta o descarta al completarla queda descartada con su motivo (T-2437)
   const d1 = base('414-t6-d1');
   espejo(d1.espejo, patrones(2));
   const floja = vieja(d1, pat(0));
   const sinPropuesta = vieja(d1, pat(1));
   await noche(d1, { m: modelo({ responder: () => [{ i: 1, conf: 0.6 }] }) });
   const de = (h) => JSON.parse(fs.readFileSync(archivoDe(d1, h), 'utf8'));
-  assert.strictEqual(de(floja).estado, 'pendiente');
-  assert.strictEqual(de(floja).rechazo_sugerido.motivo, 'confianza');
+  assert.deepStrictEqual([de(floja).estado, de(floja).motivo_corto], ['descartada', 'confianza']);
   assert.ok(de(floja).redaccion, 'con la redacción que hubo');
-  assert.strictEqual(de(sinPropuesta).estado, 'pendiente');
-  assert.strictEqual(de(sinPropuesta).rechazo_sugerido.motivo, 'sin_propuesta');
-  assert.strictEqual(entradaDe(d1, floja).recomendacion.regla, 'confianza');
-  assert.strictEqual(entradaDe(d1, sinPropuesta).recomendacion.regla, 'sin_propuesta');
-  assert.strictEqual(informeDe(d1).descartadas, 0);
+  assert.deepStrictEqual([de(sinPropuesta).estado, de(sinPropuesta).motivo_corto], ['descartada', 'sin_propuesta']);
+  assert.strictEqual(informeDe(d1).descartadas, 2);
   const m2 = modelo();
   await noche(d1, { m: m2, today: '2026-11-01' });
   assert.strictEqual(m2.propuestas.length, 0, 'no se vuelven a mandar a completar');
@@ -923,7 +922,8 @@ test('T7 4.14-Recommend_ModelApproveReject_Saved @story-4.14 @ac-8 — el modelo
   assert.strictEqual(m.recomendaciones.length, 1);
   assert.deepStrictEqual(entradaDe(b, uno), { recomendacion: { accion: 'aprobar', por: 'modelo', modelo: 'gemma4:31b-cloud', porque: 'Le sirve a todo el equipo', el: HOY, de: hashDe(r1) }, sin_recomendacion: null });
   assert.deepStrictEqual(entradaDe(b, dos), { recomendacion: { accion: 'rechazar', por: 'modelo', modelo: 'gemma4:31b-cloud', porque: 'Ya lo cubre otra regla', el: HOY, de: hashDe(r2) }, sin_recomendacion: null });
-  assert.deepStrictEqual(bytesDe(b, [uno, dos]), antes, 'recomendar no toca las propuestas');
+  assert.deepStrictEqual(bytesDe(b, [uno]), antes.slice(0, 1), 'recomendar aprobar no toca la propuesta');
+  assert.deepStrictEqual([estadoDe(b, dos).estado, estadoDe(b, dos).motivo_corto, estadoDe(b, dos).porque], ['descartada', 'modelo', 'Ya lo cubre otra regla']);
   const m2 = modelo();
   await noche(b, { m: m2, today: '2026-11-01' });
   assert.strictEqual(m2.recomendaciones.length, 0, 'lo vigente no se vuelve a pedir');
@@ -955,7 +955,8 @@ test('T8 4.14-Recommend_UnsafeOrBadAnswer_NoRecommendation @story-4.14 @ac-9 —
   espejo(b2.espejo, patrones(1));
   const rara = vieja(b2, 'npm run rara', { rechazo_sugerido: { motivo: 'constructor', cita: null } });
   await noche(b2, { m: modelo() });
-  assert.deepStrictEqual(entradaDe(b2, rara), { recomendacion: null, sin_recomendacion: 'sin_redaccion' });
+  assert.strictEqual(entradaDe(b2, rara), undefined);
+  assert.strictEqual(JSON.parse(fs.readFileSync(archivoDe(b2, rara), 'utf8')).motivo_corto, 'ya_no_es_candidata', 'se descarta por no repetirse, no por ese motivo');
 });
 
 test('T9 4.14-Recommend_NoModelNoKeyDownCap @story-4.14 @ac-9 — sin modelo, sin llave, caído o fuera del tope, se dice por qué y no se inventa nada', async () => {
@@ -974,14 +975,12 @@ test('T9 4.14-Recommend_NoModelNoKeyDownCap @story-4.14 @ac-9 — sin modelo, si
   }
   // el tope: 30 por noche, en tandas de 15
   const { b, hs } = preparar('414-t9-tope', 35);
-  const sinRedaccion = vieja(b, 'npm run sin redactar');
   const m = modelo();
   await noche(b, { m });
   assert.strictEqual(m.recomendaciones.length, 2, '30 en tandas de 15');
   assert.strictEqual(hs.filter((h) => entradaDe(b, h).sin_recomendacion === 'tope').length, 5);
   assert.strictEqual(informeDe(b).recomendadas.modelo, 30);
   assert.strictEqual(informeDe(b).sin_recomendacion.tope, 6);
-  assert.strictEqual(entradaDe(b, sinRedaccion).sin_recomendacion, 'sin_redaccion');
   // lo vigente sobrevive a una noche sin modelo
   const vigente = hs[0];
   const antes = entradaDe(b, vigente);
@@ -992,10 +991,12 @@ test('T9 4.14-Recommend_NoModelNoKeyDownCap @story-4.14 @ac-9 — sin modelo, si
 
 test('T10 4.14-Report_HasFilteredAndRecommended @story-4.14 @ac-6 @ac-7 @ac-11 — el informe cuenta lo filtrado, lo recomendado y lo que espera', async () => {
   const b = base('414-t10');
-  espejo(b.espejo, candidatos([['acme/api', ''], ['acme/api', 'cd /private/tmp/a'], ['acme/api', 'cd /c/acme'], ['acme/api', 'npm run lint'], ['acme/api', 'npm run deploy']]));
-  vieja(b, 'npm run sin redactar');
+  espejo(b.espejo, candidatos([['acme/api', ''], ['acme/api', 'cd /private/tmp/a'], ['acme/api', 'cd /c/acme'], ['acme/api', 'npm run lint'], ['acme/api', 'npm run deploy'], ['acme/api', 'npm run sin redactar']]));
+  const sinRedactar = vieja(b, 'npm run sin redactar');
   vieja(b, 'cd /tmp/vieja');
-  await noche(b, { m: modelo({ responder: () => [{ i: 1, scope: 'project' }, { i: 2 }] }) });
+  // la primera es la que ya esperaba: con una entrada que no se entiende (la 9), sigue esperando
+  await noche(b, { m: modelo({ responder: () => [{ i: 2, scope: 'project' }, { i: 3 }, { i: 9 }] }) });
+  assert.strictEqual(entradaDe(b, sinRedactar).sin_recomendacion, 'sin_redaccion');
   const inf = informeDe(b);
   assert.deepStrictEqual(inf.filtradas, { conteo_sin_leccion: 1, carpeta_de_trabajo: 1, ruta_de_una_maquina: 1, un_solo_proyecto: 1, repo_del_arnes: 0 });
   assert.deepStrictEqual(inf.recomendadas, { regla: 1, modelo: 1 });
@@ -1246,14 +1247,14 @@ test('A306b Nightly_OnePersonList_CappedPerNight @T-658 — las de una persona t
   assert.strictEqual(propuestasDe(b).filter((p) => p.alcance === 'persona').length, 33);
 });
 
-test('T658a Nightly_OnePerson_GoodIdea_MarkedForReview @T-658 — la buena queda pendiente y marcada con el porqué; la mala, descartada con el porqué; ninguna pasa por la redacción del equipo esa noche', async () => {
+test('T658a Nightly_OnePerson_GoodIdea_MarkedForReview @T-658 — la buena queda en análisis y marcada con el porqué; la mala, descartada con el porqué; ninguna pasa por la redacción del equipo esa noche', async () => {
   const d = diaMenos(1);
   const b = base('t658a');
   espejo(b.espejo, { 'mac-a-11111111': { [d]: [...veces(5, d, 'acme/api', 'npm test sin build'), ...veces(4, d, 'acme/api', 'ls -la')] } });
   const m = modelo({ deUna: (i, pat) => (pat === 'ls -la' ? { recommend: 'drop', why: 'Es un hábito personal' } : {}) });
   await noche(b, { m });
   const ps = Object.fromEntries(propuestasDe(b).map((p) => [p.patron, p]));
-  assert.strictEqual(ps['npm test sin build'].estado, 'pendiente');
+  assert.strictEqual(ps['npm test sin build'].estado, 'en_analisis');
   assert.deepStrictEqual(ps['npm test sin build'].para_revisar, { porque: 'Es un error que se repite y se puede evitar', el: HOY });
   assert.strictEqual(ps['npm test sin build'].redaccion, null, 'se redacta otra noche, como toda pendiente sin redacción');
   assert.strictEqual(ps['ls -la'].estado, 'descartada', 'lo miró el modelo: no se archiva sin mirar');
@@ -1265,11 +1266,8 @@ test('T658a Nightly_OnePerson_GoodIdea_MarkedForReview @T-658 — la buena queda
   await noche(b, { m: m2 });
   assert.deepStrictEqual(pedidosDe(m2.propuestas), ['npm test sin build']);
   const despues = propuestasDe(b).find((p) => p.patron === 'npm test sin build');
-  assert.strictEqual(despues.estado, 'pendiente', 'una pendiente no se descarta sola, aunque la redacción no convenza');
+  assert.deepStrictEqual([despues.estado, despues.motivo_corto], ['descartada', 'confianza'], 'sin una regla que convenza, no le llega a nadie (T-2437)');
   assert.deepStrictEqual(despues.para_revisar, { porque: 'Es un error que se repite y se puede evitar', el: HOY });
-  // la redacción del equipo no la convenció, pero no se recomienda rechazarla por eso: la decide una persona
-  const recos = JSON.parse(fs.readFileSync(path.join(b.ops, N.RECOMENDACIONES), 'utf8')).por_huella[despues.huella];
-  assert.ok(!(recos.recomendacion && recos.recomendacion.por === 'regla'), JSON.stringify(recos));
 });
 
 test('T658d Nightly_Marked_DoNotTakeTheTeamDraftingSlots @T-658 — las marcadas se redactan después de lo nuevo del equipo, dentro del tope de 20', async () => {
@@ -1383,6 +1381,147 @@ test('T52 Nightly_WordsInTeamLanguage — la noche pide la redacción en el idio
   assert.match(await pedido({}), /Write trigger, action and reasoning in Spanish/, 'sin idioma en el perfil, castellano');
   assert.match(await pedido({ response: { language: 'auto' } }), /in Spanish/, 'con «auto», castellano');
   assert.match(await pedido({ response: { language: 'en' } }), /Write trigger, action and reasoning in English/);
+});
+
+// T-2437: a la persona le llega sólo lo que la noche terminó de analizar y recomienda aprobar. Lo demás espera como
+// `en_analisis` o queda `descartada` con su motivo; una falla del modelo nunca descarta
+const estadoDe = (b, h) => JSON.parse(fs.readFileSync(archivoDe(b, h), 'utf8'));
+const deUnaSola = (...pats) => ({ 'mac-a-11111111': { [diaMenos(1)]: pats.flatMap((p) => veces(4, diaMenos(1), 'acme/api', p)) } });
+
+// 🔴 Falla con: dejar pendiente lo que el modelo recomienda rechazar, no guardar su porqué, o volver a pedirlo.
+test('T2437a Nightly_ReachesPersonOnlyIfRecommended @T-2437 — lo recomendado queda pendiente; lo que el modelo rechaza, descartado con su porqué y sin volver', async () => {
+  const b = base('t2437a');
+  espejo(b.espejo, candidatos([['acme/api', 'npm run uno'], ['acme/api', 'npm run dos']]));
+  await noche(b, { m: modelo({ recomendar: (i) => (i === 1 ? {} : { recommend: 'reject', why: 'Es trivial' }) }) });
+  const ps = propuestasDe(b);
+  const buena = ps.find((p) => p.estado === 'pendiente');
+  const mala = ps.find((p) => p.estado === 'descartada');
+  assert.ok(buena && buena.redaccion && mala && mala.redaccion, JSON.stringify(ps.map((p) => p.estado)));
+  assert.deepStrictEqual([mala.motivo_corto, mala.porque], ['modelo', 'Es trivial']);
+  const inf = informeDe(b);
+  assert.deepStrictEqual([inf.pendientes_total, inf.nuevas, inf.descartadas], [1, 2, 1], 'la mañana cuenta una para decidir');
+  const antes = bytesDe(b, [buena.huella, mala.huella]);
+  const m2 = modelo();
+  await noche(b, { m: m2, today: '2026-11-01' });
+  assert.deepStrictEqual([m2.propuestas.length, m2.recomendaciones.length], [0, 0]);
+  assert.deepStrictEqual(bytesDe(b, [buena.huella, mala.huella]), antes);
+  assert.deepStrictEqual([informeDe(b, '2026-11-01').nuevas, informeDe(b, '2026-11-01').descartadas], [0, 0], 'se cuentan una sola vez');
+});
+
+// 🔴 Falla con: no limpiar lo que quedó pendiente de antes, perder su motivo, o tocar lo que decidió una persona.
+test('T2437b Nightly_OldPending_RejectedByNight_Discarded @T-2437 — lo pendiente de antes que la noche recomendaba rechazar se descarta con su motivo, también con el modelo caído', async () => {
+  const b = base('t2437b');
+  espejo(b.espejo, candidatos([['acme/api', 'npm run lint'], ['acme/api', 'npm run h']]));
+  const marca = { alcance: 'persona', personas: 1, para_revisar: { porque: 'Es buena', el: diaMenos(3) } };
+  const conRegla = (n, scope) => ({ redaccion: redaccion(`cuando ${n}`, `hacer ${n}`, scope), sin_redaccion: null });
+  const casos = {
+    sin_propuesta: vieja(b, 'npm run a', { ...marca, rechazo_sugerido: { motivo: 'sin_propuesta', cita: null } }),
+    confianza: vieja(b, 'npm run b', { ...marca, ...conRegla('b'), rechazo_sugerido: { motivo: 'confianza', cita: null } }),
+    cubierta: vieja(b, 'npm run c', { ...conRegla('c'), rechazo_sugerido: { motivo: 'cubierta', cita: 'guides/x.md' } }),
+    ya_decidida: vieja(b, 'npm run d', { ...conRegla('d'), rechazo_sugerido: { motivo: 'ya_decidida', cita: null } }),
+    un_solo_proyecto: vieja(b, 'npm run e', conRegla('e', 'project')),
+    modelo: vieja(b, 'npm run f', conRegla('f')),
+  };
+  const buena = vieja(b, 'npm run g', conRegla('g'));
+  const sinRedactar = vieja(b, 'npm run h', marca);
+  const decididas = [vieja(b, 'npm run i', { estado: 'aprobada', ...conRegla('i', 'project'), decision: { texto: 'x' } }), vieja(b, 'npm run j', { estado: 'rechazada', decision: { motivo: 'no' } })];
+  const antes = bytesDe(b, decididas);
+  const reco = (n, accion) => ({ recomendacion: { accion, por: 'modelo', modelo: 'm', porque: 'Porque sí', el: diaMenos(1), de: hashDe(redaccion(`cuando ${n}`, `hacer ${n}`)) }, sin_recomendacion: null });
+  const f = path.join(b.ops, N.RECOMENDACIONES);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ fecha: diaMenos(1), por_huella: { [casos.modelo]: reco('f', 'rechazar'), [buena]: reco('g', 'aprobar') } }));
+  await noche(b, { m: modelo({ caido: true }) });
+  for (const [motivo, h] of Object.entries(casos)) {
+    assert.strictEqual(estadoDe(b, h).estado, 'descartada', motivo);
+    assert.strictEqual(estadoDe(b, h).motivo_corto, motivo);
+    assert.ok(estadoDe(b, h).porque, `${motivo}: guarda por qué`);
+  }
+  assert.strictEqual(estadoDe(b, casos.cubierta).rechazo_sugerido.cita, 'guides/x.md', 'y qué la cubre');
+  assert.strictEqual(estadoDe(b, buena).estado, 'pendiente');
+  assert.strictEqual(estadoDe(b, sinRedactar).estado, 'en_analisis', 'sin redactar espera, no se descarta');
+  assert.strictEqual(informeDe(b).pendientes_total, 1);
+  assert.deepStrictEqual(bytesDe(b, decididas), antes, 'lo que decidió una persona queda byte por byte');
+});
+
+// 🔴 Falla con: descartar por una falla, o mostrarle a la persona una regla que nadie recomendó todavía.
+test('T2437c Nightly_ModelFailure_NeverDiscards_Waits @T-2437 — caído, ilegible o sin modelo: espera en análisis y otra noche se resuelve', async () => {
+  const caida = modelo();
+  caida.llamar = ((orig) => async (a) => (ES_RECOMENDACION.test(a.prompt) ? { ok: false, fallo: 'http_500' } : orig(a)))(caida.llamar);
+  for (const [nombre, m] of [['caida', caida], ['ilegible', modelo({ recomendacionCruda: 'no sé qué contestar' })]]) {
+    const b = base(`t2437c-${nombre}`);
+    espejo(b.espejo, candidatos([['acme/api', 'npm run uno']]));
+    await noche(b, { m });
+    assert.deepStrictEqual(propuestasDe(b).map((p) => [p.estado, Boolean(p.redaccion)]), [['en_analisis', true]], nombre);
+    const inf = informeDe(b);
+    assert.deepStrictEqual([inf.pendientes_total, inf.nuevas, inf.descartadas], [0, 0, 0], nombre);
+    assert.strictEqual(Object.values(inf.sin_recomendacion).reduce((x, y) => x + y, 0), 1, 'el informe dice que una espera');
+    await noche(b, { resolver: () => ({ ok: false, status: 'not-configured' }), today: '2026-11-01' });
+    assert.strictEqual(propuestasDe(b)[0].estado, 'en_analisis', 'sin modelo tampoco se descarta');
+    await noche(b, { today: '2026-11-02' });
+    assert.strictEqual(propuestasDe(b)[0].estado, 'pendiente', 'cuando el modelo contesta, llega');
+    assert.strictEqual(informeDe(b, '2026-11-02').nuevas, 1, 'y se cuenta como nueva la noche que llega');
+  }
+});
+
+// 🔴 Falla con: descartar lo de una persona por ser de una, mostrarlo antes de tener su regla, o no volver a mirarlo
+// cuando ya lo repiten dos.
+test('T2437d Nightly_OnePersonGoodIdea_ArrivesWithItsRule @T-2437 — espera sin mostrarse hasta tener su regla recomendada; sin regla que sirva, se descarta', async () => {
+  const b = base('t2437d');
+  espejo(b.espejo, deUnaSola('npm run buena', 'npm run sin regla'));
+  await noche(b);
+  assert.deepStrictEqual(propuestasDe(b).map((p) => p.estado), ['en_analisis', 'en_analisis']);
+  const [buena, mala] = ['npm run buena', 'npm run sin regla'].map((p) => huellaDe('acme/api', 'Bash', p));
+  const m = modelo();
+  m.llamar = ((orig) => async (a) => {
+    const pats = pedidosDe([a.prompt]);
+    if (!pats.length) return orig(a);
+    return { ok: true, texto: `- trigger: "cuando buena"\n  action: "hacer buena"\n  confidence: 0.9\n  scope: global\n  candidate_index: ${pats.indexOf('npm run buena') + 1}`, tokens: null };
+  })(m.llamar);
+  await noche(b, { m, today: '2026-11-01' });
+  assert.deepStrictEqual([estadoDe(b, buena).estado, estadoDe(b, buena).alcance, Boolean(estadoDe(b, buena).para_revisar)], ['pendiente', 'persona', true]);
+  assert.deepStrictEqual([estadoDe(b, mala).estado, estadoDe(b, mala).motivo_corto], ['descartada', 'sin_propuesta']);
+  const d = diaMenos(1);
+  espejo(b.espejo, { ...deUnaSola('npm run buena', 'npm run sin regla'), 'mac-b-22222222': { [d]: veces(3, d, 'acme/api', 'npm run sin regla') } });
+  await noche(b, { today: '2026-11-02' });
+  assert.deepStrictEqual([estadoDe(b, mala).estado, estadoDe(b, mala).alcance], ['pendiente', 'equipo']);
+});
+
+// 🔴 Falla con: perder lo descartado por ser de un solo proyecto cuando ese proyecto pide sus reglas.
+test('T2437e Nightly_ProjectJoinsList_OldPendingComesBack @T-2437 — lo pendiente de antes, descartado por ser de un solo proyecto, vuelve cuando el proyecto entra a la lista', async () => {
+  const b = base('t2437e');
+  espejo(b.espejo, candidatos([['acme/api', 'npm run lint']]));
+  const h = vieja(b, 'npm run propia', { redaccion: redaccion('cuando propia', 'hacer propia', 'project'), sin_redaccion: null });
+  await noche(b);
+  assert.deepStrictEqual([estadoDe(b, h).estado, estadoDe(b, h).motivo_corto], ['descartada', 'un_solo_proyecto']);
+  proyectosConReglas(b, ['api']);
+  await noche(b, { today: '2026-11-01' });
+  assert.strictEqual(estadoDe(b, h).estado, 'pendiente');
+  assert.deepStrictEqual([estadoDe(b, h).motivo_corto, estadoDe(b, h).porque], [undefined, undefined], 'sin el motivo de antes');
+});
+
+// 🔴 Falla con: dejar esperando para siempre lo que ya no es candidato, descartarlo con el buzón a medias, no volver a
+// mirarlo si se repite de nuevo, o contar cada noche una descartada que no cambió.
+test('T2437g Nightly_NoLongerCandidate_DiscardedUntilItRepeats @T-2437 — sin regla y sin repetirse más, se descarta; si se repite otra vez, se mira de nuevo', async () => {
+  const b = base('t2437g');
+  const lint = ['acme/api', 'npm run lint'];
+  espejo(b.espejo, candidatos([lint]));
+  const h = vieja(b, 'npm run ida');
+  const roto = path.join(b.espejo, 'mac-a-11111111', 'instincts', `${diaMenos(2)}.jsonl.gz`);
+  fs.writeFileSync(roto, 'no es gzip');
+  await noche(b);
+  assert.strictEqual(informeDe(b).parcial, true);
+  assert.strictEqual(estadoDe(b, h).estado, 'en_analisis', 'con el buzón a medias no se sabe: espera');
+  fs.rmSync(roto);
+  await noche(b, { today: '2026-11-01' });
+  assert.deepStrictEqual([estadoDe(b, h).estado, estadoDe(b, h).motivo_corto], ['descartada', 'ya_no_es_candidata']);
+  assert.ok(estadoDe(b, h).porque);
+  espejo(b.espejo, candidatos([lint, ['acme/api', 'npm run ida']]));
+  await noche(b, { m: modelo({ caido: true }), today: '2026-11-02' });
+  assert.strictEqual(estadoDe(b, h).estado, 'descartada');
+  assert.deepStrictEqual([informeDe(b, '2026-11-02').nuevas, informeDe(b, '2026-11-02').descartadas], [0, 0], 'el archivo no cambió: no es nueva');
+  await noche(b, { today: '2026-11-03' });
+  assert.deepStrictEqual([estadoDe(b, h).estado, estadoDe(b, h).motivo_corto], ['pendiente', undefined]);
+  assert.strictEqual(informeDe(b, '2026-11-03').nuevas, 1);
 });
 
 test('R11 Nightly_SaveChildGetsNoModelKeys @story-4.15 — el proceso que guarda no recibe las llaves del modelo', () => {
