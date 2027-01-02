@@ -153,4 +153,27 @@ function servidorDe(ctx, repo) {
   return { host: PUBLIC_HOST };
 }
 
-module.exports = { glab, todas, no, hostOf, projectPath, tramos, declarados, servidorDe, PUBLIC_HOST };
+/**
+ * El servidor de una lectura que no es de un proyecto (lo asignado a la persona): `{ host }` o `{ problem }`. El pedido;
+ * si no viene, el único en que la organización declara repos de GitLab (uno declarado sin servidor es del público), o el
+ * público si no declara ninguno. Con más de uno no se elige: lo del otro faltaría sin que nada lo diga.
+ */
+function servidorUnico(ctx, host) {
+  if (host !== undefined && host !== null) {
+    const h = hostOf({ host });
+    return h ? { host: h } : { problem: no('rechazado', 'el servidor de GitLab pedido (host) no tiene forma de nombre de servidor') };
+  }
+  const lista = declarados(ctx);
+  if (lista.problem) return { problem: lista.problem };
+  const servidores = [...new Set(lista.value.map((r) => hostOf(r)).filter(Boolean))];
+  if (servidores.length > 1) return { problem: no('sin_plataforma', `la organización declara repos de GitLab en más de un servidor (${servidores.join(', ')}): no elijo uno; falta decir cuál (host)`) };
+  return { host: servidores[0] || PUBLIC_HOST };
+}
+
+/** El proyecto de un issue (`grupo/proyecto`), de su referencia entera; undefined si GitLab no la mandó. */
+function proyectoDe(issue) {
+  const entera = issue && issue.references && issue.references.full;
+  return typeof entera === 'string' && entera.includes('#') ? entera.slice(0, entera.lastIndexOf('#')) : undefined;
+}
+
+module.exports = { glab, todas, no, hostOf, projectPath, tramos, declarados, servidorDe, servidorUnico, proyectoDe, PUBLIC_HOST };

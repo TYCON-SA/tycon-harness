@@ -2969,7 +2969,7 @@ async function openLive(home = os.homedir()) {
     let start = 0;
     try { start = fs.statSync(log).size; } catch { /* sin registro todavía */ }
     const out = fs.openSync(log, 'a', 0o600);
-    const child = spawn(process.execPath, [path.join(__dirname, 'office', 'server.js')], { detached: true, stdio: ['ignore', 'ignore', out], windowsHide: true });
+    const child = spawn(process.execPath, require('./office/site-link.js').SERVER_ARGS, { detached: true, stdio: ['ignore', 'ignore', out], windowsHide: true });
     fs.closeSync(out);
     let exited = null;
     child.on('exit', (code) => { exited = code; });
@@ -3070,7 +3070,7 @@ async function main(argv) {
     return r.code;
   }
   if (opts.json) { process.stdout.write(`${JSON.stringify(data, null, 2)}\n`); return 0; }
-  const file = opts.out ? path.resolve(opts.out) : path.join(os.tmpdir(), 'tycon-office', 'office.html');
+  const file = opts.out ? path.resolve(opts.out) : path.join(require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'isolated-run.js')).ownTmpDir('tycon-office'), 'office.html');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, page(data));
   process.stdout.write(`La oficina está en ${file}\n`);

@@ -469,6 +469,13 @@
         "scripts/tests/harness-release-links.test.sh"
       ]
     },
+    "modes-launch-update.test.sh": {
+      "why": "Suite del laboratorio del instalador: corre en la rama sólo cuando el cambio toca el instalador (grupo `installer`, arriba, con su costo aceptado y la decisión del dueño para la clase entera, 2026-10-08). Instala una versión de antes de los modos de trabajo y la actualiza, con dos perfiles (historia 9.24). Entró a main sin peso y sin nombrar el grupo: la frenó la guardia de T32 en el nocturno del 2026-12-30.",
+      "group": "installer",
+      "patterns": [
+        "scripts/tests/modes-launch-update.test.sh"
+      ]
+    },
     "windows-guided-lab.p1.test.js": {
       "why": "Una de las dos partes de windows-guided-lab.test.js (partida el 2026-12-07, T-633, porque entera pasaba su tope): suite del laboratorio del instalador, del grupo installer. El criterio y la decisión del dueño son los de la suite entera: corre en la rama sólo cuando el cambio toca el instalador o lo que la suite sigue.",
       "group": "installer",
@@ -584,13 +591,59 @@
         "scripts/production/**"
       ]
     },
-    "prod-access-guard.test.sh": {
-      "why": "~21 s en la validación 170 #11961 (2026-10-05). Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus seis líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 6 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
+    "prod-access-guard.p1.test.sh": {
+      "why": "~21 s en la validación 170 #11961 (2026-10-05), entera; desde el 2026-12-29 va en cuatro partes. Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus seis líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 6 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
       "reads_md": true,
       "deps": "graph",
       "graph_whole_lines": 6,
       "graph_whole_sha": "16b7b638ffa3",
       "patterns": [
+        "scripts/tests/prod-access-guard.p1.test.sh",
+        "scripts/tests/prod-access-guard.test.sh",
+        "scripts/tests/lib/**",
+        "scripts/tests/fixtures/**",
+        "guides/**",
+        "scripts/production/**"
+      ]
+    },
+    "prod-access-guard.p2.test.sh": {
+      "why": "~21 s en la validación 170 #11961 (2026-10-05), entera; desde el 2026-12-29 va en cuatro partes. Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus seis líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 6 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
+      "reads_md": true,
+      "deps": "graph",
+      "graph_whole_lines": 6,
+      "graph_whole_sha": "16b7b638ffa3",
+      "patterns": [
+        "scripts/tests/prod-access-guard.p2.test.sh",
+        "scripts/tests/prod-access-guard.test.sh",
+        "scripts/tests/lib/**",
+        "scripts/tests/fixtures/**",
+        "guides/**",
+        "scripts/production/**"
+      ]
+    },
+    "prod-access-guard.p3.test.sh": {
+      "why": "~21 s en la validación 170 #11961 (2026-10-05), entera; desde el 2026-12-29 va en cuatro partes. Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus seis líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 6 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
+      "reads_md": true,
+      "deps": "graph",
+      "graph_whole_lines": 6,
+      "graph_whole_sha": "16b7b638ffa3",
+      "patterns": [
+        "scripts/tests/prod-access-guard.p3.test.sh",
+        "scripts/tests/prod-access-guard.test.sh",
+        "scripts/tests/lib/**",
+        "scripts/tests/fixtures/**",
+        "guides/**",
+        "scripts/production/**"
+      ]
+    },
+    "prod-access-guard.p4.test.sh": {
+      "why": "~21 s en la validación 170 #11961 (2026-10-05), entera; desde el 2026-12-29 va en cuatro partes. Prueba una pieza que instala el instalador: hereda `shared` —el instalador y todo lo que instala— y suma su propia prueba, el laboratorio (scripts/tests/lib/), los datos de prueba y las carpetas que la prueba nombra. Ante la duda, la carpeta entra. Un cambio que no toca nada de eso (guías, nocturnos, métricas sueltas, CI) no la corre en la rama; el banco nocturno la corre siempre. 2026-10-06 (story 8.22, AC 7): `reads_md` — su T33 lee el texto de guides/production-with-permission.md: se elige con la lista entera del cambio, .md incluidos. `deps`: \"graph\" (rojos nocturnos del 2026-11-24) — sus seis líneas que el lector toma por «recorre el repo» son textos de casos que se le pasan al freno (`git grep -O…`, `grep -rn … scripts`): el freno los juzga, la prueba no los corre. graph_whole_lines: 6 y graph_whole_sha: la cantidad y la huella de esas líneas cuando se revisaron; si cambian, vuelve a depender de todo hasta que alguien las mire.",
+      "reads_md": true,
+      "deps": "graph",
+      "graph_whole_lines": 6,
+      "graph_whole_sha": "16b7b638ffa3",
+      "patterns": [
+        "scripts/tests/prod-access-guard.p4.test.sh",
         "scripts/tests/prod-access-guard.test.sh",
         "scripts/tests/lib/**",
         "scripts/tests/fixtures/**",

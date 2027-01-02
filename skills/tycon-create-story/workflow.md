@@ -51,8 +51,8 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
     use the map whose `backlog` has it.
 - `{"mode":"first-time",...}` → the repo has no BMAD project. Read fully and follow `./first-time.md` instead of the
   rest of this workflow, and STOP here: do not load the config, do not ask for an epic or a sprint.
-- `{"mode":"existing",...}` → this product already has stories: in this repo with its own numbering, in the stories
-  repo it declares, or in a sibling repo. Tell the person the `message`, as is, and STOP. With `ask: true`, ask where
+- `{"mode":"existing",...}` → this product already has stories: in this repo (with its own numbering, or in `.specs/`,
+  one folder per topic, where a new product keeps them), in the stories repo it declares, or in a sibling repo. Tell the person the `message`, as is, and STOP. With `ask: true`, ask where
   the new story goes and wait: never choose a place yourself. Never offer to initialize BMAD here, and never write a
   first-time story in this repo. If the person says this repo starts on its own, run `mode` again with `--this-repo`.
   To create the story in another place, run this skill again with that repo as `{project-root}`.
@@ -531,7 +531,8 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
   <check if="the story file changed after the validator's last run (fixes from the adversarial review, or any other edit)">
     <action>Run the `tycon-story-validator` subagent again on {default_output_file}, naming that path in the prompt, right
     before setting "ready-for-dev": every edit makes the validator's record stale, and the harness does not let a draft
-    move to "ready-for-dev" without a current one. If it reports a CRITICAL, fix it and run it again.</action>
+    move to "ready-for-dev" without a current one, or while its last report ends with `bloquea: sí`. If it reports a
+    CRITICAL, fix it and run it again.</action>
   </check>
   <action>Once the validator's last run on the final story has no CRITICAL, record it: `node <this skill's
   directory>/../tycon-pipeline/scripts/pipeline.js validation-record --story {default_output_file} --result verde

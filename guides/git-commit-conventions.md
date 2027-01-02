@@ -69,12 +69,14 @@ EOF
 2. Primera línea: título corto tipo conventional commit (`feat|fix|refactor|docs|test|chore|perf|style(scope): descripción`). Máximo ~72 caracteres.
 3. Línea en blanco, luego cuerpo con bullets describiendo **qué + por qué**.
 4. Línea en blanco, luego trailer `Co-Authored-By:` con el modelo exacto que implementó, tal como lo
-   informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo.
+   informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo. En la nube de Claude la
+   sesión no puede nombrar el modelo en lo que se sube: la línea va como la da la herramienta, sin el modelo.
 5. Cerrar con `EOF` y `)"`.
 6. **Dentro de una ejecución o de un camino rápido**, el mensaje va a un archivo y las líneas de rastro las agrega
    `node <arnés>/skills/tycon-pipeline/scripts/lib/commit-trailers.js add <archivo>` desde el estado de la ejecución
    (historia, carpeta de la ejecución, nivel del modelo); después, `git commit -F <archivo>`. Nunca se escriben a mano:
-   en una ejecución, el freno del commit frena el mensaje que no las trae o las trae con otro valor; en el camino
+   en una ejecución, el freno del commit frena el mensaje que no las trae o las trae con otro valor (si sólo falta el
+   nombre del modelo, avisa y sigue: en la nube de Claude va sólo el nivel); en el camino
    rápido, avisa. Fuera de una ejecución no se agrega nada.
 
 ---

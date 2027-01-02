@@ -201,6 +201,10 @@ ese caso: `step-06-run-tests.md`.
 La implementación la hace el orquestador en esta misma sesión, con Claude Code y con Codex: no se invoca ninguna skill.
 Ejecuta el plan aprobado sobre la historia, con estas reglas.
 
+**El plan aprobado no se edita.** El avance y las notas van en la historia. Si hay que cambiar lo que se hace, se cambia el
+plan y se aprueba de nuevo antes de seguir: con el plan o la maqueta cambiados, el freno de código no deja programar
+(`step-04-approve-plan.md`, «Si el plan o la maqueta cambian después de aprobados»).
+
 **Antes de escribir.** Lee la historia entera y, si el repo lo tiene, `project-context.md`.
 
 **El estado.** Vive en el encabezado de la historia y lo escribe el pipeline. `sprint-status.yaml` es un índice aparte, y
@@ -216,7 +220,8 @@ se toca sólo si hay uno manual:
 
 **Los seguimientos, primero.** Si la historia trae abiertos en `## Review Follow-ups (Advisors)`, en «(AI)» o en «Senior
 Developer Review (AI)», los resuelve antes que las tareas. Al resolver uno lo tilda y lo anota en `Completion Notes List`
-y `Change Log`.
+y `Change Log`. La excepción: un aviso (`[WARNING]`) de «(Advisors)» con `sensitive=no` se anotó para no arreglarlo
+ahora, y se deja como está, salvo que `pipeline.js followups-status` diga que frena.
 
 **Las tareas.** Las ejecuta en orden, con las pruebas primero, sin pausar hasta terminarlas o hasta un motivo para frenar.
 No agrega nada que no esté en una tarea.
@@ -245,7 +250,9 @@ no la puede arreglar.
 incompleta.
 
 **La historia.** Sólo cambia las tildes, el `Dev Agent Record`, la `File List` y el `Change Log`, salvo lo que apruebe el
-portón de arriba. Actualiza `Agent Model Used`, `Debug Log References`, `Completion Notes List`, `File List` y `Change Log`.
+portón de arriba. Actualiza `Agent Model Used` (el modelo exacto; en la nube de Claude, donde lo que se sube no lo puede
+nombrar, sólo su nivel: el que da `lib/commit-trailers.js show`), `Debug Log References`, `Completion Notes List`,
+`File List` y `Change Log`.
 
 **Con una maqueta aprobada** (story con pantalla, «Aprobar el plan»): la maqueta fija el contenido y los estados, no la
 forma de presentarlos. La forma sale de la story y de la guía del stack del producto. Donde la maqueta marca una capa

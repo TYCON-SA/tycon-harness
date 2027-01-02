@@ -665,3 +665,46 @@ test('T29 PrePushRules_ShallowClone_SaysUnmeasured — sin el commit de antes lo
   assert.notStrictEqual(otro.code, 0, `un caso salteado pasó por verde\n${otro.err}`);
   assert.ok(otro.err.includes(`sin correr su caso «${CASES[suite][0].trim()}»`), otro.err);
 });
+
+// 🔴 Falla con: un empuje cortado por una señal (un `timeout` delante, un Ctrl-C) que dice que la regla salió en rojo: al
+//    recibirla, `node --test` cancela la prueba que corría y sale 1, igual que con un rojo (T-2731). O con un corte que
+//    deja salir el empuje, o con un rojo de verdad que se lee como un corte.
+test('T31 PrePushRules_CutBySignal_SaysCutNotRed — un corte con una prueba corriendo frena y dice que se cortó, no que salió en rojo', { skip: process.platform === 'win32' ? 'Windows no manda señales a un grupo de procesos' : false }, async (t) => {
+  const { spawn } = require('child_process');
+  const { esperarHasta } = require('./lib/time-budget.js');
+  // la suite avisa que está corriendo y no termina sola
+  const avisa = "require('fs').writeFileSync(require('path').join(process.env.HOME, 'corriendo'), '');";
+  const conCasos = 'scripts/tests/env-switches.test.js';
+  const primero = "test('T28 Juguete', () => { ";
+  const casos = casosDeJuguete(CASES[conCasos]);
+  assert.ok(casos.includes(primero), casos);
+  const cortar = async (suite, contenido) => {
+    const lab = laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), [suite]: contenido } });
+    // en su propio grupo de procesos: la señal le llega al guion y a la prueba que lanzó, como la manda `timeout`
+    const hijo = spawn(process.execPath, [GUION, 'origin', lab.remoto], {
+      cwd: lab.repo, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: envGit({ HOME: lab.casa, TMPDIR: lab.tmp, TMP: lab.tmp, TEMP: lab.tmp }),
+    });
+    t.after(() => { try { process.kill(-hijo.pid, 'SIGKILL'); } catch (_) { /* ya terminó */ } });
+    let err = '';
+    for (const s of [hijo.stdout, hijo.stderr]) { s.setEncoding('utf8'); s.on('data', (d) => { err += d; }); }
+    const fin = new Promise((ok) => { hijo.on('close', (code) => ok(code)); });
+    hijo.stdin.end(`refs/heads/main ${lab.head()} refs/heads/main ${CEROS}\n`);
+    await esperarHasta(() => fs.existsSync(path.join(lab.casa, 'corriendo')), { que: `que ${suite} empiece a correr`, tope: 60000 });
+    process.kill(-hijo.pid, 'SIGTERM');
+    return { code: await fin, err, tmp: lab.tmp };
+  };
+  for (const [suite, contenido] of [
+    [conCasos, casos.replace(primero, `${primero}${avisa} Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); `)],
+    ['scripts/tests/node-floor.test.js', `${avisa}\n${CUELGA}`],
+  ]) {
+    const r = await cortar(suite, contenido);
+    assert.strictEqual(r.code, 1, `${suite}: un corte no es verde\n${r.err}`);
+    assert.ok(r.err.includes(`EMPUJE FRENADO — el empuje se cortó con ${suite} corriendo.`), r.err);
+    assert.doesNotMatch(r.err, /salió en rojo/);
+    assert.deepStrictEqual(fs.readdirSync(r.tmp).filter((n) => n.startsWith('tycon-reglas-')), [], 'quedó la copia temporal');
+  }
+  // un rojo que sólo nombra ese renglón adentro de otro texto sigue siendo un rojo
+  const nombra = correr(laboratorio(t, { suites: { ...Object.fromEntries(SUITES.map((s) => [s, VERDE])), 'scripts/tests/node-floor.test.js': 'console.log("esperaba «Interrupted while running:» y no vino");\nprocess.exit(1);\n' } }));
+  assert.strictEqual(nombra.code, 1, nombra.err);
+  assert.match(nombra.err, /la regla scripts\/tests\/node-floor\.test\.js salió en rojo/);
+});

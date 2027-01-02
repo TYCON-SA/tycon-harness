@@ -115,10 +115,16 @@ const RENGLON_DE_CUENTA = /^FALLARON\b|\b\d+\s+de\s+\d+\b|\b\d+\s+(?:fall(?:a|o)
 // Lo que el portón guarda de cada renglón (MAX_LINE de run-suites-json.js, con «…» al final): se compara hasta acá, con
 // margen, para que el mismo caso largo, recortado de un lado, sea el mismo.
 const LARGO_DEL_NOMBRE = 200;
+// Lo que cambia en cada ejecución dentro del nombre de un mismo caso: la fecha con hora y milésimas, y la huella de 40 o
+// 64 letras hexadecimales. Sólo esas dos formas exactas: tapar de más junta dos casos distintos, y una falla nueva pasaría
+// por vieja. Se tapan con ceros del mismo largo, para que el recorte del renglón caiga en la misma letra de los dos lados.
+const FECHA_CON_HORA = /\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\b/g;
+const HUELLA = /\b(?:[0-9a-f]{40}|[0-9a-f]{64})\b/gi;
 
 /**
- * El nombre de un caso: el primer renglón, sin la marca de falla, la duración ni el contexto, hasta LARGO_DEL_NOMBRE
- * caracteres; en un renglón de resumen, los números como «N». '' si no queda nada.
+ * El nombre de un caso: el primer renglón, sin la marca de falla, la duración ni el contexto, con las fechas con hora y
+ * las huellas en ceros, hasta LARGO_DEL_NOMBRE caracteres; en un renglón de resumen, los números como «N». '' si no
+ * queda nada.
  */
 function nombreDeCaso(renglon) {
   const n = String(renglon == null ? '' : renglon).split(/\r?\n/)[0].replace(ANSI, '').trim()
@@ -126,6 +132,8 @@ function nombreDeCaso(renglon) {
     .replace(/\s+#\s+(?:SKIP|TODO)\b.*$/i, '')
     .replace(/…$/, '')
     .replace(/\s*\(\d+(?:\.\d+)?\s*m?s\)\s*$/, '')
+    .replace(FECHA_CON_HORA, '0000-00-00T00:00:00.000Z')
+    .replace(HUELLA, (h) => '0'.repeat(h.length))
     .replace(/\s+/g, ' ')
     .trim();
   return (RENGLON_DE_CUENTA.test(n) ? n.replace(/\d+/g, 'N') : n).slice(0, LARGO_DEL_NOMBRE).trim();

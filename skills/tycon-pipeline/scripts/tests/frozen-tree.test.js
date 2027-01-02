@@ -1501,8 +1501,10 @@ test('SmokeRun_LiveCheckScript_LedgerCarriesScriptSha @story-8.270 @ac-23 — el
   fs.writeFileSync(guion, 'process.exit(0);\n');
   // con su propio temporal: el arranque que la red del humo escribe para cada node (lib/isolated-run.js) queda ahí un día
   const temporal = tmp('ft-humo-tmp-');
+  // sin el encierro de macOS: al terminar lee el registro del sistema, que con la máquina cargada no contesta a tiempo y
+  // deja el humo «sin medir». Acá se mira el renglón; el encierro lo prueba test-run-isolation.test.js
   const correr = (args) => spawnSync('bash', [SMOKE, R.dodDir, R.story, '--acs', '1', '--pass-if', 'sale 0', '--', ...args], {
-    encoding: 'utf8', cwd: R.repo, env: { ...process.env, HOME: R.home, USERPROFILE: R.home, TYCON_HOME: '', CLAUDE_CODE_SESSION_ID: 's-humo', TMPDIR: temporal, TEMP: temporal, TMP: temporal },
+    encoding: 'utf8', cwd: R.repo, env: { ...process.env, HOME: R.home, USERPROFILE: R.home, TYCON_HOME: '', TYCON_COMPARE_SANDBOX: 'off', CLAUDE_CODE_SESSION_ID: 's-humo', TMPDIR: temporal, TEMP: temporal, TMP: temporal },
   });
   let r = correr(['node', '.advisors/dod-runtime/9.8-en-vivo.js', 'x']);
   assert.strictEqual(r.status, 0, r.stderr);
@@ -1688,7 +1690,8 @@ function corridaRevisada(sid, { cerrar = true, extra = {} } = {}) {
   const archivo = path.join(C.estado(), 'active', `${sid}.json`);
   const escribir = (cambios) => { const m = JSON.parse(fs.readFileSync(archivo, 'utf8')); fs.writeFileSync(archivo, JSON.stringify({ ...m, ...cambios(m) }, null, 2)); };
   if (cerrar) {
-    escribir((m) => ({ stepScheme: 2, stepsCompleted: [...new Set([...(m.stepsCompleted || []), ...HECHOS_8217])],
+    // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+    escribir((m) => ({ planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' }, stepScheme: 2, stepsCompleted: [...new Set([...(m.stepsCompleted || []), ...HECHOS_8217])],
       stepsPending: ['live-check', 'prepare-commit'], stepTimings: { ...(m.stepTimings || {}), reviewers: { completedAt: new Date(cierre).toISOString(), rounds: 1 } } }));
   }
   let n = 0;
@@ -3004,7 +3007,7 @@ test('T8c SealAndFreeze_MismaEtiqueta_NoPisaLaCopiaQueElPaseReuso @story-8.330 @
 });
 
 test('T8b SealAndFreeze_Vuelta2_NoBorraLaCopiaDelPaseAbierto @story-8.330 @ac-8 — la copia del pase que reusó la vuelta 1 sigue en disco mientras el pase no se anota', () => {
-  // 🔴 rojo si: la vuelta 2 borra, con las copias de la vuelta 1, la copia que el pase abierto sigue leyendo.
+  // 🔴 rojo si: pedir revisores otra vez borra, con las copias de lo pedido antes, la copia que el pase abierto sigue leyendo.
   const C = corrida('s-ft-reusa-abierto');
   fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), 'module.exports = 10;\n');
   const pase = congelarElPase(C);
@@ -3013,23 +3016,24 @@ test('T8b SealAndFreeze_Vuelta2_NoBorraLaCopiaDelPaseAbierto @story-8.330 @ac-8 
   assert.strictEqual(l.status, 0, salida(l));
   assert.strictEqual(C.vuelta().r.status, 0);
   assert.strictEqual(ft().ultimaVuelta(C.estado(), C.sid, 'revisores').repos.find((x) => x.repo === C.codigo.repo).copy, copiaDelCodigo, 'la vuelta 1 reusó la copia del pase');
-  // un arreglo en el código: la vuelta 2 copia de nuevo el código y borra lo de la vuelta 1, menos lo del pase abierto
+  // un arreglo en el código antes de lanzar a nadie: la vuelta 1 se pide de nuevo, copia el código otra vez y borra lo que
+  // copió antes, menos lo del pase abierto (la vuelta 2 no sale con el pase abierto: espera su resultado)
   fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), 'module.exports = 11;\n');
-  assert.strictEqual(C.vuelta(2).r.status, 0);
+  assert.strictEqual(C.vuelta().r.status, 0);
+  assert.notStrictEqual(ft().ultimaVuelta(C.estado(), C.sid, 'revisores').repos.find((x) => x.repo === C.codigo.repo).copy, copiaDelCodigo, 'la vuelta pedida de nuevo tiene su copia');
   assert.ok(fs.existsSync(copiaDelCodigo), 'la copia del pase abierto sigue en disco');
-  // anotado el pase, la vuelta siguiente sí la borra
+  const conElPaseAbierto = C.vuelta(2).r;
+  assert.strictEqual(conElPaseAbierto.status, 3, 'la vuelta 2 espera al pase');
+  assert.ok(fs.existsSync(copiaDelCodigo), 'la vuelta que espera tampoco la borra');
+  // anotado el pase, lo próximo que se pide sí la borra
   const f = path.join(tmp('ft-res-'), 'step-05b-adversarial.json');
   fs.writeFileSync(f, JSON.stringify({ confirmed: [], sellos: C.marcador().adversarial.sellos }));
   C.correr('marker.js', ['mark-adversarial-result', '0', '--type', '5b', '--result', f, '--run', 'r1']);
   assert.ok((C.marcador().adversarialPasses || []).some((p) => p.tipo === '5b'), 'el pase quedó anotado');
   fs.writeFileSync(path.join(C.codigo.repo, 'src', 'a.js'), 'module.exports = 12;\n');
-  // la tercera vuelta pide la nota de «repensar el enfoque», como en una corrida de verdad
-  const nota = C.correr('marker.js', ['rethink', '--iter', '3', '--repeated', 'nada se repitió: la prueba cambia el código en cada vuelta',
-    '--keep', 'el enfoque sigue igual: la prueba sólo mira qué copias quedan en disco']);
-  assert.strictEqual(nota.status, 0, salida(nota));
-  const v3 = C.vuelta(3);
-  assert.strictEqual(v3.r.status, 0, salida(v3.r));
-  assert.ok(!fs.existsSync(copiaDelCodigo), 'anotado el pase, la vuelta siguiente la borra');
+  const anotado = C.vuelta().r;
+  assert.strictEqual(anotado.status, 0, salida(anotado));
+  assert.ok(!fs.existsSync(copiaDelCodigo), 'anotado el pase, lo próximo que se pide la borra');
 });
 
 // ── Lo que el cambio quitó, en la lista del pase ───────────────────────────────────────────────────────────────────

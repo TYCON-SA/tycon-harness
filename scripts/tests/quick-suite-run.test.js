@@ -476,6 +476,30 @@ test('fondo', () => {
   assert.match(log, /tests\/fondo\.test\.js: esperé 1 proceso\(s\) de fondo de la suite/);
 });
 
+// 🔴 mutación: no atajar el `ps` que el sistema no deja lanzar → el corredor se cae con las suites en verde, y la
+//    actualización del arnés lo toma como falla y vuelve a la versión anterior.
+test('T-2477 QuickSuite_SinPoderLanzarPs_SigueYLoDiceUnaVez', { skip: SIN_GRUPOS && 'en Windows el corredor no lanza `ps`' }, () => {
+  const c = armar();
+  const files = [suite(c, 'a'), suite(c, 'b')];
+  // sólo adentro del corredor: el sistema es una Mac y `ps` tira EPERM en el acto, como en un entorno aislado
+  const sinPs = path.join(c.base, 'sin-ps.js');
+  fs.writeFileSync(sinPs, `'use strict';
+if (require('path').basename(process.argv[1] || '') === 'quick-suite-run.js') {
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  const cp = require('child_process');
+  for (const n of ['execFile', 'execFileSync']) {
+    const de = cp[n];
+    cp[n] = (p, ...a) => { if (p === 'ps') throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM' }); return de(p, ...a); };
+  }
+}
+`);
+  const r = correr(c, files, { ...maquina(c).env, NODE_OPTIONS: `--require "${sinPs}"` });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.deepStrictEqual([corridas(c, 'a'), corridas(c, 'b')], [1, 1]);
+  const log = fs.readFileSync(path.join(c.state, 'quick-suite.log'), 'utf8');
+  assert.strictEqual(log.split('\n').filter((l) => /no pude mirar los procesos \(ps: EPERM\)/.test(l)).length, 1, log);
+});
+
 // 🔴 mutación: sin tope por suite → una colgada traba el arranque; o cortar sólo al hijo directo → su nieto queda.
 test('QuickSuite_TopePorSuite_CortaSuGrupo @story-10.33 @ac-5 — pasado su tope, el grupo entero muere y la suite es roja', { skip: SIN_GRUPOS }, async () => {
   const c = armar();

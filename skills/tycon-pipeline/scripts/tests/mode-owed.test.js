@@ -18,6 +18,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T12  la única lista de lo que sin historia no corre, con la copia de un modo y con lo escrito en el carril
  *   T13  `advisors --adhoc` y `deep-review-gate --adhoc` dan el nivel del modo; sin modo, la salida de siempre
  *   T14  con el modo suspendido, el portón del carril corre el pase que pide el modo; sin él, lo saltea y lo anota
+ *   T15 a T18  lo que suman las reglas propias de la organización: se pide y se dice qué regla, aparte de lo del modo; el
+ *        papeleo no cuenta para el tamaño; lo que no se puede medir se dice; y el portón del carril también las lee
  *
  * stable-data: crea repos de git, casas y perfiles en carpetas temporales; el reloj es el de la máquina porque el click
  * del modo se mira contra él; nunca toca el repo real.
@@ -386,6 +388,88 @@ test('T13 Comandos_DanElNivelDelModo_YSinModoComoSiempre', (t) => {
   assert.equal(perdido.status, 0, perdido.stderr);
   assert.equal(JSON.parse(perdido.stdout).reviewer_models, undefined);
   assert.match(perdido.stderr, /otra huella/);
+});
+
+/** Una regla propia de la organización que suma `adds`. */
+const ownRule = (id, topic, params, adds) => ({ version: 1, id, name: `Regla ${id}`, topic, params, modes: 'all', adds, skippable: false, state: 'applied', source: 'org' });
+/**
+ * El perfil del equipo con estas reglas propias, mientras dura la prueba. Devuelve el ambiente con que un proceso hijo
+ * lee el mismo perfil.
+ */
+function withRules(t, e, ...rules) {
+  const WR = require(compartida('work-rules.js'));
+  const at = (name) => ({ platform: 'github', org: 'acme', repo: name });
+  const tree = fs.mkdtempSync(path.join(e.casa.dir, 'perfil-'));
+  escribir(tree, 'team-repos.json', JSON.stringify({ version: 1, public: at('harness'), profile: at('team-profile'), operations: at('team-operations'),
+    work_rules: Object.fromEntries([...WR.FACTORY_RULES, ...rules].map((r) => [r.id, r])), work_rules_factory_baseline: [...WR.FACTORY_IDS] }));
+  const real = WR.ownHits;
+  WR.ownHits = (o) => real({ ...o, tree });
+  t.after(() => { WR.ownHits = real; });
+  const slash = (p) => p.replace(/\\/g, '/');
+  const stub = escribir(tree, 'stub.js', `const WR = require(${JSON.stringify(slash(compartida('work-rules.js')))});\nconst real = WR.ownHits;\nWR.ownHits = (o) => real({ ...o, tree: __dirname });\n`);
+  return { NODE_OPTIONS: `--require "${slash(stub)}"` };
+}
+
+// 🔴 Falla con: un arreglo rápido que toca la carpeta de una regla de la organización se guarda sin lo que la regla pide.
+test('T15 Guardar_ReglaPropia_PideSuPaso_YDiceCual @story-9.17', (t) => {
+  const e = escenario(t, 't15', escrito(deFabrica('small-change')));
+  assert.equal(e.texto(), null, 'sin reglas propias, como siempre');
+  withRules(t, e, ownRule('cobros', 'folder', [{ repo: 'producto', glob: 'src/**' }], ['reviewers']));
+  const text = e.texto();
+  assert.match(text || '', /faltan los revisores\./);
+  assert.match(text, /los revisores: lo pide la regla Regla cobros, por src\/a\.js\. Es una regla de tu organización\./);
+  assert.doesNotMatch(text, /Lo pide el modo/, 'no se lo atribuye al modo');
+  assert.match(text, /advisors --adhoc/);
+  // queda anotado como en una historia: de ahí lo dice el pedido
+  const line = e.gates().find((x) => x.name === 'rule-added');
+  assert.deepEqual([line.status, line.regla, line.paso, line.archivo, line.rama, line.repo], ['ok', 'cobros', 'reviewers', 'src/a.js', 'wt/arreglo', e.dir]);
+  e.sellar({ revisores: { ran: ['x'], expected: ['x'] } });
+  assert.equal(e.texto(), null, 'con la constancia, guarda');
+  e.cambiar('module.exports = 3;\n');
+  assert.match(e.texto() || '', /cambió desde lo revisado/, 'y vence como la del modo');
+});
+
+test('T16 Guardar_ReglaPropia_YElModo_CadaUnoLoSuyo @story-9.17', (t) => {
+  const e = escenario(t, 't16', escrito(modoCon(['reviewers'])));
+  withRules(t, e, ownRule('cobros', 'folder', [{ repo: 'producto', glob: 'src/**' }], ['reviewers', 'live-check']), ownRule('otra', 'folder', [{ repo: 'producto', glob: '**' }], ['live-check']));
+  const text = e.texto();
+  assert.doesNotMatch(text || '', /Regla otra/, 'un renglón por paso: el de la primera regla que lo pide');
+  assert.match(text || '', /faltan los revisores y la prueba en vivo\. Lo pide el modo «Cambio revisado»/);
+  assert.match(text, /la prueba en vivo: lo pide la regla Regla cobros/);
+  assert.doesNotMatch(text, /los revisores: lo pide la regla/, 'lo que ya trae el modo no se le atribuye a la regla');
+  // sin modo, o en el arreglo de un rojo de CI, las reglas propias no piden nada
+  e.escribirCarril({ ...e.leer(), workMode: undefined });
+  assert.equal(e.texto(), null);
+  assert.equal(pieza().debe({ ...e.leer(), workMode: escrito(modoCon()), ciRojo: { pedido: 1 } }, adhocBase.medirLoPropio(e.leer())), null);
+});
+
+test('T17 Guardar_ReglaPropiaDeTamano_NoCuentaElPapeleo_YDiceLoQueNoMide @story-9.17', (t) => {
+  const e = escenario(t, 't17', escrito(deFabrica('small-change')));
+  withRules(t, e, ownRule('grande', 'size', { maxFiles: 1 }, ['reviewers']), ownRule('ajena', 'payments', {}, ['reviewers']),
+    ownRule('plan', 'folder', [{ repo: 'producto', glob: 'src/**' }], ['human-plan']));
+  escribir(e.dir, '.engram/chunks/nota.jsonl.gz', '{}\n');
+  git(e.dir, 'add', '-f', '.engram');
+  const owed = pieza().debe(e.leer(), adhocBase.medirLoPropio(e.leer()));
+  assert.deepEqual(owed.reglas, [], 'la memoria del arnés no cuenta para el tamaño');
+  assert.match(pieza().aviso(e.leer(), owed), /Reglas de trabajo: regla «ajena»: no suma nada/);
+  assert.match(pieza().aviso(e.leer(), owed), /regla «plan»: no suma nada: pide que una persona apruebe el plan/);
+  assert.match(pieza().debe(e.leer(), { porRepo: {}, avisos: [], fallas: ['git no contestó'] }).sinMedir.join(), /git no contestó/, 'un repo sin medir no se toma por limpio');
+  escribir(e.dir, 'src/b.js', 'module.exports = 1;\n');
+  git(e.dir, 'add', '.');
+  assert.deepEqual(pieza().debe(e.leer(), adhocBase.medirLoPropio(e.leer())).reglas.map((r) => [r.regla, r.paso, r.texto]), [['grande', 'reviewers', 'los revisores: lo pide la regla Regla grande']]);
+});
+
+test('T18 Porton_ConLaSuspension_CorreElPaseQuePideUnaReglaPropia @story-9.17', (t) => {
+  const e = escenario(t, 't18', escrito(deFabrica('small-change')));
+  git(e.dir, 'remote', 'set-url', 'origin', 'https://example.invalid/org/tycon-harness.git');
+  const llave = require(compartida('suspension.js')).rutaDeLaLlave(e.casa.home);
+  const manana = new Date(Date.now() + 24 * 3600 * 1000);
+  const hasta = `${manana.getFullYear()}-${String(manana.getMonth() + 1).padStart(2, '0')}-${String(manana.getDate()).padStart(2, '0')}`;
+  escribir(path.dirname(llave), path.basename(llave), JSON.stringify({ until: hasta, repos: ['tycon-harness'] }));
+  const gate = (env) => { const r = e.correr(['deep-review-gate', '--adhoc'], env); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+  assert.match(gate({}).reason, /modo suspendido/);
+  const env = withRules(t, e, ownRule('cobros', 'folder', [{ repo: 'tycon-harness', glob: 'src/**' }], ['adversarial-pass']));
+  assert.doesNotMatch(gate(env).reason, /modo suspendido/, 'el comando también lee lo que piden las reglas propias');
 });
 
 test('T14 Porton_ConLaSuspension_CorreElPaseQuePideElModo', (t) => {

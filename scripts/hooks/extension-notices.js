@@ -98,8 +98,12 @@ const READ_BY_A_PERSON = ['cli', 'claude-vscode', 'claude-desktop', ''];
 function modesNotice({ root, errors }) {
   try {
     const file = path.join(__dirname, '..', 'lib', 'modes-launch.js');
-    if (!fs.existsSync(file) || process.env.CLAUDE_JOB_DIR || !READ_BY_A_PERSON.includes(require('../lib/claude-versions.js').entrypointOf(process.env))) return '';
+    if (!fs.existsSync(file)) return '';
     const launch = require(file);
+    // en la nube se dice en cada sesión, sin mirar por dónde entró: el que lo lee se lo cuenta a la persona
+    const { problem } = launch.cloud();
+    if (problem) return `Modos de trabajo: en la nube quedan apagados, porque el team-repos.json del equipo está mal escrito (${problem}). Se trabaja como siempre; lo arregla quien mantiene el perfil.`;
+    if (process.env.CLAUDE_JOB_DIR || !READ_BY_A_PERSON.includes(require('../lib/claude-versions.js').entrypointOf(process.env))) return '';
     // sin fechas no se le pregunta nada a git
     if (!launch.anyLive()) return '';
     const n = launch.notice(root(), Date.now(), { activeModes: () => require('../lib/work-modes.js').readModes().active.length });

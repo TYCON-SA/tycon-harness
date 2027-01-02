@@ -169,6 +169,9 @@ function casesNotRun(suite, salida, casos = CASES[suite] || []) {
 function casesInFile(suite, texto) {
   return (CASES[suite] || []).filter((c) => ["'", '"', '`'].some((q) => String(texto || '').includes(`${q}${c}`)));
 }
+// el renglón de `node --test` cuando una señal lo corta: cancela lo que corría y sale 1, igual que con un rojo. Sin él (un
+// Node que no lo escribe) el corte se dice como un rojo; frena igual
+const INTERRUPTED = /^\W*Interrupted while running:/m;
 // lo que la suite dice del rojo y va primero en el motivo: el archivo que la imagen no copia
 const NAMES_FILE = /no los copia: |no los deja entrar: /;
 /**
@@ -287,7 +290,7 @@ function correrReglas(dir, deadline) {
     const r = spawnSync(process.execPath, [...previos, suite, ...detras], { windowsHide: true, cwd: dir, env, encoding: 'utf8', timeout: queda, killSignal: 'SIGKILL' });
     if (r.error && r.error.code === 'ETIMEDOUT') return `pasó el tope de ${topeDicho()} con ${suite} corriendo.`;
     if (r.error) return `no pude correr ${suite}: ${r.error.message}`;
-    if (r.signal || cortado) return `el empuje se cortó con ${suite} corriendo.`;
+    if (r.signal || cortado || (r.status !== 0 && INTERRUPTED.test(`${r.stdout || ''}\n${r.stderr || ''}`.replace(COLOR, '')))) return `el empuje se cortó con ${suite} corriendo.`;
     if (r.status !== 0) {
       const salida = `${r.stdout || ''}${r.stderr || ''}`.trimEnd().split('\n');
       const lineas = salida.slice(-TAIL).map((l) => `   ${l}`).join('\n');

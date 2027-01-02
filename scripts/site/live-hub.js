@@ -273,15 +273,42 @@ function limpiarCharla(datos) {
 const ASIGNADOS_CADA_MS = 30 * 1000;
 const enlaceWeb = (s) => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:' ? s : null; } catch { return null; } };
 
+// las herramientas de más que se guardan de una máquina
+const MAX_OTRAS = 5;
+
+/** La lista de una herramienta, por la forma de `campos`, o null si no corresponde: con otro estado, o `medido` sin su lista. */
+function limpiarLista(campos, datos) {
+  const d = camposSegun(campos, datos, '', new Set());
+  if (d === MALA || !['medido', 'no_medido'].includes(d.estado) || (d.estado === 'medido' && !Array.isArray(d.pedidos))) return null;
+  if (Array.isArray(d.pedidos)) {
+    if (d.pedidos.length > ASSIGNED_MAX) d.recortado = true;
+    d.pedidos = d.pedidos.slice(0, ASSIGNED_MAX).map((p) => ({ ...p, enlace: p.enlace ? enlaceWeb(p.enlace) : null }));
+  }
+  return d;
+}
+
 /**
- * Lo asignado que manda una máquina, por la forma de `ASIGNADOS`: `{ ok: true, datos }` o `{ ok: false }`. Además de la
- * forma, un estado que se sabe (`medido` con su lista, o `no_medido`); los enlaces que no son web se sacan.
+ * Lo asignado que manda una máquina, por la forma de `ASIGNADOS`: `{ ok: true, datos, malas }` o `{ ok: false }`. Además
+ * de la forma, un estado que se sabe (`medido` con su lista, o `no_medido`); los enlaces que no son web se sacan. Cada una
+ * de `otras` pasa por lo mismo y tiene que decir su herramienta, una vez: la que no, se saca y se cuenta en `malas`, sin
+ * perder la principal.
  */
 function limpiarAsignados(datos) {
-  const d = camposSegun(ASIGNADOS.fields, datos, '', new Set());
-  if (d === MALA || !['medido', 'no_medido'].includes(d.estado) || (d.estado === 'medido' && !Array.isArray(d.pedidos))) return { ok: false };
-  if (Array.isArray(d.pedidos)) d.pedidos = d.pedidos.slice(0, ASSIGNED_MAX).map((p) => ({ ...p, enlace: p.enlace ? enlaceWeb(p.enlace) : null }));
-  return { ok: true, datos: d };
+  if (datos === null || typeof datos !== 'object' || Array.isArray(datos)) return { ok: false };
+  const { otras, ...principal } = datos;
+  const d = limpiarLista(ASIGNADOS.fields, principal);
+  if (!d) return { ok: false };
+  if (otras === undefined || otras === null) return { ok: true, datos: d, malas: 0 };
+  const recibidas = Array.isArray(otras) ? otras : [otras];
+  const vistas = new Set([d.plataforma]);
+  const buenas = [];
+  for (const o of recibidas.slice(0, MAX_OTRAS)) {
+    const l = limpiarLista(ASIGNADOS.fields.otras.of.fields, o);
+    if (!l || typeof l.plataforma !== 'string' || !l.plataforma || vistas.has(l.plataforma)) continue;
+    vistas.add(l.plataforma);
+    buenas.push(l);
+  }
+  return { ok: true, datos: buenas.length ? { ...d, otras: buenas } : d, malas: recibidas.length - buenas.length };
 }
 
 // Los nombres de la foto: una conversación se guarda sólo si su sesión está en la oficina
@@ -297,7 +324,8 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   let cerrandoTotal = 0;
   const maquinas = new Map();    // máquina → su conexión
   const oficinas = new Map();    // máquina → { foto, version, ultimoLatido, sinConexionDesde, masNueva }
-  // lo asignado de cada máquina, sólo en memoria: máquina → { persona (la confirmada al recibirlo), datos, recibido, avisado }
+  // lo asignado de cada máquina, sólo en memoria: máquina → { persona (la confirmada al recibirlo), listas, recibido,
+  // avisado }; `listas`, una por herramienta con la principal primero: { datos, buena (la última medida, si ésta falló) }
   const asignadas = new Map();
   const navegadores = new Set();
   let version = 0;
@@ -657,25 +685,32 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
       if (!previa.avisado) { previa.avisado = true; log(`oficinas: asignados de ${conn.id}: llegó más de uno en 30 s; se descartan hasta que pase el plazo`); }
       return undefined;
     }
-    const datos = r.datos;
-    // una hora del futuro (un reloj adelantado) no puede hacerla ganarle a la noche: se baja a la de recepción
-    const medido = Date.parse(datos.medido_en);
-    datos.medido_en = new Date(Number.isFinite(medido) && medido <= t ? medido : t).toISOString();
+    const { otras = [], ...principal } = r.datos;
     const persona = String(m.person).trim().toLowerCase();
-    // una lectura que falló no borra la última buena de la misma máquina y la misma persona: se guardan las dos, y la
-    // página muestra la buena con la línea de la falla (AC 18)
-    const buena = datos.estado === 'medido' ? null
-      : previa && previa.persona === persona ? (previa.datos.estado === 'medido' ? previa.datos : previa.buena || null) : null;
-    asignadas.set(conn.id, { persona, datos, buena, recibido: t, avisado: false });
-    const n = Array.isArray(datos.pedidos) ? datos.pedidos.length : 0;
-    log(`oficinas: asignados de ${conn.id}: ${n} ${n === 1 ? 'pedido' : 'pedidos'}, ${datos.estado}`);
+    const buenaDe = (l) => (l.datos.estado === 'medido' ? l.datos : l.buena);
+    const antes = previa && previa.persona === persona ? previa.listas.map(buenaDe) : [];
+    const listas = [principal, ...otras].map((datos) => {
+      // una hora del futuro (un reloj adelantado) no puede hacerla ganarle a la noche: se baja a la de recepción
+      const medido = Date.parse(datos.medido_en);
+      datos.medido_en = new Date(Number.isFinite(medido) && medido <= t ? medido : t).toISOString();
+      // una lectura que falló no borra la última buena de la misma herramienta, la misma máquina y la misma persona: se
+      // guardan las dos, y la página muestra la buena con la línea de la falla. Se busca por la herramienta y no por el
+      // lugar, que cambia si la organización elige otra; una principal que no se pudo elegir guarda la de la que era
+      const deLaQueEra = antes[0] && !otras.some((o) => o.plataforma === antes[0].plataforma) ? antes[0] : null;
+      const suya = datos.plataforma ? antes.find((b) => b && b.plataforma === datos.plataforma) || null : deLaQueEra;
+      return { datos, buena: datos.estado === 'medido' ? null : suya };
+    });
+    asignadas.set(conn.id, { persona, listas, recibido: t, avisado: false });
+    const cuantos = ({ datos }) => { const n = Array.isArray(datos.pedidos) ? datos.pedidos.length : 0; return `${n} ${n === 1 ? 'pedido' : 'pedidos'}, ${datos.estado}`; };
+    log(`oficinas: asignados de ${conn.id}: ${listas.map(cuantos).join('; de otra herramienta, ')}`);
+    if (r.malas) log(`oficinas: asignados de ${conn.id}: ${r.malas} de otra herramienta con una forma que no corresponde: se ignora`);
     return undefined;
   }
 
   /**
-   * Las listas en vivo de quien pide, una por máquina: sólo para una persona, y sólo de una máquina que hoy sigue
+   * Las listas en vivo de quien pide, una por herramienta de cada máquina: sólo para una persona, y sólo de una máquina que hoy sigue
    * confirmada a esa misma persona (con la configuración de ahora) y que era suya cuando la mandó. Una máquina que pasó a
-   * otra persona no le muestra la lista vieja a nadie.
+   * otra persona no le muestra la lista vieja a nadie. Las que no son de la herramienta del equipo llevan `deMas`.
    */
   function asignadosDe(quien) {
     if (!quien || quien.rol !== 'person') return [];
@@ -687,8 +722,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
       const m = reglas.maquina(id);
       const persona = m && m.person ? String(m.person).trim().toLowerCase() : null;
       if (m.estado !== 'confirmada' || !persona || persona !== a.persona || !suyos.has(persona)) continue;
-      if (a.buena) out.push(JSON.parse(JSON.stringify(a.buena)));
-      out.push(JSON.parse(JSON.stringify(a.datos)));
+      for (const [i, { buena, datos }] of a.listas.entries()) out.push(...[buena, datos].filter(Boolean).map((l) => ({ ...JSON.parse(JSON.stringify(l)), ...(i ? { deMas: true } : {}) })));
     }
     return out;
   }
@@ -925,4 +959,4 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   };
 }
 
-module.exports = { crearCentro, vistaDelTablero, veElTablero, limpiarFoto, limpiarCharla, limpiarAsignados, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };
+module.exports = { crearCentro, vistaDelTablero, veElTablero, limpiarFoto, limpiarCharla, limpiarAsignados, camposSegun, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };
