@@ -111,7 +111,7 @@ recuerda.
   donde los modos todavía no están prendidos no propone nada, y la sesión se abre sin modo.
 - **Sin nadie para elegir,** como un trabajo de la noche, corre el predeterminado. Un arreglo sin historia que la
   coordinadora abre por tu delegación va en «Cambio chico», y el pedido lo dice.
-- **Con un solo modo activo,** no sale el cuadro: queda registrado ése, y el pedido dice que era el único. Nadie comprueba
+- **Con un solo modo para elegir,** porque es el único activo o el único que se ofrece ahí, no sale el cuadro: queda registrado ése, y el pedido dice que era el único. Nadie comprueba
   que lo fuera, y por eso no baja ningún control del portón. Una rama que ya tenía otro modo lo conserva.
 - **Un pedido sin modo elegido** no se frena por eso. El portón lo dice y le pide los mismos controles que siempre.
 
@@ -136,11 +136,28 @@ cuatro de fábrica. La organización puede:
 - cambiar uno de fábrica, escribiéndolo con su mismo id: `new-feature`, `improvement`, `small-change` o `urgent`;
 - sumar los suyos, con otro id;
 - elegir cuál es el predeterminado;
+- decir dónde se ofrece cada uno: en una computadora, en la nube de Claude o en los dos;
 - archivar uno: deja de ofrecerse y conserva lo que ya pasó con él.
 
-Con los modos prendidos, quien mantiene hace todo eso desde el sitio de la organización, sin escribir el archivo: en «Cómo
-trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Si un modo lleva historia y sus
-acciones extra todavía se escriben a mano.
+Con los modos prendidos, quien mantiene hace casi todo desde el sitio de la organización, sin escribir el archivo: en «Cómo
+trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Si un modo lleva historia, sus
+acciones extra y dónde se ofrece todavía se escriben a mano.
+
+**Dónde se ofrece cada modo.** Con `"offered_in": ["local"]` un modo aparece para elegir sólo en una computadora; con
+`["cloud"]`, sólo en la nube. Sin esa marca, o con los dos, aparece en los dos lados. Decide sólo si el modo aparece: lo
+que hace es lo mismo en todos lados.
+
+- El predeterminado se ofrece siempre en los dos lados, aunque tenga la marca. Para sacarlo de uno, elegí antes otro.
+- Pedir un modo que ahí no se ofrece, escribiendo su nombre o por la coordinadora, se niega y dice cuáles valen.
+- Un trabajo ya empezado sigue con su modo y su prioridad, aunque después lo desmarquen. Si lo habías elegido y la sesión no
+  llegó a empezar, te vuelve a preguntar y dice por qué. Si ahí queda un solo modo, corre ése y dice qué descartó.
+- Una tarea con prioridad que esperaba con un modo que ya no se ofrece ahí no se abre. El mensaje trae el comando para
+  sacarla de la fila, porque mientras espera no se abre ninguna otra.
+- Si en una computadora no se ofrece ningún modo sin historia y sin prioridad, como «Cambio chico», la coordinadora no puede
+  abrir un arreglo por tu delegación, y lo dice. Si ahí queda sólo el predeterminado, lo abre con ése.
+- Con la lista vacía el modo no vale: para que no se ofrezca en ningún lado, archivalo. Una marca mal escrita tampoco vale; en
+  uno de fábrica que cambiaste, vuelve el de fábrica. `check`, más abajo, dice las dos cosas.
+- Una máquina con un arnés anterior no conoce la marca: la ignora y ofrece el modo igual.
 
 **Sólo en la nube de Claude.** Con `"modes_in_cloud": true` en `team-repos.json`, los productos usan los modos en las
 sesiones que corren en la nube de Claude, sin esperar su fecha. En las máquinas del equipo no cambia nada. Con otro valor

@@ -605,6 +605,37 @@ test('Ajustes_ConElAvisoDeLosModos_SalenLosDosEnteros', (t) => {
   assert.ok(json.hookSpecificOutput.additionalContext.includes('REGLA-DE-LA-URL'), r.out);
 });
 
+test('Modos_ElAvisoCuentaLosQueSeOfrecenAca', (t) => {
+  // 🔴 mutación: contar los activos sin mirar dónde se ofrecen, y anunciar una elección donde queda uno solo
+  const dia = '2026-12-06';
+  const aviso = (lado) => {
+    const l = hookLab();
+    t.after(() => fs.rmSync(l.base, { recursive: true, force: true }));
+    // como en el caso de arriba: el programa es un texto fijo y lee los valores del .json de al lado
+    const previo = path.join(l.base, 'modes-places.js');
+    fs.writeFileSync(path.join(l.base, 'modes-places.json'), JSON.stringify({
+      now: Date.parse(`${dia}T13:00:00Z`), lado,
+      launch: path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'), modes: path.join(ROOT, 'scripts', 'lib', 'work-modes.js'),
+      dates: { MODES_FROM_HARNESS: dia, MODES_FROM_PRODUCTS: dia, MODES_PLANNED_PRODUCTS: dia },
+    }));
+    fs.writeFileSync(previo, [
+      "const values = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'modes-places.json'), 'utf8'));",
+      'Date.now = () => values.now;',
+      'Object.assign(require(values.launch), values.dates);',
+      'const modes = require(values.modes);',
+      'const read = modes.readModes;',
+      "modes.PLATFORM = 'darwin';",
+      'modes.readModes = (o) => { const r = read(o); return { ...r, active: r.active.map((m) => (m.default ? m : { ...m, offered_in: [values.lado] })) }; };',
+      '',
+    ].join('\n'));
+    const r = runHook(l, { env: { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${previo}`.trim() } });
+    assert.strictEqual(r.code, 0, r.err);
+    assert.doesNotMatch(r.out, /no se pudo mirar desde cuándo/);
+    return /Modos de trabajo: desde /.test(r.out);
+  };
+  assert.deepStrictEqual([aviso('local'), aviso('cloud')], [true, false]);
+});
+
 test('Ajustes_PorElGanchoUnicoDeArranque_LleganEnClaudeCodeYEnCodex', (t) => {
   // 🔴 mutación: leer el entorno de una forma que en un hilo no anda (así corre en las dos herramientas), o repetirlo
   // lo que un arranque podría hacer en la máquina de verdad, apagado

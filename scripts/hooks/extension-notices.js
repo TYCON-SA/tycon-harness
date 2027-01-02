@@ -106,7 +106,7 @@ function modesNotice({ root, errors }) {
     if (process.env.CLAUDE_JOB_DIR || !READ_BY_A_PERSON.includes(require('../lib/claude-versions.js').entrypointOf(process.env))) return '';
     // sin fechas no se le pregunta nada a git
     if (!launch.anyLive()) return '';
-    const n = launch.notice(root(), Date.now(), { activeModes: () => require('../lib/work-modes.js').readModes().active.length });
+    const n = launch.notice(root(), Date.now(), { activeModes: () => require('../lib/work-mode-choice.js').modosActivos().length });
     return n && require('../lib/startup-audience.js').oncePerDay({ key: n.key, stateDir: stateDirOf(os.homedir()) }) ? n.text : '';
   } catch (e) { errors.push(`no se pudo mirar desde cuándo hay modos de trabajo (${String((e && e.message) || e).split('\n')[0].slice(0, 160)})`); return ''; }
 }
