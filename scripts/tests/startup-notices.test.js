@@ -573,6 +573,105 @@ test('T30 AvisoQueSeMiraDeFondo_DiceLoMismoQueEnSuPropioProceso', async () => {
   assert.ok(sinEdad(start(b, { env }).all).includes(sinEdad(own)), 'junto con los demás, el mismo texto');
 });
 
+// 🔴 mutación: sacar el plazo (borra lo de hoy), mirar sólo la fecha de la carpeta (borra un clon en uso), seguir un enlace
+// (borra lo de otro lugar), o barrer una carpeta que no está en la lista (firmas, ejecuciones)
+test('T31 CopiasQueNadieLee_SeBorranDeFondoAlVencer_YLoDemasQueda', async () => {
+  const b = box({ 'a.js': 'console.log("A");' });
+  const put = (rel, days) => {
+    const f = path.join(b.state, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'x'.repeat(1000));
+    const at = Date.now() / 1000 - days * 86400;   // reloj: la edad de un archivo se cuenta desde hoy, no mide una espera
+    fs.utimesSync(f, at, at);
+    fs.utimesSync(path.dirname(f), at, at);
+    return f;
+  };
+  const due = [put('write-photos/foto.json', 8), put('write-photos/blobs/ab12', 8), put('command-corpus/viejo.jsonl', 8), put('advisor-context/s-iter1.md', 31),
+    put('tycon-observations/2026-01.jsonl', 63), put('startup-notices/s0-1-1/run.json', 3)];
+  const kept = [put('advisor-context/s-iter2.md', 29), put('command-corpus/nuevo.jsonl', 6), put('tycon-observations/2026-02.jsonl', 61),
+    put('firmas/f.json', 400), put('timing-history/1.1-2026-01-01T1000.json', 400), put('gates.log', 400), put('previous/x', 400)];
+  // la fecha de la carpeta es vieja y adentro hay algo de hoy: está en uso
+  const inUse = put('command-corpus/tanda/viejo.txt', 40);
+  kept.push(inUse, put('command-corpus/tanda/sub/hoy.txt', 0));
+  for (const d of ['command-corpus/tanda/sub', 'command-corpus/tanda']) fs.utimesSync(path.join(b.state, d), 1, 1);
+  // un enlace a otra carpeta: ni lo de adentro ni lo del otro lado
+  const outside = path.join(b.dir, 'afuera');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'ajeno.txt'), 'x');
+  fs.utimesSync(path.join(outside, 'ajeno.txt'), 1, 1);
+  fs.symlinkSync(outside, path.join(b.state, 'weekly-review'), 'junction');
+  // y uno adentro de una carpeta vencida: se va el enlace, y lo de hoy del otro lado ni la salva ni se borra
+  fs.writeFileSync(path.join(outside, 'de-hoy.txt'), 'x');
+  const linked = path.dirname(put('command-corpus/con-enlace/viejo.txt', 8));
+  fs.symlinkSync(outside, path.join(linked, 'enlace'), 'junction');
+  fs.lutimesSync(path.join(linked, 'enlace'), 1, 1);
+  fs.utimesSync(linked, 1, 1);
+  due.push(linked);
+  assert.ok(start(b).all.includes('A'));
+  const log = path.join(b.state, 'old-copies.log');
+  const said = () => { try { return fs.readFileSync(log, 'utf8'); } catch (_) { return ''; } };
+  for (let i = 0; i < 200 && !said().includes('tycon-observations'); i++) await sleep(100);
+  assert.deepStrictEqual(due.filter((f) => fs.existsSync(f)), [], 'lo vencido se borró');
+  assert.deepStrictEqual(kept.filter((f) => !fs.existsSync(f)), [], 'lo que no venció, lo que está en uso y lo que no está en la lista queda');
+  assert.deepStrictEqual(fs.readdirSync(outside).sort(), ['ajeno.txt', 'de-hoy.txt'], 'un enlace no se sigue');
+  assert.match(said(), /^\d{4}-\S+Z write-photos: borré 2 archivo\(s\) sin cambios hace más de 7 días, 0\.0 MB$/m);
+  assert.strictEqual(said().trim().split('\n').length, 5, `un renglón por carpeta: ${said()}`);
+});
+
+// 🔴 mutación: callar lo que no se dejó borrar
+const NA = require('./lib/no-access.js');
+test('T33 CopiaQueNoSeDejaBorrar_QuedaDicha', { skip: !NA.frenan() && NA.SIN_FRENO }, async () => {
+  const b = box({ 'a.js': 'console.log("A");' });
+  const dir = path.join(b.state, 'command-corpus', 'trabada');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'x.txt'), 'x');
+  for (const p of [path.join(dir, 'x.txt'), dir]) fs.utimesSync(p, 1, 1);
+  const log = path.join(b.state, 'old-copies.log');
+  NA.sinEscritura(dir);
+  try {
+    start(b);
+    for (let i = 0; i < 200 && !fs.existsSync(log); i++) await sleep(100);
+    assert.match(fs.readFileSync(log, 'utf8'), /command-corpus: borré 0 archivo\(s\).* · 1 no se dejaron borrar enteros\n$/);
+  } finally { NA.devolver(dir); }
+  assert.ok(fs.existsSync(path.join(dir, 'x.txt')));
+});
+
+// 🔴 mutación: callar que no se pudo anotar
+test('T34 BorradoQueNoSePudoAnotar_QuedaEnElRegistroDeFallas', async () => {
+  const b = box({ 'a.js': 'console.log("A");' });
+  const old = path.join(b.state, 'command-corpus', 'viejo.jsonl');
+  fs.mkdirSync(path.dirname(old), { recursive: true });
+  fs.writeFileSync(old, 'x');
+  fs.utimesSync(old, 1, 1);
+  fs.mkdirSync(path.join(b.state, 'old-copies.log'));   // una carpeta con ese nombre: no se puede escribir en ningún sistema
+  start(b);
+  const said = () => { try { return fs.readFileSync(path.join(b.state, 'hook-errors.log'), 'utf8'); } catch (_) { return ''; } };
+  for (let i = 0; i < 200 && !said(); i++) await sleep(100);
+  assert.match(said(), /borré copias viejas de command-corpus y no pude anotarlo en old-copies\.log \(\w+\)/);
+  assert.ok(!fs.existsSync(old));
+});
+
+test('T32 CopiasDeLaRevisionSemanal_SeBorranALosDosDias', async () => {
+  const b = box({ 'a.js': 'console.log("A");' });
+  const clone = (name, days) => {
+    const dir = path.join(b.state, 'weekly-review', name, 'repo', '.git');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'pack'), 'x');
+    fs.writeFileSync(path.join(dir, 'FETCH_HEAD'), 'x');
+    const at = (d) => Date.now() / 1000 - d * 86400;   // reloj: la edad de un archivo se cuenta desde hoy, no mide una espera
+    fs.utimesSync(path.join(dir, 'pack'), at(40), at(40));
+    fs.utimesSync(path.join(dir, 'FETCH_HEAD'), at(days), at(days));
+    for (let d = dir; d !== b.state; d = path.dirname(d)) fs.utimesSync(d, at(40), at(40));
+    return dir;
+  };
+  const old = clone('clones', 3);
+  const fresh = clone('clones-de-hoy', 1);
+  start(b);
+  for (let i = 0; i < 200 && fs.existsSync(old); i++) await sleep(100);
+  assert.ok(!fs.existsSync(old), 'las copias de hace tres días se borran');
+  assert.ok(fs.existsSync(path.join(fresh, 'pack')), 'las que se bajaron ayer quedan, aunque sus paquetes sean viejos');
+});
+
 test('T24 Check_NoLeeLaEntrada_DesdeUnaConsolaNoQuedaEsperando', async () => {
   // la visita del 9/12 en Windows: `--check` desde una consola quedaba esperando la entrada hasta un Ctrl+Z
   const b = box({ 'a.js': 'console.log("A");' });

@@ -540,8 +540,13 @@ vez cada 6 horas. Si la hay, avisa y espera: no la aplica sin que se lo pidas de
   `~/.tycon/state/`, las respuestas que pasaron el tope de largo en `~/.claude/response-style/`, lo que
   anotan los otros dos medidores en `~/.claude/blocking-meter/` y `~/.claude/lectura-grande/` (la carpeta de trabajo de
   cada turno y los archivos leídos enteros), los comandos bloqueados en `~/.claude/safety-guard.log` y, de cada corrida, sus tiempos y una copia
-  comprimida de la conversación —pedidos, rutas y código incluidos— en `~/.tycon/state/timing-history/`,
-  que no se borra sola.
+  comprimida de la conversación —pedidos, rutas y código incluidos— en `~/.tycon/state/timing-history/`.
+  Con el buzón del equipo prendido, esa copia se borra a los 30 días si ya se subió; sin el buzón no se borra sola.
+- **Lo que se borra solo** de `~/.tycon/state/`, porque es una copia que nadie vuelve a leer: lo que leyó cada revisor, a
+  los 30 días; lo que grabó la grabadora, a los 62; los repos que baja la revisión de la semana, a los 2; los comandos
+  sacados para probar un freno y las fotos de un freno retirado, a los 7; los avisos de arranque que nadie retiró, a los 2;
+  y las conversaciones bajadas del buzón, a los 7, si el buzón las tiene iguales.
+  Cada borrado deja un renglón en `old-copies.log`, en la misma carpeta.
 
 **Con el lado Codex prendido** (viene apagado: `integrations.codex: true` o `"detect"`, o `TYCON_CODEX=1`), el
 instalador escribe además bajo `~/.codex/`, sin pisar lo tuyo: `AGENTS.md` (el espejo de las reglas de

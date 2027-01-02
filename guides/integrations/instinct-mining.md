@@ -53,7 +53,9 @@ la carpeta de los registros sueltos de la máquina (`TYCON_INSTINCT_OBS_DIR` la 
 `session_id` (8 caracteres), `tool`, `project`, `summary` (lo que recibió la herramienta, saneado) y `status`. Además
 lleva `repo` (la carpeta del repo relativa a la raíz de repos, o al home si está afuera) y `origin` (el host y la
 organización del remoto `origin`, sin el nombre del repo ni credenciales). Las cuatro formas de Azure dan
-`dev.azure.com/<org>`, y GitHub da `github.com/<dueño>`. Fuera de un repo, los dos van `null`.
+`dev.azure.com/<org>`, y GitHub da `github.com/<dueño>`. Fuera de un repo, los dos van `null`. Si la carpeta
+está en `~/.tycon/state/`, el archivo de un mes se borra solo a los 62 días de su última línea: el que propone lee el mes
+en curso y el anterior. En otro lugar no se borra.
 
 Con la integración prendida, la primera sesión de cada máquina avisa una vez qué se graba, adónde sube y cómo bajarse.
 Deja un sello (`instincts-notice.json`, en la carpeta de estado del arnés). Si una máquina todavía tiene

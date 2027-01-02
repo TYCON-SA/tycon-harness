@@ -157,7 +157,7 @@ blob "${T}/b" "equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz" 4000
 blob "${T}/b" "devb-mbp/3.1-2026-09-02T1100.json" 900
 blob "${T}/b" "devb-mbp/3.1-2026-09-02T1100.hilo.jsonl.gz" 6000
 echo 2 > "${T}/b/pagina"      # obliga a seguir el NextMarker
-bajar "${T}" "${T}/bin/az"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-01-01
 [ "${RC}" -eq 0 ] && ok "T10 exit 0" || mal "T10 rc=${RC}: $(head -3 "${T}/err.txt")"
 IGUALES=0
 for n in equipo-deva/2.1-2026-09-01T1000.json equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz devb-mbp/3.1-2026-09-02T1100.json devb-mbp/3.1-2026-09-02T1100.hilo.jsonl.gz; do
@@ -167,19 +167,19 @@ done
 [ "$(campo "${T}" bajados)" = "4" ] && ok "T10 el resumen dice 4 bajados" || mal "T10 bajados=$(campo "${T}" bajados)"
 grep -q -- '--resource https://storage.azure.com/' "${T}/az.log" && grep -q -- '--tenant 11111111-2222-3333-4444-555555555555' "${T}/az.log" && ok "T10 el token se pide para storage y con el tenant del buzón" || mal "T10 az se llamó con: $(cat "${T}/az.log")"
 ANTES=$(gets "${T}/b")
-bajar "${T}" "${T}/bin/az"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-01-01
 [ "${RC}" -eq 0 ] && [ "$(gets "${T}/b")" = "${ANTES}" ] && [ "$(campo "${T}" bajados)" = "0" ] && ok "T10 la segunda pasada no baja nada (0 GET de blobs)" || mal "T10 segunda pasada rc=${RC}, GETs ${ANTES}→$(gets "${T}/b"), bajados=$(campo "${T}" bajados)"
 # cambió el contenido con el MISMO tamaño (el hilo se reescribió): se detecta por Content-MD5
 head -c 4000 /dev/urandom > "${T}/b/blobs/corridas/equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz"
 blob "${T}/b" "equipo-deva/2.2-2026-09-03T0900.json" 700
-bajar "${T}" "${T}/bin/az"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-01-01
 [ "$(campo "${T}" bajados)" = "2" ] && cmp -s "${T}/b/blobs/corridas/equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz" "${T}/estado/corridas-buzon/equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz" && ok "T10 baja lo nuevo y lo cambiado con el mismo tamaño (2), y nada más" || mal "T10 cambio de contenido: bajados=$(campo "${T}" bajados)"
 # sin Content-MD5 en el listado: el cambio se detecta por la Etag recordada
 echo 1 > "${T}/b/sin-md5"
-bajar "${T}" "${T}/bin/az"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-01-01
 PRIMERO=$(campo "${T}" bajados)
 head -c 900 /dev/urandom > "${T}/b/blobs/corridas/devb-mbp/3.1-2026-09-02T1100.json"
-bajar "${T}" "${T}/bin/az"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-01-01
 [ "$(campo "${T}" bajados)" = "1" ] && cmp -s "${T}/b/blobs/corridas/devb-mbp/3.1-2026-09-02T1100.json" "${T}/estado/corridas-buzon/devb-mbp/3.1-2026-09-02T1100.json" && ok "T10 sin Content-MD5, el cambio se detecta por la Etag (1 bajado; la pasada anterior bajó ${PRIMERO})" || mal "T10 sin md5: bajados=$(campo "${T}" bajados) (anterior ${PRIMERO})"
 rm -f "${T}/b/sin-md5"
 # nombres que no son <maquina>/<archivo de corrida> no se bajan (y nada sale de la carpeta)
@@ -493,7 +493,7 @@ grep -q 'corridas\.json\|corridas-del-arnes\|corridas-remoto' "${T}/bloque.sh" &
 T="${BASE}/t219"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
 blob "${T}/b" "equipo-deva/2.19-2026-09-17T1300.cambio.json.gz" 2500
 blob "${T}/b" "equipo-deva/2.19-2026-09-17T1300.cambio.json.gz.99.tmp" 10
-bajar "${T}" "${T}/bin/az"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-01-01
 [ "${RC}" -eq 0 ] && cmp -s "${T}/b/blobs/corridas/equipo-deva/2.19-2026-09-17T1300.cambio.json.gz" "${T}/estado/corridas-buzon/equipo-deva/2.19-2026-09-17T1300.cambio.json.gz" \
   && [ ! -e "${T}/estado/corridas-buzon/equipo-deva/2.19-2026-09-17T1300.cambio.json.gz.99.tmp" ] \
   && ok "2.19-T13 el .cambio.json.gz baja a <buzon>/<maquina>/, idéntico; un nombre que no tiene la forma no baja" \
@@ -523,9 +523,13 @@ fi
 T="${BASE}/t12b"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
 blob "${T}/b" "equipo-deva/2.1-2026-09-01T1000.json" 800
 blob "${T}/b" "equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz" 4000
+# 🔴 Falla con: que sin opciones bajen (quien mira los frenos de la semana se trae gigas que no lee), o que pidiéndolo no bajen.
 bajar "${T}" "${T}/bin/az"
+[ "${RC}" -eq 0 ] && [ ! -e "${T}/estado/corridas-buzon/equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz" ] && [ "$(campo "${T}" omitidos)" = "1" ] \
+  && ok "2.12-T12 sin opciones el hilo no baja (omitidos 1)" || mal "2.12-T12 sin opciones: rc=${RC} omitidos=$(campo "${T}" omitidos)"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-09-01
 [ "${RC}" -eq 0 ] && [ -f "${T}/estado/corridas-buzon/equipo-deva/2.1-2026-09-01T1000.hilo.jsonl.gz" ] && [ "$(campo "${T}" omitidos)" = "0" ] \
-  && ok "2.12-T12 sin la bandera el hilo baja, como antes (omitidos 0)" || mal "2.12-T12 sin la bandera: rc=${RC} omitidos=$(campo "${T}" omitidos)"
+  && ok "2.12-T12 pidiéndolo por su fecha, el hilo baja (omitidos 0)" || mal "2.12-T12 con --threads-since: rc=${RC} omitidos=$(campo "${T}" omitidos)"
 # una bajada que no terminó no es «completa» aunque salga 0
 T="${BASE}/t12c"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
 blob "${T}/b" "equipo-deva/2.1-2026-09-01T1000.json" 800
@@ -1205,9 +1209,9 @@ bajar "${T}" "${T}/bin/az" --threads-since --budget-ms 600000
   && ok "4.10-T29c --threads-since sin valor, al final o con otra opción detrás: config_rota, exit 2, sin bajar nada" \
   || mal "4.10-T29c al final rc=${rc29c} estado=${est29c} · con otra opción detrás rc=${RC} estado=$(campo "${T}" estado) gets=$(gets "${T}/b")"
 
-# ── T30 SinThreadsSince_IgualQueHoy @story-4.10 @ac-25 ──────────────────────────────────────────────────────────────
-# 🔴 Falla con: un valor por defecto de la fecha (el tablero y el sitio dejarían de ver conversaciones viejas), o que
-#    --threads-since ablande --no-threads. `--no-threads` solo lo fija 2.12-T12 y `--instincts`, sus casos de esta suite.
+# ── T30 SinThreadsSince_NoBajaConversaciones @story-4.10 @ac-25 ─────────────────────────────────────────────────────
+# 🔴 Falla con: que sin la opción baje alguna conversación o algún cambio, o que --threads-since ablande --no-threads.
+#    `--no-threads` solo lo fija 2.12-T12 y `--instincts`, sus casos de esta suite.
 T="${BASE}/t4-10-30"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
 for base in 1.1-2026-10-20T1000 2.2-2026-09-22T1000; do
   blob "${T}/b" "equipo-deva/${base}.json" 800
@@ -1220,9 +1224,58 @@ T2="${BASE}/t4-10-30b"; buzon "${T2}/b"; config "${T2}/cfg.json"; az_doble "${T2
 cp -R "${T}/b/blobs" "${T2}/b/"
 bajar "${T2}" "${T2}/bin/az" --no-threads --threads-since 2026-10-15
 sin30="$(ls "${T2}/estado/corridas-buzon/equipo-deva" 2>/dev/null | grep -c 'gz$')"
-[ "${todo30}" = "4" ] && [ "${omit30}" = "0" ] && [ "${sin30}" = "0" ] && [ "$(campo "${T2}" omitidos)" = "4" ] \
-  && ok "4.10-T30 SinThreadsSince_IgualQueHoy: sin la opción bajan las 4 partes; con --no-threads ninguna, aunque venga --threads-since" \
+[ "${todo30}" = "0" ] && [ "${omit30}" = "4" ] && [ "${sin30}" = "0" ] && [ "$(campo "${T2}" omitidos)" = "4" ] \
+  && ok "4.10-T30 SinThreadsSince_NoBajaConversaciones: sin la opción no baja ninguna de las 4 partes; con --no-threads tampoco, aunque venga --threads-since" \
   || mal "4.10-T30 sin opción: ${todo30} partes, omitidos ${omit30} · con --no-threads: ${sin30} partes, omitidos $(campo "${T2}" omitidos)"
+
+# ── T31 CopiaBajada_SeBorraALaSemanaSiElBuzonLaTieneIgual ───────────────────────────────────────────────────────────
+# Lo que quedó de una pasada que pidió conversaciones se borra a los 7 días de bajado, comprobando la huella del listado.
+# 🔴 Falla con: borrar sin comparar (se pierde una que el buzón tiene distinta, o que ya no tiene), borrar una de esta
+#    semana, borrar el volcado, o borrar en el disco del sitio.
+# reloj: la edad de un archivo se cuenta desde hoy, no mide una espera
+envejecer() { node -e 'const t = Date.now() / 1000 - Number(process.argv[1]) * 86400; for (const f of process.argv.slice(2)) require("fs").utimesSync(f, t, t)' "$@"; }
+T="${BASE}/t31"; buzon "${T}/b"; config "${T}/cfg.json"; az_doble "${T}" token
+for base in igual-2026-10-20T1000 nueva-2026-10-20T1100 otra-2026-10-20T1200 sola-2026-10-20T1300; do
+  blob "${T}/b" "equipo-deva/${base}.json" 800
+  blob "${T}/b" "equipo-deva/${base}.hilo.jsonl.gz" 3000
+done
+blob "${T}/b" "equipo-deva/igual-2026-10-20T1000.cambio.json.gz" 1200
+bajar "${T}" "${T}/bin/az" --threads-since 2026-10-01
+E="${T}/estado/corridas-buzon/equipo-deva"
+head -c 3000 /dev/urandom > "${E}/otra-2026-10-20T1200.hilo.jsonl.gz"          # el mismo peso, otro contenido
+rm "${T}/b/blobs/corridas/equipo-deva/sola-2026-10-20T1300.hilo.jsonl.gz"      # el buzón ya no la tiene
+envejecer 8 "${E}"/*
+envejecer 6 "${E}/nueva-2026-10-20T1100.hilo.jsonl.gz"
+cp -R "${T}/estado/corridas-buzon" "${T}/espejo-sitio"; envejecer 8 "${T}/espejo-sitio/equipo-deva"/*
+ANOTADO="$(node -e 'const d = require(process.argv[1]).stateDir(require("os").homedir()); require("fs").mkdirSync(d, { recursive: true }); process.stdout.write(require("path").join(d, "old-copies.log"))' "${RAIZ}/scripts/setup/harness/tycon-home.js")"
+bajar "${T}" "${T}/bin/az"
+quedan="$(cd "${E}" && ls | tr '\n' ' ')"
+[ "${RC}" -eq 0 ] && [ "$(campo "${T}" completo)" = "true" ] \
+  && [ "${quedan}" = "igual-2026-10-20T1000.json nueva-2026-10-20T1100.hilo.jsonl.gz nueva-2026-10-20T1100.json otra-2026-10-20T1200.hilo.jsonl.gz otra-2026-10-20T1200.json sola-2026-10-20T1300.hilo.jsonl.gz sola-2026-10-20T1300.json " ] \
+  && [ "$(grep -c 'borré 2 conversación(es)' "${T}/err.txt")" = "1" ] && [ "$(grep -c 'Z borré 2 conversación(es)' "${ANOTADO}")" = "1" ] \
+  && ok "T31 borra la conversación y el cambio que el buzón tiene iguales y se bajaron hace más de 7 días, y lo dice; la de esta semana, la distinta, la que el buzón ya no tiene y los volcados quedan" \
+  || mal "T31 rc=${RC} quedan: ${quedan} · $(head -c 300 "${T}/err.txt")"
+bajar "${T}" "${T}/bin/az"
+[ "${RC}" -eq 0 ] && ! grep -q 'borré' "${T}/err.txt" && ok "T31 la pasada siguiente no borra nada ni dice nada" || mal "T31 segunda pasada rc=${RC}: $(head -c 300 "${T}/err.txt")"
+bajar "${T}" "${T}/bin/az" --threads-since 2026-10-01
+[ "${RC}" -eq 0 ] && cmp -s "${T}/b/blobs/corridas/equipo-deva/igual-2026-10-20T1000.hilo.jsonl.gz" "${E}/igual-2026-10-20T1000.hilo.jsonl.gz" \
+  && ok "T31 lo borrado vuelve entero si se pide" || mal "T31 no volvió: rc=${RC} $(ls "${E}" | tr '\n' ' ')"
+# y la que queda afuera de la fecha pedida sale igual que sin pedir ninguna
+envejecer 8 "${E}"/*; bajar "${T}" "${T}/bin/az" --threads-since 2026-10-21
+[ "${RC}" -eq 0 ] && [ ! -e "${E}/igual-2026-10-20T1000.hilo.jsonl.gz" ] && [ ! -e "${E}/igual-2026-10-20T1000.cambio.json.gz" ] && [ -f "${E}/sola-2026-10-20T1300.hilo.jsonl.gz" ] \
+  && ok "T31 con --threads-since, la anterior a esa fecha también se borra" || mal "T31 con fecha: rc=${RC} $(ls "${E}" | tr '\n' ' ')"
+# el espejo del sitio (un almacén dado) no se toca
+SITIO_ANTES="$(ls "${T}/espejo-sitio/equipo-deva" | wc -l | tr -d ' ')"
+node -e '
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const [, guion, blobs, dir] = process.argv;
+const nombres = fs.readdirSync(path.join(blobs, "equipo-deva")).map((n) => `equipo-deva/${n}`);
+const listar = async () => ({ blobs: nombres.map((n) => { const c = fs.readFileSync(path.join(blobs, n)); return { nombre: n, largo: c.length, md5: crypto.createHash("md5").update(c).digest("base64"), etag: "x" }; }) });
+const leer = async (n) => ({ status: 200, cabeceras: {}, cuerpo: fs.readFileSync(path.join(blobs, n)) });
+require(guion).bajar({ almacen: { listar, leer, destino: "prueba" }, dir, sinHilos: true }).then(({ codigo, res }) => { process.stdout.write(`${codigo} ${res.omitidos}`); });
+' "${BAJAR}" "${T}/b/blobs/corridas" "${T}/espejo-sitio" > "${T}/sitio.txt" 2>&1
+[ "$(cat "${T}/sitio.txt")" = "0 4" ] && [ "$(ls "${T}/espejo-sitio/equipo-deva" | wc -l | tr -d ' ')" = "${SITIO_ANTES}" ] \
+  && ok "T31 en el espejo del sitio no borra nada" || mal "T31 sitio: $(head -c 300 "${T}/sitio.txt") · antes ${SITIO_ANTES}, ahora $(ls "${T}/espejo-sitio/equipo-deva" | wc -l | tr -d ' ')"
 
 # ── Bajar_SinDirBuzon_ComoAntes · la carpeta por parámetro, y sin él como siempre ─────────────────────────────────
 # La revisión de ejecuciones le pasa su carpeta a bajar() en `dirBuzon`; los demás (los nocturnos, el tablero, esta

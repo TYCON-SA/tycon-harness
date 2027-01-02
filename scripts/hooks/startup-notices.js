@@ -74,8 +74,12 @@ const msDe = (v, def, max) => { const n = Number(v); return Number.isInteger(n) 
 const PLAZO_MS = msDe(process.env.TYCON_NOTICES_WAIT_MS, 8000, 60000);
 const TOPE_MS = msDe(process.env.TYCON_NOTICES_MAX_MS, 90000, 600000);
 const HILOS = 8;                      // avisos a la vez
-const VIEJA_MS = 2 * 24 * 3600 * 1000; // una carpeta de corrida que nadie retiró en dos días se borra
 const POLL_MS = 50;
+// Lo que se borra solo de la carpeta del estado, con los días sin cambios que se esperan: copias que nadie vuelve a leer.
+// `startup-notices`, las corridas de este gancho; `weekly-review`, los repos que la revisión de la semana baja de nuevo;
+// `write-photos`, de un freno que ya no está; `command-corpus`, que se rehace; `advisor-context`, lo que leyó cada revisor;
+// `tycon-observations`: el que propone lee este mes y el anterior, y con 62 días ninguno llega a borrarse.
+const KEPT_DAYS = { 'startup-notices': 2, 'weekly-review': 2, 'write-photos': 7, 'command-corpus': 7, 'advisor-context': 30, 'tycon-observations': 62 };
 
 // la casa: la del proceso es la de os.homedir(), como la usa el aplicador (en Windows de dominio, el HOME de Git Bash
 // puede ser otra carpeta que USERPROFILE); un entorno armado aparte (las pruebas) trae la suya
@@ -420,14 +424,25 @@ const safeSession = (s) => String(s || 'sin-sesion').replace(/[^A-Za-z0-9_-]/g, 
 const doneNames = (dir) => { try { return fs.readdirSync(path.join(dir, 'done')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)); } catch (_) { return []; } };
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e && e.code === 'EPERM'; } };
 
+// Borra lo vencido de las carpetas de KEPT_DAYS y deja un renglón por carpeta en `old-copies.log`. Un enlace no se sigue. Una
+// carpeta de adentro vence cuando venció todo lo que tiene: cambiar un archivo no le cambia la fecha a la carpeta. Se recorre
+// a mano porque `readdirSync` con `recursive` entra a los enlaces.
+const statsOf = (p) => { const st = fs.lstatSync(p); return st.isDirectory() ? [st, ...fs.readdirSync(p).flatMap((e) => statsOf(path.join(p, e)))] : [st]; };
 function sweepOld(env) {
-  const root = runsRoot(env);
-  let dirs = [];
-  try { dirs = fs.readdirSync(root); } catch (_) { return; }
-  const now = Date.now();
-  for (const d of dirs) {
-    const p = path.join(root, d);
-    try { if (now - fs.statSync(p).mtimeMs > VIEJA_MS) fs.rmSync(p, { recursive: true, force: true }); } catch (_) { /* la próxima */ }
+  for (const [name, days] of Object.entries(KEPT_DAYS)) {
+    const root = path.join(stateDir(env), name);
+    const gone = { files: 0, bytes: 0, failed: 0 };
+    let entries = [];
+    try { if (fs.lstatSync(root).isDirectory()) entries = fs.readdirSync(root); } catch (_) { /* no está */ }
+    for (const p of entries.map((e) => path.join(root, e))) {
+      try {
+        const all = statsOf(p);
+        if (all.some((st) => Date.now() - st.mtimeMs <= days * 24 * 3600 * 1000)) continue;
+        fs.rmSync(p, { recursive: true, force: true });
+        for (const st of all.filter((x) => !x.isDirectory())) { gone.files += 1; gone.bytes += st.size; }
+      } catch (e) { if (e.code !== 'ENOENT') gone.failed += 1; }   // sin ENOENT: lo borró otra sesión que arrancó a la vez
+    }
+    if (gone.files || gone.failed) try { fs.appendFileSync(path.join(stateDir(env), 'old-copies.log'), `${new Date().toISOString()} ${name}: borré ${gone.files} archivo(s) sin cambios hace más de ${days} días, ${(gone.bytes / 1048576).toFixed(1)} MB${gone.failed ? ` · ${gone.failed} no se dejaron borrar enteros` : ''}\n`); } catch (e) { logFailure('startup-notices', `borré copias viejas de ${name} y no pude anotarlo en old-copies.log (${e.code || e.message})`, env); }
   }
 }
 
@@ -439,7 +454,6 @@ async function onStart(raw, payload, tool, env, { plazoMs = PLAZO_MS } = {}) {
   const run = notices.filter((n) => matches(n.matcher, payload.source));
   const extra = problem ? [`⚠️ ${problem}`] : [];
   if (!run.length) { emit(event, { context: [], system: [], stderr: [] }, extra); return; }
-  sweepOld(env);
   const dir = path.join(runsRoot(env), `${safeSession(payload.session_id)}-${process.pid}-${Date.now()}`);
   fs.mkdirSync(path.join(dir, 'done'), { recursive: true });
   writeAtomic(path.join(dir, 'run.json'), JSON.stringify({ notices: run.map((n) => n.name), payload: raw, tool, started_at: new Date().toISOString() }));
@@ -646,6 +660,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     const killer = setTimeout(() => { try { writeInRun(path.join(dir, 'runner.done'), 'tope'); } catch (_) {} hardKill(); }, TOPE_MS + 5000);
     killer.unref();
     const r = await runner(dir, { env });
+    sweepOld(env);   // acá y no en el arranque: la primera vez son miles de archivos, y la sesión no espera
     if (r.stuck) hardKill();   // un hilo trabado: process.exit lo esperaría para siempre
     process.exit(0);
   }

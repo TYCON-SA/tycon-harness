@@ -546,8 +546,14 @@ terminal (`npx @tyconsa/harness@latest`, which asks before updating). Then it ru
   `~/.tycon/state/`, the answers that went over the length cap in `~/.claude/response-style/`, what the
   other two meters note in `~/.claude/blocking-meter/` and `~/.claude/lectura-grande/` (the working folder of each turn
   and the files read in full), the blocked commands in `~/.claude/safety-guard.log` and, for each run, its timings and a compressed copy of the
-  conversation (requests, paths and code included) in `~/.tycon/state/timing-history/`, which is never
-  deleted automatically.
+  conversation (requests, paths and code included) in `~/.tycon/state/timing-history/`. With the team
+  mailbox on, that copy is deleted after 30 days if it was already uploaded; without the mailbox it is never deleted
+  automatically.
+- **What is deleted automatically** from `~/.tycon/state/`, because it is a copy nobody reads again: what each reviewer
+  read, after 30 days; what the recorder recorded, after 62; the repos the weekly review downloads, after 2; the commands
+  extracted to test a guard and the photos of a retired guard, after 7; the startup notices nobody picked up, after 2; and
+  the conversations downloaded from the mailbox, after 7, if the mailbox has the same ones. Each deletion
+  leaves a line in `old-copies.log`, in that folder.
 
 **With the Codex side turned on** (it is off by default: `integrations.codex: true` or `"detect"`, or `TYCON_CODEX=1`),
 the installer also writes under `~/.codex/`, without overwriting anything of yours: `AGENTS.md` (a mirror of the rules
