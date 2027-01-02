@@ -20,6 +20,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'scripts', 'lib', 'extension-notices.js');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'extension-notices.js');
 const N = () => require(LIB);
+const { fixedDates } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'mode-run.js'));
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 function extension(dir, notices, files = {}) {
@@ -561,7 +562,9 @@ test('Ajustes_ElGancho_LoDiceAlArrancarYNoDespuesDeUnComando', (t) => {
     env: { PATH: process.env.PATH, HOME: l.home, USERPROFILE: l.home, TYCON_HOME: path.join(l.home, '.tycon'), TYCON_PACKS_DIR: l.packs, TYCON_PACKS_DEFAULT: 'all', TYCON_INTEGRATIONS_DIR: path.join(l.base, 'sin'), ...env },
   });
   assert.strictEqual(comando.stdout, '', 'habló después de un comando');
-  const primero = runHook(l, { env });
+  // mide el aviso solo: las fechas de los modos de trabajo van apagadas (con ellas, el caso de abajo)
+  const enElArranque = { ...env, ...fixedDates({ on: false, keyDir: l.base }) };
+  const primero = runHook(l, { env: enElArranque });
   assert.strictEqual(primero.code, 0, primero.err);
   // lo ve la persona (systemMessage) y lo sabe el asistente, junto con el aviso del paquete que sale en ese arranque
   const esperado = RS.renamedSettingsNotice({ stateDir: carpetaDePrueba(t), env });
@@ -569,7 +572,37 @@ test('Ajustes_ElGancho_LoDiceAlArrancarYNoDespuesDeUnComando', (t) => {
   assert.strictEqual(json.systemMessage || '', esperado);
   assert.ok(json.hookSpecificOutput.additionalContext.includes('REGLA-DE-LA-URL'), primero.out);
   assert.ok(json.hookSpecificOutput.additionalContext.includes(esperado), primero.out);
-  assert.ok(!runHook(l, { session: 'otra', env }).out.includes(PREVIO), 'otra sesión de la misma máquina lo repitió');
+  assert.ok(!runHook(l, { session: 'otra', env: enElArranque }).out.includes(PREVIO), 'otra sesión de la misma máquina lo repitió');
+});
+
+test('Ajustes_ConElAvisoDeLosModos_SalenLosDosEnteros', (t) => {
+  // 🔴 mutación: el aviso de los modos de trabajo tapa el de los ajustes, o al revés, el día en que salen juntos
+  const l = hookLab();
+  t.after(() => fs.rmSync(l.base, { recursive: true, force: true }));
+  const env = { [PREVIO]: VALOR };
+  // el gancho corre el día en que se prenden los modos, con el día puesto por la prueba: el aviso sale ese día y tres más.
+  // El programa que lo pone es un texto fijo y lee los valores del .json de al lado: ningún valor se escribe como código
+  const dia = '2026-12-06';
+  const fechas = path.join(l.base, 'modes-launch-day.js');
+  fs.writeFileSync(path.join(l.base, 'modes-launch-day.json'), JSON.stringify({
+    now: Date.parse(`${dia}T13:00:00Z`),
+    lib: path.join(ROOT, 'scripts', 'lib', 'modes-launch.js'),
+    dates: { MODES_FROM_HARNESS: dia, MODES_FROM_PRODUCTS: dia, MODES_PLANNED_PRODUCTS: dia },
+  }));
+  fs.writeFileSync(fechas, [
+    "const values = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'modes-launch-day.json'), 'utf8'));",
+    'Date.now = () => values.now;',
+    'Object.assign(require(values.lib), values.dates);',
+    '',
+  ].join('\n'));
+  const r = runHook(l, { env: { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${fechas}`.trim() } });
+  assert.strictEqual(r.code, 0, r.err);
+  const json = JSON.parse(r.out);
+  for (const texto of [json.systemMessage, json.hookSpecificOutput.additionalContext]) {
+    assert.match(texto, /^Modos de trabajo: desde /m);
+    assert.ok(texto.includes(RS.renamedSettingsNotice({ stateDir: carpetaDePrueba(t), env })), texto);
+  }
+  assert.ok(json.hookSpecificOutput.additionalContext.includes('REGLA-DE-LA-URL'), r.out);
 });
 
 test('Ajustes_PorElGanchoUnicoDeArranque_LleganEnClaudeCodeYEnCodex', (t) => {

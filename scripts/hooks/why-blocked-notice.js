@@ -46,6 +46,10 @@ const OA = require('../lib/owner-approvals.js');
 const NOT_THE_PERSON = OA.ENVUELTO;
 // lo citado entre comillas es de otro: un encargo que nombra el aviso «por qué me frenó» no pregunta nada
 const QUOTED = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
+// La comilla que abre después del último cierre no cita nada. Se saca antes de buscar: con miles, cada una recorre el resto
+// del mensaje y el gancho tarda segundos.
+const dropUnclosed = (t, open, close) => { const end = t.lastIndexOf(close) + 1; return t.slice(0, end) + t.slice(end).replaceAll(open, ' '); };
+const withoutQuotes = (t) => dropUnclosed(dropUnclosed(t, '«', '»'), '“', '”').replace(QUOTED, ' ');
 
 /** ¿La persona pregunta por qué la frenó? Sin tildes ni mayúsculas, en castellano o en inglés. Sólo ella, no lo que cita. */
 function asksWhy(entrada) {
@@ -53,7 +57,7 @@ function asksWhy(entrada) {
   const tras = OA.textoTrasElAvisoDeLaApp(entrada);
   const prompt = tras === null ? entrada : tras;
   if (NOT_THE_PERSON.test(String(prompt || ''))) return false;
-  const t = String(prompt || '').replace(QUOTED, ' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const t = withoutQuotes(String(prompt || '')).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   if (/\bpor ?que\b.{0,60}?(fren|bloque|\bparaste\b|\bparo\b|\bpararon\b|\bcortaste\b)/.test(t)) return true;
   return /\bwhy\b.{0,60}?\b(block|stopp?ed|stop me|halt)/.test(t);
 }

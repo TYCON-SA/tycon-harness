@@ -118,7 +118,10 @@ aprobarlo solo sale 2 sin escribir nada. Lo aprueba:
 instalador, una migración, la constancia de controles, o `sensible:` en el frontmatter; en duda, delicada. Su plan es
 nivel 2: lo aprueba el dev con su click o su «aprobado», también de noche, y su maqueta lo mismo. La revisión corre
 sobre él, pero sólo ataca y avisa. No hay salida sin el dev: ni la coordinadora, ni la firma de trámite, ni la revisión
-de la propia sesión, aunque el perfil nombre `plan-approval:delicada`.
+de la propia sesión, aunque el perfil nombre `plan-approval:delicada`. La única excepción la escribe la organización:
+con `plan_review.delicate_approval: review`, sin modo de trabajo o en la nube de Claude, lo aprueba su revisión si dio «aprobado».
+`marker.js plan-review` te dice cuál de los dos es tu caso: seguí lo que dice
+(`guides/automatic-reviews.md`, «Dejar lo delicado a la revisión»).
 
 **El cuadro de la firma dice el resultado.** La pregunta de `plan-approval` trae una línea «Revisión automática: …» con
 el resultado de la revisión de ese mismo plan, y si el plan cambió después, que la revisión es de otra versión.
@@ -130,7 +133,9 @@ otra corrida o de otra sesión no cuenta.
   `step-02-bmad-plan.md` de la carpeta de la corrida; (2) **un mensaje de texto tuyo** con ese plan tal cual, sin
   resumirlo — la persona no ve el archivo, ni la salida de los comandos, ni tu razonamiento: sólo tus mensajes.
 - 🗣️ **La pregunta a la persona trae el plan entero**, en tu mensaje: nunca un «¿lo apruebo?» a secas. Cuando el comando frena, su salida normal trae
-  el bloque «Mostrale esto a la persona» con el plan: copialo tal cual. Si creés que ya lo mostraste y el comando dice
+  el bloque «Mostrale esto a la persona» con el plan: copialo tal cual **como último mensaje de tu turno, sin ningún
+  comando después**, y pedí la aprobación en el turno siguiente. De un texto largo escrito antes de un comando, a la
+  persona le llega sólo un resumen de unas 200 letras. Si creés que ya lo mostraste y el comando dice
   que no, no alcanza: escribilo de nuevo. Con riesgo bajo, `--approved` también comprueba que el plan se vio: si la
   conversación se lee y el plan no está en lo que la persona vio, no cierra. Por qué: medido en un laboratorio, el
   agente dijo que el plan ya estaba en sus mensajes sin haberlo mostrado, preguntó a secas y la persona aprobó sin
@@ -215,11 +220,12 @@ compara lo construido contra ella.
    corrige la maqueta y se aprueba de nuevo. Palabras como «panel» o «sección» no la contradicen: un panel puede abrirse
    encima. La prueba en vivo lo comprueba (capa 12).
 3. **Mirarla antes de mostrarla**: `node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/mockup.js shots <ruta>`
-   la abre con el navegador sin pantalla del arnés (el Playwright fijado, `scripts/lib/pinned-playwright.js`) a 1440 y a
-   390 px. Guarda una captura de cada ancho al lado de la maqueta (`<clave>-mockup-1440.png`, `<clave>-mockup-390.png`) y
+   la abre sin mostrar una ventana, a 1440 y a 390 px, con el Playwright fijado del arnés
+   (`scripts/lib/pinned-playwright.js`) o, si no está, con el Google Chrome de la máquina
+   (`scripts/lib/machine-chrome.js`, en macOS y en Linux), que no baja nada. Guarda una captura de cada ancho al lado de la maqueta (`<clave>-mockup-1440.png`, `<clave>-mockup-390.png`) y
    un informe (`<clave>-mockup-review.json`). Busca textos que se pisan, una página más ancha que la ventana y palabras
    partidas. Con un hallazgo sale 1: se arregla el modelo y se vuelve a mirar. «Aprobar el plan» no cierra sin el
-   informe de esa misma maqueta y sin hallazgos. Sin el Playwright fijado sale 2 y lo dice: se instala con
+   informe de esa misma maqueta y sin hallazgos. Sin ninguno de los dos sale 2 y lo dice: el fijado se instala con
    `node scripts/lib/pinned-playwright.js install`. Lo nuevo se marca con fondo y borde de zona, y lo explica la
    leyenda de arriba; nada se dibuja encima del contenido.
 4. **Presentarla con el plan, en el chat**: **las dos capturas, mandadas a la conversación de quien aprueba** (no sólo
@@ -239,6 +245,25 @@ compara lo construido contra ella.
 Si la maqueta cambia después (un arreglo de legibilidad cambió un texto), se le muestra de nuevo a quien la aprueba y
 `marker.js approve-mockup --approved "<cita>"`. Es el mismo comando si la story ganó una pantalla después de aprobar el
 plan: «Preparar el pull request» lo frena hasta que esté.
+
+## Si el plan o la maqueta cambian después de aprobados
+
+La aprobación vale para el plan y la maqueta que se aprobaron, por una persona o por la revisión automática. Si cualquiera
+de los dos cambia, el freno de código no deja programar y `pipeline.js next` vuelve a «Aprobar el plan» y dice qué cambió:
+
+- **Cambió el plan**: el paso queda pendiente otra vez, al cerrar de nuevo «Armar el plan» o al consultar `next`. Se
+  aprueba con el mismo `complete-step approve-plan`. Si el cambio sobra, se vuelve al texto aprobado antes de correr
+  cualquiera de los dos.
+- **Cambió sólo la maqueta**: alcanza con `marker.js approve-mockup --approved "<cita>"`. La aprobación del plan queda.
+- **No se pudo leer uno de los dos** (otra rama, un archivo borrado): no se borra ninguna aprobación. Cuando el archivo
+  vuelve igual, se sigue sin pedir nada. La excepción es cambiar de sesión con el plan ilegible: ahí se aprueba de nuevo.
+
+Se compara el texto entero del plan: una nota de avance agregada al plan también pide otra aprobación. **Las notas de
+avance van en la historia**, no en el plan. Cerrar «Armar el plan» otra vez sin cambios, o traer main, no pide nada.
+
+Un plan aprobado con una versión del arnés que no guardaba con qué compararlo sigue valiendo, y `next` lo dice. «Aprobar el
+plan» marcado como hecho sin ninguna aprobación anotada (una ejecución retomada a mano, con los pasos declarados) no vale:
+frena igual y se aprueba.
 
 ## Superficie visual del plan (opt-in — `visual_plan`)
 

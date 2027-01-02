@@ -169,7 +169,8 @@ const FRENAN4 = {
   'sustitución entre comillas dobles en el título': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\ngh pr create --title "$(bash /tmp/hr-t4/pr.md)" --body-file /tmp/hr-t4/pr.md`,
   'paréntesis fuera de comillas': `cat > /tmp/hr-t4/pr.md <<${q}EOF${q}\n${REGLA}\nEOF\n(cd /tmp && gh pr create --body-file /tmp/hr-t4/pr.md)`,
 };
-const malos4 = Object.entries(PASAN4).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 0);
+// con TMPDIR puesta: un Linux puede no declararla, y ahí `$TMPDIR/pr.md` es un archivo de la raíz, que el freno frena bien
+const malos4 = Object.entries(PASAN4).map(([k, c]) => [k, corre(c, { TMPDIR: process.env.TMPDIR || '/tmp' })]).filter(([, r]) => r.rc !== 0);
 if (!malos4.length) ok(`T4 HeredocToFile_TextNamingAServer_Passes (${Object.keys(PASAN4).length} formas)`);
 else no(`T4 HeredocToFile_TextNamingAServer_Passes: ${malos4.map(([k, r]) => `«${k}»=${r.rc} ${r.motivo}`).join(' · ')}`);
 const malos4b = Object.entries(FRENAN4).map(([k, c]) => [k, corre(c)]).filter(([, r]) => r.rc !== 2);

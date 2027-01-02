@@ -43,6 +43,10 @@ const AREA_OF = Object.freeze({
 /** El área del perfil que elige la plataforma de una operación que no es de un repo (null si es de un repo). */
 function areaOf(operation) { return REPO_OPERATIONS.includes(operation) || SOURCE_OPERATIONS.includes(operation) ? null : (AREA_OF[operation] || 'default'); }
 
+// Las que aceptan que quien llama nombre el conector (`connector` en las opciones de la capa): leer lo asignado y una
+// tarjeta, que pueden ser de otra herramienta que la del equipo. Las que escriben, no: la lista del equipo es una.
+const NAMED_OPERATIONS = Object.freeze(['work-item.read', 'assigned.list']);
+
 const presenteArg = (x) => x !== undefined && x !== null;
 
 /**
@@ -214,4 +218,47 @@ function approvalFaults(a) {
   return out;
 }
 
-module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };
+const esTexto =(x) => typeof x === 'string';
+// lo que una tarjeta leída trae además de `id`, `estado` y `cerrado`, con la forma de cada campo. `asignados` son las
+// cuentas en minúsculas; `proyecto` en null dice que la plataforma no tiene uno, y no es una falta
+const CARD_FIELDS = Object.freeze({
+  titulo: esTexto, descripcion: esTexto, enlace: esTexto,
+  asignados: (x) => Array.isArray(x) && x.every(esTexto), proyecto: (x) => x === null || esTexto(x),
+});
+
+/**
+ * La tarjeta que contestó `work-item.read`, con sus campos nuevos: el que no vino, o vino con otro tipo, queda en null y
+ * `faltan` lo nombra. Un conector anterior, o uno propio de la organización, que contesta sólo el estado sigue sirviendo:
+ * lo demás que trajo no se toca.
+ */
+function completarTarjeta(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  const out = { ...value };
+  out.faltan = Object.keys(CARD_FIELDS).filter((k) => !(Object.hasOwn(value, k) && CARD_FIELDS[k](value[k])));
+  for (const k of out.faltan) out[k] = null;
+  return out;
+}
+
+/**
+ * Un texto de afuera (el título de una tarjeta) para mostrarlo: en un renglón, hasta `tope` letras y sin caracteres de
+ * control ni los que cambian el sentido de la escritura, con los que un título podría disfrazar la línea que lo muestra.
+ */
+function enUnRenglon(texto, tope = 120) {
+  return String(texto === null || texto === undefined ? '' : texto).replace(/[\p{Cc}\s‪-‮⁦-⁩]+/gu, ' ').trim().slice(0, tope).trim();
+}
+
+// lo que llega de la plataforma va al contexto de un agente: en una línea, sin invisibles ni `<>` (como el aviso de arranque)
+const limpio = (t, n) => String(t || '').replace(/#{2,}/g, '#').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}<>]/gu, '').trim().slice(0, n);
+
+/**
+ * Por qué el título de un pedido no deja encolarlo ni traerle main solo, `{ codigo, texto }`, o null. Con «No encolar» al
+ * principio, siga lo que siga, alguien lo retiene a propósito: todo lo que toca un pedido sin que se lo pidan, o propone
+ * encolarlo, pregunta acá. Sin poder leer el título no se sabe si está retenido, y tampoco.
+ */
+function retenidoPorTitulo(p) {
+  const titulo = p && typeof p.title === 'string' ? limpio(p.title, 200) : '';
+  if (!titulo) return { codigo: 'sin-titulo', texto: 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo' };
+  return /^no encolar/i.test(titulo) ? { codigo: 'no-encolar', texto: 'su título dice «No encolar»' } : null;
+}
+
+module.exports = { completarTarjeta, enUnRenglon, limpio, retenidoPorTitulo, NAMED_OPERATIONS, OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };

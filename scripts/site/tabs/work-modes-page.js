@@ -57,8 +57,14 @@ function editData({ profileDir, doc }) {
   return { modos, rulesForAll, levels: MODELS.LEVELS, efforts: MODELS.EFFORTS, cap: { level: MODELS.levelOf(MODELS.ceilingOf(org)), effort: MODELS.effortCeilingOf(org) } };
 }
 
-/** Qué controles le suman las reglas a cada modo cuando se toca algo delicado: `{ <modo>: [<control>, …] }`. */
-const addedByRules = (profileDir) => Object.fromEntries(HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos.list.map((m) => [m.id, m.drawing.rules.flatMap((r) => r.adds)]));
+/**
+ * Qué controles le suman las reglas a cada modo cuando se toca algo delicado: `{ <modo>: [<control>, …] }`. También a los
+ * archivados: uno se puede volver a ofrecer y cambiar en el mismo envío.
+ */
+function addedByRules(profileDir) {
+  const { list, archived } = HIW().buildModel({ treeDir: TREE, profileDir, live: true }).modos;
+  return Object.fromEntries([...archived, ...list].map((m) => [m.id, m.drawing.rules.flatMap((r) => r.adds)]));
+}
 
 /**
  * El modo `m` dibujado: la columna de tarjetas y, al costado, los datos del modo o la ficha del paso `o.open`. `o.t(k, v)`
@@ -367,24 +373,27 @@ function changesOf(first, now) {
   return Object.keys(out).length ? out : null;
 }
 
-/** Por qué el modo no se puede enviar como está: un plan que nadie miraría o un nombre que no sirve. */
-function issuesOf(m, list, t) {
+/** Por qué el modo no se puede enviar como está: un plan que nadie miraría o un nombre que no sirve. `was`: el modo como estaba. */
+function issuesOf(m, list, t, was) {
   var out = [];
   var by = {};
   m.steps.forEach(function (s) { by[s.id] = s; });
   var none = function (s) { return !s.checks.some(function (c) { return c.state === 'si'; }); };
   if (by['plan-review'].on && none(by['plan-review'])) out.push(t('editorModos.problema.sinMirada', { modo: m.name, paso: t('paso.plan-review') }));
-  // la revisión del plan se lanza al aprobarlo: sin ese paso no corre
-  if (by['plan-review'].on && !by['approve-plan'].on) out.push(t('editorModos.problema.sinAprobar', { modo: m.name, paso: t('paso.plan-review'), otro: t('paso.approve-plan') }));
+  // la revisión del plan se lanza al aprobarlo: sin ese paso no corre. En uno que se archiva no hay nada que correr
+  if (!m.archived && by['plan-review'].on && !by['approve-plan'].on) out.push(t('editorModos.problema.sinAprobar', { modo: m.name, paso: t('paso.plan-review'), otro: t('paso.approve-plan') }));
   if (by['approve-plan'].on && !by['plan-review'].on && none(by['approve-plan'])) out.push(t('editorModos.problema.sinNadie', { modo: m.name, paso: t('paso.plan-review') }));
-  return out.concat(nameIssue(m, list, t) || []);
+  return out.concat(nameIssue(m, list, t, was) || []);
 }
 
-/** Por qué un modo no se puede llamar así, o vacío: sin nombre, sin letras ni números, o igual a otro de los que se ofrecen. */
-function nameIssue(m, list, t) {
+/**
+ * Por qué un modo no se puede llamar así, o vacío: sin nombre, sin letras ni números, o igual a otro de los que se ofrecen.
+ * Uno que ya se llamaba así (`was`) puede seguir sin letras: el lector lo acepta y su id ya está.
+ */
+function nameIssue(m, list, t, was) {
   var plain = function (name) { return name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); };
   if (!plain(m.name)) return t('editorModos.problema.sinNombre');
-  if (!/[\p{L}\p{N}]/u.test(m.name)) return t('editorModos.problema.sinLetras');
+  if (!/[\p{L}\p{N}]/u.test(m.name) && !(was && plain(was.name) === plain(m.name))) return t('editorModos.problema.sinLetras');
   var taken = !m.archived && list.some(function (x) { return x.key !== m.key && !x.archived && plain(x.name) === plain(m.name); });
   return taken ? t('editorModos.problema.nombreRepetido', { modo: m.name.trim() }) : '';
 }
@@ -478,7 +487,7 @@ function runPage(TXT, LOOPS, window, trabajando) {
     if (!byId('wm-bar')) return;
     var touched = edits();
     var changed = D.modos.filter(function (m) { return touched[m.key]; });
-    var issues = [].concat.apply([], changed.map(function (m) { return issuesOf(m, D.modos, t); }));
+    var issues = [].concat.apply([], changed.map(function (m) { return issuesOf(m, D.modos, t, m.from || E.first[m.key]); }));
     var waiting = Boolean(E && E.busy);
     byId('wm-bar').hidden = !E && !byId('wm-said').textContent;
     byId('wm-actions').hidden = !E;

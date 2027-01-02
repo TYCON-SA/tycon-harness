@@ -10,22 +10,37 @@
 // Habla por `glab api` (TYCON_GLAB_CMD lo reemplaza: un ejecutable, o un `.js` que corre con node).
 
 const path = require('path');
-const { glab, todas, no, servidorDe, projectPath } = require('./glab-api.js');
+const { glab, todas, no, servidorDe, servidorUnico, projectPath, proyectoDe } = require('./glab-api.js');
 
 const idValido = (id) => /^\d+$/.test(String(id == null ? '' : id).trim());
 const noSoportado = (field, detail) => ({ field, reason: 'no_soportado', detail });
 const igual = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
+/** Los tramos de `grupo/sub/proyecto`, como identidad de un repo. */
+function identidadDe(ruta) {
+  const segmentos = String(ruta || '').trim().replace(/^\/+|\/+$/g, '').split('/');
+  return { namespace: segmentos.slice(0, -1).join('/'), repo: segmentos[segmentos.length - 1] };
+}
+
+/** El lugar de una fila, con el conector nombrado: su `proyecto` y su `host` o, sin él, el servidor que declara la organización. */
+function destinoNombrado(args, ctx) {
+  const id = identidadDe(args.proyecto);
+  const p = projectPath(id);
+  if (!p) return { problem: no('rechazado', 'falta el proyecto de la tarjeta en el pedido: proyecto, con la forma grupo/proyecto') };
+  let s = servidorDe(ctx, args.host === undefined || args.host === null ? id : { ...id, host: args.host });
+  if (s.problem && s.problem.reason === 'sin_plataforma') s = servidorUnico(ctx);
+  return s.problem ? { problem: s.problem } : { c: {}, host: s.host, p, warnings: [] };
+}
+
 /** El proyecto de los issues y la configuración: `{c, host, p, warnings}` o `{problem}`. */
 function destino(args, ctx) {
+  if (ctx.named) return destinoNombrado(args, ctx);
   const W = require(path.join(ctx.root, 'scripts', 'lib', 'platform', 'work-items-config.js'));
   const leido = W.read(args.repoDir || process.cwd());
   if (leido.problem) return { problem: no('no_medido', `no pude leer la configuración del pedido de trabajo: ${leido.problem}`) };
   const c = leido.config || {};
   // el pedido de la noche trae el suyo (el repo del producto): gana sobre el de la configuración del repo
-  const ruta = String(args.repo || c.repo || (String(c.project || '').includes('/') ? c.project : '')).trim().replace(/^\/+|\/+$/g, '');
-  const segmentos = ruta.split('/');
-  const id = { namespace: segmentos.slice(0, -1).join('/'), repo: segmentos[segmentos.length - 1] };
+  const id = identidadDe(args.repo || c.repo || (String(c.project || '').includes('/') ? c.project : ''));
   const p = projectPath(id);
   if (!p) return { problem: no('sin_plataforma', 'el repo no dice en qué proyecto de GitLab van sus issues: repo: grupo/proyecto en .tycon/work-items.yaml') };
   const s = servidorDe(ctx, id);
@@ -201,7 +216,19 @@ function find(args, ctx) {
   return { ok: true, value: { tag: args.tag, ids: [...new Set(ids)].sort((a, b) => a - b), warnings: [...d.warnings] } };
 }
 
-/** El estado del issue: cerrado es `state: closed`; si no, la etiqueta `estado:` o «abierto». */
+/** Un campo que la plataforma manda en null está vacío; uno que no mandó queda sin poner, y la capa lo nombra. */
+const vacioSiNull = (x) => (x === null ? '' : x);
+
+/** Lo que un issue trae además de su estado. El proyecto sale de su referencia entera: ahí viene con sus mayúsculas. */
+function tarjetaDe(issue) {
+  return {
+    titulo: vacioSiNull(issue.title), descripcion: vacioSiNull(issue.description), enlace: issue.web_url,
+    asignados: Array.isArray(issue.assignees) ? issue.assignees.map((a) => a && a.username).filter(Boolean).map((u) => String(u).toLowerCase()) : undefined,
+    proyecto: proyectoDe(issue),
+  };
+}
+
+/** El issue: cerrado es `state: closed`; si no, el estado es la etiqueta `estado:` o «abierto». */
 function read(args, ctx) {
   if (!idValido(args.id)) return no('rechazado', `el número del issue no es un número: ${JSON.stringify(args.id)}`);
   const d = destino(args, ctx);
@@ -212,7 +239,7 @@ function read(args, ctx) {
   if (!g.value || typeof g.value.state !== 'string') return no('no_medido', `glab no devolvió el estado del issue #${id}`);
   const cerrado = g.value.state === 'closed';
   const etiqueta = (etiquetas(g.value).find((l) => /^estado:/.test(l)) || '').replace(/^estado:/, '');
-  return { ok: true, value: { id, estado: cerrado ? 'cerrado' : (etiqueta || 'abierto'), cerrado, warnings: [...d.warnings] } };
+  return { ok: true, value: { id, estado: cerrado ? 'cerrado' : (etiqueta || 'abierto'), cerrado, ...tarjetaDe(g.value), warnings: [...d.warnings] } };
 }
 
 /** El comentario vivo de la ejecución en el issue de la historia (T-539): una nota del issue, status-comments.js. */

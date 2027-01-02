@@ -260,8 +260,10 @@ const WORK_MODES_SINCE = '2026.12.06.99';
 // `work_rules` y `work_rules_factory_baseline` (las reglas que suman controles): lo mismo que `work_modes`. Provisoria
 // hasta la etiqueta del merge que las trae al lector
 const WORK_RULES_SINCE = '2026.12.11.99';
+// `modes_in_cloud` (los modos de trabajo en la nube de Claude): lo mismo que `work_modes`
+const MODES_IN_CLOUD_SINCE = '2026.12.30.4';
 const CLAVES_DE_LA_MATRIZ = Object.freeze(['delicate', 'small_max_files', 'small_routine_day', 'small_routine_owner_away', 'large_routine']);
-const CLAVES_CON_VERSION = Object.freeze([['review_runner', REVIEW_RUNNER_SINCE], ['plan_review', PLAN_REVIEW_SINCE], ['merge_suites', MERGE_SUITES_SINCE], ['models', MODELS_SINCE], ['wait_notice', WAIT_NOTICE_SINCE], ['coverage', COVERAGE_SINCE], ['review', REVIEW_SINCE], ['stack', STACK_SINCE], ['estimates', ESTIMATES_SINCE], ['context_notice', CONTEXT_NOTICE_SINCE], ['deep_review', DEEP_REVIEW_SINCE], ['weekly_review', WEEKLY_REVIEW_SINCE], ['story_index', STORY_INDEX_SINCE], ['work_modes', WORK_MODES_SINCE], ['work_rules', WORK_RULES_SINCE], ['work_rules_factory_baseline', WORK_RULES_SINCE]]);
+const CLAVES_CON_VERSION = Object.freeze([['review_runner', REVIEW_RUNNER_SINCE], ['plan_review', PLAN_REVIEW_SINCE], ['merge_suites', MERGE_SUITES_SINCE], ['models', MODELS_SINCE], ['wait_notice', WAIT_NOTICE_SINCE], ['coverage', COVERAGE_SINCE], ['review', REVIEW_SINCE], ['stack', STACK_SINCE], ['estimates', ESTIMATES_SINCE], ['context_notice', CONTEXT_NOTICE_SINCE], ['deep_review', DEEP_REVIEW_SINCE], ['weekly_review', WEEKLY_REVIEW_SINCE], ['story_index', STORY_INDEX_SINCE], ['work_modes', WORK_MODES_SINCE], ['work_rules', WORK_RULES_SINCE], ['work_rules_factory_baseline', WORK_RULES_SINCE], ['modes_in_cloud', MODES_IN_CLOUD_SINCE]]);
 /** La versión que tiene que pedir el perfil para este `team-repos.json` (sin archivo, la de siempre), y las claves por las que la pide. */
 function versionQuePide(doc) {
   let version = TEAM_REPOS_SINCE; const claves = [];
@@ -466,6 +468,11 @@ const SHORT_PATH_SINCE = '2026.11.08.99';
  */
 const ASSIGNED_SINCE = '2026.12.05.99';
 /**
+ * 🔴 La primera versión del arnés cuyo lector conoce `assigned.also` (de qué otras herramientas lee cada máquina lo
+ * asignado). Provisoria hasta la etiqueta del merge que la trae, como ASSIGNED_SINCE.
+ */
+const ASSIGNED_ALSO_SINCE = '2027.01.31.99';
+/**
  * 🔴 La primera versión del arnés cuyo lector conoce `pull_requests` en el perfil del equipo (las cuentas del equipo del
  * freno de pull requests de afuera). Provisoria hasta la etiqueta del merge que la trae, como SHORT_PATH_SINCE.
  */
@@ -614,6 +621,9 @@ function pedidasDelPerfil({ doc, actual }) {
     const antes = isObject(actual) && isObject(actual.coordination) ? actual.coordination[clave] : undefined;
     if (nuevo !== undefined && (!isObject(actual) || canonico(nuevo) !== canonico(antes))) pedidas.push([`coordination.${clave}`, PASSES_SINCE, 'org.capaSinPases']);
   }
+  const deMas = isObject(doc) && isObject(doc.assigned) ? doc.assigned.also : undefined;
+  const deMasAntes = isObject(actual) && isObject(actual.assigned) ? actual.assigned.also : undefined;
+  if (deMas !== undefined && (!isObject(actual) || canonico(deMas) !== canonico(deMasAntes))) pedidas.push(['assigned.also', ASSIGNED_ALSO_SINCE, 'org.capaSinAssignedAlso']);
   const maquinas = isObject(doc) && isObject(doc.approvals) ? doc.approvals.delegated_machines : undefined;
   const maquinasAntes = isObject(actual) && isObject(actual.approvals) ? actual.approvals.delegated_machines : undefined;
   if (maquinas !== undefined && (!isObject(actual) || canonico(maquinas) !== canonico(maquinasAntes))) pedidas.push(['approvals.delegated_machines', DELEGATED_LIST_SINCE, 'org.capaSinListaDeFirmas']);
@@ -5125,7 +5135,7 @@ ${trabajandoJs}
 
 module.exports = {
   extrasDeAprobaciones, nombreDeMaquina,
-  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, PIPELINE_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WORK_MODES_SINCE, WORK_RULES_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, PASSES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, ASSIGNED_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
+  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, PIPELINE_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WORK_MODES_SINCE, WORK_RULES_SINCE, MODES_IN_CLOUD_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, PASSES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, ASSIGNED_SINCE, ASSIGNED_ALSO_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
   problemasDeSeccion, problemasDelTope, sinPipelinePorRegla, queHacePorRegla, hojasAjenas, modelosDeHoy, motivoDeHoy, estimacionesDeHoy, modelosEnNiveles, equivalenciasDe, proveedoresDe,
   thresholdsParse, aplicarSeccion, revisar, versionesDeMaquinas, momentoEnElTexto, paridadPorProducto, ramaDePropuesta, tituloDePropuesta, cuerpoDePropuesta, pantalla, diferencia, reaplicar, versionDeTexto,
   SIN_NOTICIAS_DIAS, CLAVES_DEL_REPO, lectorDeClave, reemplazarBloque, revisarClaveDelRepo, idDeRepo, urlDeRepo,

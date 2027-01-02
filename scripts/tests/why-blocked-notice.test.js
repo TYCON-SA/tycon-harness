@@ -174,3 +174,24 @@ test('T10 OnlyThePerson_SameListAsSignatures — el informe de un ayudante, una 
   // en la app de escritorio, con el aviso de la app adelante, la pregunta de la persona también
   assert.match(run(h, tp, '<system-reminder>\nThe session "x" you started finished a turn.\n</system-reminder>\n\n¿por qué me frenó?').stdout, /FRENO/);
 });
+
+// 🔴 Falla con: buscar el cierre de cada comilla hasta el final del mensaje. Con 100 mil que abren y no cierran son 5 s, en
+//    cada mensaje que escribe la persona; con cuatro veces más comillas tarda dieciséis veces más.
+test('T11 UnclosedQuotes_Linear @T-2822 — miles de comillas que abren y no cierran no demoran el aviso, y lo citado sigue sin contar', () => {
+  const { asksWhy } = require(HOOK);
+  const { tiempoDeProcesador, vecesMas } = require('./lib/time-budget.js');
+  for (const [name, prompt, asks] of [
+    ['«', (n) => `${'«'.repeat(n)} ¿por qué me frenaste?`, true],
+    ['“', (n) => `${'“'.repeat(n)} ¿por qué me frenaste?`, true],
+    ['las dos, con el cierre de la otra al final', (n) => `${'«'.repeat(n)}${'“'.repeat(n)} ¿por qué me frenaste? »`, false],
+  ]) {
+    const spent = (n) => tiempoDeProcesador(() => assert.strictEqual(asksWhy(prompt(n)), asks, name));
+    const few = spent(25000);
+    const times = vecesMas(spent(100000), few);
+    assert.ok(times < 8, `${name}: con 4 veces más comillas tarda ${times.toFixed(1)} veces más`);
+  }
+  // una suelta no cambia qué se toma como citado
+  assert.strictEqual(asksWhy('arreglá « el aviso “por qué me frenó” del arnés'), false);
+  assert.strictEqual(asksWhy('el aviso «por qué me frenó» salta « de más'), false);
+  assert.strictEqual(asksWhy('vi « el aviso, ¿por qué me frenó?'), true);
+});

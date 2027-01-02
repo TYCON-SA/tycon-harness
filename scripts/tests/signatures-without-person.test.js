@@ -22,6 +22,7 @@ const RAIZ = path.join(__dirname, '..', '..');
 const ow = require('../lib/owner-window.js');
 const SIG = require('../lib/signatures.js');
 const { arbolDelGuion, arbolDelFreno } = require('./lib/window-passed.js');
+const { repoFiles, toyRepo } = require('./lib/repo-files.js');
 
 // dentro del texto de un comando de consola: en Windows, con `/` (lib/shell-path.js)
 const MARKER = require('./lib/shell-path.js').shellPath(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js'));
@@ -215,25 +216,11 @@ const CALCULADAS_SUELTAS = [{ archivo: 'scripts/lib/owner-window.js', args: /fir
 
 /**
  * Los `.js` y `.sh` del árbol, sin pruebas (ni carpetas `tests/` ni archivos `*.test.*`), sin el banco, sin los
- * laboratorios de `tasks/` (el árbol que arma el portón pone el privado debajo), sin las carpetas de juguete que otra
- * suite arma en la raíz mientras corre (`.prod-saved-…` de prod-saved-scripts.test.sh, con un guion sin permiso de
- * lectura a propósito: en la CI corren a la vez) y sin `on-red-test-edit.js` (su `firmaDelDueno` no es la de marker.js).
+ * laboratorios de `tasks/` ni `.advisors/` (el árbol que arma el portón pone el privado debajo) y sin
+ * `on-red-test-edit.js` (su `firmaDelDueno` no es la de marker.js).
  */
-function archivosDelArbol(raiz) {
-  const out = [];
-  const recorrer = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      const rel = path.relative(raiz, p).split(path.sep).join('/');
-      if (e.isDirectory()) {
-        if (['.git', 'node_modules', 'tests', '.advisors', 'tasks'].includes(e.name) || rel === 'scripts/controls-bench' || /^\.prod-saved-/.test(e.name)) continue;
-        recorrer(p);
-      } else if (/\.(js|sh)$/.test(e.name) && !/\.test\.(js|sh)$/.test(e.name) && !rel.endsWith('on-red-test-edit.js')) out.push(rel);
-    }
-  };
-  recorrer(raiz);
-  return out;
-}
+const archivosDelArbol = (raiz) => repoFiles(raiz, '*.js', '*.sh')
+  .filter((f) => !/(^|\/)(tests|tasks|\.advisors)\/|^scripts\/controls-bench\/|\.test\.(js|sh)$|on-red-test-edit\.js$/.test(f));
 
 /** El texto entre el paréntesis que abre en `i` y el que lo cierra, saltando comillas. */
 function argumentos(texto, i) {
@@ -321,6 +308,7 @@ test('T15 CrossCheck_EveryNoPersonSignatureHasBefore @story-8.255 @ac-13', (t) =
     '  const g = ow.exigir({ firma: elegida, argv });',
     '  return firmaDelDueno(\'critical-waiver\', \'nivel 2: no necesita antes\');',
     '}', ''].join('\n'));
+  toyRepo(juguete);
   const p = problemasDelCruce(juguete, archivosDelArbol(juguete));
   assert.strictEqual(p.length, 2, p.join('\n'));
   assert.match(p[0], /scripts\/nuevo\.js:3 pide «compare-waiver» sin antes/);

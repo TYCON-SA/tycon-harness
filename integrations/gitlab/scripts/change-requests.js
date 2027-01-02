@@ -6,7 +6,8 @@
 // Abrir:
 //   1. el freno de publicación lee el título y el texto antes de que salgan: si frena, no sale nada;
 //   2. con uno abierto para el mismo par de ramas se le cambian el título y el texto, si no se crea; en los dos casos con
-//      el borrado de la rama que se pidió;
+//      el borrado de la rama que se pidió. Uno retenido por su título («No encolar») no se toca: es un «no» con su número.
+//      El de una copia ajena (fork) con la misma rama no cuenta, y si no se sabe de qué proyecto sale también es un «no»;
 //   3. si choca con su destino, vuelve con `conflict: true` y no se pide la entrada;
 //   4. con un pipeline corriendo en la punta, se pide la entrada automática: GitLab lo mergea cuando el pipeline da verde;
 //   5. sin pipeline, se esperan los estados de commit de la punta (sólo el que nombra `check`, si viene) y se mergea
@@ -24,7 +25,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { glab, todas, no, servidorDe, projectPath } = require('./glab-api.js');
+const { glab, todas, no, servidorDe, servidorUnico, projectPath, proyectoDe } = require('./glab-api.js');
 const HTTP = require('./gitlab-http.js');
 
 const MAX_PAGINAS_HTTP = 50;
@@ -111,10 +112,18 @@ async function abrirPedido(args, ctx) {
   if (frenado) return frenado;
 
   const abiertos = () => glab(ctx, t.host, 'GET', `${t.p}/merge_requests?state=opened&source_branch=${encodeURIComponent(args.sourceBranch)}&target_branch=${encodeURIComponent(args.targetBranch)}&per_page=100`);
-  const deLaRama = (lista) => (Array.isArray(lista) ? lista : []).find((p) => p && p.source_branch === args.sourceBranch && p.target_branch === args.targetBranch);
+  const mismasRamas = (lista) => (Array.isArray(lista) ? lista : []).filter((p) => p && p.source_branch === args.sourceBranch && p.target_branch === args.targetBranch);
+  // una copia ajena (fork) puede tener una rama con el mismo nombre: el de este repo sale del mismo proyecto al que va
+  const seSabeDeDonde = (p) => Number.isInteger(p.source_project_id) && Number.isInteger(p.target_project_id);
+  const deLaRama = (lista) => mismasRamas(lista).find((p) => seSabeDeDonde(p) && p.source_project_id === p.target_project_id);
   const l = abiertos();
   if (l.problem) return l.problem;
   const previo = deLaRama(l.value);
+  const dudoso = !previo && mismasRamas(l.value).find((p) => !seSabeDeDonde(p));
+  if (dudoso) return no('no_medido', `pedido !${dudoso.iid}: GitLab no dijo de qué proyecto sale, y puede ser de una copia ajena (fork) con la misma rama: no lo toqué, sigue abierto`);
+  // GitLab guarda el borrador al principio del título («Draft: …»), a veces más de una vez: se mira lo que sigue
+  const retenido = previo && ctx.retenidoPorTitulo({ title: String(previo.title || '').replace(/^(\s*(draft:|\[draft\]|\(draft\)))+/i, '') });
+  if (retenido) return no('rechazado', `pedido !${previo.iid}: ${retenido.texto}: no lo toqué, sigue abierto`);
   const escrito = previo
     ? glab(ctx, t.host, 'PUT', `${t.p}/merge_requests/${previo.iid}`, { title: titulo, description: texto, remove_source_branch: args.deleteSourceBranch })
     : glab(ctx, t.host, 'POST', `${t.p}/merge_requests`, { source_branch: args.sourceBranch, target_branch: args.targetBranch, title: titulo, description: texto, remove_source_branch: args.deleteSourceBranch });
@@ -310,10 +319,29 @@ async function listarPedidos(args, ctx) {
   return { ok: true, value };
 }
 
-/** Los issues y merge requests abiertos con alguien asignado: una fila por persona. */
+/**
+ * Con `mine`: los issues abiertos asignados al usuario del token en todos los proyectos del servidor que el token ve;
+ * `asignado` es ese usuario, y el lugar de cada uno es `proyecto` (`grupo/proyecto`) con su `host`: el mismo proyecto puede
+ * estar en dos servidores. Sin los merge requests: no son tarjetas. Si no se sabe quién es el usuario, o una página falla,
+ * es el «no» de esa falla: nunca una lista más corta.
+ */
+function asignadosMios(args, ctx) {
+  const s = servidorUnico(ctx, args.host);
+  if (s.problem) return s.problem;
+  const u = glab(ctx, s.host, 'GET', 'user');
+  if (u.problem) return u.problem;
+  const asignado = u.value && typeof u.value.username === 'string' ? u.value.username.trim().toLowerCase() : '';
+  if (!asignado) return no('no_medido', 'GitLab no dijo quién es el usuario del token');
+  const l = todas(ctx, s.host, 'issues?scope=assigned_to_me&state=opened');
+  if (l.problem) return l.problem;
+  const value = l.value.filter((i) => i && i.state === 'opened').map((i) => ({ tipo: 'issue', id: Number(i.iid), proyecto: proyectoDe(i) || null, host: s.host,
+    titulo: String(i.title || ''), estado: 'open', asignado, enlace: String(i.web_url || '') }));
+  return { ok: true, value };
+}
+
+/** Los issues y merge requests abiertos con alguien asignado: una fila por persona. Con `mine`, los issues de la persona del token. */
 async function asignados(args, ctx) {
-  // lo de la persona del token en todo el servidor todavía no se lee: la lectura por proyecto no es «lo tuyo»
-  if (args && args.mine === true) return no('no_soportado', 'GitLab todavía no lee lo asignado a la persona del token en todo el servidor');
+  if (args && args.mine === true) return asignadosMios(args, ctx);
   const lector = lectorDe(args, ctx);
   if (lector.problem) return lector.problem;
   const value = [];

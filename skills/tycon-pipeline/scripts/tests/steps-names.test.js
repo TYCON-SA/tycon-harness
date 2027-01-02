@@ -17,6 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { fixedDates } = require('./lib/mode-run.js');
 
 const SCRIPTS = path.join(__dirname, '..');
 const SKILL = path.join(SCRIPTS, '..');
@@ -65,7 +66,8 @@ const sinNumero = (texto, donde) => {
 };
 
 // ── Un HOME temporal con el skill enlazado y una story en un repo de git ─────────────────────────────────────────────
-function entorno() {
+// Las fechas de los modos de trabajo las fija la prueba: apagadas, o prendidas y con el modo ya elegido (`conModo`)
+function entorno({ conModo = false } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'steps-names-'));
   const home = path.join(base, 'home');
   const repo = path.join(base, 'repo');
@@ -92,7 +94,8 @@ function entorno() {
   git('commit', '-qm', 'inicio');
   // Clockify prendida a mano: la secuencia de T1 pasa por su paso, y con la integración apagada (la copia pública sin
   // perfil) `next` lo saltearía; la prueba no depende de cómo esté configurada la máquina que la corre
-  const env = (sid) => ({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_CLOCKIFY: '1' });
+  const fechas = fixedDates({ on: conModo, casa: home, dir: repo, keyDir: base });
+  const env = (sid) => ({ ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: sid, TYCON_LANE_LLM: '0', TYCON_HOME: '', TYCON_CLOCKIFY: '1', ...fechas });
   const correr = (script, args, sid, input) => spawnSync('node', [path.join(SCRIPTS, script), ...args], {
     encoding: 'utf8', env: env(sid), input: input === undefined ? '' : input,
   });
@@ -102,6 +105,44 @@ function entorno() {
 
 const ORDEN = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'adversarial-pass', 'findings', 'live-check', 'prepare-commit'];
 const BANDERA = { 'adversarial-pass': 'deepReviewDone', 'live-check': 'dodRuntimeChecked' };
+
+/** Arranca una corrida en `E` y pide `next` en cada paso: `step_name` y el `note`, por su nombre y sin número. → el marcador del arranque. */
+function nextEnCadaPaso(E) {
+  const sid = 's-next';
+  const r0 = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.repo, '--brief'], sid);
+  assert.strictEqual(r0.status, 0, r0.stderr + r0.stdout);
+  const start = JSON.parse(r0.stdout);
+  assert.strictEqual(start.ready, true, r0.stdout);
+  sinNumero(start.next, 'el «next» de start');
+  // con «Aprobar el plan» hecho, la ejecución trae su aprobación anotada
+  const base = { ...JSON.parse(fs.readFileSync(E.activo(sid), 'utf8')), planApproval: { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' } };
+  for (let i = 1; i < ORDEN.length; i++) {
+    const hechos = ORDEN.slice(0, i);
+    const m = { ...base, workSignalStarted: true, adoMarkedActive: true, stepsCompleted: hechos.filter((id) => !BANDERA[id]), stepsPending: ORDEN.slice(i) };
+    for (const [id, flag] of Object.entries(BANDERA)) m[flag] = hechos.includes(id);
+    fs.writeFileSync(E.activo(sid), JSON.stringify(m));
+    const r = E.correr('pipeline.js', ['next'], sid);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const n = JSON.parse(r.stdout);
+    assert.strictEqual(n.next_step, ORDEN[i], `next_step por nombre de máquina (${ORDEN[i]})`);
+    assert.strictEqual(n.step_name, ESPERADOS[ORDEN[i]], `step_name del paso ${ORDEN[i]}`);
+    assert.ok(n.note.includes(ESPERADOS[ORDEN[i]]), `el note nombra el paso: ${n.note}`);
+    sinNumero(n.note.replace(/\(paso \d+ de 11\)/g, ' '), `el note del paso ${ORDEN[i]}`);
+    for (const s of n.steps) assert.strictEqual(s.name, ESPERADOS[s.step], `steps[].name del paso ${s.step}`);
+  }
+  const fin = { ...base, stepsCompleted: ORDEN.filter((id) => !BANDERA[id]), stepsPending: [] };
+  for (const flag of Object.values(BANDERA)) fin[flag] = true;
+  fs.writeFileSync(E.activo(sid), JSON.stringify(fin));
+  const nf = JSON.parse(E.correr('pipeline.js', ['next'], sid).stdout);
+  assert.strictEqual(nf.step_name, null);
+  sinNumero(nf.note, 'el note sin pasos pendientes');
+  return base;
+}
+
+test('T1b Display_ConModoElegido — con los modos prendidos y el predeterminado elegido, `next` nombra los mismos pasos igual', () => {
+  const base = nextEnCadaPaso(entorno({ conModo: true }));
+  assert.strictEqual(base.workMode.id, 'new-feature', 'la corrida lleva el modo elegido');
+});
 
 test('T1 Display_PlainNamesOnly — lo que ve el dueño nombra cada paso por su nombre llano, sin número', () => {
   // la tabla
@@ -132,33 +173,7 @@ test('T1 Display_PlainNamesOnly — lo que ve el dueño nombra cada paso por su 
 
   // `next` en cada paso de la secuencia: `step_name` y el `note` sin número (comandos y rutas, con número)
   const E = entorno();
-  const sid = 's-next';
-  const r0 = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.repo, '--brief'], sid);
-  assert.strictEqual(r0.status, 0, r0.stderr + r0.stdout);
-  const start = JSON.parse(r0.stdout);
-  assert.strictEqual(start.ready, true, r0.stdout);
-  sinNumero(start.next, 'el «next» de start');
-  const base = JSON.parse(fs.readFileSync(E.activo(sid), 'utf8'));
-  for (let i = 1; i < ORDEN.length; i++) {
-    const hechos = ORDEN.slice(0, i);
-    const m = { ...base, workSignalStarted: true, adoMarkedActive: true, stepsCompleted: hechos.filter((id) => !BANDERA[id]), stepsPending: ORDEN.slice(i) };
-    for (const [id, flag] of Object.entries(BANDERA)) m[flag] = hechos.includes(id);
-    fs.writeFileSync(E.activo(sid), JSON.stringify(m));
-    const r = E.correr('pipeline.js', ['next'], sid);
-    assert.strictEqual(r.status, 0, r.stderr);
-    const n = JSON.parse(r.stdout);
-    assert.strictEqual(n.next_step, ORDEN[i], `next_step por nombre de máquina (${ORDEN[i]})`);
-    assert.strictEqual(n.step_name, ESPERADOS[ORDEN[i]], `step_name del paso ${ORDEN[i]}`);
-    assert.ok(n.note.includes(ESPERADOS[ORDEN[i]]), `el note nombra el paso: ${n.note}`);
-    sinNumero(n.note.replace(/\(paso \d+ de 11\)/g, ' '), `el note del paso ${ORDEN[i]}`);
-    for (const s of n.steps) assert.strictEqual(s.name, ESPERADOS[s.step], `steps[].name del paso ${s.step}`);
-  }
-  const fin = { ...base, stepsCompleted: ORDEN.filter((id) => !BANDERA[id]), stepsPending: [] };
-  for (const flag of Object.values(BANDERA)) fin[flag] = true;
-  fs.writeFileSync(E.activo(sid), JSON.stringify(fin));
-  const nf = JSON.parse(E.correr('pipeline.js', ['next'], sid).stdout);
-  assert.strictEqual(nf.step_name, null);
-  sinNumero(nf.note, 'el note sin pasos pendientes');
+  const base = nextEnCadaPaso(E);
 
   // los hooks que le hablan a la persona
   const salida = (r) => r.stdout + r.stderr;
@@ -201,21 +216,40 @@ test('T1 Display_PlainNamesOnly — lo que ve el dueño nombra cada paso por su 
   }
 });
 
-test('T3 TandaA_MarkerAndHooksUnchanged — el marcador viejo sigue andando: las decisiones de los hooks, iguales que antes', () => {
-  const E = entorno();
-  const sid = 's-forma';
+// las claves que deja `start`, más las cuatro del tamaño de la ejecución (size, size_reason, estimate_min,
+// estimate_source), el esquema de los pasos, la carpeta de la ejecución (runDir) y los nombres de sus sesiones
+// (sesiones), con qué arnés y configuración arrancó (ranWith, T-565), y ni una más
+const CLAVES_DEL_ARRANQUE = [
+  'autonomous', 'baseSha', 'checks', 'estimate_min', 'estimate_source', 'evidenceDir', 'fileEvents', 'filesTouched',
+  'filesTouchedAt', 'iter', 'iterations', 'lastFailures', 'lastTouch', 'noProgressStreak', 'ranWith', 'repoPath', 'runDir', 'sesiones', 'sessionId',
+  'size', 'size_reason', 'sprint', 'startedAt', 'stepScheme', 'stepTimings', 'stepsCompleted', 'stepsPending', 'storyId', 'storyPath',
+];
+/** Arranca una corrida en `E` y compara las claves de su marcador con `claves`. → el marcador. */
+function arrancarYMirarLaForma(E, sid, claves) {
   const r = E.correr('pipeline.js', ['start', '--story', E.story, '--repo', E.repo, '--brief'], sid);
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   const nuevo = JSON.parse(fs.readFileSync(E.activo(sid), 'utf8'));
-  // las claves que deja `start`, más las cuatro del tamaño de la ejecución (size, size_reason, estimate_min,
-  // estimate_source), el esquema de los pasos, la carpeta de la ejecución (runDir) y los nombres de sus sesiones
-  // (sesiones), con qué arnés y configuración arrancó (ranWith, T-565), y ni una más. `modelsWarned` lo deja `start` sólo si avisó algo de los
-  // modelos, y eso depende de la configuración de la máquina: no es parte de la forma
-  assert.deepStrictEqual(Object.keys(nuevo).filter((k) => k !== 'modelsWarned').sort(), [
-    'autonomous', 'baseSha', 'checks', 'estimate_min', 'estimate_source', 'evidenceDir', 'fileEvents', 'filesTouched',
-    'filesTouchedAt', 'iter', 'iterations', 'lastFailures', 'lastTouch', 'noProgressStreak', 'ranWith', 'repoPath', 'runDir', 'sesiones', 'sessionId',
-    'size', 'size_reason', 'sprint', 'startedAt', 'stepScheme', 'stepTimings', 'stepsCompleted', 'stepsPending', 'storyId', 'storyPath',
-  ]);
+  // `modelsWarned` lo deja `start` sólo si avisó algo de los modelos, y eso depende de la configuración de la máquina: no
+  // es parte de la forma
+  assert.deepStrictEqual(Object.keys(nuevo).filter((k) => k !== 'modelsWarned').sort(), [...claves].sort());
+  return nuevo;
+}
+
+test('T3b Marcador_ConModoElegido_SumaSoloElModo — con los modos prendidos, la forma es la misma más `workMode`, y el portón del plan decide igual', () => {
+  const E = entorno({ conModo: true });
+  const m = arrancarYMirarLaForma(E, 's-forma-modo', [...CLAVES_DEL_ARRANQUE, 'workMode']);
+  const gate = require(path.join(SCRIPTS, 'lib', 'story-gate.js'));
+  const pedir = (marker) => gate.computeStoryGate({ filePath: path.join(E.repo, 'src', 'a.js'), repoRoot: E.repo, marker, adhoc: null, isHarness: false });
+  const conPlan = pedir(m);
+  assert.deepStrictEqual([conPlan.action, conPlan.kind], ['block', 'plan']);
+  const hechos = ['start', 'validate-story', 'plan', 'approve-plan'];
+  assert.strictEqual(pedir({ ...m, stepsCompleted: hechos, stepsPending: m.stepsPending.filter((id) => !hechos.includes(id)) }).action, 'pass');
+});
+
+test('T3 TandaA_MarkerAndHooksUnchanged — el marcador viejo sigue andando: las decisiones de los hooks, iguales que antes', () => {
+  const E = entorno();
+  const sid = 's-forma';
+  const nuevo = arrancarYMirarLaForma(E, sid, CLAVES_DEL_ARRANQUE);
   // un marcador viejo, como el de una ejecución en vuelo al actualizar el arnés
   const m = { ...nuevo, stepsCompleted: [0], stepsPending: [1, 2, 3, 4, 5, 6, 7, 8] };
   delete m.stepScheme;

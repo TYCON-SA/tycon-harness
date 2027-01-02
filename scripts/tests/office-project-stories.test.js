@@ -915,6 +915,9 @@ test('T1 ProjectStories_GithubCruzaConElRepoDeLosPedidos @story-8.346 @ac-1 — 
   // un `project:` con forma dueño/nombre vale igual, como lo lee el conector de GitHub
   const conProject = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems: 'project: acme/backlog\n' }));
   assert.strictEqual(conProject.proyectos[0].repoPedidos, 'acme/backlog');
+  // y uno con subgrupos, como los de GitLab
+  const conGrupos = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems: 'repo: ACME/Equipo/backlog\n' }));
+  assert.strictEqual(conGrupos.proyectos[0].repoPedidos, 'acme/equipo/backlog');
 });
 
 test('T2 ProjectStories_SinRepoDePedidos_ComoHoy @story-8.346 @ac-2 — sin repo: (o sin el archivo) se cruza contra el remoto del lugar', () => {

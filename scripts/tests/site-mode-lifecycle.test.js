@@ -55,6 +55,11 @@ test('T22 Nuevo_CopiaEnteroYConIdPropio @story-9.16 @ac-23 — el modo nuevo se 
   assert.deepStrictEqual(apply(after, { improvement: { factory: true } })['prototipo-rapido-2'], made);
   // cada modo de fábrica, copiado, hace lo mismo
   for (const m of WM.FACTORY_MODES) assert.deepStrictEqual(bare(byId(apply(undefined, { '+1': { copy_of: m.id, name: 'Copia' } }), 'copia')), bare(m), m.id);
+  // un «para qué» escrito a mano más largo que el campo de la página se copia igual; uno largo que no es del otro, no
+  const wordy = { improvement: { purpose: 'Para retoques. '.repeat(20) } };
+  const twin = (purpose) => CHANGES.applyEdits(wordy, { '+1': { copy_of: 'improvement', name: 'Copia', purpose } });
+  assert.strictEqual(twin(wordy.improvement.purpose.trim()).section.copia.purpose, wordy.improvement.purpose.trim(), 'como lo manda la página');
+  assert.deepStrictEqual(twin('x'.repeat(161)).problems, [T('config.modoDatoRaro', { modo: '+1', dato: 'purpose' })]);
   // el id: hasta 40 letras también con el número, ninguno de fábrica y ninguno que ya esté en un objeto vacío
   const idOf = (name, at = {}) => Object.keys(CHANGES.applyEdits(at, { '+1': { copy_of: 'urgent', name } }).section).at(-1);
   const long = 'a'.repeat(40);
@@ -147,6 +152,29 @@ test('T24b Archivar_NoBorraYVuelve @story-9.16 @ac-26 — el modo queda entero e
   assert.deepStrictEqual(readAll(apply(twin, { urgent: { archived: false, name: 'Apuro' } })).active.at(-1).name, 'Apuro');
 });
 
+test('T24d AccionDePasoApagado_QuedaPuesta @story-9.16 @ac-23 @ac-25 @ac-26 @ac-27 — ningún cambio del modo la borra, salvo volverlo al de fábrica', () => {
+  // la acción de un paso apagado queda puesta y corre cuando se prende (work-modes.js, `actionProblems`)
+  const off = { on: false, actions: ACTION };
+  const section = { improvement: { purpose: 'Para retoques.', steps: { 'adversarial-pass': off } }, 'new-feature': { purpose: 'Para lo nuevo.', steps: { 'live-check': off } } };
+  const kept = (after, id = 'improvement', step = 'adversarial-pass') => assert.deepStrictEqual(after[id].steps[step], off, id);
+  const archived = apply(section, { improvement: { archived: true } });
+  assert.deepStrictEqual(archived, { ...section, improvement: { ...section.improvement, archived: true } }, 'archivar cambia ese dato y nada más');
+  assert.deepStrictEqual(apply(archived, { improvement: { archived: false } }).improvement, { ...section.improvement, archived: false }, 'volver a ofrecerlo, también');
+  kept(apply(section, { improvement: { name: 'Retoque' } }));
+  // elegir otro predeterminado toca los dos: el elegido y el que lo era, que nadie abrió
+  const chosen = apply(section, { improvement: { default: true } });
+  kept(chosen);
+  kept(chosen, 'new-feature', 'live-check');
+  // la copia lleva las mismas acciones, y prender el paso en ella no toca al otro
+  const copied = apply(section, { '+1': { copy_of: 'improvement', name: 'Copia' }, '+2': { copy_of: 'improvement', name: 'Prendida', steps: { 'adversarial-pass': { on: true } } } });
+  assert.deepStrictEqual([copied.copia, copied.prendida].map(({ steps: { 'adversarial-pass': x } }) => [x.on, x.actions]), [[false, ACTION], [true, ACTION]]);
+  kept(copied);
+  // volver al de fábrica es pedir que se vaya lo cambiado: ésa sí se saca, y sólo de ese modo
+  const back = apply(section, { improvement: { factory: true, default: true } });
+  assert.deepStrictEqual(byId(back, 'improvement').steps['adversarial-pass'].actions, { before: [], after: [] });
+  kept(back, 'new-feature', 'live-check');
+});
+
 test('T24c Archivar_LosQueNoSePuedenYPorQue @story-9.16 @ac-26 — ni el predeterminado, ni el último, ni el último con Revisores; la página lo dice y el sitio lo rechaza', () => {
   const { modos } = screenOf();
   const why = (id, list = modos) => keptBecause(list.find((m) => m.key === id), list, words('es'));
@@ -173,6 +201,9 @@ test('T24c Archivar_LosQueNoSePuedenYPorQue @story-9.16 @ac-26 — ni el predete
   const nobody = { 'new-feature': { default: false } };
   assert.deepStrictEqual(CHANGES.newProblems(docOf(nobody), docOf(CHANGES.applyEdits(nobody, { 'new-feature': { archived: true } }).section)), [T('config.modoPredeterminadoArchivado', { modo: 'Funcionalidad nueva' })]);
   assert.deepStrictEqual(CHANGES.newProblems(docOf(nobody), docOf(apply(nobody, { urgent: { archived: true } }))), [], 'los demás, sí');
+  // un archivo que ya traía archivado el predeterminado no traba los demás cambios
+  const already = { 'new-feature': { archived: true } };
+  assert.deepStrictEqual(CHANGES.newProblems(docOf(already), docOf(CHANGES.applyEdits(already, { urgent: { priority: false } }).section)), []);
   // el único que queda es el predeterminado
   const alone = apply(undefined, { improvement: { archived: true }, 'small-change': { archived: true }, urgent: { archived: true } });
   assert.deepStrictEqual([readAll(alone).active.length, refused(alone, { 'new-feature': { archived: true } })], [1, [T('config.modoPredeterminadoArchivado', { modo: 'Funcionalidad nueva' })]]);
@@ -219,22 +250,52 @@ test('T17b Revisar_ElModoEnteroEnPalabras @story-9.16 @ac-17 @ac-25 @ac-26 @ac-2
   const weaker = say(undefined, { improvement: { default: true } });
   assert.deepStrictEqual(weaker, { removes: 1, names: ['Mejora'], lines: ['Predeterminado, de «Funcionalidad nueva» a «Mejora». Lo que corra sin una persona presente va a usar ése. Le faltan controles que el de antes tenía: Revisar el plan, Revisión a fondo, Probar en vivo.'] });
   assert.deepStrictEqual([say({ improvement: { default: true }, 'new-feature': { default: false } }, { 'new-feature': { default: true } }).removes], [0]);
+  // «Aprobar el plan» también es un control: sin él, el predeterminado nuevo va primero aunque no le falte otro
+  const unapproved = apply({ improvement: { default: true }, 'new-feature': { default: false } }, { '+1': { copy_of: 'improvement', name: 'Suelto', steps: { 'approve-plan': { on: false } } } });
+  const loose = say(unapproved, { suelto: { default: true } });
+  assert.deepStrictEqual(loose, { removes: 1, names: ['Suelto'], lines: ['Predeterminado, de «Mejora» a «Suelto». Lo que corra sin una persona presente va a usar ése. Le faltan controles que el de antes tenía: Aprobar el plan.'] });
+  assert.match(say(undefined, { 'small-change': { default: true } }).lines[0], /tenía: Validar la historia, Revisar el plan, Aprobar el plan, Revisores, Revisión a fondo, Probar en vivo\.$/, 'en el orden de la ejecución');
+  // sin un predeterminado que valga en el archivo rige «Funcionalidad nueva» de fábrica: pasar a la de la organización, con el
+  // mismo id y menos controles, también se dice
+  const thin = { 'new-feature': { default: false, purpose: 'x', steps: { reviewers: { on: false }, 'adversarial-pass': { on: false }, 'live-check': { on: false } } } };
+  const ruled = { 'new-feature': { ...thin['new-feature'], default: true } };
+  const told = (before, after) => CHANGES.describe(docOf(before), docOf(after), 'es');
+  assert.deepStrictEqual(told(thin, ruled), { removes: 1, names: ['Funcionalidad nueva'], lines: ['Predeterminado, de «Funcionalidad nueva, como viene de fábrica» a «Funcionalidad nueva». Lo que corra sin una persona presente va a usar ése. Le faltan controles que el de antes tenía: Revisores, Revisión a fondo, Probar en vivo.'] });
+  assert.deepStrictEqual(told(ruled, thin), { removes: 0, names: ['Funcionalidad nueva'], lines: ['Predeterminado, de «Funcionalidad nueva» a «Funcionalidad nueva, como viene de fábrica». Lo que corra sin una persona presente va a usar ése.'] });
+  assert.deepStrictEqual(told(ruled, ruled).lines, []);
+  assert.match(told(thin, { ...thin, improvement: { default: true } }).lines[0], /^Predeterminado, de «Funcionalidad nueva» a «Mejora»\./, 'a otro modo, con los nombres alcanza');
   // volver al de fábrica dice qué se pierde, también las notas
-  const back = say({ improvement: { __porque: 'x', name: 'Retoque', story: 'none', delegate: false, steps: { 'validate-story': { on: false }, 'live-check': { on: true }, plan: { on: true, actions: ACTION } } } }, { improvement: { factory: true } });
+  const back = say({ improvement: { __porque: 'x', name: 'Retoque', story: 'none', delegate: true, steps: { 'validate-story': { on: false }, 'live-check': { on: true }, plan: { on: true, actions: ACTION } } } }, { improvement: { factory: true } });
   assert.deepStrictEqual(back.lines, ['Retoque: Probar en vivo, de prendido a apagado. No se pide probar el cambio funcionando antes de guardarlo.', 'Retoque: Nombre, de «Retoque» a «Mejora»',
-    'Retoque: Para qué conviene, de (vacío) a «Para mejorar algo que ya existe y ya se usa.»', 'Retoque: le pasa la programación a un ayudante, de no a sí', 'Retoque: historia, de sin historia a corta',
+    'Retoque: Para qué conviene, de (vacío) a «Para mejorar algo que ya existe y ya se usa.»', 'Retoque: le pasa la programación a un ayudante, de sí a no', 'Retoque: historia, de sin historia a corta',
     'Retoque: Validar la historia, de apagado a prendido', 'Retoque: Armar el plan pierde la acción «acme-pagos/avisar»', 'Retoque: Implementar: pruebas antes del código, de apagada a prendida',
-    'Retoque: Correr las pruebas: chequeo de mutantes, de apagada a prendida', 'Retoque: se borra también lo que el archivo tenía anotado en ese modo y esta página no muestra.']);
+    'Retoque: Correr las pruebas: chequeo de mutantes, de apagada a prendida', 'Retoque: Arranque: pasar la tarjeta a activa, de apagada a prendida',
+    'Retoque: Preparar el pull request: avisar el cierre, de apagada a prendida', 'Retoque: Preparar el pull request: comentario con el estado en el pull request, de apagada a prendida',
+    'Retoque: se borra también lo que el archivo tenía anotado en ese modo y esta página no muestra.']);
   assert.deepStrictEqual(say({ urgent: { archived: true } }, { urgent: { archived: false }, '+1': { copy_of: 'urgent', name: 'X' }, 'small-change': { archived: true }, improvement: { default: true } }, 'en').lines,
     ['Default, from «Funcionalidad nueva» to «Mejora». Whatever runs with nobody present will use it. It lacks controls the previous one had: Review the plan, Adversarial pass, Try it live.',
       'Cambio chico: archived. It is no longer offered; what was already done with it still counts.', 'Urgencia: offered again.', 'X: new mode. It runs: Start, Implement, Run the tests, Prepare the pull request.']);
   assert.deepStrictEqual(say({ urgent: { __n: 'x', story: 'short', delegate: true, purpose: WM.FACTORY_MODES[3].purpose } }, { urgent: { factory: true } }, 'en').lines.filter((l) => !/ on$| off/.test(l)),
     ['Urgencia: hands the coding to a helper, from yes to no', 'Urgencia: story, from short to no story', 'Urgencia: anything the file had noted in that mode that this page does not show is also deleted.']);
+  // aunque lo único que se pierda sean notas
+  assert.deepStrictEqual(say({ urgent: { __nota: 'x', purpose: WM.FACTORY_MODES[3].purpose } }, { urgent: { factory: true } }),
+    { removes: 0, names: ['Urgencia'], lines: ['Urgencia: se borra también lo que el archivo tenía anotado en ese modo y esta página no muestra.'] });
   // lo que cambiaron dos personas: el modo que una volvió al de fábrica, el archivado y el predeterminado
   const words2 = (camino, tuyo, ahora) => CHANGES.conflictInWords({ camino: ['work_modes', ...camino], tuyo, ahora }, docOf({}), 'es');
   assert.deepStrictEqual(words2(['improvement'], undefined, { name: 'x' }), { what: 'Mejora: el modo', mine: 'como viene de fábrica', theirs: '(con cambios)' });
   assert.deepStrictEqual(words2(['improvement', 'archived'], true, false), { what: 'Mejora: archivado', mine: 'sí', theirs: 'no' });
   assert.deepStrictEqual(words2(['improvement', 'default'], true, false), { what: 'Mejora: predeterminado', mine: 'sí', theirs: 'no' });
+  // volver al de fábrica saca los pasos, o las casillas de uno: el choque se dice con palabras, en los dos idiomas
+  const clash = (before, mine, theirEdit, lang = 'es') => ORG.reaplicar({ base: docOf(before), mio: docOf(apply(before, mine)), actual: docOf(apply(before, theirEdit)) }).conflictos.map((c) => CHANGES.conflictInWords(c, docOf(before), lang));
+  const kept = { 'new-feature': { default: false }, improvement: { default: true, name: 'Retoque', steps: { reviewers: { max_rounds: 2 } } } };
+  const rounds = { improvement: { steps: { reviewers: { max_rounds: 5 } } } };
+  assert.deepStrictEqual(clash(kept, { improvement: { factory: true } }, rounds), [{ what: 'Retoque: el modo', mine: 'como viene de fábrica', theirs: '(con cambios)' }]);
+  assert.deepStrictEqual(clash(kept, { improvement: { factory: true } }, rounds, 'en'), [{ what: 'Retoque: the mode', mine: 'as built in', theirs: '(with changes)' }]);
+  const boxes = { improvement: { purpose: 'x', steps: { implement: { max_rounds: 2, checks: { tests_first: false } } } } };
+  assert.deepStrictEqual(clash(boxes, { improvement: { factory: true, purpose: 'x', steps: { implement: { max_rounds: 5 } } } }, { improvement: { steps: { implement: { checks: { tests_first: true } } } } }),
+    [{ what: 'Mejora: Implementar: qué controla adentro', mine: 'como viene de fábrica', theirs: '(con cambios)' }]);
+  // uno propio no tiene de fábrica: el que otra persona borró, o dejó sin sus pasos, se dice «(sacado)»
+  assert.deepStrictEqual([words2(['mio'], { name: 'x' }, undefined), words2(['mio', 'steps'], { plan: {} }, undefined)].map((x) => x.theirs), ['(sacado)', '(sacado)']);
   // al volver el único modo cambiado, la sección queda vacía: si otra persona sumó algo, el choque es sobre la sección entera
   const before = { urgent: { priority: false } };
   const theirs = apply(before, { improvement: { priority: true } });
@@ -242,6 +303,48 @@ test('T17b Revisar_ElModoEnteroEnPalabras @story-9.16 @ac-17 @ac-25 @ac-26 @ac-2
   assert.deepStrictEqual(merged.conflictos.map((c) => CHANGES.conflictInWords(c, docOf(theirs), 'es')), [{ what: 'Modos de trabajo', mine: 'como viene de fábrica', theirs: '(con cambios)' }]);
   // y «quedarme con lo mío» toca sólo ese modo: lo de la otra persona sigue
   assert.deepStrictEqual(apply(theirs, { urgent: { factory: true } }), { improvement: theirs.improvement });
+});
+
+test('T17c Revisar_LasAcciones @story-9.16 @ac-17 @ac-23 @ac-27 — las que lleva uno copiado, la que empieza a correr, la que queda guardada y la que se pierde, en los dos idiomas', () => {
+  const lines = (before, edits, lang = 'es') => CHANGES.describe(docOf(before), docOf(apply(before, edits)), lang).lines;
+  const section = { improvement: { purpose: 'Para retoques.', steps: { plan: { on: true, actions: ACTION }, 'live-check': { on: false, actions: { before: [], after: [{ action: 'acme-pagos/medir' }] } } } } };
+  const twin = { '+1': { copy_of: 'improvement', name: 'Copia' } };
+  assert.deepStrictEqual(lines(section, twin).slice(1), ['Copia: Armar el plan corre la acción «acme-pagos/avisar»', 'Copia: Probar en vivo guarda la acción «acme-pagos/medir», que corre si ese paso se prende']);
+  assert.deepStrictEqual(lines(section, twin, 'en').slice(1), ['Copia: Draft the plan runs the action «acme-pagos/avisar»', 'Copia: Try it live keeps the action «acme-pagos/medir», which runs if that step is turned on']);
+  // prender el paso la pone a correr; apagarlo la deja guardada
+  const on = apply(section, { improvement: { steps: { 'live-check': { on: true } } } });
+  assert.deepStrictEqual(lines(section, { improvement: { steps: { 'live-check': { on: true } } } }).at(-1), 'Mejora: Probar en vivo corre la acción «acme-pagos/medir»');
+  assert.deepStrictEqual(lines(on, { improvement: { steps: { 'live-check': { on: false } } } }), ['Mejora: Probar en vivo, de prendido a apagado. No se pide probar el cambio funcionando antes de guardarlo.',
+    'Mejora: Probar en vivo guarda la acción «acme-pagos/medir», que corre si ese paso se prende']);
+  // lo que no la toca no la nombra; volver al de fábrica dice que se pierde
+  assert.deepStrictEqual(lines(section, { improvement: { archived: true } }), ['Mejora: se archiva. Deja de ofrecerse; lo que ya se hizo con él sigue valiendo.']);
+  assert.deepStrictEqual(lines(section, { improvement: { factory: true } }).filter((l) => /acción/.test(l)), ['Mejora: Armar el plan pierde la acción «acme-pagos/avisar»', 'Mejora: Probar en vivo pierde la acción «acme-pagos/medir»']);
+});
+
+test('T17d Revisar_ArchivadoQueVuelveConUnControlMenos @story-9.16 @ac-17 @ac-26 — lo que una regla suma igual se dice también en un modo que estaba archivado', () => {
+  const own = { propio: { name: 'Propio', archived: true, story: 'none', steps: { reviewers: { on: true }, 'adversarial-pass': { on: true } } } };
+  const dir = LAB.tmp('mode-lifecycle-');
+  fs.writeFileSync(path.join(dir, 'team-repos.json'), ORG.formatJson(docOf(own)));
+  const after = apply(own, { propio: { archived: false, steps: { 'adversarial-pass': { on: false } } } });
+  const { lines } = CHANGES.describe(docOf(own), docOf(after), 'es', PAGE.addedByRules(dir));
+  assert.deepStrictEqual(lines, ['Propio: Revisión a fondo, de prendido a apagado. Ningún agente intenta romper el cambio para ver si aguanta, salvo que toque algo delicado.', 'Propio: se vuelve a ofrecer.']);
+});
+
+test('Guion_ModosQueYaEranAsi @story-9.16 @ac-24 @ac-26 — un nombre sin letras que ya estaba y un plan que se revisa sin aprobarse no traban archivar', async () => {
+  const screen = screenOf({ cohete: { name: '🚀', story: 'none', purpose: 'x', steps: { reviewers: { on: true } } },
+    propio: { name: 'Propio', story: 'none', purpose: 'x', steps: { plan: { on: true }, 'plan-review': { on: true, checks: { suposicion_falsa: true } }, 'approve-plan': { on: false }, reviewers: { on: true } } } });
+  for (const [key, name] of [['cohete', '🚀'], ['propio', 'Propio']]) {
+    const b = browser({ screen, answers: [answerOf(screen)] });
+    await b.press({ id: 'wm-edit' });
+    await b.open({ 'data-modo': key });
+    await b.press({ 'data-action': 'archive' });
+    assert.deepStrictEqual([b.ids['wm-status'].textContent, b.ids['wm-review'].disabled], [T('editorModos.cambiaste', { modos: name }), false], key);
+  }
+  // cambiarlo por otro sin letras, no; y sin archivarlo, el plan sin aprobar sigue sin poder enviarse
+  const [rocket, own] = ['cohete', 'propio'].map((key) => screen.mode(key));
+  const { issuesOf } = PAGE.SHIPPED;
+  assert.deepStrictEqual(issuesOf({ ...rocket, name: '🛸' }, screen.modos, words('es'), rocket), [T('editorModos.problema.sinLetras')]);
+  assert.deepStrictEqual(issuesOf(own, screen.modos, words('es'), own), [T('editorModos.problema.sinAprobar', { modo: 'Propio', paso: 'Revisar el plan', otro: 'Aprobar el plan' })]);
 });
 
 test('T20d Juntar_DosModosNuevosConElMismoNombre @story-9.16 @ac-20 @ac-24 — copiados de modos distintos chocan y se dice; con lo mío, el sitio pide otro nombre', () => {

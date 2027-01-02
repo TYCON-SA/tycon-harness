@@ -111,7 +111,8 @@ re-injects the rule in compact form along with the path of the archived text). I
 on each machine; cases in `scripts/controls-bench/cases/hooks/02-meters.json`.
 
 - **What it counts**: prose characters OUTSIDE code blocks; tables and code do not count (an artifact the user asked
-  for is not verbosity). Also prose lines and section headings.
+  for is not verbosity). Also prose lines and section headings. The list of work modes that the harness asked that session
+  to write in the last 12 hours does not count either.
 - **Thresholds**: `TYCON_RESPONSE_MAX_PROSE_CHARS` (the one that gates; without the variable, the team profile's
   `response.max_chars` or the chosen style's cap: **1300** ≈13 lines in `executive`, the team's default) ·
   `TYCON_RESPONSE_MAX_LINES` (15) · `TYCON_RESPONSE_MAX_HEADERS` (1) · `TYCON_RESPONSE_MAX_SENTENCE_WORDS` (35, the

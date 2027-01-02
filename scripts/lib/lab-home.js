@@ -168,8 +168,10 @@ const credencialDeClaude = (k) => /^ANTHROPIC_/.test(k) || /^CLAUDE_CODE_USE_/.t
  * es `env` sin la máquina: HOME y USERPROFILE en `home`, sin las casas mudadas, la carpeta de repos vacía, la
  * configuración global de git propia y ninguna del sistema, ni de las variables, ni del repo padre, ni la identidad de
  * git de quien corre, y sin sus credenciales de Claude Code. Los tokens de las plataformas sí llegan: el núcleo no las
- * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. Tira si no se puede
- * armar (la carpeta temporal adentro de la casa de la cuenta): nunca cae en la casa real.
+ * nombra (guides/constitution.md); la prueba que no debe usarlos los saca. La casa de la cuenta es siempre una propia,
+ * donde la persona no está: la que venga de una suite de afuera queda fuera de esta carpeta temporal, y ahí el cambio de
+ * casa no la toma. Tira si no se puede armar (la carpeta temporal adentro de la casa de la cuenta, o sin su cuenta de
+ * prueba): nunca cae en la casa real.
  */
 function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const dir = labHouse(nombre, { env, userInfo });
@@ -185,7 +187,7 @@ function casaDePrueba(nombre, { env = process.env, userInfo } = {}) {
   const base = { ...env };
   for (const k of require('./clean-git-env.js').DEL_PADRE) delete base[k];
   for (const k of Object.keys(base)) if (GIT_DE_AFUERA(k) || credencialDeClaude(k)) delete base[k];
-  const out = Object.assign(entornoDeSuite(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
+  const out = Object.assign(suiteEnvWithOwnAccount(sinLaMaquina(base, home), tmp), { TYCON_REPOS_ROOT: repos, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' });
   return { dir, home, repos, tmp, gitconfig, env: out, limpiar: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -208,8 +210,8 @@ const MARCAS_DE_LA_SESION = Object.freeze([
     'CODEX_THREAD_ID'].map((nombre) => ({ nombre, de: 'identidad' })),
   ...['CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR', 'CLAUDE_CODE_EMIT_STARTUP_TIMING', 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
     'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_CHROME',
-    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS',
-    'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
+    'CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF', 'CLAUDE_CODE_HOST_SHORT_TEMP_DIRS', 'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_REMOTE',
+    'CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS', 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS', 'MCP_CONNECTION_NONBLOCKING', 'TYCON_INSTINCT_MINING', 'TYCON_INSTINCT_OBSERVER'].map((nombre) => ({ nombre, de: 'sesion' })),
   ...['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_STORY_REPO', 'TYCON_TEST_GATE_CROSS_REPO',
     'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS', 'TYCON_GATE_ALL_SUITES',
     'TYCON_TEST_GATE_RUN', 'TYCON_TEST_GATE_PART', 'TYCON_TEST_GATE_OUT_FILE'].map((nombre) => ({ nombre, de: 'corrida' })),
@@ -309,6 +311,20 @@ function cuentaDeLaSuite(env, dir) {
   env.TYCON_TEST_ACCOUNT_HOME = casa;
 }
 
+/**
+ * `entornoDeSuite` para quien arma una casa aparte (`casaDePrueba`, o quien lanza una suite desde afuera): la cuenta es
+ * siempre una nueva. La que ya venga en `env` es de otra corrida, no de esta suite. Tira si no quedó armada: esa suite no
+ * corre con la cuenta de la máquina. También con una carpeta relativa, que el cambio de casa no acepta y no lo dice.
+ */
+function suiteEnvWithOwnAccount(env, dir, o) {
+  if (!path.isAbsolute(dir)) throw new Error(`la carpeta de la suite no es una ruta entera: ${dir}`);
+  const clean = { ...env };
+  delete clean.TYCON_TEST_ACCOUNT_HOME;
+  const out = entornoDeSuite(clean, dir, o);
+  if (!out.TYCON_TEST_ACCOUNT_HOME) throw new Error('no dio la cuenta de prueba');
+  return out;
+}
+
 // Lo que anota la pieza va al lado de la carpeta de la suite: adentro, la suite saldría roja por dejar algo.
 const registroDeCasas = (dir) => `${dir}.home-follow.jsonl`;
 /**
@@ -366,42 +382,68 @@ function esDeLaSuite(renglon, dir) {
  * Los procesos vivos que lanzó la suite de `dir`: `[{ pid, cmd }]`, o null si en este sistema no se pueden ver. En Linux
  * se lee el ambiente de cada proceso en /proc; en Mac, el que muestra `ps -E` (el de los binarios del sistema, como
  * `sleep` o `/bin/bash`, no se ve; el de `node`, sí). En Windows no hay forma: null. Nunca cuenta al proceso que pregunta.
- * `leer` se inyecta en las pruebas: devuelve `[{ pid, cmd, env: [renglones KEY=valor] }]`.
+ * También null si se podían ver y esta vez no se pudo (`ps` prohibido en un entorno aislado): no es una lista vacía.
+ * `leer` se inyecta en las pruebas: devuelve `[{ pid, cmd, env: [renglones KEY=valor] }]`, null o `{ problema }`.
  */
 async function procesosDeLaSuite(dir, { plataforma = process.platform, leer = null, propio = process.pid } = {}) {
-  const lista = leer ? await leer() : await leerProcesos(plataforma);
-  if (!lista) return null;
-  return lista.filter((p) => p.pid !== propio && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd }));
+  return losDeLaSuite(leer ? await leer() : await leerProcesos(plataforma), dir, propio).vivos;
+}
+/** De lo leído, los de la suite de `dir`: `{ vivos, problema }`. `vivos` es null si no se pudieron ver. */
+function losDeLaSuite(leido, dir, propio = process.pid) {
+  if (!Array.isArray(leido)) return { vivos: null, problema: (leido && leido.problema) || null };
+  return { vivos: leido.filter((p) => p.pid !== propio && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd })), problema: null };
 }
 
-/** Los procesos del usuario con su ambiente, o null si este sistema no lo deja ver. */
+/** Los procesos del usuario con su ambiente, null si este sistema no tiene cómo verlos, o `{ problema }` si falló. */
 async function leerProcesos(plataforma) {
   if (plataforma === 'darwin') {
     const { execFile } = require('child_process');
-    const texto = await new Promise((ok) => execFile('ps', PS_ARGS, { maxBuffer: PS_MAX, windowsHide: true }, (e, so) => ok(e ? null : so)));
-    return texto === null ? null : deLaSalidaDePs(texto);
+    return new Promise((ok) => {
+      const alTerminar = (e, so) => ok(e ? psFallo(e) : deLaSalidaDePs(so));
+      // con `ps` prohibido por el sistema (EPERM), Node tira en el acto y no llama a la función
+      try { execFile('ps', PS_ARGS, { maxBuffer: PS_MAX, windowsHide: true }, alTerminar); } catch (e) { ok(psFallo(e)); }
+    });
   }
   return leerProcesosSync(plataforma);
 }
 const PS_ARGS = ['-Eww', '-x', '-o', 'pid=,command='];
 const PS_MAX = 256 * 1024 * 1024;
+/** Por qué no se pudo leer `ps`: el código del sistema (EPERM, ENOENT) o con qué salió. */
+function psFallo(e) {
+  if (typeof e.code === 'string') return { problema: `ps: ${e.code}` };
+  return { problema: `ps salió ${e.code ?? e.status ?? e.signal}` };
+}
+/**
+ * Lo único que se guarda de un proceso, que va al registro y al resumen de la corrida: el nombre del programa y el del guion
+ * que corre, sin sus carpetas. Nunca sus argumentos ni su ambiente, que pueden traer una clave. El guion es el primer
+ * archivo de código antes de la primera palabra con forma `KEY=valor`: en Mac, desde ahí puede ser el ambiente. Se parte
+ * siempre por espacios: un programa que reescribe su título (npm) deja su línea entera en una sola pieza, con argumentos.
+ */
+const GUION = /[^/\\\s=]+\.(?:[cm]?[jt]s|sh|py|ps1)$/;
+function programaYGuion(linea) {
+  const palabras = String(linea).split('\0').join(' ').split(/\s+/).filter(Boolean);
+  const corte = palabras.findIndex((p) => p.includes('='));
+  const [programa, ...resto] = corte < 0 ? palabras : palabras.slice(0, corte);
+  const guion = resto.map((p) => GUION.exec(p)).find(Boolean);
+  return [programa ? path.basename(programa) : '?', ...(guion ? [guion[0]] : [])].join(' ');
+}
 // `ps -E` pega el ambiente después del comando, separado por espacios: cada palabra es un renglón posible
 const deLaSalidaDePs = (texto) => texto.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean)
-  .map((m) => ({ pid: Number(m[1]), cmd: m[2].slice(0, 200), env: m[2].split(/\s+/) }));
+  .map((m) => ({ pid: Number(m[1]), cmd: programaYGuion(m[2]), env: m[2].split(/\s+/) }));
 /** Lo mismo, sin esperar: para el corredor que lanza sus suites con spawnSync. */
 function leerProcesosSync(plataforma) {
   if (plataforma === 'darwin') {
-    try { return deLaSalidaDePs(require('child_process').execFileSync('ps', PS_ARGS, { encoding: 'utf8', maxBuffer: PS_MAX, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return null; }
+    try { return deLaSalidaDePs(require('child_process').execFileSync('ps', PS_ARGS, { encoding: 'utf8', maxBuffer: PS_MAX, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch (e) { return psFallo(e); }
   }
   if (plataforma === 'linux') {
     let pids;
-    try { pids = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch { return null; }
+    try { pids = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)); } catch (e) { return { problema: `/proc: ${e.code || e.message}` }; }
     const out = [];
     for (const d of pids) {
       let env;
       try { env = fs.readFileSync(`/proc/${d}/environ`, 'utf8').split('\0'); } catch { continue; } // de otro usuario, o ya terminó
       let cmd = '';
-      try { cmd = fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0').join(' ').trim(); } catch { /* terminó recién */ }
+      try { cmd = programaYGuion(fs.readFileSync(`/proc/${d}/cmdline`, 'utf8')); } catch { /* terminó recién */ }
       out.push({ pid: Number(d), cmd, env });
     }
     return out;
@@ -415,17 +457,21 @@ function leerProcesosSync(plataforma) {
  * fondo) borraba o escribía lo suyo antes o después de la medida según cuánto tardara. Con la espera, la medida es
  * siempre la de después de que todos terminaron. Pasado `tope` ms se cortan los que quedan (SIGKILL, sólo los que
  * todavía llevan la marca de esta suite) y se mide igual: `{ visto, esperados, ms, cortados }`. `visto` es false si el
- * sistema no deja ver los procesos: no se espera nada, como antes. `leer`, `dormir` y `matar` se inyectan en las pruebas.
+ * sistema no deja ver los procesos: no se espera ni se corta nada. Si los tenía que ver y no pudo, también en el medio de
+ * la espera, `problema` dice por qué: los que esperaba pueden seguir vivos. `leer`, `dormir` y `matar` se inyectan en las
+ * pruebas.
  */
 async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = process.platform, leer = null,
   dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)), matar = (pid) => process.kill(pid, 'SIGKILL'), ahora = Date.now } = {}) {
+  const listar = async () => losDeLaSuite(leer ? await leer() : await leerProcesos(plataforma), dir);
   const t0 = ahora();
-  let vivos = await procesosDeLaSuite(dir, { plataforma, leer });
-  if (vivos === null) return { visto: false, esperados: [], ms: 0, cortados: [] };
+  let { vivos, problema } = await listar();
+  if (vivos === null) return sinVerlos(problema);
   const esperados = new Map(vivos.map((p) => [p.pid, p]));
   while (vivos.length && ahora() - t0 < tope) {
     await dormir(paso);
-    vivos = (await procesosDeLaSuite(dir, { plataforma, leer })) || [];
+    ({ vivos, problema } = await listar());
+    if (vivos === null) return sinVerlos(problema, [...esperados.values()], ahora() - t0);
     for (const p of vivos) if (!esperados.has(p.pid)) esperados.set(p.pid, p);
   }
   const cortados = [];
@@ -437,23 +483,26 @@ async function esperarALaSuite(dir, { tope = 10000, paso = 150, plataforma = pro
   return { visto: true, esperados: [...esperados.values()], ms: ahora() - t0, cortados };
 }
 
+/** El resultado de una espera que no pudo ver los procesos. Sin saber cuáles siguen vivos, no se corta ninguno. */
+function sinVerlos(problema, esperados = [], ms = 0) {
+  return { visto: false, esperados, ms, cortados: [], ...(problema ? { problema } : {}) };
+}
+
 /**
  * `esperarALaSuite` sin esperar con promesas, para el corredor que lanza sus suites con spawnSync: la misma espera, el
  * mismo tope y el mismo corte. `leer` devuelve la lista sin promesa; `dormir` duerme sin soltar el proceso.
  */
 function esperarALaSuiteSync(dir, { tope = 10000, paso = 150, plataforma = process.platform, leer = null,
   dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), matar = (pid) => process.kill(pid, 'SIGKILL'), ahora = Date.now } = {}) {
-  const listar = () => {
-    const lista = leer ? leer() : leerProcesosSync(plataforma);
-    return lista ? lista.filter((p) => p.pid !== process.pid && p.env.some((r) => esDeLaSuite(r, dir))).map(({ pid, cmd }) => ({ pid, cmd })) : null;
-  };
+  const listar = () => losDeLaSuite(leer ? leer() : leerProcesosSync(plataforma), dir);
   const t0 = ahora();
-  let vivos = listar();
-  if (vivos === null) return { visto: false, esperados: [], ms: 0, cortados: [] };
+  let { vivos, problema } = listar();
+  if (vivos === null) return sinVerlos(problema);
   const esperados = new Map(vivos.map((p) => [p.pid, p]));
   while (vivos.length && ahora() - t0 < tope) {
     dormir(paso);
-    vivos = listar() || [];
+    ({ vivos, problema } = listar());
+    if (vivos === null) return sinVerlos(problema, [...esperados.values()], ahora() - t0);
     for (const p of vivos) if (!esperados.has(p.pid)) esperados.set(p.pid, p);
   }
   const cortados = [];
@@ -477,10 +526,20 @@ function topeDeEspera(env = process.env) {
   return WT.waitTime('suites.background_wait_ms', 10000, { env });
 }
 
-/** Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. */
+let sinVerDicho = false; // en la corrida: el sistema que no deja lanzar `ps` lo niega en cada suite, y se dice una vez
+/**
+ * Lo que se esperó, en un renglón para la salida del corredor, o null si no hubo nada que esperar. Si no se pudieron mirar
+ * los procesos, lo dice en la primera suite de la corrida; si dejó de poder en el medio de una espera, en cada una.
+ */
 function detalleDeLaEspera(e, ruta) {
+  if (e && e.problema && !e.esperados.length) {
+    if (sinVerDicho) return null;
+    sinVerDicho = true;
+    return `⚠️  no pude mirar los procesos (${e.problema}): no sé si las suites de esta ejecución dejan alguno vivo, y no esperé ni corté ninguno (lo digo una sola vez, en ${ruta})`;
+  }
   if (!e || !e.esperados.length) return null;
   const cuales = e.esperados.slice(0, 3).map((p) => p.cmd || `pid ${p.pid}`).join(' · ');
+  if (e.problema) return `⚠️  ${ruta}: esperaba ${e.esperados.length} proceso(s) de fondo de la suite y no pude volver a mirarlos (${e.problema}): no sé si terminaron, y no corté ninguno (${cuales})`;
   if (e.cortados.length) return `⚠️  ${ruta}: ${e.cortados.length} proceso(s) de fondo de la suite seguían vivos ${Math.round(e.ms / 1000)} s después de terminar: los corté antes de medir su carpeta temporal (${cuales})`;
   return `   ${ruta}: esperé ${e.esperados.length} proceso(s) de fondo de la suite (${e.ms} ms) antes de medir su carpeta temporal (${cuales})`;
 }
@@ -566,9 +625,9 @@ function leerBaseDeLoQueQueda(archivo) {
 module.exports = {
   refuseRealHome, labHouse, pruebaSobreLoReal, estadosDeLaCuenta, adentro, real, fold, casaDeLaCuenta,
   carpetasDelArnes, sinLaMaquina, casaDePrueba, credencialDeClaude,
-  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
+  MARCAS_DE_LA_SESION, sinMarcasDeLaSesion, sinIdentidadDeLaSesion, entornoDeSuite, suiteEnvWithOwnAccount, CUENTA_DE_LA_SUITE, casasSeguidas, carpetaDeSuite, juzgarLoQueQueda,
   leerBaseDeLoQueQueda, detalleDeLoQueDejo, casoDeLoQueDejo, avisoDeWindows,
-  procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
+  programaYGuion, procesosDeLaSuite, esperarALaSuite, esperarALaSuiteSync, detalleDeLaEspera, topeDeEspera,
 };
 
 if (require.main === module) {

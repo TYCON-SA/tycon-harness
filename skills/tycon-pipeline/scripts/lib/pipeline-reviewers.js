@@ -9,7 +9,7 @@
 const { estadoPipeline, MODELOS, PROPIA, RUNS_DIR, STORY_GOLD, deriveStoryId, esCodex, fs, os, ownerWindow, packsLib, path, readSessionMarker, readText, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
 const { PRECHEQUEO, anotarVueltaServida, aplicarModelosDeRevisores, filasDeRevisores, lanzamientosDelSet, buildAdvisorContext, conLanzadorCodex, congelarVuelta, contextoConLaCopia, emptyWorkGate, logStep5Start, reglasRevisores, reloopHintsFor, resumenReglas, rethinkGate, salidaDelFreno, tierDe, validateFilesExist, fotoAlLanzar } = require('./pipeline-advisor-context.js');
 const { MECH_NUNCA_SACA, aplicarDecisionValidador, computeAdvisorSet, computeBase, computeCompletitud, computeConditional, computeMechDiscount, detectStack, lanzadorCodex, paquetesActivos, paquetesInstalados, resumenPaquetes, revisoresDelNucleo, revisoresPorConfirmar, salidaGrande, sumarPorConfirmar, unique } = require('./pipeline-advisor-set.js');
-const { anotarLanzamientos, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
+const { anotarLanzamientos, avisosSinDecir, conModelosDeLaCorrida, decirModelos, modoDeLaCorrida, orgModels, pedidosDeModelos } = require('./pipeline-models.js');
 const { computeRiskClass, computeRunSize, parseFrontmatterList, runSizeDelMarcador } = require('./pipeline-risk.js');
 const { nativeRecord } = require('./path-resolver.js');
 // Estado del log DESDE el último step5-start. Devuelve:
@@ -327,7 +327,7 @@ function modelHintsForSet({ all, tier }) {
 // `no-medido` y una historia cambiada sí. `TYCON_STORY_REVIEW=0` la apaga, y el salteo igual se registra con su motivo.
 const storyReviewRecord = require('./story-review-record.js');
 const validationRecord = require('./validation-record.js');
-function computeStoryReviewGate({ story, env = process.env, home = os.homedir(), marker = undefined }) {
+function computeStoryReviewGate({ story, env = process.env, home = os.homedir(), marker = undefined, decir = false }) {
   const { estado, record } = storyReviewRecord.readRecord(home, story);
   // un salteo no es una revisión: se vuelve a decidir cada vez (la revisión prendida otra vez, o la historia ya no LOW)
   // `pendiente` no se relanza (una sola pasada) pero tampoco es una revisión hecha: falta la respuesta a su pregunta
@@ -390,7 +390,9 @@ function computeStoryReviewGate({ story, env = process.env, home = os.homedir(),
     if (l.disponible !== true) out.disponible = l.disponible;
     else Object.assign(out, { model: l.model, model_origin: l.origin, model_reason: `${l.model} (el nivel del paso en el modo de trabajo)`, effort: l.effort, disponible: true });
   }
-  if (warnings.length) out.avisos = warnings.map((w) => w.message);
+  // con modo, cada aviso una vez por corrida, y sólo los cuenta quien los muestra (`decir`); sin modo, en cada consulta
+  const avisos = modo && decir ? avisosSinDecir(modo.marker, warnings) : warnings;
+  if (avisos.length) out.avisos = avisos.map((w) => w.message);
   return out;
 }
 
@@ -899,7 +901,7 @@ function cmdStoryReviewGate(cmd, args) {
   // ¿Corre el revisor de historias? {run, record, riesgo, model, model_reason | motivo, criterios | linea}. exit 0
   // siempre (informativo); sin story legible, exit 2.
   if (!args.story || !fs.existsSync(args.story)) { process.stderr.write(`story-review-gate: --story inválido: ${args.story}\n`); process.exit(2); }
-  return salidaGrande(JSON.stringify(computeStoryReviewGate({ story: args.story }), null, 2) + '\n', 0);
+  return salidaGrande(JSON.stringify(computeStoryReviewGate({ story: args.story, decir: true }), null, 2) + '\n', 0);
 }
 
 function cmdStoryReviewRecord(cmd, args) {

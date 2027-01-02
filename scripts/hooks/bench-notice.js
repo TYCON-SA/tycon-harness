@@ -110,6 +110,21 @@ const RUTA_EXAMEN = process.env.TYCON_EXAM_REPORT || (() => {
   const fecha = (p) => { const r = readJson(p); const t = r && r.ts ? Date.parse(r.ts) : NaN; return Number.isFinite(t) ? t : -Infinity; };
   return fecha(guardado) > fecha(delClon) ? guardado : delClon;
 })();
+// Y lo PUBLICADO en el clon de mantenimiento (`origin/main`, sin red): su disco sólo avanza cuando alguien lo pone al día, y
+// con cambios sin guardar queda semanas atrás. `{ rep, duda, ND }`; `duda`: por qué no se pudo leer. null = no se lee de ahí.
+const EXAMEN_PUBLICADO = (() => {
+  if (process.env.TYCON_EXAM_REPORT || !LUGAR_EXAMEN || LUGAR_EXAMEN.origen !== 'mantenimiento') return null;
+  const sinLeer = (why) => ({ rep: null, duda: `no pude leer lo publicado (${limpio(why)})` });
+  try {
+    const ND = require(path.join(__dirname, '..', 'lib', 'night-data.js'));
+    const r = ND.readPublished(LUGAR_EXAMEN.repo, EXAMEN.RUTA_REPORTE_QUE_VIAJA);
+    if (r.from !== 'published') return sinLeer(r.why);
+    if (r.state === 'missing') return { rep: null, duda: null, ND };
+    let rep = null;
+    try { rep = JSON.parse(r.text); } catch { return sinLeer('no es JSON'); }
+    return rep && typeof rep === 'object' && !Array.isArray(rep) ? { rep, duda: null, ND } : sinLeer('no es un reporte');
+  } catch (e) { return sinLeer((e && e.message) || e); }
+})();
 
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
@@ -157,7 +172,7 @@ const BANCO_VEJEZ_MS = 2 * 24 * 60 * 60 * 1000; // corre todas las noches: dos s
 //      no contesta, su disco, diciéndolo. Esa máquina ESPERA los nocturnos: ahí cada uno dice siempre una línea;
 //   3. en cualquier otra, al lado de este hook, como siempre.
 // Sin la biblioteca al lado (el hook copiado solo, como lo corre el banco): 1 y 3. El examen de los revisores NO pasa
-// por acá: quién lo corre y dónde deja su reporte es otra pieza.
+// por acá: quién lo corre y dónde deja su reporte es otra pieza (`EXAMEN_PUBLICADO`, arriba).
 const NOCHE = (() => {
   if (!NOCTURNOS) return null;
   const lib = path.join(__dirname, '..', 'lib', 'night-data.js');
@@ -531,9 +546,13 @@ function estadoDelExamen(benchDir) {
     lineas.push('examen de revisores: no pude evaluar si está corriendo (falta scripts/controls-bench/periodic-exam.js — ¿clon desactualizado?)');
     return lineas;
   }
-  const rep = readJson(RUTA_EXAMEN);
+  // el más nuevo entre el del disco (o el guardado en esta máquina) y el publicado
+  const cuando = (r) => { const x = r && r.ts ? Date.parse(r.ts) : NaN; return Number.isFinite(x) ? x : -Infinity; };
+  const local = readJson(RUTA_EXAMEN);
+  const publicado = EXAMEN_PUBLICADO && EXAMEN_PUBLICADO.rep;
+  const rep = cuando(publicado) > cuando(local) ? publicado : local;
   const t = rep && rep.ts ? Date.parse(rep.ts) : NaN;
-  const fecha = rep && rep.ts ? String(rep.ts).slice(0, 10) : null;
+  const fecha = rep && rep.ts ? limpio(rep.ts, 10) : null;
   const dias = isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
 
   // El por qué del último intento, si es posterior a la última medición completa: sin él la denuncia dice que no corre
@@ -545,10 +564,27 @@ function estadoDelExamen(benchDir) {
     // el motivo lo escribió otro proceso: sin caracteres de control ni de dirección, que partirían o disfrazarían la línea
     return ` · último intento ${limpiarLinea(String(i.ts).slice(0, 10), 10)}: ${limpiarLinea(i.motivo, 520)}`;
   };
-  if (!rep || rep.estado !== 'completo' || isNaN(t)) {
+  const completo = Boolean(rep && rep.estado === 'completo' && !isNaN(t));
+  const vencido = completo && (Date.now() - t) > EXAMEN.VEJEZ_MS;
+  // Sin una medición vigente, se acusa al examen sólo si se pudo leer lo publicado y la copia del clon es posterior al
+  // vencimiento: si no, puede haber una más nueva que esta máquina no ve, y se dice cuál de las dos cosas pasó
+  let duda = null;
+  let traer = null;
+  if ((!completo || vencido) && EXAMEN_PUBLICADO) {
+    duda = EXAMEN_PUBLICADO.duda;
+    if (!duda) {
+      duda = EXAMEN_PUBLICADO.ND.copyAfter(LUGAR_EXAMEN.repo, completo ? t + EXAMEN.VEJEZ_MS : Date.now() - EXAMEN.VEJEZ_MS);
+      if (duda) traer = EXAMEN_PUBLICADO.ND.fetchHint(LUGAR_EXAMEN.repo);
+    }
+  }
+  if (duda) {
+    lineas.push(`🟠 examen de revisores: no sé si corrió — ${limpio(duda, 300)}; `
+      + (completo ? `la última medición completa que veo es del ${fecha}` : 'no veo ninguna medición completa') + ultimoIntento());
+    if (traer) lineas.push(traer);
+  } else if (!completo) {
     lineas.push('🔕 el examen de los revisores NO ESTÁ CORRIENDO: no hay ninguna medición completa registrada'
       + ' · diagnóstico: node scripts/controls-bench/periodic-exam.js --dry-run' + ultimoIntento());
-  } else if ((Date.now() - t) > EXAMEN.VEJEZ_MS) {
+  } else if (vencido) {
     // 🔴 Se denuncia y NO se muestran los números: una foto de hace 9 días no es el estado de
     // esta semana, y mostrarla hace perseguir rojos que quizá ya arregló lo que vino después.
     lineas.push(`🔕 el examen de los revisores NO ESTÁ CORRIENDO desde el ${fecha} (hace ${dias} días)`

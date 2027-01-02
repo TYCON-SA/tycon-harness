@@ -20,9 +20,9 @@ const COMODIN = /[*?]/;
 // adversarial-verdict.js), que vale lo mismo que la vigente (T-2136)
 const EVIDENCIA = /^\.advisors\/(.+\.(json|jsonl|md)|pipeline-runs\/[^/]+\/step-05b-probes(-anteriores\/[^/]+)?\/.+)$/i;
 const MEMORIA = /^\.engram\/(manifest\.json|chunks\/[^/]+\.jsonl\.gz)$/;
-// el registro del modo de trabajo de la rama (scripts/lib/work-mode-choice.js): lo escribe sólo el arnés, y el segundo
-// arreglo de la rama no tiene que nombrarlo
-const MODO_DE_LA_RAMA = /^\.tycon\/work-mode-choices\/[^/]+\.json$/;
+// el registro del modo de trabajo de la rama: lo escribe sólo el arnés, y el segundo arreglo de la rama no tiene que
+// nombrarlo. Es la misma regla con que lo mira el cierre de una historia
+const esModoDeLaRama = (rel) => require('./save-ok.js').MODO_DE_LA_RAMA.test(rel);
 
 // las barras dadas vuelta, sin normalizar: las rutas relativas de la lista y de las constancias se rechazan si traen `..` o
 // tramos que la forma nativa colapsaría (`a/../b`). Para comparar rutas, la regla común (`R`)
@@ -539,16 +539,17 @@ function textoOtroCarril(sid, repo, { harness = true } = {}) {
  * familia (adhoc-suspension-sensitive.test.js) falla si aparece una que decide sola o una clave sin declarar.
  * `enElArnes`: lo mismo para una lista que cae entera en los repos del arnés que nombra team-repos.json (`listaDelArnes`).
  * `coordinadora`: ahí la abre la coordinadora por delegación aunque toque lo sensible (decisión 98 del dueño, T-2195);
- * en un producto no cambia nada. `persona`: también en el arnés la abre una persona.
+ * en un producto no cambia nada. `persona`: también en el arnés la abre una persona. Con `salvoProduccion`, la abre la
+ * coordinadora sólo si la lista no toca producción ni datos (`tocaProduccionODatos`).
  */
 const NEGATIVAS_DELEGADAS = Object.freeze({
   'riesgo-alto': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'los controles y el instalador; qué reglas cubre lo dice suspension.js; producción y lo sensible de otra regla quedan afuera (suspensionCubreLaLista)' },
   'de-fabrica': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', porque: 'con el perfil sin nombrar adhoc-lane, la coordinadora abre sólo el de riesgo bajo; en el arnés, cualquiera (decisión 98)' },
-  'ampliar-sacando': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'la lista nueva saca una entrada ya firmada' },
+  'ampliar-sacando': { conLaSuspension: 'coordinadora', enElArnes: 'coordinadora', salvoProduccion: true, porque: 'la lista nueva saca una entrada ya firmada' },
   'otro-carril': { conLaSuspension: 'coordinadora', enElArnes: 'persona', porque: 'ya hay otro camino corto delegado en el mismo repo' },
-  // en el arnés, de 6 a 8 archivos de programa lo sigue abriendo una persona: pasarlo a la coordinadora es cambiar este
-  // `persona` por `coordinadora`, y la celda de la tabla de quién firma (who-signs-table.test.js) que lo fija
-  'tope-delegado': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): se sube ahí, y el freno de guardar lo cuenta' },
+  // en el arnés, de 6 a 8 archivos de programa lo abre también la coordinadora (decisión 98); la tabla de quién firma lo fija
+  // por tamaño (who-signs-table.test.js, T32)
+  'tope-delegado': { conLaSuspension: 'persona', enElArnes: 'coordinadora', salvoProduccion: true, porque: 'el tamaño del carril delegado es el cupo de la organización (topes.delegado del perfil): en un producto se sube ahí, y el freno de guardar lo cuenta' },
   'sobre-cupo': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'pasar el tope lo aprueba el click de la persona; la coordinadora, sólo con las dos mitades: el perfil que la nombra y la lista en los repos del arnés (T-1946). La suspensión sola no lo da' },
   'no-pude-saber': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'lo que no se pudo medir lo abre una persona (T-852)' },
   'sin-aviso': { conLaSuspension: 'persona', enElArnes: 'persona', porque: 'por delegación la persona se entera antes de la constancia: sin entrega no hay arreglo; en los repos del arnés, sin el renglón de adhoc.log que reemplaza el aviso (T-2200)' },
@@ -559,7 +560,7 @@ const NEGATIVAS_DELEGADAS = Object.freeze({
  * `NEGATIVAS_DELEGADAS`; una sin declarar no se levanta nunca (en duda, una persona). `texto`: el de la negativa, o null
  * si no aplica. `suspendida`: lo que midió la suspensión para esta lista (`suspensionRigeEnLaLista`, o
  * `suspensionCubreLaLista` para el riesgo alto), o null. `delArnes`: `true` sólo si la lista cae entera en los repos
- * del arnés (`listaDelArnes`); cualquier otro valor no levanta nada.
+ * del arnés, medida para esta misma `clave` (`listaDelArnes`); cualquier otro valor no levanta nada.
  */
 function negativaDelegada(clave, texto, { suspendida = null, delArnes = false } = {}) {
   if (!texto) return null;
@@ -569,21 +570,41 @@ function negativaDelegada(clave, texto, { suspendida = null, delArnes = false } 
   return n.enElArnes === 'coordinadora' && delArnes === true ? null : texto;
 }
 
+// una migración, o la regla de quién ve qué en el sitio: los archivos de la señal `regla-de-quien-ve` (source-signals.js),
+// escritos acá para no cargarla; la prueba de la lista única (adhoc-suspension-sensitive.test.js, T7c) los compara
+const RE_DATOS = /\.sql$|(^|\/)drizzle\/|^scripts\/(lib\/people|site\/access)\.js$/i;
+
+/**
+ * ¿La lista toca producción o datos? Repo por repo: una regla de riesgo que no sea la de los controles ni la del
+ * instalador (producción, permisos, pagos, secretos, lo que no se pudo medir), un archivo de producción que vive entre los
+ * controles (suspension.js `sigueConPase`) o uno de datos (`RE_DATOS`). Una falla tira: quien llama la cuenta como producción.
+ */
+function tocaProduccionODatos(lista, modo) {
+  const { riesgoDeArchivos } = require('./risk-paths.js');
+  return reposDeLaLista(lista).some((repo) => {
+    const rutas = lista.filter((f) => raizDe(f) === repo).map((f) => norm(path.relative(repo, f)));
+    const r = riesgoDeArchivos(rutas, { repo });
+    return !modo.cubreElRiesgo(r.value ? r.rule : 'controles', rutas) || rutas.some((f) => RE_DATOS.test(f));
+  });
+}
+
 /**
  * ¿La lista ya normalizada cae entera en los repos del arnés que nombra team-repos.json, reconocidos por su origin
  * (who-signs.js `porQueNoSonDelArnes`, el mismo criterio que el renglón de adhoc.log)? Con `riesgo`, además, un riesgo
  * que no se pudo medir («no-pude-saber») nunca cuenta. Es la medida de `delArnes` para `negativaDelegada`, en el freno y
- * en el guion. Un archivo sin repo, un team-repos.json ilegible, una lista que mezcla un producto o cualquier falla:
+ * en el guion, con la `clave` de la negativa: una con `salvoProduccion` tampoco cuenta si la lista toca producción o
+ * datos. Un archivo sin repo, un team-repos.json ilegible, una lista que mezcla un producto o cualquier falla:
  * false, y lo abre una persona como siempre. `arnes`: la raíz donde leer team-repos.json (las pruebas). Nunca tira.
  */
-function listaDelArnes(lista, { arnes = null, riesgo = null } = {}) {
+function listaDelArnes(lista, { arnes = null, riesgo = null, clave = null } = {}) {
   if (!Array.isArray(lista) || !lista.length) return false;
   if (riesgo && riesgo.regla === 'no-pude-saber') return false;
   try {
     const raices = lista.map(raizDe);
     if (raices.some((r) => !r)) return false;
     const WS = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'who-signs.js'));
-    return WS.delegacion.porQueNoSonDelArnes([...new Set(raices)], arnes ? { arnes } : {}) === null;
+    if (WS.delegacion.porQueNoSonDelArnes([...new Set(raices)], arnes ? { arnes } : {}) !== null) return false;
+    return !(clave && NEGATIVAS_DELEGADAS[clave].salvoProduccion && tocaProduccionODatos(lista, WS.modo));
   } catch (_) { return false; }
 }
 
@@ -887,7 +908,7 @@ function textoDelRiesgo(riesgo, { cwd = process.cwd() } = {}) {
 }
 
 /** ¿`rel` (relativa a su repo) es evidencia del pipeline, un trozo de memoria o el registro del modo? Pasan sin nombrarlos. */
-function esPapeleo(rel) { return EVIDENCIA.test(rel) || MEMORIA.test(rel) || MODO_DE_LA_RAMA.test(rel); }
+function esPapeleo(rel) { return EVIDENCIA.test(rel) || MEMORIA.test(rel) || esModoDeLaRama(rel); }
 
 // el papeleo de lo que está en la lista: la constancia del cambio de un control (la escribe sólo el guion firmado; el
 // portón niega editarla a mano) y el renglón de suites.json de una prueba nueva
@@ -1015,11 +1036,37 @@ function esLaboratorioDeCazador(abs) {
   return !raiz || unidadEnMayuscula(raiz) === unidadEnMayuscula(sinEnlaces(lab.repo));
 }
 
-/** ¿`abs` cae en la carpeta temporal de la máquina? Sólo cuenta fuera de un repo. */
-function esTemporal(abs) {
-  const carpetas = [os.tmpdir(), '/tmp', '/private/tmp', process.env.CLAUDE_JOB_DIR].filter(Boolean).map(sinEnlaces);
-  return carpetas.some((c) => abs === c || abs.startsWith(c.endsWith(path.sep) ? c : c + path.sep));
+// la carpeta de trabajo de una sesión de Claude Code es `jobs/<id>/tmp` en su carpeta, que vive en la carpeta personal
+const CARPETA_DE_TRABAJO = /^[^/]+\/tmp(?:\/|$)/;
+/** ¿`abs` cae en la carpeta de trabajo de una sesión: la de cualquiera, o la de ésta aunque la personal sea otra? */
+function deUnTrabajo(abs, casa) {
+  const propia = process.env.CLAUDE_JOB_DIR;
+  if (propia && R.isInside(abs, sinEnlaces(path.join(propia, 'tmp')))) return true;
+  return casa !== null && CARPETA_DE_TRABAJO.test(R.relativeInside(path.join(require('./state-dir.js').claudeDir(casa), 'jobs'), abs) || '');
 }
+
+/**
+ * ¿`abs` cae en la carpeta temporal de la máquina, o en la de trabajo de una sesión? No mira si es de un repo. Una carpeta
+ * temporal que es la personal (`HOME=/tmp` en un contenedor, `TMPDIR=$HOME`), o que la tiene adentro, no la vuelve temporal:
+ * de la personal cuenta sólo una temporal que esté adentro, como en Windows.
+ */
+function esTemporal(abs, casa = null) {
+  if (deUnTrabajo(abs, casa)) return true;
+  const enCasa = casa !== null && R.isInside(abs, casa);
+  return [os.tmpdir(), '/tmp', '/private/tmp'].map(sinEnlaces).some((c) => R.isInside(abs, c) && (!enCasa || Boolean(R.relativeInside(casa, c))));
+}
+
+// de la carpeta personal, lo que se reconoce como notas y no puede ser código ni configuración. En los documentos, por el tipo de
+// archivo: ahí vive también lo que otro programa corre solo, como el perfil de PowerShell. Ninguno oculto ni en una carpeta
+// oculta, ni un `.md` que puede ser de instrucciones para un agente, por cómo empieza su nombre
+const NOTA_EN_DOCUMENTOS = /^(?:OneDrive[^/]*\/)?(?:Documents|Documentos)\/(?:[^./][^/]*\/)*(?!(?:claude|agents|gemini|copilot)[^/]*\.md$|skill\.md$)[^./][^/]*\.(?:md|txt|patch|diff|csv|pdf|png|jpe?g|gif|webp)$/i;
+// la memoria de Claude Code y la papelera, por el lugar
+const MEMORIA_O_PAPELERA = /^(?:\.claude\/projects\/[^/]+\/memory|\.Trash|\.local\/share\/Trash)(?:\/|$)(.*)$/;
+const esNota = (enCasa) => {
+  if (NOTA_EN_DOCUMENTOS.test(enCasa)) return true;
+  const m = MEMORIA_O_PAPELERA.exec(enCasa);
+  return Boolean(m) && !/(?:^|\/)(?:\.|(?:claude|agents|gemini|copilot|skill)(?:\.[^/]*)?\.md$)/i.test(m[1]);
+};
 
 /**
  * Las raíces reales de los repos que nombra la lista tal como se guardó: de cada entrada se sube por sus carpetas sin
@@ -1046,8 +1093,9 @@ function reposEscritos(lista) {
 /**
  * ¿La ruta cae fuera de la lista? null (está, o está exenta) o `{ archivo, motivo }`. `filePath` y `real` (la ruta real,
  * por los enlaces) los da el borde, con la raíz real de su repo (`repoRoot`, null fuera de un repo). Fuera de un repo
- * frena salvo la carpeta temporal; la carpeta personal frena al carril delegado y no al de una persona. `estricta` (el
- * arreglo de un rojo de CI, que cuenta las pruebas en su tope): la prueba de un archivo de la lista no pasa por su nombre.
+ * frena salvo la carpeta temporal; la carpeta personal, salvo las notas, frena al carril delegado y no al de una persona.
+ * `estricta` (el arreglo de un rojo de CI, que cuenta las pruebas en su tope): la prueba de un archivo de la lista no pasa
+ * por su nombre.
  */
 function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), delegado = false, estricta = false, maqueta = null }) {
   if (!Array.isArray(lista)) return null;
@@ -1067,10 +1115,12 @@ function fueraDeLaLista({ lista, filePath, real, repoRoot, home = os.homedir(), 
   if (esLaboratorioDeCazador(abs)) return null;
   const raiz = repoRoot ? sinEnlaces(repoRoot) : raizDe(abs);
   if (!raiz) {
-    // la carpeta personal antes que la temporal: al delegado lo frena aunque la carpeta personal caiga en la temporal
     const casa = home ? sinEnlaces(home) : null;
-    if (casa && R.isInside(abs, casa)) return delegado ? { archivo: abs, motivo: 'carpeta personal' } : null;
-    if (esTemporal(abs)) return null;
+    // de la carpeta personal, al delegado lo frena todo menos lo temporal y las notas: la configuración, las claves, el estado
+    // del arnés y los ganchos de git de un repo, también de uno sin copia de trabajo (`espejo.git/hooks`)
+    const enCasa = casa ? R.relativeInside(casa, abs) : null;
+    if (enCasa !== null) return delegado && (/\.git(?:\/|$)/i.test(enCasa) || R.nearestGitFolder(abs, { real: false }) || !(esTemporal(abs, casa) || esNota(enCasa))) ? { archivo: abs, motivo: 'carpeta personal' } : null;
+    if (esTemporal(abs, casa)) return null;
     return { archivo: abs, motivo: 'fuera de un repo' };
   }
   const rel = norm(path.relative(raiz, abs));
@@ -1222,5 +1272,5 @@ module.exports = {
   ampliacionSinFirma, pedidoYaAbierto, camposDeLaFirma, carpetaQueSigue,
   sinEnlaces, unidadEnMayuscula, faltanEnLaNueva, normalizar, relDeLaLista, reposDeLaLista, repoDelCarril, repoVecinoFueraDelGrupo, carpetaDeLaSesion, carpetaDeLaLista, rutaDelRepo, raizDe, esCodigo, esCodigoRel, contar, problemaDeTopes, problemaDelMotivo,
   deOtroRepo, textoDeOtroRepo, esDiferenciasDeLaMaqueta, esHistoriaDeOtroRepo,
-  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esTemporal, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
+  esPapeleo, esPapeleoDeLaLista, esPruebaDe, esLaboratorioDeCazador, fueraDeLaLista, rechazoDeLaLista, textoDeAmpliar, textoOtroCarril, riesgoDeLaLista, riesgoConLaRama, riesgoDeLoDeLaRama, loQuePideUnControlNuevo, suspensionCubreLaLista, suspensionRigeEnLaLista, sensibleFueraDeLaSuspension, NEGATIVAS_DELEGADAS, negativaDelegada, listaDelArnes, delegadoEnElArnes, textoDelRiesgo, clasificarCarril, negativaDeFabrica, esPruebaODocumentacion,
 };

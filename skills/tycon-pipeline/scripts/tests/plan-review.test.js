@@ -68,7 +68,7 @@ function enLaCarpeta(base) {
   const home = path.join(base, 'home');
   const stories = { [DESTINO]: path.join(repo, 'specs', 'story-9.91-juguete.md'), [COORD]: path.join(repo, 'specs', 'story-9.92-juguete.md') };
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_PROFILE: '0' };
-  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS', 'CLAUDE_CODE_REMOTE']) delete env[k];
   const marker = (sid, args, ventana, extraEnv = {}) => spawnSync(process.execPath, [MARKER, ...args], { cwd: repo, encoding: 'utf8',
     env: ventana ? conVentana({ ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid }, ventana) : { ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid } });
   return { repo, home, stories, env, marker };
@@ -1748,6 +1748,19 @@ function revisionPropia(lab, resultado = APROBADO, extraEnv = {}) {
 }
 const aprobarSolo = (lab, extraEnv = {}) => lab.marker(DESTINO, ['complete-step', 'approve-plan'], null, extraEnv);
 
+// 🔴 Falla con: la aprobación que se sube desde la nube de Claude con el nombre del modelo que revisó
+test('PlanReview_EnLaNube_LaAprobacionLlevaElNivel', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  const nube = { CLAUDE_CODE_REMOTE: 'true' };
+  revisionPropia(lab, APROBADO, nube);
+  const r = aprobarSolo(lab, nube);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  const ap = lab.aprobaciones().find((x) => x.que === 'plan');
+  assert.strictEqual(ap.tipo, 'automatica');
+  assert.strictEqual(ap.quien, 'revisión automática (strong)');
+  assert.doesNotMatch(JSON.stringify(ap), /opus/i);
+});
+
 test('PlanReview_RutinaSinCoordinadora_AprobadoAprueba (T21) @story-8.267 @ac-16', (t) => {
   const lab = laboratorio(t, { designada: null });
   const { preparada } = revisionPropia(lab);
@@ -1891,7 +1904,7 @@ test('PlanReview_VariableSoloAprieta_YValorMaloNoApruebaSolo (T23) @story-8.267 
     config: { version: 1, plan_review: { routine_approval: 'quizas' } } });
   assert.strictEqual(malo.codigo, 2);
   assert.match(malo.motivo, /quién aprueba.*routine_approval/);
-  // la configuración de la organización que no se lee, o que la variable del arnés esconde, no aprueba sola
+  // la configuración de la organización que no se lee, o un lugar del arnés donde no hay uno, no aprueba sola
   const homeFalsa = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-home-')));
   t.after(() => fs.rmSync(homeFalsa, { recursive: true, force: true }));
   const canonica = path.join(homeFalsa, '.claude', 'tycon-harness');
@@ -1906,11 +1919,13 @@ test('PlanReview_VariableSoloAprieta_YValorMaloNoApruebaSolo (T23) @story-8.267 
   };
   const escondida = conEnvs({ HOME: homeFalsa, USERPROFILE: homeFalsa, TYCON_GUIDES_DIR: vacio, TCG: undefined, TYCON_PLAN_ROUTINE_APPROVAL: undefined },
     () => PR().problemaDelAprobador());
-  assert.match(String(escondida), /team-repos\.json/, 'la variable del arnés escondió la configuración y no lo dijo');
-  fs.writeFileSync(path.join(vacio, 'team-repos.json'), '{ roto');
+  assert.match(String(escondida), /team-repos\.json.*no hay un arnés/, 'en el lugar del arnés no hay uno y no lo dijo');
+  fs.mkdirSync(path.join(canonica, 'scripts'));
+  fs.writeFileSync(path.join(canonica, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+  fs.writeFileSync(path.join(canonica, 'team-repos.json'), '{ roto');
   const rota = conEnvs({ HOME: homeFalsa, USERPROFILE: homeFalsa, TYCON_GUIDES_DIR: vacio, TCG: undefined, TYCON_PLAN_ROUTINE_APPROVAL: undefined },
     () => PR().problemaDelAprobador());
-  assert.match(String(rota), /team-repos\.json/, 'una configuración rota cae callada a la de fábrica');
+  assert.match(String(rota), /team-repos\.json no se pudo leer/, 'una configuración rota cae callada a la de fábrica');
   // el nombre viejo con un valor malo tampoco aprueba solo (el pase adversarial lo confirmó)
   for (const v of ['false', 0, null]) {
     const viejo = PR().antesDeAprobar({ estado: lab.estado, firmante: DESTINO, destino: DESTINO, marker: markerDe(lab), home: lab.home,
@@ -1928,6 +1943,26 @@ test('PlanReview_VariableSoloAprieta_YValorMaloNoApruebaSolo (T23) @story-8.267 
   const bien = PR().antesDeAprobar({ estado: lab.estado, firmante: DESTINO, destino: DESTINO, marker: markerDe(lab), home: lab.home,
     config: { version: 1, plan_review: { routine_approval: 'review' } } });
   assert.strictEqual(bien.codigo, 0, bien.motivo);
+});
+
+// 🔴 Mutación: que decida la carpeta que nombra la variable del arnés → el plan se aprueba con su revisión, sin nadie.
+test('PlanReview_LaOrganizacionPideUnaPersona_LaVariableDelArnesNoLoCambia', (t) => {
+  const lab = laboratorio(t, { designada: null });
+  const arnes = (d, valor) => {
+    fs.mkdirSync(path.join(d, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/bash\n');
+    const repoDe = (r) => ({ platform: 'github', org: 'acme', repo: r });
+    fs.writeFileSync(path.join(d, 'team-repos.json'), JSON.stringify({ version: 1, public: repoDe('h'), profile: repoDe('p'), operations: repoDe('o'), plan_review: { routine_approval: valor } }));
+    return d;
+  };
+  arnes(path.join(lab.home, '.claude', 'tycon-harness'), 'person');
+  const extraEnv = { TYCON_GUIDES_DIR: arnes(path.join(lab.base, 'otro-arnes'), 'review') };
+  const { preparada } = revisionPropia(lab, APROBADO, extraEnv);
+  const r = aprobarSolo(lab, extraEnv);
+  assert.notStrictEqual(r.status, 0, `el plan se aprobó sin una persona: ${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /routine_approval: person/);
+  assert.ok(!markerDe(lab).planApproval, 'el marcador quedó con el plan aprobado');
+  assert.strictEqual(preparada.informativa, true, 'la revisión propia no puede firmar: nace informativa');
 });
 
 test('PlanReview_DelicadaEsperaYLosDocsDicenLaRegla (T24) @story-8.267 @ac-19', (t) => {

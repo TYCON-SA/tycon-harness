@@ -82,6 +82,9 @@ function entorno({ todo = null, enHistoria = false } = {}) {
 
 const CERRAR = ['close-as-debt', '--reason', 'la librería no tiene versión compatible', '--debt', 'DEF-9.9-angular'];
 
+// una ejecución con «Aprobar el plan» hecho trae su aprobación anotada
+const PLAN_APROBADO = { mode: 'user', text: 'aprobado en la prueba', at: '2026-05-01T09:00:00.000Z' };
+
 test('T20 CloseAsDebt_DondeViveLaDeuda @story-8.93 @ac-10 — la deuda está en la puerta de los pendientes, en la historia o en tasks/todo.md; si no, dice dónde', () => {
   // en la historia, sin tasks/todo.md
   let E = entorno({ enHistoria: true });
@@ -275,7 +278,7 @@ test('T23 RojoEsperado_LoAceptanSoloEnDeuda @story-8.93 @ac-11 — el cierre del
   // `next` dice lo mismo que los frenos: en deuda, el rojo esperado no es una condición sin cumplir
   const listo = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'findings', 'live-check'];
   const precond = (m) => {
-    E.escribir('s-t23', { ...m, stepScheme: 2, stepsCompleted: listo, stepsPending: ['prepare-commit'], dodRuntimeChecked: true, deepReviewDone: true });
+    E.escribir('s-t23', { ...m, planApproval: PLAN_APROBADO, stepScheme: 2, stepsCompleted: listo, stepsPending: ['prepare-commit'], dodRuntimeChecked: true, deepReviewDone: true });
     const n = JSON.parse(E.correr('pipeline.js', ['next'], 's-t23').stdout);
     assert.strictEqual(n.next_step, 'prepare-commit', JSON.stringify(n).slice(0, 400));
     return (n.preconditions || []).find((p) => p.id === 'check-tests');
@@ -402,7 +405,7 @@ const DESPUES = (min) => `2026-01-01T10:${String(min).padStart(2, '0')}:00.000Z`
 function listaParaElUltimo(E, sid, { cambios = [], timings = {}, extra = {} } = {}) {
   E.arrancar(sid, { autorizada: false });
   E.escribir(sid, {
-    ...E.leer(sid), stepScheme: 2, stepsCompleted: HASTA_EL_ULTIMO, stepsPending: ['prepare-commit'],
+    ...E.leer(sid), planApproval: PLAN_APROBADO, stepScheme: 2, stepsCompleted: HASTA_EL_ULTIMO, stepsPending: ['prepare-commit'],
     checks: { tests: 'green', advisors: 'green' }, dodRuntimeChecked: true, deepReviewDone: true,
     stepTimings: { reviewers: { completedAt: REVISORES, rounds: 1 }, findings: { completedAt: DESPUES(1) }, ...timings },
     fileEvents: cambios.map((c, i) => ({ path: path.join(E.repo, c), ts: DESPUES(5 + i), code: true })),
@@ -686,7 +689,7 @@ test('T10 8.215-SinTurno_CompleteStep_FrenaSinLlamarloRojo @story-8.215 @ac-10',
   frenaSinLlamarloRojo(E.correr('marker.js', ['complete-step', 'prepare-commit', '--out-of-order'], 's-st10'), 'prepare-commit');
   // `next`: la precondición de las pruebas queda sin cumplir y lo nombra
   const listo = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'findings', 'live-check'];
-  E.escribir('s-st10', { ...base, stepScheme: 2, stepsCompleted: listo, stepsPending: ['prepare-commit'], dodRuntimeChecked: true, deepReviewDone: true });
+  E.escribir('s-st10', { ...base, planApproval: PLAN_APROBADO, stepScheme: 2, stepsCompleted: listo, stepsPending: ['prepare-commit'], dodRuntimeChecked: true, deepReviewDone: true });
   const n = JSON.parse(E.correr('pipeline.js', ['next'], 's-st10').stdout);
   const p = (n.preconditions || []).find((x) => x.id === 'check-tests');
   assert.ok(p, JSON.stringify(n).slice(0, 400));

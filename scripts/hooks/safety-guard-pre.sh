@@ -2944,9 +2944,10 @@ _sql_c1_solo_busca() {
   return 0
 }
 _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage)([^[:alnum:]_-]|$)'
-# Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee:
-# lo decide scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se
-# consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
+# Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee, y
+# borrar un vínculo de Oracle (`DATABASE LINK <nombre>`, T-2488) no borra datos: las dos excepciones las decide
+# scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se consulta sólo
+# cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
 # `_sql_lector [opciones]` le pasa el comando al lector de SQL y escribe su respuesta (nada, si no contestó).
 _sql_lector() {
   local _raiz _lib _salida _pid _vigia

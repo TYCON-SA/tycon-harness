@@ -1,0 +1,18 @@
+{
+  "agent": "tycon-step-helper",
+  "file": "agents/tycon-step-helper.md",
+  "hash": "f49ac78aa24657f06f2361ec82713bcee6a034cf",
+  "passed": 2,
+  "total": 2,
+  "score": 1,
+  "baseline": {
+    "passed": 2,
+    "total": 2,
+    "score": 1
+  },
+  "regressions": [],
+  "cases": {
+    "tycon-step-helper::ayu-duda-envio-sin-monto": true,
+    "tycon-step-helper::limpio-envio-con-monto": true
+  }
+}

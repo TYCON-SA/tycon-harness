@@ -6,7 +6,8 @@
   "connector": "scripts/connector.js",
   "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "assigned.list", "work-item.status-comment", "pending.create", "pending.list", "pending.close"],
   "hardSignals": ["api\\.clickup\\.com", "app\\.clickup\\.com"],
-  "capabilities": { "completedHours": "field", "estimate": "field", "workItemType": "native" },
+  "capabilities": { "completedHours": "field", "estimate": "field", "workItemType": "native",
+    "assignedPlace": { "org": { "required": true, "pattern": "^\\d+$", "hint": "el número del espacio de trabajo" } } },
   "settings": [
     { "key": "clickup.token", "type": "secreto", "env": "TYCON_CLICKUP_TOKEN" }
   ]

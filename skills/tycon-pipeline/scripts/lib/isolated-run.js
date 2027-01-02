@@ -281,10 +281,46 @@ function intentosDe(log) {
 
 const CARRIED_KEY = Symbol.for('tycon.real-home-guard');
 const ARRANQUE_VIEJO_MS = 24 * 3600000;
+
+/**
+ * La hora del disco de `raiz`: la fecha de una carpeta recién creada ahí. Las de lo que se barre salen del mismo disco;
+ * el reloj del proceso no sirve, porque la noche corre pruebas con el reloj adelantado y la raíz es de todas las
+ * sesiones. Tira si no la puede crear. La usa también el barrido de los laboratorios del pase (hunter-lab.js).
+ */
+function horaDelDisco(raiz) {
+  let dir;
+  try {
+    dir = fs.mkdtempSync(path.join(raiz, 'tycon-clock-'));
+    return fs.statSync(dir).mtimeMs;
+  } catch (e) {
+    throw new Error(`no pude saber la hora del disco, así que no sé si es viejo (${e.code || e.message})`);
+  } finally {
+    if (dir) { try { fs.rmdirSync(dir); } catch (_) { /* queda una carpeta vacía */ } }
+  }
+}
+
+/**
+ * La carpeta de quien corre en el temporal: una por usuario, `<name>-<su número>`, con permisos sólo suyos. Si la que está
+ * no es una carpeta, propia y sin escritura de otros, va una nueva, de nombre único, que queda ahí: borrarla es de quien
+ * la usa. En Windows no hay número de usuario ni permisos de Unix, y el temporal ya es de cada usuario: se mira sólo que
+ * sea una carpeta y no un enlace. La usan también merge-pr.js y office.js.
+ */
+function ownTmpDir(name) {
+  const uid = process.getuid ? process.getuid() : null;
+  const dir = path.join(os.tmpdir(), uid === null ? name : `${name}-${uid}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = fs.lstatSync(dir);
+    if (st.isDirectory() && (uid === null || (st.uid === uid && (st.mode & 0o022) === 0))) return dir;
+  } catch (_) { /* no se pudo crear ni mirar: va la nueva, que si tampoco se puede crear lo dice */ }
+  return fs.mkdtempSync(`${dir}-`);
+}
+
 /**
  * El archivo que carga la red con lo que vigila (`real-home-guard.js`, `CARRIED`). No vive en la carpeta de la ejecución,
  * que se borra al terminar el comando: un node que el comando dejó de fondo y arranca después no lo encontraría y no
- * correría. Va en el temporal, con nombre por su contenido; los de más de un día se borran al escribir uno nuevo.
+ * correría. Va en la carpeta de este usuario (`ownTmpDir`), que por lo mismo no se borra, con nombre por su contenido; los
+ * de más de un día se borran al escribir uno nuevo.
  */
 function arranqueDeLaRed(lleva) {
   const texto = [
@@ -294,8 +330,7 @@ function arranqueDeLaRed(lleva) {
     `require(${JSON.stringify(GUARD)});`,
     '',
   ].join('\n');
-  const dir = path.join(os.tmpdir(), 'tycon-red');
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = ownTmpDir('tycon-red');
   const archivo = path.join(dir, `${require('crypto').createHash('sha256').update(texto).digest('hex').slice(0, 32)}.js`);
   if (!fs.existsSync(archivo)) {
     const parcial = `${archivo}.${process.pid}.tmp`;
@@ -303,7 +338,8 @@ function arranqueDeLaRed(lleva) {
     fs.renameSync(parcial, archivo);
   }
   try {
-    const ahora = Date.now();
+    // la carpeta es de todas las sesiones, y una prueba puede correr esto con el reloj adelantado
+    const ahora = horaDelDisco(dir);
     for (const n of fs.readdirSync(dir)) {
       const p = path.join(dir, n);
       try { if (p !== archivo && ahora - fs.statSync(p).mtimeMs > ARRANQUE_VIEJO_MS) fs.rmSync(p, { force: true }); } catch (_) { /* otro lo borró */ }
@@ -522,7 +558,7 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
   });
 }
 
-module.exports = { decide, exec, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
+module.exports = { decide, exec, horaDelDisco, ownTmpDir, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro, negadasConReintento };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

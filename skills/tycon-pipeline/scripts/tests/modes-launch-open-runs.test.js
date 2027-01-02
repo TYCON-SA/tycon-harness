@@ -10,7 +10,8 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *     predeterminado marcado, y lo hecho queda hecho;
  *   · el modo de un arreglo sin historia en la misma rama no se lo lleva la historia;
  *   · sin la persona, la historia sigue con el predeterminado y queda anotado;
- *   · sacar la fecha no le cambia el modo a lo que está a medio hacer.
+ *   · sacar la fecha no le cambia el modo a lo que está a medio hacer;
+ *   · la lista de lo abierto sin modo (`modes-launch.js open-runs`) no calla un trabajo, ni uno que no pudo leer.
  *
  * stable-data: las fechas se fijan en cada guion con una precarga, lejos de hoy; el reloj es el de la máquina porque el
  * click del modo se mira contra él. Cada prueba arma su casa y su repo en temporales, sin red.
@@ -19,6 +20,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const MR = require('./lib/mode-run.js');
 
 const WMC = require(path.join(MR.RAIZ, 'scripts', 'lib', 'work-mode-choice.js'));
@@ -50,6 +52,68 @@ function next(E, sid, on) {
 }
 const asked = (r) => { const p = r.json && r.json.pending_action; return p && p.kind === 'modo-sin-elegir' ? p : null; };
 
+/** `modes-launch.js open-runs` en la casa de `E`, con la hora de Buenos Aires. */
+const listRuns = (E, args = ['open-runs']) => spawnSync(process.execPath, [path.join(MR.RAIZ, 'scripts', 'lib', 'modes-launch.js'), ...args],
+  { encoding: 'utf8', windowsHide: true, env: { ...E.env('s-mira'), TZ: 'America/Argentina/Buenos_Aires' } });
+const NOTHING = 'No hay trabajos abiertos sin modo.\n';
+
+test('OpenRuns_Lista @story-9.24 @ac-28', () => {
+  const IO = require(path.join(MR.SCRIPTS, 'lib', 'story-gate-io.js'));
+  const empty = listRuns(MR.entorno());
+  assert.deepEqual([empty.status, empty.stdout], [0, NOTHING], empty.stderr);
+  // una historia abierta de verdad, tocada hace mucho, y dos caminos cortos de una misma sesión, uno en otra copia
+  const E = openStory('s-lista');
+  E.escribir('s-lista', { ...E.leer('s-lista'), lastTouch: '2026-12-02T12:00:00Z' });
+  const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+  const lane = (number, reason, extra) => IO.writeAdhoc(E.estado(), number, { reason, cwd: E.dir, allowedFiles: [], declaredAt: ago(30), ...extra });
+  // el motivo trae un salto de línea y un código de la terminal que borra el renglón: salen como un espacio
+  lane('s-corto', `el pedido\nno guarda${String.fromCharCode(27)}\tla sucursal`, { lastTouch: ago(20) });
+  lane('s-corto~abc', 'otro arreglo', { lastTouch: ago(10) });
+  // y con modo, una de cada una: no se nombran
+  const workMode = { id: 'small-change', nombre: 'Cambio chico', pasos: [] };
+  E.escribir('s-con-modo', { ...E.leer('s-lista'), sessionId: 's-con-modo', storyId: '7.7', workMode });
+  lane('s-corto-con-modo', 'con su modo', { workMode });
+  const lines = () => { const r = listRuns(E); assert.equal(r.status, 1, r.stderr); return r.stdout.trimEnd().split('\n'); };
+  const [title, ...works] = lines();
+  assert.equal(title, 'Trabajos abiertos sin modo: 3');
+  const starts = [`camino corto «otro arreglo» · ${E.dir}`, `camino corto «el pedido no guarda la sucursal» · ${E.dir}`, `historia 9.9 · ${E.leer('s-lista').repoPath}`];
+  assert.equal(works.length, starts.length, works.join('\n'));
+  starts.forEach((start, i) => assert.ok(works[i].startsWith(`  ${start} · tocado por última vez el `), `primero lo último que se tocó: ${works[i]}`));
+  assert.match(works[2], /el 2\/12\/(20)?26,? 09:00$/, 'en la hora de la máquina');
+  // un camino corto vencido no es un trabajo abierto: se cuenta aparte, y el que llevaba su modo no se cuenta
+  const old = ago(7 * 60);
+  lane('s-corto', 'el pedido no guarda la sucursal', { lastTouch: old });
+  lane('s-corto-con-modo', 'con su modo', { lastTouch: old, workMode });
+  const [after, , , expired, ...more] = lines();
+  assert.equal(after, 'Trabajos abiertos sin modo: 2');
+  assert.match(expired, /^Caminos cortos vencidos sin modo: 1\. No cuentan/);
+  assert.deepEqual(more, []);
+  lane('s-corto~abc', 'otro arreglo', { lastTouch: old });
+  fs.rmSync(E.activo('s-lista'));
+  const none = listRuns(E);
+  assert.equal(none.status, 0, 'con vencidos solos no queda ninguno abierto');
+  assert.match(none.stdout, /^No hay trabajos abiertos sin modo\.\nCaminos cortos vencidos sin modo: 2\. /);
+});
+
+test('OpenRuns_Lista_LoQueNoSeLee_NoEsQueNoHay @story-9.24 @ac-28', () => {
+  const E = MR.entorno();
+  const at = (...parts) => path.join(E.casa, '.tycon', 'state', ...parts);
+  // un archivo cortado, y uno que se lee y no dice de qué trabajo es
+  for (const [folder, name, text] of [['active', 'rota.json', '{'], ['adhoc', 'roto.json', '{'], ['active', 'vacia.json', '{}'], ['adhoc', 'vacio.json', '{}']]) {
+    fs.mkdirSync(at(folder), { recursive: true });
+    fs.writeFileSync(at(folder, name), text);
+    const r = listRuns(E);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(r.stdout, `${NOTHING}No pude leer ${at(folder, name)}: puede ser un trabajo sin modo.\n`);
+    fs.rmSync(at(folder, name));
+  }
+  assert.deepEqual([listRuns(E).status, listRuns(E).stdout], [0, NOTHING]);
+  for (const args of [[], ['otra-cosa'], ['open-runs', '--json']]) {
+    const r = listRuns(E, args);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'uso: modes-launch.js open-runs\n'], args.join(' '));
+  }
+});
+
 test('OpenRuns_SinFechas_LaHistoriaSigueComoHoy @story-9.24 @ac-31', () => {
   const E = openStory('s-hoy');
   const r = next(E, 's-hoy', false);
@@ -66,8 +130,8 @@ test('OpenRuns_Pipeline_ConPersona @story-9.24 @ac-25', () => {
   const p = asked(next(E, 's-con', true));
   assert.ok(p, 'el próximo paso pide el modo');
   const q = p.cuadro.questions[0];
-  assert.equal(q.options[0].label, 'Funcionalidad nueva', 'el predeterminado, primero');
-  assert.match(q.options[0].description, /predeterminado/);
+  assert.equal(q.options[0].label, 'Funcionalidad nueva', 'el sugerido, primero: con una historia, el de más pasos');
+  assert.match(q.options[0].description, /^Sugerido: es una historia\. · 11 pasos$/);
   let m = E.leer('s-con');
   assert.deepEqual([m.workMode, m.stepsCompleted, m.stepsPending], [undefined, antes.stepsCompleted, antes.stepsPending], 'sin el click no cambia nada');
   // con el click, sigue por el modo y lo hecho queda hecho
@@ -201,7 +265,7 @@ test('OpenRuns_Choose_SinFechas_EligeComoHoy @story-9.24 @ac-31', () => {
   // con los modos apagados `choose` destraba un pedido como siempre: la historia abierta no lo frena
   const E = openStory('s-choose-hoy');
   fs.writeFileSync(path.join(E.dir, 'src', 'a.js'), 'module.exports = 3;\n');
-  const choose = () => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' });
+  const choose = () => MR.withModes(() => WMC.choose({ repo: E.dir, casa: E.casa, sesion: 's-otra' }), false);
   MR.clickear(E.casa, 's-otra', choose().cuadro.questions[0].question, 'Mejora', Date.now());
   const r = choose();
   assert.equal(r.ok, true, r.motivo);

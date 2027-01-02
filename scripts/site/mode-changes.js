@@ -56,12 +56,17 @@ function put(o, keys, value) {
   x[keys[keys.length - 1]] = copy(value);
 }
 
-/** Lo que trae un pedido y la página no sabe cambiar (la historia, un paso inventado), o null. */
-function unknownField(edit) {
+/**
+ * Lo que trae un pedido y la página no sabe cambiar (la historia, un paso inventado), o null. `section`, la de ahora: el
+ * «para qué» de un modo copiado puede ser tan largo como el del otro, que en el archivo no tiene tope.
+ */
+function unknownField(edit, section) {
   if (!isObject(edit) || (own(edit, 'steps') && !isObject(edit.steps))) return '?';
   const rest = Object.keys(edit).find((k) => k !== 'steps' && !MODE_FIELDS.includes(k) && !(own(WHOLE, k) && WHOLE[k](edit[k])));
   if (rest) return rest;
-  if (own(edit, 'purpose') && (typeof edit.purpose !== 'string' || [...edit.purpose].length > PURPOSE_MAX)) return 'purpose';
+  if (own(edit, 'name') && typeof edit.name !== 'string') return 'name';
+  const inherited = () => String(at(section, [edit.copy_of, 'purpose']) || '').trim();
+  if (own(edit, 'purpose') && (typeof edit.purpose !== 'string' || ([...edit.purpose].length > PURPOSE_MAX && edit.purpose !== inherited()))) return 'purpose';
   for (const [id, step] of Object.entries(edit.steps || {})) {
     if (!WM.STEP_IDS.includes(id) || !isObject(step) || (own(step, 'checks') && !isObject(step.checks))) return id;
     const odd = Object.keys(step).find((k) => k !== 'checks' && !STEP_FIELDS.includes(k))
@@ -71,10 +76,10 @@ function unknownField(edit) {
   return null;
 }
 
-/** De un paso apagado, sus casillas y sus acciones no se escriben: se sacan, y el lector las da por apagadas. */
-const goesOff = (seen, [first, id, field]) => first === 'steps' && seen.steps[id].on !== true && ['checks', 'actions'].includes(field);
+/** De un paso apagado, sus casillas no se escriben: se sacan, y el lector las da por apagadas. Sus acciones quedan puestas. */
+const goesOff = (seen, [first, id, field]) => first === 'steps' && seen.steps[id].on !== true && field === 'checks';
 
-/** El modo como se ve en la página: el de ahora con lo tocado encima. Un paso apagado no lleva casillas ni acciones. */
+/** El modo como se ve en la página: el de ahora con lo tocado encima. Un paso apagado no lleva casillas; sus acciones quedan para cuando se prenda. */
 function asSeen(current, edit) {
   const out = copy(current);
   for (const k of [...MODE_FIELDS, 'default', 'archived']) if (own(edit, k)) out[k] = edit[k];
@@ -83,7 +88,6 @@ function asSeen(current, edit) {
     Object.assign(out.steps[id].checks, step.checks);
   }
   for (const id of WM.STEP_IDS.filter((x) => out.steps[x].on !== true)) {
-    out.steps[id].actions = { before: [], after: [] };
     for (const c of WM.MODE_CHECKS) if (c.step === id) out.steps[id].checks[c.id] = false;
   }
   return out;
@@ -113,7 +117,7 @@ function withOneDefault(section, edits) {
 function applyEdits(section, edits) {
   if ((section !== undefined && !isObject(section)) || !isObject(edits) || !Object.keys(edits).length) return { problems: [M('config.modosSinCambio')] };
   const was = section === undefined ? {} : section;
-  const problems = Object.entries(edits).map(([modo, edit]) => ({ modo, dato: unknownField(edit) })).filter((x) => x.dato).map((x) => M('config.modoDatoRaro', x));
+  const problems = Object.entries(edits).map(([modo, edit]) => ({ modo, dato: unknownField(edit, was) })).filter((x) => x.dato).map((x) => M('config.modoDatoRaro', x));
   if (problems.length) return { problems };
   const out = copy(was);
   for (const [key, edit] of Object.entries(withOneDefault(was, edits))) {
@@ -176,22 +180,26 @@ function newProblems(before, after) {
 /** Un texto de la página adentro de una frase: sin la mayúscula del principio. */
 const inside = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** Qué es un dato de un modo y cómo se dice un valor suyo, con los nombres de la página. */
-function inWords(path, lang) {
+/** Qué es un dato de un modo y cómo se dice un valor suyo, con los nombres de la página. `builtIn`: hay uno de fábrica atrás. */
+function inWords(path, lang, builtIn = false) {
   const T = (k, v) => TX.t(lang, k, v);
   const named = (k, v) => (TX.TEXTOS[k] ? T(k, v) : null);
   const raw = (v) => (v === undefined ? T('pantalla.sacado') : isObject(v) ? T('editorModos.conCambios') : String(v));
   const either = (yes, no) => (v) => (v === true ? T(yes) : v === false ? T(no) : raw(v));
   const [first, id, field, check] = path;
-  // un modo que falta en el archivo, o una sección sin ninguno, es lo de fábrica
-  if (first === undefined) return { what: T('editorModos.elModo'), say: (v) => (v === undefined || same(v, {}) ? T('editorModos.comoDeFabrica') : raw(v)) };
+  // lo que falta entero en el archivo (un modo, sus pasos, un paso, sus casillas, o una sección sin ningún modo) es lo de fábrica,
+  // salvo en un modo propio, que no tiene
+  const whole = (v) => (builtIn && (v === undefined || same(v, {})) ? T('editorModos.comoDeFabrica') : raw(v));
+  if (first === undefined || (first === 'steps' && !id)) return { what: T('editorModos.elModo'), say: whole };
   if (first === 'name') return { what: T('editorModos.nombre'), say: (v) => (v === undefined ? raw(v) : `«${v}»`) };
   if (first === 'purpose') return { what: T('editorModos.paraQue'), say: (v) => (v ? `«${v}»` : T('editorModos.vacio')) };
   if (first === 'story') return { what: T('editorModos.historia'), say: (v) => named(`editorModos.historia.${v}`) || raw(v) };
   const flag = { priority: 'pasaPrimero', default: 'predeterminado', archived: 'archivado', delegate: 'delega' }[first];
   if (flag) return { what: T(`editorModos.${flag}`), say: either('modos.si', 'modos.no') };
   const step = first === 'steps' && id ? named(`paso.${id}`) || id : null;
-  if (!step || !field) return { what: step || path.join('.'), say: raw };
+  if (!step) return { what: path.join('.'), say: raw };
+  if (!field) return { what: step, say: whole };
+  if (field === 'checks' && !check) return { what: `${step}: ${inside(T('editorModos.casillas'))}`, say: whole };
   if (field === 'on') return { what: step, say: either('editorModos.valor.prendido', 'editorModos.valor.apagado') };
   if (check === 'by_person') return { what: T('editorModos.quienAprueba'), say: either('editorModos.aprueba.persona', 'editorModos.aprueba.revision') };
   if (field === 'checks' && check) return { what: `${step}: ${inside(named(`editorModos.casilla.${check}`) || check)}`, say: either('editorModos.si', 'editorModos.no') };
@@ -201,12 +209,15 @@ function inWords(path, lang) {
   return { what: `${step}: ${T('editorModos.accionesDe')}`, say: raw };
 }
 
+/** ¿El paso `id` controla el cambio? Los que revisan o prueban, y la aprobación del plan. */
+const controls = (id) => id === 'approve-plan' || WM.CONTROL_STEPS.includes(id);
+
 /** ¿Este cambio saca un control? Un paso que revisa o la aprobación del plan que se apagan, o una casilla de un paso que sigue. */
 function isRemoval([, id, field, check], was, is) {
   if (was !== true || is !== false) return false;
-  if (field === 'on') return id === 'approve-plan' || WM.CONTROL_STEPS.includes(id);
-  // las casillas de «Preparar el pull request» arman el pedido: no controlan el cambio
-  return Boolean(check) && id !== 'prepare-commit';
+  if (field === 'on') return controls(id);
+  // las casillas de «Arranque» y de «Preparar el pull request» avisan y arman el pedido: no controlan el cambio
+  return Boolean(check) && !['start', 'prepare-commit'].includes(id);
 }
 
 /** Qué se pierde al apagar el paso `id`, en una frase; si una regla lo vuelve a sumar en lo delicado, también se dice. */
@@ -228,12 +239,20 @@ function describe(before, after, lang, added = {}) {
   const others = [];
   const names = new Set();
   const stepNames = (ids) => ids.map((id) => T(`paso.${id}`)).join(', ');
+  // las acciones que el paso `id` de `mode` lleva: corren si está prendido; si no, quedan guardadas
+  const tellActions = (mode, id, name) => {
+    const key = mode.steps[id].on === true ? 'editorModos.cambioCorreAccion' : 'editorModos.cambioGuardaAccion';
+    for (const a of Object.values(mode.steps[id].actions).flat()) others.push(T(key, { modo: name, accion: a.action, que: T(`paso.${id}`) }));
+  };
   // lo que esta versión no conoce y las notas del archivo: se van sólo al volver un modo a lo de fábrica
   const notes = (doc, id) => WM.completeMode(at(doc, ['work_modes', id]), { key: id }).ignored.length;
-  if (then.default.id !== now.default.id) {
+  // sin un predeterminado que valga en el archivo rige el de fábrica: con el mismo id, puede no ser el de la organización
+  const spare = (r) => r.defaultSource === 'fallback';
+  if (then.default.id !== now.default.id || spare(then) !== spare(now)) {
+    const called = (r) => (then.default.id === now.default.id && spare(r) ? `${r.default.name}, ${T('editorModos.comoDeFabrica')}` : r.default.name);
     names.add(now.default.name);
-    const lacks = WM.CONTROL_STEPS.filter((id) => then.default.steps[id].on === true && now.default.steps[id].on !== true);
-    const line = T('editorModos.cambioPredeterminado', { antes: then.default.name, ahora: now.default.name });
+    const lacks = WM.STEP_IDS.filter((id) => controls(id) && then.default.steps[id].on === true && now.default.steps[id].on !== true);
+    const line = T('editorModos.cambioPredeterminado', { antes: called(then), ahora: called(now) });
     if (lacks.length) removes.push(T('editorModos.cambioPredeterminadoSin', { frase: line, pasos: stepNames(lacks) })); else others.push(line);
   }
   for (const mode of now.all) {
@@ -241,6 +260,7 @@ function describe(before, after, lang, added = {}) {
     if (!was) {
       names.add(mode.name);
       others.push(T('editorModos.cambioNuevo', { modo: mode.name, pasos: stepNames(WM.STEP_IDS.filter((id) => mode.steps[id].on === true)) }));
+      for (const id of WM.STEP_IDS) tellActions(mode, id, mode.name);
       continue;
     }
     const changed = PATHS.filter((p) => p[0] !== 'default' && !same(at(was, p), at(mode, p)));
@@ -265,6 +285,7 @@ function describe(before, after, lang, added = {}) {
       }
       if (field === 'on' && mode.steps[id].on !== true) line = `${line}. ${loss(id, mode, added[mode.id] || [], T)}`;
       (isRemoval(p, at(was, p), at(mode, p)) ? removes : others).push(line);
+      if (field === 'on') tellActions(mode, id, was.name);
     }
     if (loses) others.push(T('editorModos.cambioNotas', { modo: was.name }));
   }
@@ -274,8 +295,8 @@ function describe(before, after, lang, added = {}) {
 function conflictInWords({ camino, tuyo, ahora }, doc, lang) {
   const [, id, ...path] = camino;
   const mode = modesOf(doc).all.find((m) => m.id === id);
-  const { what, say } = inWords(path, lang);
   // sin modo, el choque es sobre la sección entera
+  const { what, say } = inWords(path, lang, id === undefined || Boolean(factory(id)));
   return { what: id ? `${mode ? mode.name : id}: ${what}` : TX.t(lang, 'pantalla.modosTitulo'), mine: say(tuyo), theirs: say(ahora) };
 }
 

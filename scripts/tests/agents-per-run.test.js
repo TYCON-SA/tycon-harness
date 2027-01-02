@@ -223,7 +223,11 @@ t('T11 PerRun_CountsByClass: validador 1, revisor 2, ayudante 1, otro 1 con su t
   writeAgent(sub, 'atstart', { type: 'tycon-story-adversarial-reviewer', start: '2026-10-20T10:00:00.000Z', responses: [{ usage: usage(1, 1, 0) }] });
   writeAgent(sub, 'atend', { type: 'Explore', start: '2026-10-20T12:00:00.000Z', responses: [{ usage: usage(1, 1, 0) }] });
   writeAgent(sub, 'after', { type: 'Explore', start: '2026-10-20T12:00:00.001Z', responses: [{ usage: usage(1, 1, 0) }] });
+  // el que hace un paso tiene su definición instalada, como un revisor, y es un ayudante
+  fs.writeFileSync(path.join(sc.agentsDir, 'tycon-step-helper.md'), '---\nname: tycon-step-helper\nmodel: sonnet\n---\n');
+  writeAgent(sub, 'step', { type: 'tycon-step-helper', start: '2026-10-20T11:00:00.000Z', responses: [{ usage: usage(1, 1, 0) }] });
   const edges = measure(sc).runs[0];
+  assert.strictEqual(edges.agents.find((a) => a.id === 'step').class, 'helper');
   assert.ok(edges.agents.some((a) => a.id === 'atstart') && edges.agents.some((a) => a.id === 'atend'));
   assert.ok(!edges.agents.some((a) => a.id === 'after'));
   assert.strictEqual(edges.agents.find((a) => a.id === 'atstart').class, 'validator');

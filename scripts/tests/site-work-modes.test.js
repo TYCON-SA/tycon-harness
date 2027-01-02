@@ -24,6 +24,7 @@ const PAGE = () => require(path.join(ROOT, 'scripts', 'site', 'tabs', 'work-mode
 const HIW_TAB = () => require(path.join(ROOT, 'scripts', 'site', 'tabs', 'how-it-works.js'));
 const TX = () => require(path.join(ROOT, 'scripts', 'site', 'texts.js'));
 const H = require('./lib/site-harness.js');
+const { modesOff } = require(path.join(SCRIPTS, 'tests', 'lib', 'mode-run.js'));
 const { arrancarEmisor } = require('./lib/fake-oidc.js');
 const { enCastellano } = require('./lib/spanish-text.js');
 
@@ -126,7 +127,8 @@ test('T4 ModosPagina_ActivosArchivadosYDev403 @story-9.16 @ac-4 — quien mantie
   assert.ok(html.includes(`<a href="${PAGE().BASE}">${esc(T('editorModos.enlace'))}</a>`), 'el enlace en «Cómo trabaja»');
 });
 
-test('ModosPagina_Apagados @story-9.16 @ac-28 — con los modos apagados, la página lo dice y no promete nada', async () => {
+test('ModosPagina_Apagados @story-9.16 @ac-28 — con los modos apagados, la página lo dice y no promete nada', async (t) => {
+  modesOff(t);
   await conSitio({ perfilDir: perfil({ repo: true }), live: false }, async ({ h, entrar }) => {
     const p = await h.pedir(PAGE().BASE, { cookie: await entrar(LEAD) });
     assert.strictEqual(p.status, 200);
@@ -134,7 +136,7 @@ test('ModosPagina_Apagados @story-9.16 @ac-28 — con los modos apagados, la pá
     assert.ok(!/wm-dibujo|wm-datos|modos-de-trabajo\.js|Revisión liviana/.test(p.texto), 'ni dibujo, ni datos, ni guion');
   });
   // la página sigue la constante de «Cómo trabaja», sin variable ni opción propia
-  assert.strictEqual(HIW().LIVE, false, 'apagados hasta el día de salida');
+  assert.strictEqual(HIW().LIVE, false, 'sin fechas, apagados');
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'tabs', 'work-modes-page.js'), 'utf8'), /live = HIW\(\)\.LIVE \}\)/);
   const html = HIW_TAB().renderPage(HIW().buildModel({ treeDir: ROOT, profileDir: null }), { idioma: 'es', publicRepo: 'https://github.com/acme/harness', version: 'v' });
   assert.ok(!html.includes(PAGE().BASE), 'apagados, «Cómo trabaja» no trae el enlace');

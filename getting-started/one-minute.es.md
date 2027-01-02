@@ -13,11 +13,13 @@ frenan, no sólo avisan.
 2. **Abrí tu agente en la carpeta de tu repo y pedí** «creá una historia para …» con lo que quieras hacer. La arma
    contestando tres preguntas en llano (qué tiene que hacer, cómo se ve que anda y qué no tiene que tocar), te la
    muestra y la escribe con tu «sí».
-3. **Decí «implementemos la story».** El arnés lleva al agente paso a paso: el plan, las pruebas, el código, los
-   revisores y la prueba en vivo. Al final te deja el mensaje del commit.
+3. **Decí «implementemos la story» y elegí el modo de trabajo** en el cuadro. El modo dice qué pasos lleva: con
+   «Funcionalidad nueva», todos (el plan, las pruebas, el código, los revisores y la prueba en vivo). Al final te
+   deja el mensaje del commit. Si el cuadro no sale, los modos no están prendidos ahí y van todos los pasos.
 
-**Lo que nunca hace sin vos:** nunca commitea ni sube cambios sin tu permiso, y el plan te lo muestra antes de
-programar: nunca se aprueba solo. Lo aprobás vos o, si tu equipo la usa, la sesión coordinadora.
+**Lo que nunca hace sin vos:** nunca commitea ni sube cambios sin tu permiso, y nunca elige el modo por vos. El plan de
+algo delicado lo aprobás siempre vos; el de rutina, quien diga el modo, o siempre una persona si tu
+organización lo pide.
 
 **Las palabras del arnés:**
 
@@ -28,7 +30,7 @@ programar: nunca se aprueba solo. Lo aprobás vos o, si tu equipo la usa, la ses
 | **freno** | un control que frena un comando y dice por qué y cómo seguir |
 | **ejecución** | una pasada del recorrido de una historia, de la validación al commit |
 | **pedido de cambio** | el pull request: la propuesta de un cambio a la rama principal, que alguien aprueba antes de que entre |
-| **carril** | por dónde va un cambio: con historia, o como ajuste puntual (un arreglo chico, con el permiso de una persona y un tope de archivos) |
+| **modo de trabajo** | qué pasos lleva un cambio; lo elegís vos: Funcionalidad nueva, Mejora, Cambio chico o Urgencia (los dos últimos no necesitan historia) |
 
 Si algo no anda: `/tycon-harness` en Claude Code dice qué falta, sin tocar nada; desde cualquier terminal,
 `node ~/.claude/tycon-harness/scripts/setup/harness.js doctor` hace lo mismo.
