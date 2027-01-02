@@ -1,17 +1,14 @@
 'use strict';
 /**
  * bash-gate-targets.js — una parte de on-bash-write-gate.js, el freno de escrituras por consola.
- *
  * Responsabilidad: los destinos: dónde escribe o arma un comando, los heredocs, los guiones en línea y los comentarios que no corren.
- *
  * Cada parte carga sólo las de abajo (la red primero; el despachador, todas).
  */
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-// Qué palabras son destinos lo dice el lector común (`leerComando`); sus variables las expande command-vars.js
-// (`palabrasDelDestino`), porque las del lector dan rutas falsas.
+// los destinos los da el lector común (`leerComando`); las variables, command-vars.js: las del lector dan rutas falsas
 const { expandirRuta } = require('./command-vars.js');
 const { isCodeFile, isManifestFile } = require('./story-gate.js');
 const { archivosQueCreaVacios, logHookError } = require('./bash-gate-net.js');
@@ -1547,8 +1544,11 @@ function esteGuion(arg, guion, cwd) {
   } catch { return false; }
 }
 const gitQueLee = (w) => ['status', 'diff', 'log'].includes(w[1] && w[1].texto) && !w.some((x) => /^--output\b/.test(x.texto));
-// `git add` guarda el guion que nombra, no lo corre (no vale para decir que el comando sólo lee)
-const gitQueNombra = (w) => gitQueLee(w) || (w[1] && w[1].texto) === 'add';
+// los que guardan o leen el guion que nombran y no lo corren (no vale para decir que el comando sólo lee); sin lo que arma la
+// terminal, que puede traer la opción que lo corre (`git grep -O./x`) o la que escribe (`--output`)
+const gitQueNombra = (w, sub = String((w[1] || {}).texto)) => gitQueLee(w) || sub === 'add'
+  || ((sub === 'grep' || require('./bash-gate-script-values.js').GIT_QUE_LEE.test(sub))
+    && w.every((x) => (x.literal || !/[$`{]/.test(x.texto)) && !(sub === 'grep' ? /^(?:-[A-Za-z0-9]*O|--op)/ : /^--ou/).test(x.texto)));
 
 /**
  * ¿Este `sed` sólo lee? El de GNU corre lo que le pide `e`, también sobre las líneas del archivo (`sed e ./x`), y lee las
