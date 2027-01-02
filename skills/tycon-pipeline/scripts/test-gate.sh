@@ -121,13 +121,31 @@ MARKER_JS="$SCRIPT_DIR/marker.js"
 # arranque. gate-read.js da un valor por campo terminado en NUL, ya sin los saltos del final ni bytes nulos (como `$(…)`);
 # `_tg_leer` los deja en las variables nombradas, en orden, y falla si alguno no llega (gate-read.js ausente o roto).
 # Un dato del portón que no llegó no se decide en blanco: `_tg_sin_lectura` deja el check `tests` en rojo y sale 1, que
-# no es verde ni «sin pruebas» (3).
+# no es verde ni «sin pruebas» (3). `$2`: el lector que no contestó, si no es gate-read.js. `$3`: 4 sale como «no sé qué
+# correr», y los repos hermanos corren al salir.
 _tg_leer() { local __v; for __v in "$@"; do IFS= read -r -d '' "$__v" || return 1; done; }
 _tg_sin_lectura() {
-  echo "🔴 [test-gate] no pude leer $1 (lib/gate-read.js no contestó): el portón no decide sin ese dato — no es verde" >&2
+  local lector="${2:-lib/gate-read.js}" codigo="${3:-1}"
+  echo "🔴 [test-gate] no pude leer $1 ($lector no contestó): el portón no decide sin ese dato — no es verde" >&2
+  echo "Cómo seguir: volvé a correrlo. Si se repite, es una falla del arnés en esta máquina: decíselo a la persona." >&2
   rm -f "$OUT_FILE"
-  marcar_tests_en_rojo 1 "no pude leer $1 (lib/gate-read.js no contestó)"
-  borrar_arbol_privado; trap - EXIT; exit 1
+  marcar_tests_en_rojo "$codigo" "no pude leer $1 ($lector no contestó)"
+  borrar_arbol_privado
+  [[ "$codigo" == 4 ]] || trap - EXIT
+  exit "$codigo"
+}
+# _tg_split <separador> <texto> — deja los pedazos en _TG_PARTS, partidos adentro de este mismo bash. Una respuesta que ya
+# está en una variable no se parte con otro proceso (`< <(printf …)`): uno que entrega vacío o se cae deja la lista en
+# nada, y un repo hermano en rojo quedaba sin correr con la puerta en verde. Con \x1f y la coma, un campo vacío en el
+# medio se conserva. Casos: tests/test-gate-reads.test.js.
+_TG_PARTS=()
+_tg_split() {
+  local IFS="$1" LC_ALL=C
+  set -f   # un pedazo con `*` no se cambia por los archivos de la carpeta
+  # shellcheck disable=SC2206
+  _TG_PARTS=($2)
+  set +f
+  return 0
 }
 GATE_READ="$SCRIPT_DIR/lib/gate-read.js"
 OUT_DIR="$REPO/.advisors"
@@ -361,8 +379,11 @@ correr_hermanos_al_salir() {
   cat "$err" >&2
   rm -f "$err"
   [[ -z "$blancos" ]] && exit "$rc"
-  local filas="" final="$rc" root scope archivos hrc
-  while IFS=$'\x1f' read -r root scope archivos; do
+  local filas="" final="$rc" root scope archivos hrc fila lista
+  _tg_split $'\n' "$blancos"; lista=(${_TG_PARTS[@]+"${_TG_PARTS[@]}"})
+  for fila in ${lista[@]+"${lista[@]}"}; do
+    _tg_split $'\x1f' "$fila"
+    root="${_TG_PARTS[0]:-}"; scope="${_TG_PARTS[1]:-}"; archivos="${_TG_PARTS[2]:-}"
     [[ -z "$root" ]] && continue
     hrc=0
     # El público que fue debajo del árbol armado ya se midió ahí, con lo privado encima (las mismas suites
@@ -376,8 +397,7 @@ correr_hermanos_al_salir() {
     echo "[test-gate] repo hermano $(basename "$root"): la story declara ahí ${archivos//,/, } → corre su suite${scope:+ (alcance $scope)}" >&2
     # TYCON_TEST_GATE_STORY_REPO: el repo de la story, para que el cruce de cobertura del hermano mire sólo lo que la
     # story crea en él (lib/companion-repos.js declared-in).
-    # `< /dev/null`: la lista de hermanos entra al bucle por la entrada estándar; una suite que la lee se traga los
-    # hermanos siguientes: quedarían sin correr y sin aviso.
+    # `< /dev/null`: una suite que lee la entrada estándar no espera a nadie ni se queda con la de quien llamó.
     if [[ -n "$scope" ]]; then
       TYCON_TEST_GATE_COMPANION=1 TYCON_TEST_GATE_STORY_REPO="$REPO_STORY" TYCON_TEST_SCOPE= bash "$SCRIPT_DIR/test-gate.sh" "$root" "$story_abs" "$scope" ${TG_TOUCHED:+--touched} < /dev/null || hrc=$?
     else
@@ -409,7 +429,7 @@ correr_hermanos_al_salir() {
     # El 3 de «la herramienta no arrancó» no es «sin pruebas acá»: este repo tiene pruebas y no se midieron.
     if [[ "$final" == "3" && "$hrc" == "0" && -z "${TG_NOT_MEASURED:-}" ]]; then final=0
     else final="$(combinar_salida "$final" "$hrc")"; fi
-  done < <(printf '%s\n' "$blancos")
+  done
   [[ "$final" == "78" ]] && salir_esperando_a_main "repos hermanos (este repo: $rc)"
   node -e '
     const fs = require("fs"), p = require("path");
@@ -490,12 +510,20 @@ SCOPE_SOURCE="explicito"
 # control que avisa y sigue se aprende a ignorar, y una constancia en rojo del proyecto equivocado es PEOR que
 # ninguna, porque parece verificación. Se deduce de lo que la story declara (o del diff), y si hay ambigüedad
 # NO se corre nada.
-DEDUC_TSV="$(node "$SCRIPT_DIR/lib/test-scope.js" "$REPO" "$STORY_ARG" --tsv 2>/dev/null || true)"
-TG_MULTI=0; TG_SCOPE=""; TG_SOURCE=""; TG_STORY_ID=""; TG_AMBIG=0; TG_CANDS=""; TG_REASON=""; TG_SCOPES=""
+DEDUC_TSV="$(node "$SCRIPT_DIR/lib/test-scope.js" "$REPO" "$STORY_ARG" --tsv 2>/dev/null)" || DEDUC_TSV=""
+# El deductor contesta siempre, y empieza con 0 o 1 (si el repo tiene más de un proyecto). Sin esa respuesta, un repo con
+# varios proyectos pasaría por uno de uno solo y correría las pruebas de otro. Con el alcance escrito por quien llama no
+# hace falta.
+# Sale 4, «no sé qué correr», y los repos hermanos se miran igual: pueden decir ellos por qué (una story que no se lee).
+if [[ -z "$SCOPE" && "$DEDUC_TSV" != [01]$'\x1f'* ]]; then
+  _tg_sin_lectura "qué proyecto toca la story" "lib/test-scope.js" 4
+fi
 # 🔴 El separador es \x1f, NO un tabulador: bash trata el tab como espacio en blanco de IFS y
 # colapsa los separadores consecutivos, así que un campo vacío en el medio corre todos los de
 # atrás (el alcance llegaría valiendo "1", que es el flag de ambigüedad).
-IFS=$'\x1f' read -r TG_MULTI TG_SCOPE TG_SOURCE TG_STORY_ID TG_AMBIG TG_CANDS TG_REASON TG_SCOPES < <(printf '%s\n' "$DEDUC_TSV")
+_tg_split $'\x1f' "${DEDUC_TSV%%$'\n'*}"
+TG_MULTI="${_TG_PARTS[0]:-}"; TG_SCOPE="${_TG_PARTS[1]:-}"; TG_SOURCE="${_TG_PARTS[2]:-}"; TG_STORY_ID="${_TG_PARTS[3]:-}"
+TG_AMBIG="${_TG_PARTS[4]:-}"; TG_CANDS="${_TG_PARTS[5]:-}"; TG_REASON="${_TG_PARTS[6]:-}"; TG_SCOPES="${_TG_PARTS[7]:-}"
 TG_MULTI="${TG_MULTI:-0}"; TG_AMBIG="${TG_AMBIG:-0}"
 # Cuando $2 es la RUTA de la story, el id sale del frontmatter — una sola verdad: lo lee el
 # deductor, que ya abrió el archivo. Si $2 era un id, se respeta tal cual.
@@ -508,7 +536,8 @@ if [[ -n "$TG_STORY_ID" ]]; then STORY_ID="$TG_STORY_ID"; fi
 _tg_none_rc=0
 _tg_none="$(node "$SCRIPT_DIR/lib/test-gate-scope.js" "$REPO")" || _tg_none_rc=$?
 if [[ "$_tg_none_rc" == "11" ]]; then
-  IFS=$'\x1f' read -r _TG_NONE_BY _TG_NONE_WHY < <(printf '%s\n' "$_tg_none")
+  _tg_split $'\x1f' "$_tg_none"
+  _TG_NONE_BY="${_TG_PARTS[0]:-}"; _TG_NONE_WHY="${_TG_PARTS[1]:-}"
   _RAZON="el repo declara que su suite no corre en esta máquina (.test-gate.yaml: ${_TG_NONE_WHY}); la corre ${_TG_NONE_BY}"
   # con esta marca, un hermano en verde no convierte el 3 en verde al combinar (correr_hermanos_al_salir)
   TG_NOT_MEASURED="$_RAZON"
@@ -547,12 +576,12 @@ correr_partes() {
   # el artefacto de una corrida anterior no puede quedar a la vista si éste no se llega a escribir
   rm -f "$OUT_FILE"
   echo "[test-gate] la story toca ${partes//,/, }: corre cada proyecto" >&2
-  IFS=',' read -r -a _lista < <(printf '%s\n' "$partes")
+  _tg_split ',' "$partes"; _lista=(${_TG_PARTS[@]+"${_TG_PARTS[@]}"})
   # Una parte que ya dio verde en esta story y en la que nada cambió desde entonces conserva ese verde y no corre
   # (lib/part-keep.js dice cuándo: nunca una de navegador, nunca sin story). TYCON_TEST_GATE_ALL_PARTS=1 corre todas.
   local rama huella despues motivo kept
   rama="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-  for scope in "${_lista[@]}"; do
+  for scope in ${_lista[@]+"${_lista[@]}"}; do
     [[ -z "$scope" ]] && continue
     out="$OUT_DIR/tests-result.part-${scope//\//_}.json"
     hrc=0; kept=0
@@ -709,10 +738,8 @@ if [[ -n "$SCOPE" ]]; then
 fi
 
 # --- Detección de stack ------------------------------------------------------
-_HAY_DOTNET=""
-if ls "$REPO"/*.sln >/dev/null 2>&1 || find "$REPO" -maxdepth 3 -name '*.csproj' -not -path '*/node_modules/*' 2>/dev/null | head -1 | grep . >/dev/null; then
-  _HAY_DOTNET="sí"
-fi
+# _tg_hay <archivo…> — ¿existe alguno? Lo mira este mismo bash: un `ls` caído diría que no hay ninguno.
+_tg_hay() { local f; for f in "$@"; do if [[ -e "$f" ]]; then return 0; fi; done; return 1; }
 
 # 🔴 Un `.csproj` en el subárbol NO alcanza: `dotnet test` necesita una solución o un proyecto
 # EN la carpeta donde corre. Sin este chequeo, un alcance que es un CONTENEDOR de proyectos
@@ -720,15 +747,42 @@ fi
 # `dotnet test` ahí, saldría MSB1003 y dejaría `tests-result.json` en ROJO con el id de la story
 # puesto — de un comando que no puede funcionar nunca. Una constancia falsa es peor que ninguna.
 _DOTNET_CORRIBLE=""
-if ls "$REPO"/*.sln >/dev/null 2>&1 || ls "$REPO"/*.csproj >/dev/null 2>&1; then
-  _DOTNET_CORRIBLE="sí"
-fi
+if _tg_hay "$REPO"/*.sln "$REPO"/*.csproj; then _DOTNET_CORRIBLE="sí"; fi
+# _tg_csproj_adentro <carpeta> [más adentro] — ¿hay un .csproj en sus carpetas, o en las de ellas? Lo mira este mismo bash: a un
+# `find` una carpeta que no se deja leer lo hace salir mal aunque haya encontrado el proyecto. Sin node_modules ni enlaces.
+_tg_csproj_adentro() {
+  local d
+  for d in "$1"/* "$1"/.[!.]*; do
+    if [[ ! -d "$d" || -L "$d" || "${d##*/}" == node_modules ]]; then continue; fi
+    if _tg_hay "$d"/*.csproj; then return 0; fi
+    if [[ -z "${2:-}" ]] && _tg_csproj_adentro "$d" fin; then return 0; fi
+  done
+  return 1
+}
+_HAY_DOTNET="$_DOTNET_CORRIBLE"
+if [[ -z "$_HAY_DOTNET" ]] && _tg_csproj_adentro "$REPO"; then _HAY_DOTNET="sí"; fi
+
+# _tg_paquete <expresión> <package.json> — ¿algún renglón la cumple? Lo busca este mismo bash: un `grep` caído diría que no, y
+# el repo se mediría con otra herramienta. Un package.json que no se deja leer tampoco es un «no».
+_TG_RE_VITEST='"vitest"'
+_TG_RE_NODE='"test"[[:space:]]*:[[:space:]]*"[^"]*node --test'
+_TG_RE_JEST='"jest"[[:space:]]*:|"test"[[:space:]]*:[[:space:]]*"[^"]*jest'
+_tg_paquete() {
+  # por bytes: con una letra que no es UTF-8 en el renglón, la expresión no coincidiría
+  local l LC_ALL=C
+  [[ -f "$2" ]] || return 1
+  [[ -r "$2" ]] || _tg_sin_lectura "la herramienta de pruebas del repo" "$2"
+  while IFS= read -r l || [[ -n "$l" ]]; do if [[ "$l" =~ $1 ]]; then return 0; fi; done < "$2"
+  return 1
+}
 
 RUNNER=""
 # Las herramientas de lib/test-runners.js: la que declaró la organización (team-repos.json → stack.test_runners) va
 # antes que todo; las de fábrica nuevas (pytest, Go, Maven, Gradle, Karma), después de las de siempre. El comando sale
 # de la configuración del arnés, nunca del repo que se prueba.
 GENERICO_JSON="$(node "$SCRIPT_DIR/lib/test-runners.js" resolve "$REPO" 2>/dev/null)" || GENERICO_JSON=""
+# contesta siempre, también cuando no hay ninguna: vacío es que se cayó, y la que declaró la organización quedaría afuera
+[[ -n "$GENERICO_JSON" ]] || _tg_sin_lectura "la herramienta de pruebas del repo" "lib/test-runners.js"
 # los problemas que encontró (por stderr), el nombre, de dónde salió y la herramienta que lanza: una sola lectura
 _tg_leer GENERICO_NOMBRE GENERICO_ORIGEN GENERICO_HERRAMIENTA < <(node "$GATE_READ" runner "$GENERICO_JSON" --problems name source tool) \
   || _tg_sin_lectura "la herramienta de pruebas del repo"
@@ -738,15 +792,15 @@ elif [[ -n "$_HAY_DOTNET" && ( -n "$_DOTNET_CORRIBLE" || -z "$GENERICO_NOMBRE" )
   # un .csproj más abajo no le gana al proyecto de acá (pytest.ini, go.mod…): sólo una solución o un proyecto .NET en
   # esta misma carpeta
   RUNNER="dotnet"
-elif [ -f "$REPO/package.json" ] && grep -q '"vitest"' "$REPO/package.json" 2>/dev/null; then
+elif _tg_paquete "$_TG_RE_VITEST" "$REPO/package.json"; then
   RUNNER="vitest"
-elif [ -f "$REPO/package.json" ] && grep -qE '"test"[[:space:]]*:[[:space:]]*"[^"]*node --test' "$REPO/package.json" 2>/dev/null; then
+elif _tg_paquete "$_TG_RE_NODE" "$REPO/package.json"; then
   # Runner nativo de Node (`node --test`) — el 3er stack del equipo, sin jest ni vitest.
   # Sin esta rama, un repo así cae en el `exit 3` de «no se detectó
   # stack» y la matriz runtime queda SIN artefacto: marca los ACs como NOT-RUN con la suite realmente
   # verde. Un gate que no puede mirar bloquea igual que uno que mira y ve rojo, pero por la razón equivocada.
   RUNNER="node-test"
-elif [ -f "$REPO/package.json" ] && grep -qE '"jest"[[:space:]]*:|"test"[[:space:]]*:[[:space:]]*"[^"]*jest' "$REPO/package.json" 2>/dev/null; then
+elif _tg_paquete "$_TG_RE_JEST" "$REPO/package.json"; then
   # jest: sin esta rama,
   # el gate dice «no se detectó stack» y sale 3, y la suite del frontend no pasa por ningún control.
   # Su JSON (`--json`) y su coverage (`coverage/coverage-final.json`) tienen el MISMO formato que
@@ -766,13 +820,17 @@ elif [[ -n "$GENERICO_NOMBRE" ]]; then
 else
   # workspace contenedor: primer subdir con package.json + un runner conocido
   for d in "$REPO"/*/; do
-    if [ -f "${d}package.json" ] && grep -q '"vitest"' "${d}package.json" 2>/dev/null; then
+    # el de una carpeta que no se deja leer no frena a las demás: se dice, y se sigue con la que viene
+    if [[ -f "${d}package.json" && ! -r "${d}package.json" ]]; then
+      echo "[test-gate] ⚠️  no pude leer ${d}package.json: no sé si ahí hay pruebas, y no las corro" >&2; continue
+    fi
+    if _tg_paquete "$_TG_RE_VITEST" "${d}package.json"; then
       REPO_RUN="${d%/}"; RUNNER="vitest"; break
     fi
-    if [ -f "${d}package.json" ] && grep -qE '"test"[[:space:]]*:[[:space:]]*"[^"]*node --test' "${d}package.json" 2>/dev/null; then
+    if _tg_paquete "$_TG_RE_NODE" "${d}package.json"; then
       REPO_RUN="${d%/}"; RUNNER="node-test"; break
     fi
-    if [ -f "${d}package.json" ] && grep -qE '"jest"[[:space:]]*:|"test"[[:space:]]*:[[:space:]]*"[^"]*jest' "${d}package.json" 2>/dev/null; then
+    if _tg_paquete "$_TG_RE_JEST" "${d}package.json"; then
       REPO_RUN="${d%/}"; RUNNER="jest"; break
     fi
   done
@@ -928,7 +986,10 @@ fi
 # lib/test-environment.js: toma el candado del entorno (otra corrida que lo usa → 75, sin tocarlo), prepara, corre el
 # portón con lo preparado (también los repos hermanos, que lo heredan), desarma y sale con la salida del portón. Si no
 # queda listo, no corre nada y sale 8, «entorno sin preparar»: ni verde ni rojo. `TYCON_TEST_ENV=off` lo apaga.
-_TG_ENTORNO="$(node "$SCRIPT_DIR/lib/test-environment.js" name "$REPO" --story "$STORY_ARG")" || _TG_ENTORNO=""
+# `name` sale bien también cuando no hay ninguno: si se cae, no se sabe, y sin el entorno una prueba puede saltearse sola y
+# dar verde.
+_TG_ENTORNO="$(node "$SCRIPT_DIR/lib/test-environment.js" name "$REPO" --story "$STORY_ARG")" \
+  || _tg_sin_lectura "si el repo declara un entorno de pruebas" "lib/test-environment.js"
 if [[ -n "$_TG_ENTORNO" ]]; then
   trap - EXIT
   exec node "$SCRIPT_DIR/lib/test-environment.js" run "$REPO" --story "$STORY_ARG" -- bash "$SCRIPT_DIR/test-gate.sh" ${_TG_ORIG[@]+"${_TG_ORIG[@]}"}
@@ -1026,10 +1087,22 @@ elif [[ "$RUNNER" == "dotnet" ]]; then
   # depth>3. Si el .sln declara MÁS proyectos test que los encontrados → warning
   # explícito + fallback a solución-level (corre TODO, aunque re-exponga la race —
   # nunca dropear assemblies en silencio).
-  SLN_FILE="$(ls "$REPO_RUN"/*.sln 2>/dev/null | head -1)"
+  # La cuenta la hace este bash: un `grep` vacío o caído contesta «cero», y el proyecto que falta quedaba afuera callado.
+  SLN_FILE=""
+  for _sln in "$REPO_RUN"/*.sln; do if [[ -e "$_sln" ]]; then SLN_FILE="$_sln"; break; fi; done
   if [[ -n "$SLN_FILE" && ${#TEST_PROJECTS[@]} -ge 1 ]]; then
-    SLN_TEST_COUNT="$(grep -oE '[^"\\]+\.csproj' "$SLN_FILE" 2>/dev/null | grep -ciE '(^|[/\\._-])tests?[/\\._-]|Tests?\.csproj' || true)"
-    if [[ -n "$SLN_TEST_COUNT" && "$SLN_TEST_COUNT" -gt ${#TEST_PROJECTS[@]} ]]; then
+    SLN_TEST_COUNT=0
+    _sln_texto="$(cat "$SLN_FILE" 2>/dev/null)" || _sln_texto=""
+    # cada nombre de proyecto va entre comillas, y de su ruta cuenta el último tramo
+    _tg_split $'"\\\n' "$_sln_texto"
+    _sln_re='(^|[/._-])[Tt][Ee][Ss][Tt][Ss]?[/._-]|[Tt][Ee][Ss][Tt][Ss]?\.[Cc][Ss][Pp][Rr][Oo][Jj]'
+    for _sln in ${_TG_PARTS[@]+"${_TG_PARTS[@]}"}; do
+      if [[ "$_sln" =~ ^.+\.csproj ]] && [[ "${BASH_REMATCH[0]}" =~ $_sln_re ]]; then SLN_TEST_COUNT=$((SLN_TEST_COUNT + 1)); fi
+    done
+    if [[ -z "$_sln_texto" ]]; then
+      echo "[test-gate] ⚠️ no pude leer $(basename "$SLN_FILE"), y sin él no sé si falta algún proyecto de test: corre la solución entera." >&2
+      TEST_PROJECTS=()
+    elif [[ "$SLN_TEST_COUNT" -gt ${#TEST_PROJECTS[@]} ]]; then
       echo "[test-gate] ⚠️ el .sln declara $SLN_TEST_COUNT proyectos de test pero find encontró ${#TEST_PROJECTS[@]} — fallback a solución-level para no dropear assemblies (OJO: re-expone la race bi-assembly; revisar el layout)." >&2
       TEST_PROJECTS=()
     fi
@@ -1060,7 +1133,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   # Corre TODA la lista (diarias + semanales) con el mismo runner que usa el nocturno. El resumen
   # queda en $RESULTS_DIR/suites.json y el exit es el ACUMULADO: una roja o una AUSENTE = rojo.
   #
-  # Story 7.15 (2026-09-29): el runner corre en paralelo (según los núcleos y la carga) y DIFIERE las
+  # El runner corre en paralelo (según los núcleos y la carga) y DIFIERE las
   # suites con `gate_only_when_touching` que la story no toca (hoy exportador-real, 24-41 min). Para
   # eso necesita saber qué toca la story: lo declarado + el diff contra la base de la corrida + lo sin
   # trackear (lib/touched-files.js). La base se resuelve ACÁ, antes de correr, y el parser la reusa.
@@ -1101,10 +1174,15 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
       exit 4
     fi
     _tg_tree_field() { node -e 'const j=JSON.parse(process.argv[1]);const v=process.argv[2].split(".").reduce((o,k)=>o==null?o:o[k],j);process.stdout.write(v==null?"":String(v))' "$_TG_TREE_JSON" "$1"; }
-    _TG_PUB_ROOT="$(_tg_tree_field base.root)"
+    # qué se mide y contra qué, leído una vez. Vacío no pasa: sin la carpeta de las skills, las suites leerían el arnés instalado
+    _TG_PUB_ROOT="$(_tg_tree_field base.root)"; _TG_PRIV_ROOT="$(_tg_tree_field private.root)"; _TG_PUB_SOURCE="$(_tg_tree_field base.source)"
+    _TG_TREE_DIR="$(_tg_tree_field tree)"; _TG_TREE_SKILLS="$(_tg_tree_field skills)"
+    if [[ -z "$_TG_PUB_ROOT" || -z "$_TG_PRIV_ROOT" || -z "$_TG_PUB_SOURCE" || -z "$_TG_TREE_DIR" || -z "$_TG_TREE_SKILLS" ]]; then
+      _tg_sin_lectura "los datos del árbol armado del privado" "lib/private-tree.js"
+    fi
     TG_TREE_PUB_ROOT="$_TG_PUB_ROOT"
     # el juez de heredados mide un caso que la foto no conoce sobre los dos origin/main: le pasa de qué repos
-    _TG_HEREDADOS_ARGS=(--assembled --private "$(_tg_tree_field private.root)" --public "$_TG_PUB_ROOT")
+    _TG_HEREDADOS_ARGS=(--assembled --private "$_TG_PRIV_ROOT" --public "$_TG_PUB_ROOT")
     _tg_rama="$(_tg_tree_field base.branch)"
     _tg_equipo="$(_tg_tree_field team)"
     # de dónde salió la capa del equipo (lib/private-tree.js → teamLayer): la variable, lo que declara la máquina, o
@@ -1117,7 +1195,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     esac
     # Sin la rama de la story en el público, debajo va la versión del servidor y lo tocado es sólo del privado.
     _TG_PUB_TOUCHED="$_TG_PUB_ROOT"
-    if [[ "$(_tg_tree_field base.source)" == "server" ]]; then
+    if [[ "$_TG_PUB_SOURCE" == "server" ]]; then
       _TG_PUB_TOUCHED="-"
       echo "[test-gate] árbol armado del privado adelgazado — público debajo: versión del servidor (origin/main de $_TG_PUB_ROOT, commit $(_tg_tree_field base.commit | cut -c1-12) del $(_tg_tree_field base.date | cut -c1-16)): esa carpeta está en ${_tg_rama:-un commit suelto}, que no es la rama del privado ni nombra la story ·$_tg_capa · armado en $(_tg_tree_field seconds) s"
     else
@@ -1132,8 +1210,8 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     # correr nada (`--scoped-by-repo` sola correría todas las suites del árbol).
     _tg_scope_rc=0
     _tg_scope_by="$(node "$SCRIPT_DIR/lib/test-gate-scope.js" "$REPO_RUN")" || _tg_scope_rc=$?
-    REPO_RUN="$(_tg_tree_field tree)"
-    TG_TREE_ARGS=(--skills "$(_tg_tree_field skills)" --only-touched)
+    REPO_RUN="$_TG_TREE_DIR"
+    TG_TREE_ARGS=(--skills "$_TG_TREE_SKILLS" --only-touched)
     if [[ "$_tg_scope_rc" == "0" && -n "$_tg_scope_by" ]]; then
       TG_FULL_SUITE_BY="$_tg_scope_by"
       TG_TREE_ARGS+=(--scoped-by-repo "$TG_FULL_SUITE_BY")
@@ -1152,7 +1230,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   # sin lo guardado de la completa roja, cuando saca la última roja y la constancia queda en verde. De tests-result.json,
   # la constancia de la completa que lee el revisor de pruebas, sólo saca su falla si es de esa misma completa: ver
   # `tests-failed clear`.
-  # Repetir solas cierra (story 8.208), en un repo que acota el portón o en el árbol armado del privado: con la
+  # Repetir solas cierra, en un repo que acota el portón o en el árbol armado del privado: con la
   # lista vacía, la próxima completa no siempre corre todo. Si la carpeta no cambió desde la completa roja ni desde cada
   # repetición, cierra con lo guardado sin correr ninguna suite (la carpeta no cambió). Si cambió entre la completa y las
   # repeticiones, corren sólo las suites que leen lo cambiado. Si no, corre la completa como siempre (ver abajo).
@@ -1206,17 +1284,17 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
       borrar_arbol_privado; trap - EXIT; exit 2
     fi
     _TG_ONE_ARGS=()
-    [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]] && _TG_ONE_ARGS=(--skills "$(_tg_tree_field skills)")
+    [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]] && _TG_ONE_ARGS=(--skills "$_TG_TREE_SKILLS")
     echo "[test-gate] una sola suite: $SUITE_ONLY (mismo ambiente que la corrida completa; no escribe el check tests; en verde, saca su falla de la constancia de la completa)"
     _tg_rc=0
     # la repetición vuelve a medir esta suite: si no sale 78, sale de la espera a main al terminar (abajo)
     leer_espera_main
-    # La foto de la carpeta en que corre la repetición (story 8.208): para cerrar sin otra completa, la carpeta de ahora
+    # La foto de la carpeta en que corre la repetición: para cerrar sin otra completa, la carpeta de ahora
     # tiene que ser ésta. Sin foto, la repetición no se suma y la completa corre entera.
     _TG_ONE_TREE=""
     if [[ -z "${TG_PRIVATE_TREE_DIR:-}" ]]; then
       _TG_ONE_TREE="$(node "$SCRIPT_DIR/lib/after-main.js" snapshot "$REPO_RUN" 2>/dev/null | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{try{process.stdout.write(JSON.parse(t).tree||"")}catch(e){}})' || true)"
-    elif node "$SCRIPT_DIR/lib/after-main.js" snapshot-tree "$(_tg_tree_field private.root)" "$_TG_PUB_ROOT" "$(_tg_tree_field base.source)" "$(_tg_tree_field base.commit)" "${_tg_equipo:--}" "$(_tg_tree_field measured.private)" "$(_tg_tree_field measured.public)" > "$RESULTS_DIR/one-start.json" 2>/dev/null; then
+    elif node "$SCRIPT_DIR/lib/after-main.js" snapshot-tree "$_TG_PRIV_ROOT" "$_TG_PUB_ROOT" "$_TG_PUB_SOURCE" "$(_tg_tree_field base.commit)" "${_tg_equipo:--}" "$(_tg_tree_field measured.private)" "$(_tg_tree_field measured.public)" > "$RESULTS_DIR/one-start.json" 2>/dev/null; then
       # en el árbol armado, la foto de cada repo, en una línea: la misma que compara lo guardado
       _TG_ONE_TREE="$(node "$SCRIPT_DIR/lib/after-main.js" fingerprint "$RESULTS_DIR/one-start.json" 2>/dev/null || true)"
     fi
@@ -1314,7 +1392,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]] && _TG_SIN_TOCADO="en el árbol armado lo tocado sale de los dos repos, no de esta base"
   [[ "$TG_CROSS" == "1" ]] && _TG_SIN_TOCADO="sin acotar — no corre ninguna suite (salida 7), la cubre la CI del pedido"
   # La base y de dónde salió (env · marcador · HEAD), en una lectura: con «HEAD» por defecto lo commiteado no se ve, y
-  # touched-files contesta «no sé» (pase adversarial 2026-09-29). Una base ilegible se avisa por stderr.
+  # touched-files contesta «no sé». Una base ilegible se avisa por stderr.
   _tg_leer _TG_BASE _TG_BASE_SRC < <(node "$GATE_READ" base "$BASE_JSON" "$_TG_SIN_TOCADO") || _tg_sin_lectura "la base de la corrida"
   _TG_STORY_FILE=""; [[ -n "$STORY_ARG" && -f "$STORY_ARG" ]] && _TG_STORY_FILE="$STORY_ARG"
   # `${arr[@]+…}`: con el arreglo vacío y `set -u`, el bash 3.2 de macOS corta con «unbound variable».
@@ -1334,7 +1412,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   else
     echo "[test-gate] ⚠️  no pude averiguar qué archivos toca la story ($(head -1 "$RESULTS_DIR/touched.err")): $_TG_SIN_TOCADO" >&2
   fi
-  # Story 7.32: en una corrida liviana (sólo documentación) corren sólo las suites que leen lo tocado; las demás quedan
+  # En una corrida liviana (sólo documentación) corren sólo las suites que leen lo tocado; las demás quedan
   # «diferidas por corrida liviana», con la lista en el resumen. El tamaño lo dice el marcador de la sesión; sin
   # marcador legible, todo como siempre. Sin saber qué toca la story, el runner corre todo igual.
   LIGHT_ARGS=()
@@ -1365,7 +1443,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     if [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]]; then
       # el árbol armado siempre está acotado: sus suites enteras las corren la CI del pedido y el nocturno
       _tg_acotado=1
-      _tg_foto=(snapshot-tree "$(_tg_tree_field private.root)" "$_TG_PUB_ROOT" "$(_tg_tree_field base.source)" "$(_tg_tree_field base.commit)" "${_tg_equipo:--}" "$(_tg_tree_field measured.private)" "$(_tg_tree_field measured.public)")
+      _tg_foto=(snapshot-tree "$_TG_PRIV_ROOT" "$_TG_PUB_ROOT" "$_TG_PUB_SOURCE" "$(_tg_tree_field base.commit)" "${_tg_equipo:--}" "$(_tg_tree_field measured.private)" "$(_tg_tree_field measured.public)")
       _tg_decide=(decide-tree)
     else
       _tg_foto=(snapshot "$REPO_RUN")
@@ -1377,7 +1455,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
         && node "$SCRIPT_DIR/lib/after-main.js" "${_tg_decide[@]}" "$TG_MEASURED" "$RESULTS_DIR/measured-start.json" "$RESULTS_DIR/touched.json"; then
         TOUCHED_ARGS=(--touched "$RESULTS_DIR/touched.json")
         if [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]]; then
-          TG_TREE_ARGS=(--skills "$(_tg_tree_field skills)" --scoped-by-repo "${TG_FULL_SUITE_BY:-la CI del pedido}")
+          TG_TREE_ARGS=(--skills "$_TG_TREE_SKILLS" --scoped-by-repo "${TG_FULL_SUITE_BY:-la CI del pedido}")
           TG_TREE_TOUCHED_FILE=""
         else
           LIGHT_ARGS=(--scoped-by-repo "${TG_FULL_SUITE_BY:-la CI del pedido}")
@@ -1402,7 +1480,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     LIGHT_ARGS+=(--light)
     echo "[test-gate] corrida liviana: sólo las suites que leen algún archivo tocado (las demás, diferidas por corrida liviana)"
   fi
-  # --- Repetir solas cierra (story 8.208), y lo guardado de una completa verde ---
+  # --- Repetir solas cierra, y lo guardado de una completa verde ---
   # Después de una completa roja, con sus rojas repetidas solas en verde, la completa no se vuelve a correr entera: si la
   # carpeta no cambió desde la completa ni desde cada repetición, cierra con lo guardado (la carpeta no cambió); si cambió
   # desde la completa (también por main traído), corren sólo las suites que leen lo cambiado, y cada repetida cuya
@@ -1486,7 +1564,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
             "$RESULTS_DIR/touched-repetidas.json" "$_tg_dec" "$_TG_BASE"; then
             TOUCHED_ARGS=(--touched "$RESULTS_DIR/touched-repetidas.json")
             # en el árbol armado, que ninguna suite lea lo cambiado es cerrar con lo guardado, no «sin acotar» (salida 7)
-            [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]] && TG_TREE_ARGS=(--skills "$(_tg_tree_field skills)" --scoped-by-repo "${TG_FULL_SUITE_BY:-la CI del pedido}")
+            [[ -n "${TG_PRIVATE_TREE_DIR:-}" ]] && TG_TREE_ARGS=(--skills "$_TG_TREE_SKILLS" --scoped-by-repo "${TG_FULL_SUITE_BY:-la CI del pedido}")
             TG_RUN_MODO=acotada
             _tg_vuelven="$_TGD_REACTIVADAS"
             _tg_viejas="$([[ -n "$_TGD_RERUN" ]] && echo " y las repetidas que quedaron viejas ($_TGD_RERUN)")"
@@ -1814,9 +1892,9 @@ fi
 # --- Parsear resultados + coverage (best-effort, nunca rompe) ----------------
 # Respaldo del cruce de cobertura: los archivos que la story declara CREAR. git deja de
 # reportar "added" apenas se commitea, así que en una iteración de fix POSTERIOR al commit
-# la lista de archivos nuevos queda vacía y el cruce se perdía sin decir nada (hallazgo de
-# una persona del equipo, 2026-08-25 — el `null` del reporte se leía igual que "esto está bien").
-# Sin los que viven en un repo hermano (story 7.26): ésos los cruza la corrida del hermano, y acá salían como
+# la lista de archivos nuevos queda vacía y el cruce se perdería sin decir nada (el
+# `null` del reporte se lee igual que "esto está bien").
+# Sin los que viven en un repo hermano: ésos los cruza la corrida del hermano, y acá salían como
 # «declarados que no existen». En la corrida DEL hermano, al revés: sólo los que la story crea en él.
 # Si la consulta falla, su error queda a la vista (stderr) y se cae a la lista de siempre.
 if [[ -n "$STORY_ARG" && -f "$STORY_ARG" && "${TYCON_TEST_GATE_COMPANION:-}" == "1" && -n "${TYCON_TEST_GATE_STORY_REPO:-}" ]] \
@@ -1826,19 +1904,20 @@ elif [[ -n "$STORY_ARG" && -f "$STORY_ARG" && "${TYCON_TEST_GATE_COMPANION:-}" !
   && DECLARED_NEW="$(node "$SCRIPT_DIR/lib/companion-repos.js" declared-here "$REPO_STORY" "$STORY_ARG")"; then
   :
 else
-  DECLARED_NEW="$(node "$SCRIPT_DIR/lib/test-scope.js" "$REPO" "$STORY_ARG" --files-to-create 2>/dev/null || true)"
+  # sale bien también sin story o sin nada declarado: si se cae, el informe no cruza esos archivos, y se dice
+  DECLARED_NEW="$(node "$SCRIPT_DIR/lib/test-scope.js" "$REPO" "$STORY_ARG" --files-to-create 2>/dev/null)" \
+    || { DECLARED_NEW=""; echo "[test-gate] ⚠️  no pude leer los archivos que la story declara crear (lib/test-scope.js no contestó): el informe no mide su cobertura" >&2; }
 fi
 TEST_PROJECT_COUNT="${#TEST_PROJECTS[@]}"
-# Huella del código que esta corrida midió (fix 2026-08-28, TESTGATE-DEDUCTOR-LAYOUT-GAP-1
-# parte 2): «Revisores, otra vuelta» la compara con `suite-freshness.js check` al salir del loop de
-# iteraciones — si el código cambió desde este verde, el verde ya no describe nada y se
+# Huella del código que esta corrida midió: «Revisores, otra vuelta» la compara con `suite-freshness.js check` al salir
+# del loop de iteraciones — si el código cambió desde este verde, el verde ya no describe nada y se
 # re-corre UNA vez sobre el código final (antes lo cazaba recién el DoD checker, paso «Probar en vivo»).
 # Best-effort: sin git o con git fallando queda {"git":false} y el check dice SIN DATOS.
 CODE_STATE_JSON="$(node "$SCRIPT_DIR/lib/suite-freshness.js" state "$REPO" 2>/dev/null || echo '{"git":false}')"
-# Base de las «líneas tocadas» (story 2.4, 2026-09-16): el commit en el que arrancó la corrida
+# Base de las «líneas tocadas»: el commit en el que arrancó la corrida
 # (marcador), TYCON_COVERAGE_BASE, o HEAD — ver lib/coverage-base.js. Si no se puede resolver, el
 # parser publica `touched_lines_pct: null` con el motivo; nunca rompe el gate.
-# La rama suites-json ya la resolvió antes de correr (story 7.15): se reusa, no se recalcula.
+# La rama suites-json ya la resolvió antes de correr: se reusa, no se recalcula.
 if [[ -z "${BASE_JSON:-}" ]]; then
   BASE_JSON="$(TYCON_TEST_GATE_CROSS_REPO="$TG_CROSS" node "$SCRIPT_DIR/lib/coverage-base.js" "$REPO" 2>/dev/null)" || BASE_JSON=""
   [[ -n "$BASE_JSON" ]] || BASE_JSON='{"ref":null,"source":null,"descartadas":[{"source":"coverage-base","motivo":"no se pudo correr lib/coverage-base.js"}]}'
@@ -1852,17 +1931,16 @@ rm -f "$_SID_ERR"
 export GATE_SESSION_ID
 BASE_REF="$(node -e 'try{const j=JSON.parse(process.argv[1]);process.stdout.write(j.ref||"")}catch(e){}' "$BASE_JSON" 2>/dev/null || true)"
 # El informe (totales, cobertura de archivos nuevos y de líneas tocadas, copia que viaja, línea de gates.log) lo
-# escribe lib/test-gate-report.js. Hasta la story 8.17 (tanda W6) era un bloque de Python embebido acá: en Windows
-# `python3` no es requisito, y sin él la suite corría y no quedaba artefacto. Mismos argumentos, mismo JSON
-# (tests/test-gate-report.test.js lo compara contra lo que escribía el Python). Tampoco depende de `timeout` ni de
+# escribe lib/test-gate-report.js, en node: en Windows `python3` no es requisito, y sin él la suite correría sin dejar
+# artefacto (casos: tests/test-gate-report.test.js). Tampoco depende de `timeout` ni de
 # `realpath`, que en un Git Bash pueden faltar: el informe trae su propio reemplazo de los dos.
 # El artefacto de una corrida anterior se borra antes: si el informe falla, no puede quedar un verde viejo a la vista.
 rm -f "$OUT_FILE"
 TYCON_TEST_GATE_FILTER="${TG_FILTER_JSON:-}" TYCON_TEST_GATE_COVERAGE_MISSING="${TG_COV_MISSING:-}" TYCON_TEST_GATE_AFTER_MAIN="${TG_AFTER_MAIN:-}" TYCON_TEST_GATE_TREE_TOUCHED="${TG_TREE_TOUCHED_FILE:-}" node "$SCRIPT_DIR/lib/test-gate-report.js" "$RUNNER" "$REPO" "$REPO_RUN" "$RESULTS_DIR" "$OUT_FILE" "$SUITE_EXIT" "$STORY_ID" "$COV_MIN" "$TS" "$TEST_PROJECT_COUNT" "$SCOPE" "$SCOPE_SOURCE" "$DECLARED_NEW" "$CODE_STATE_JSON" "$BASE_REF" "$BASE_JSON" \
   || echo "[test-gate] ⚠️  el informe falló (lib/test-gate-report.js): mirá el error de arriba; no quedó artefacto" >&2
 
-# 🔴 Una suite que sale 0 sin haber corrido ninguna prueba (o sin informe que lo cuente) NO es verde (story 8.17,
-# AC 50: «nunca pasaron»). El informe ya lo dejó dicho en el artefacto; acá el check `tests` del marcador queda en
+# 🔴 Una suite que sale 0 sin haber corrido ninguna prueba (o sin informe que lo cuente) NO es verde: nunca
+# pasaron. El informe ya lo dejó dicho en el artefacto; acá el check `tests` del marcador queda en
 # rojo con el mismo motivo —`run-check` ya lo había puesto verde por la salida 0— y el gate sale 6.
 # La herramienta no arrancó (el informe lo dejó en `not_started`): salió con error sin correr ninguna prueba y sin un
 # error del código. No es un rojo de las pruebas: es «sin medir», con lo que escribió la herramienta. En una parte o un

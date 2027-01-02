@@ -446,6 +446,63 @@ ps_match() {
   return $r
 }
 
+# ── Leer una respuesta adentro de este mismo bash ────────────────────────────────────────────────────────────────────
+# Lo que contesta un lector ya está en una variable: partirla con otro proceso (`< <(printf …)`, un `grep`, un `sed`)
+# agrega algo que puede entregar vacío o caerse, y entonces el freno no ve la respuesta y deja pasar callado. Se parte y
+# se busca acá. Tampoco con un here-string: el bash 3.2 de macOS escribe su temporal en /var/tmp, /tmp o la carpeta
+# actual, y dentro de un encierro que no lo deja (la corrida aislada de los humos) no lee lo que le contestan.
+# Las tres sustituciones de proceso que quedan (las dos de sg_leer_campos y la de ask_rules) le hablan a un programa, y
+# vacías o caídas frenan. Lo mismo del otro lado: un programa al que no le llega el comando contesta «nada que frenar». Por
+# eso cada envío que decide va con `pipefail`, deja su marca (`.ok`) si corre de fondo, o mira que lo que vuelve no esté
+# vacío: si se cae el `printf`, cuenta como un lector caído.
+# Casos: scripts/tests/safety-guard-reads.test.js.
+
+# sg_split <separador> <texto> — deja los pedazos en SG_PARTS. Con el salto de línea o el tabulador, dos separadores
+# seguidos cuentan como uno, igual que con `read`. Byte a byte (`LC_ALL=C`): un nombre que no es UTF-8 no corta la lectura.
+SG_PARTS=()
+sg_split() {
+  local IFS="$1" LC_ALL=C
+  set -f   # un pedazo con `*` no se cambia por los archivos de la carpeta
+  # shellcheck disable=SC2206
+  SG_PARTS=($2)
+  set +f
+  return 0
+}
+
+# sg_segments <patrón> <texto> <subcomando> [nocase] — cada tramo de git del texto que cumple el patrón, en SG_PARTS: lo que
+# da `grep -oE` (con `nocase`, `grep -oiE`), renglón por renglón. El patrón siempre trae `git` y, después, el subcomando. El patrón empieza con `(^|`: el principio vale sólo para el primer
+# tramo de un renglón. Bash no dice dónde cayó un tramo: se mide en una ventana, la más corta que lo tiene entero, por
+# cuánto queda desde él hasta el final de ella. Así mide la expresión contra lo que avanza, y no contra lo que falta del
+# renglón. Bash sale 1 si no hay tramo y 2 si no pudo evaluar la expresión: eso no es «no hay», y frena.
+sg_segments() {
+  local LC_ALL=C head='(^|' re l seg window size rc found=()
+  sg_split $'\n' "$2"
+  if [[ "${4:-}" == "nocase" ]]; then shopt -s nocasematch; fi
+  for l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
+    # casi ningún renglón trae las dos palabras: mirarlas cuesta mucho menos que evaluar la expresión entera
+    [[ "$l" == *git*"$3"* ]] || continue
+    re="$1"
+    while rc=0; [[ "$l" =~ $re ]] || rc=$?; (( rc != 1 )); do
+      if (( rc == 0 )); then
+        seg="${BASH_REMATCH[0]}"
+        found+=("$seg")
+        size=256
+        while window="${l:0:$size}"; [[ "$window" != *"$seg"* ]]; do size=$(( size * 2 )); done
+        [[ "$window" =~ $re.*$ ]] || rc=2
+      fi
+      if (( rc != 0 )); then
+        block "GIT-C1" "No pude buscar los git push y git commit de este comando: bash no pudo evaluar la expresión. Lo que no se pudo mirar no pasa." \
+          "Volvé a correrlo, solo y más corto. Si se repite, es una falla del arnés en esta máquina: decíselo a la persona."
+      fi
+      l="${l:$(( ${#window} - ${#BASH_REMATCH[0]} + ${#seg} ))}"
+      re="(${1#"$head"}"
+    done
+  done
+  shopt -u nocasematch
+  SG_PARTS=(${found[@]+"${found[@]}"})
+  return 0
+}
+
 # tool_is_ps — ¿la entrada viene de la herramienta PowerShell? Se lee una sola vez y sólo cuando una regla lo
 # necesita: leer otro campo cuesta un proceso (jq o node) y este freno corre en cada comando.
 TOOL_NAME_READ=0
@@ -453,7 +510,7 @@ TOOL_NAME=""
 # ya leída junto con el comando (sg_leer_campos): no se vuelve a leer
 if [[ "$_SG_TOOL_NAME_OK" == "1" ]]; then TOOL_NAME="$_SG_TOOL_NAME"; TOOL_NAME_READ=1; fi
 tool_is_ps() {
-  if [[ "$TOOL_NAME_READ" == "0" ]]; then TOOL_NAME="$(read_field tool_name 2>/dev/null)" || TOOL_NAME=""; TOOL_NAME_READ=1; fi
+  if [[ "$TOOL_NAME_READ" == "0" ]]; then TOOL_NAME="$(read_field tool_name)" || cannot_read; TOOL_NAME_READ=1; fi
   [[ "$TOOL_NAME" == "PowerShell" ]]
 }
 
@@ -486,11 +543,8 @@ ow_gate() {
     # la ventana ya contestó: lo que anotó es de su paso, no de lo que el freno hace después
     sg_paso "mirando las reglas, después de la ventana"
     rm -f "$SG_ETAPA" 2>/dev/null || true
-    # Lo que contestan los lectores se lee con `< <(printf …)`, nunca con un here-string: el bash 3.2 de macOS escribe el
-    # temporal de un here-string en /var/tmp, /tmp o la carpeta actual, y dentro de un encierro que no lo deja (la corrida
-    # aislada de los humos, con el freno corrido desde otro repo) no lee lo que le contestan: según el lugar, niega o deja
-    # pasar
-    while IFS= read -r k; do
+    sg_split $'\n' "$out"
+    for k in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
       case "$k" in
         decision=*) OW_DECISION="${k#decision=}" ;;
         texto=*) OW_TEXTO="${k#texto=}" ;;
@@ -503,7 +557,7 @@ ow_gate() {
         # por qué el click no se pudo comprobar, con un código de la lista de guard-record.js (CAUSAS_SIN_CLICK)
         motivo=*) OW_MOTIVO="${k#motivo=}" ;;
       esac
-    done < <(printf '%s\n' "$out")
+    done
   fi
   case "$OW_DECISION" in ask|allow|none) ;; *) OW_DECISION="deny" ;; esac
   if [[ "$OW_DECISION" == "ask" && -z "$OW_JSON" ]]; then OW_DECISION="deny"; fi
@@ -546,7 +600,7 @@ ow_vencer() {
     resto="${resto#*\"session_id\"}"
     [[ "$resto" == *'"session_id"'* ]] && sid=""
   fi
-  [[ -n "$sid" ]] || { sid="$(read_field session_id 2>/dev/null)" || sid=""; }
+  [[ -n "$sid" ]] || { sid="$(read_field session_id)" || cannot_read; }
   [[ "$sid" =~ ^[A-Za-z0-9_-]+$ ]] || return 0
   if [[ -n "$casa" ]]; then
     hay=0
@@ -585,13 +639,15 @@ emergencia_vale() {
   [[ -f "$lib" ]] || return 1
   command -v "$HNODE" >/dev/null 2>&1 || return 1
   out="$(printf '%s' "$CMD_SHOWN" | "$HNODE" "$lib" consume 2>/dev/null)" && rc=0 || rc=$?
-  [[ "$rc" == "0" ]] && return 0
-  while IFS= read -r k; do
+  # cuando vale contesta el motivo, que la firma siempre lleva: salir bien sin contestar no es una firma
+  [[ "$rc" == "0" && -n "$out" ]] && return 0
+  sg_split $'\n' "$out"
+  for k in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
     case "$k" in
       pedido=*) [[ "${k#pedido=}" =~ ^[0-9a-f]{8}$ ]] && EMERGENCIA_PEDIDO="${k#pedido=}" ;;
       motivo=*) EMERGENCIA_AVISO="${k#motivo=}" ;;
     esac
-  done < <(printf '%s\n' "$out")
+  done
   return 1
 }
 
@@ -897,7 +953,13 @@ cmd_c2_suelto() { # $1 = comando → por stdout, la palabra del heredoc que qued
     END { if (!listo && d > 1 && sospecha != "") print sospecha }'
 }
 if ! tool_is_ps; then
-  _cmd_c2="$(cmd_c2_suelto "$CMD")"
+  _cmd_c2_rc=0
+  _cmd_c2="$(set -o pipefail; cmd_c2_suelto "$CMD")" || _cmd_c2_rc=$?
+  # awk corta apenas encuentra uno, y el `printf` puede salir mal por eso: con una palabra, la respuesta vale
+  if [[ -z "$_cmd_c2" && "$_cmd_c2_rc" != 0 ]]; then
+    block "CMD-C2" "No pude mirar los heredocs de este comando: el programa que los lee (awk) no contestó. Si uno se cierra antes de tiempo, la consola corre como comandos los renglones que siguen." \
+      "Volvé a correrlo. Si se repite, escribí el archivo con la herramienta de escribir archivos (Write), no por la consola."
+  fi
   if [[ -n "$_cmd_c2" ]]; then
     block "CMD-C2" "El heredoc de «${_cmd_c2}» se cerró antes de tiempo: el texto que escribe trae un renglón «${_cmd_c2}», y la consola correría como comandos los renglones que siguen hasta el «${_cmd_c2}» suelto de más abajo." \
       "Un archivo con comandos que no deben correr (casos de un freno, de un lector de comandos) se escribe con la herramienta de escribir archivos (Write), no por la consola. Si es un comando de verdad, usá una palabra de cierre que no aparezca en el texto."
@@ -936,7 +998,9 @@ _esc_bsnl=$'\\\n'; _esc_bscrlf=$'\\\r\n'; _esc_fuente="$CMD"
 if [[ "$_esc_fuente" != *[\"\'\\\`]* ]]; then
   _esc_cmd="$_esc_fuente"
 elif command -v tr >/dev/null 2>&1; then
-  _esc_cmd="$(printf '%s' "$_esc_fuente" | tr -d "\"'\\\\\`")" || _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"
+  _esc_cmd="$(printf '%s' "$_esc_fuente" | tr -d "\"'\\\\\`")" || _esc_cmd=""
+  # vacío (se cayó `tr`, o no le llegó el texto), se arma con el reemplazo de bash: más lento, nunca vacío en silencio
+  if [[ -z "$_esc_cmd" ]]; then _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"; fi
 else
   _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"
 fi
@@ -984,16 +1048,19 @@ _lector_dice() {
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
   _LECTOR_LEYO="failed"
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-firma.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
+  # la marca `.ok`: el comando salió entero hacia el lector. Sin ella contestaría sobre un texto vacío, que «no borra nada»
   # tolera: si el lector falla, su error no sirve al freno; la respuesta no es la pedida y el freno frena como siempre
-  printf '%s' "$3" | "$HNODE" "$_lib" "$1" >"$_salida" 2>/dev/null &
+  { printf '%s' "$3" && : >"$_salida.ok"; } | "$HNODE" "$_lib" "$1" >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
   _vigia=$!
   wait "$_pid" 2>/dev/null
   kill "$_vigia" 2>/dev/null
+  # tolera: una respuesta que no se deja leer queda vacía, y vacía no es la pedida
   _respuesta="$(cat "$_salida" 2>/dev/null)"
-  rm -f "$_salida"
+  [[ -e "$_salida.ok" ]] || _respuesta=""
+  rm -f "$_salida" "$_salida.ok"
   if [[ "$_respuesta" == "${2%%=*}="[01] ]]; then _LECTOR_LEYO="ok"; fi
   [[ "$_respuesta" == "$2" ]]
 }
@@ -1287,14 +1354,17 @@ shopt -s nocasematch
 [[ "$_esc_cmd" =~ $_c3_re ]] && _c3_node=1
 shopt -u nocasematch
 if [[ "$_esc_cmd" == *[Mm][Aa][Rr][Kk][Ee][Rr]* || "$_esc_cmd" == *[Pp][Ii][Pp][Ee][Ll][Ii][Nn][Ee]* || "$_c3_node" == "1" ]]; then
-  _c3_sid="$(read_field session_id 2>/dev/null)" || _c3_sid=""
+  # sin poder leer la sesión no se sabe si hay una ejecución abierta; un evento que no la trae se lee bien y queda vacía
+  _c3_sid="$(read_field session_id)" || cannot_read
   _c3_shell="bash"; tool_is_ps && _c3_shell="powershell"
   _c3_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/run-close.js" || _c3_lib=""
   _c3_out=""; _c3_leido=0
   if [[ -n "$_c3_lib" && -f "$_c3_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
     # el comando va por la entrada
-    if _c3_out="$(printf '%s' "$CMD" | "$HNODE" "$_c3_lib" --gate --session "$_c3_sid" --command-stdin --shell "$_c3_shell" 2>/dev/null)"; then
-      _c3_leido=1
+    # tolera: el error del lector no se muestra; caído, frena abajo
+    if _c3_out="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" "$_c3_lib" --gate --session "$_c3_sid" --command-stdin --shell "$_c3_shell" 2>/dev/null)"; then
+      # el lector contesta siempre, y empieza con `hay=`: una respuesta sin eso no es «no hay nada que firmar»
+      if [[ "$_c3_out" == hay=* ]]; then _c3_leido=1; fi
     else
       _c3_out=""
     fi
@@ -1308,20 +1378,21 @@ if [[ "$_esc_cmd" == *[Mm][Aa][Rr][Kk][Ee][Rr]* || "$_esc_cmd" == *[Pp][Ii][Pp][
       "Revisá el intérprete del arnés (el comando del arnés que muestra su versión dice si está bien instalado). Si el comando no corre el pipeline, escribilo sin nombrar marker ni pipeline."
   fi
   _c3_motivo=""; _c3_frenos=()
-  while IFS= read -r _c3_l; do
+  sg_split $'\n' "$_c3_out"
+  for _c3_l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
     case "$_c3_l" in
       motivo=*) _c3_motivo="${_c3_l#motivo=}" ;;
       frena=*) _c3_frenos+=("${_c3_l#frena=}") ;;
       detalle=*) _c3_detalle="${_c3_l#detalle=}" ;;
     esac
-  done < <(printf '%s\n' "$_c3_out")
+  done
   # Cada escape va a la ventana de permiso (más abajo, después de ESC-C7), con lo que hace falta para frenar con su
   # motivo si la ventana lo niega: «<clave>\t<escape>\t<subcomando>\t<argumento>». La salida de una ejecución perdida
   # (con `desde`: lib/open-runs.js) es la firma `lost-run`, que la ventana lee del comando; se anota aparte.
   _c3_negables=(); _c3_perdida=""
   for _c3_f in ${_c3_frenos[@]+"${_c3_frenos[@]}"}; do
-    _c3_desde=""
-    IFS=$'\t' read -r _c3_esc _c3_sub _c3_a1 _c3_desde < <(printf '%s\n' "$_c3_f") || true
+    sg_split $'\t' "$_c3_f"
+    _c3_esc="${SG_PARTS[0]:-}"; _c3_sub="${SG_PARTS[1]:-}"; _c3_a1="${SG_PARTS[2]:-}"; _c3_desde="${SG_PARTS[3]:-}"
     _c3_regla="ESC-C3"
     case "$_c3_esc" in
       "cerrar la ejecución") _c3_clave="cerrar-la-ejecucion" ;;
@@ -1365,7 +1436,8 @@ if [[ "$_c5_mira" == "1" ]]; then
   # en PowerShell la barra invertida es parte de las rutas (`C:\tools\gh.exe`): el lector lo tiene que saber
   _c5_ps=""; if tool_is_ps; then _c5_ps="--windows-shell"; fi
   if [[ -n "$_c5_lib" && -f "$_c5_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
-    if _c5_out="$(printf '%s' "$CMD" | "$HNODE" "$_c5_lib" --command-stdin $_c5_ps 2>/dev/null)"; then _c5_ok=1; fi
+    # tolera: el error del lector no se muestra; caído, frena abajo
+    if _c5_out="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" "$_c5_lib" --command-stdin $_c5_ps 2>/dev/null)"; then _c5_ok=1; fi
   fi
   if [[ "$_c5_ok" != "1" ]]; then
     block "GIT-C5" \
@@ -1373,12 +1445,13 @@ if [[ "$_c5_mira" == "1" ]]; then
       "Revisá el intérprete del arnés (el comando del arnés que muestra su versión dice si está bien instalado). Lo que no se leyó no pasa."
   fi
   _c5_escondido=""; _c5_forma=""
-  while IFS= read -r _c5_l; do
+  sg_split $'\n' "$_c5_out"
+  for _c5_l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
     case "$_c5_l" in
       escondido=*) [[ -n "$_c5_escondido" ]] || _c5_escondido="${_c5_l#escondido=}" ;;
       forma=*) [[ -n "$_c5_forma" ]] || _c5_forma="${_c5_l#forma=}" ;;
     esac
-  done < <(printf '%s\n' "$_c5_out")
+  done
   if [[ -n "$_c5_escondido" ]]; then
     block "GIT-C5" \
       "Mergear salteando la cola y la CI de main, o aflojar las políticas de la rama, así escrito no se puede firmar: ${_c5_escondido%.}." \
@@ -1403,7 +1476,8 @@ if [[ "$_c7_mira" == "1" ]]; then
   _c7_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/external-pr.js" || _c7_lib=""
   _c7_out=""; _c7_ok=0
   if [[ -n "$_c7_lib" && -f "$_c7_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
-    if _c7_out="$(printf '%s' "$INPUT" | "$HNODE" "$_c7_lib" --event-stdin 2>/dev/null)"; then _c7_ok=1; fi
+    # tolera: el error del lector no se muestra; caído, frena abajo
+    if _c7_out="$(set -o pipefail; printf '%s' "$INPUT" | "$HNODE" "$_c7_lib" --event-stdin 2>/dev/null)"; then _c7_ok=1; fi
   fi
   if [[ "$_c7_ok" != "1" ]]; then
     block "GIT-C7" \
@@ -1411,12 +1485,13 @@ if [[ "$_c7_mira" == "1" ]]; then
       "Revisá el intérprete del arnés (el comando del arnés que muestra su versión dice si está bien instalado). Lo que no se leyó no pasa."
   fi
   _c7_frena=""; _c7_firma=""
-  while IFS= read -r _c7_l; do
+  sg_split $'\n' "$_c7_out"
+  for _c7_l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
     case "$_c7_l" in
       frena=*) [[ -n "$_c7_frena" ]] || _c7_frena="${_c7_l#frena=}" ;;
       firma=*) [[ -n "$_c7_firma" ]] || _c7_firma="${_c7_l#firma=}" ;;
     esac
-  done < <(printf '%s\n' "$_c7_out")
+  done
   if [[ -n "$_c7_frena" ]]; then
     block "GIT-C7" \
       "Encolar o mergear este pedido no pasa: ${_c7_frena%.}." \
@@ -1452,7 +1527,7 @@ if [[ "$_esc_cmd" == *config* && "$_esc_cmd" == *--gl* ]]; then
   _c9_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/save-brake.js" || _c9_lib=""
   _c9="?"
   if [[ -n "$_c9_lib" && -f "$_c9_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
-    _c9="$(printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{const r=require(process.argv[1]).configGlobal(t);process.stdout.write(r?(r.firma?"firma":"escondido"):"no");});' "$_c9_lib" 2>/dev/null)" || _c9="?"
+    _c9="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{const r=require(process.argv[1]).configGlobal(t);process.stdout.write(r?(r.firma?"firma":"escondido"):"no");});' "$_c9_lib" 2>/dev/null)" || _c9="?"
   fi
   case "$_c9" in
     firma) OW_ESCAPES+=("escape:global-git-config") ;;
@@ -1519,9 +1594,9 @@ ow_negar() { # la ventana negó: frena con el motivo de la firma
   # texto del comando; guard-record.js lo anota sólo si es de su lista cerrada
   [[ -n "$OW_MOTIVO" ]] && BLOCK_ESCAPE="${OW_FIRMA#escape:}"
   if [[ "$regla" == "ESC-C1" ]]; then esc_c1_negar "${OW_FIRMA#escape:}"; fi
-  # todos por un solo descriptor (el 9, para que lo que corre adentro no lea los renglones): en una función, el bash 3.2
-  # no cierra el de cada `< <(…)` hasta que vuelve, y con uno por vuelta dejaba de leer pasados los 253
-  while IFS=$'\t' read -r -u 9 clave esc sub a1; do
+  for f in ${_c3_negables[@]+"${_c3_negables[@]}"}; do
+    sg_split $'\t' "$f"
+    clave="${SG_PARTS[0]:-}"; esc="${SG_PARTS[1]:-}"; sub="${SG_PARTS[2]:-}"; a1="${SG_PARTS[3]:-}"
     [[ "escape:$clave" == "$OW_FIRMA" ]] || continue
     ESC_CARTEL="$OW_TEXTO${alt:+
 $alt}
@@ -1550,7 +1625,7 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
           "Cerrar la ejecución ahora (marker.js ${sub}) la archiva como si hubiera terminado, y no terminó: ${_c3_motivo:-tiene algo pendiente}." \
           "Terminá lo pendiente. Si no se puede, decíselo a la persona." ;;
     esac
-  done 9< <(printf '%s\n' ${_c3_negables[@]+"${_c3_negables[@]}"})
+  done
   ESC_CARTEL="$OW_TEXTO"
   BLOCK_MOTIVO="$OW_MOTIVO"
   case "$OW_FIRMA" in
@@ -1617,7 +1692,8 @@ if [[ "$_ow_mira" == "1" ]]; then
     none)
       # la salida de una ejecución perdida que la ventana no reconoce como su firma (otro subcomando): no se firma acá
       if [[ -n "$_c3_perdida" ]]; then
-        IFS=$'\t' read -r _c3_sub _c3_a1 < <(printf '%s\n' "$_c3_perdida") || true
+        sg_split $'\t' "$_c3_perdida"
+        _c3_sub="${SG_PARTS[0]:-}"; _c3_a1="${SG_PARTS[1]:-}"
         ESC_CARTEL="Esto lo decide una persona, no el agente: la salida de una ejecución perdida se firma con marker.js clear-session <sesión> --lost, en la ventana de permiso o con un click en el cuadro."
         BLOCK_MOTIVO="ejecucion-perdida"
         block "ESC-C3" \
@@ -1664,7 +1740,8 @@ if [[ -n "$_c5_esc" ]]; then
   shopt -u nocasematch
   _c5_crea="(^|[^a-z0-9_-])(touch|cp|mv|install|ln|tee|node|python3?|perl|ruby|deno|bun|new-item|ni|set-content|sc|add-content|ac|out-file|copy-item|move-item)([[:space:]][^;&|]*)?allow_dod_evidence_write|>[[:space:]]*[^;&|[:space:]]*allow_dod_evidence_write"
   # sacar una línea con sed (`/…dod_runtime_exempt…/d`, `/…advisors_exempt…/d`) no la agrega
-  _c5_sin_borrar="$(printf '%s' "$_c5_min" | sed -E 's#/[^/]*(dod_runtime_exempt|advisors_exempt)[^/]*/d##g')" || _c5_sin_borrar="$_c5_min"
+  _c5_sin_borrar="$(printf '%s' "$_c5_min" | sed -E 's#/[^/]*(dod_runtime_exempt|advisors_exempt)[^/]*/d##g')" || _c5_sin_borrar=""
+  if [[ -z "$_c5_sin_borrar" ]]; then _c5_sin_borrar="$_c5_min"; fi
   _c5_exenta="(dod_runtime_exempt|advisors_exempt):[[:space:]]*true"
   _c5_de_revisores="advisors_exempt:[[:space:]]*true"
   _c5_de_la_prueba="dod_runtime_exempt:[[:space:]]*true"
@@ -2129,9 +2206,10 @@ _git_c1_c3_como_hoy() {
 # cuando el comando es sólo un `cat` o un `tee` que escribe el heredoc a un archivo (caso block-heredoc-cuya-linea-
 # arranca-con-un-force-push del banco, must-not-block); en cualquier otro caso lo da como duda y esta lectura lo frena.
 _GIT_POS='(^|[;&|({`!=]|&&|\|\||-c[[:space:]]+["'"'"']|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|sudo|env|time|nohup|exec|command|timeout|nice|-[A-Za-z]+|[0-9]+)[[:space:]]+)*([^[:space:]]*/)?git[[:space:]]+'"${_GIT_OPTS}"
-# sin la palabra «push» (en mayúsculas o minúsculas) el grep no encuentra nada: no se lo lanza
+# sin la palabra «push» (en mayúsculas o minúsculas) no hay ningún tramo: no se busca
 if [[ "$CMD" == *[Pp][Uu][Ss][Hh]* ]]; then
-while IFS= read -r _push_seg; do
+sg_segments "${_GIT_POS}push[^;&|]*" "$CMD" push nocase
+for _push_seg in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
   [[ -z "$_push_seg" ]] && continue
   # Forzado = `--force`/`-f`… o el refspec `+rama` (que fuerza sin bandera). La rama protegida
   # puede venir tras un espacio o tras `:` (`HEAD:main`, `dev:main`).
@@ -2142,7 +2220,7 @@ while IFS= read -r _push_seg; do
      [[ "$_push_seg" =~ (origin|upstream)?([[:space:]]+|:)\+?(main|master|dev|release/) ]]; then
     _git_c1_c3_frena GIT-C1
   fi
-done < <(printf '%s\n' "$CMD" | grep -oiE "${_GIT_POS}push[^;&|]*" || true)
+done
 fi
 
 # `--no-verify` en git commit / push / merge. Saltea hooks (pre-commit, etc).
@@ -2164,9 +2242,10 @@ fi
 #    texto: bash o PowerShell). La clave de git no distingue mayúsculas: se compara sin distinguirlas.
 #    Fuera de alcance, a propósito: `git config core.hooksPath …` persistente (husky lo usa de forma legítima).
 # Casos: `gitn-…` en scripts/controls-bench/cases/hooks/01-frenos-duros.json.
-# sin la palabra «commit» el grep no encuentra nada: no se lo lanza
+# sin la palabra «commit» no hay ningún tramo: no se busca
 if [[ "$CMD" == *commit* ]]; then
-while IFS= read -r _commit_seg; do
+sg_segments "${_GIT_POS}commit([[:space:]][^;&|]*)?" "$CMD" commit
+for _commit_seg in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
   [[ -z "$_commit_seg" ]] && continue
   # lo que va entre comillas es texto (un mensaje), no banderas. Con bash puro: el freno corre también con un PATH
   # mínimo (casos `sin-jq-…` del banco: bash, node, cat, date, mkdir, dirname, grep), sin sed ni tr
@@ -2175,7 +2254,7 @@ while IFS= read -r _commit_seg; do
   if [[ "$_commit_seg" =~ [[:space:]]-[abdeghijklopqrsvwxyzABDEGHIJKLMNOPQRTUVWXYZ]*n[A-Za-z]*([[:space:]]|$) ]]; then
     _git_c1_c3_frena GIT-C2:n
   fi
-done < <(printf '%s\n' "$CMD" | grep -oE "${_GIT_POS}commit([[:space:]][^;&|]*)?" || true)
+done
 fi
 _GIT_HP="(${_GIT_DQ}core\\.hookspath=[^${_GIT_DQ}]*${_GIT_DQ}|${_GIT_SQ}core\\.hookspath=[^${_GIT_SQ}]*${_GIT_SQ}|core\\.hookspath=(${_GIT_WORD})?)"
 _GIT_HOOKS_SUB="git[[:space:]]+${_GIT_OPTS}(commit|push|merge|rebase)([[:space:]]|\$)"
@@ -2210,18 +2289,20 @@ if [[ "$_git_c13_mira" == 1 ]]; then
     _git_c1_c3_como_hoy
   else
     _git_c13_rc=0
-    _git_c13_out="$(printf '%s' "$CMD" | "$HNODE" "$_git_c13_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _git_c13_rc=$?
+    # tolera: el error del ayudante no se muestra; caído, se anota y juzga la lectura de respaldo
+    _git_c13_out="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" "$_git_c13_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _git_c13_rc=$?
     if [[ "$_git_c13_rc" != "0" ]]; then
       sg_registro "git-safety-check" "el ayudante salió ${_git_c13_rc}: GIT-C1 a C3 juzgan lo que lee el de hoy"
       _git_c1_c3_como_hoy
     else
       _git_c13_duda=0
-      while IFS= read -r _git_c13_l; do
+      sg_split $'\n' "$_git_c13_out"
+      for _git_c13_l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
         case "$_git_c13_l" in
           frena=*) _git_c1_c3_frena "${_git_c13_l#frena=}" ;;
           duda=*) _git_c13_duda=1 ;;
         esac
-      done < <(printf '%s\n' "$_git_c13_out")
+      done
       [[ "$_git_c13_duda" == 1 ]] && _git_c1_c3_como_hoy
     fi
   fi
@@ -2234,15 +2315,27 @@ fi
 # `reset`, `stash` o un alias (`-c alias.…`), o si la configuración de git tiene un alias que los nombra: así un alias
 # del repo (`git nuke`) no se escapa, y un `git status` común no arranca node (cuesta en cada comando). Sin la pieza
 # pasa con su constancia; si la pieza no pudo mirar (git no contestó), frena: no pude mirar no es limpio.
-if [[ "$CMD" == *git* ]] && { [[ "$CMD" == *reset* || "$CMD" == *stash* || "$CMD" == *alias.* ]] \
-    || git -C "${CWD:-.}" config --get-regexp '^alias\.' 2>/dev/null | grep -qE 'reset|stash'; }; then
+# La lista de alias la lee este bash: git sale 1 si no hay ninguno, y con otra salida no se sabe, así que mira la pieza.
+_c6_mira=0
+if [[ "$CMD" == *git* ]]; then
+  if [[ "$CMD" == *reset* || "$CMD" == *stash* || "$CMD" == *alias.* ]]; then
+    _c6_mira=1
+  else
+    _c6_rc=0
+    # tolera: el error de git no se muestra; con otra salida que 0 o 1 (la configuración rota, la carpeta que no está) mira la pieza
+    _c6_alias="$(git -C "${CWD:-.}" config --get-regexp '^alias\.' 2>/dev/null)" || _c6_rc=$?
+    if [[ "$_c6_alias" == *reset* || "$_c6_alias" == *stash* || "$_c6_rc" -gt 1 ]]; then _c6_mira=1; fi
+  fi
+fi
+if [[ "$_c6_mira" == 1 ]]; then
   _c6_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/discard-check.js" || _c6_lib=""
   if [[ -n "$_c6_lib" && -f "$_c6_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
-    if _c6_out="$(printf '%s' "$CMD" | "$HNODE" "$_c6_lib" --command-stdin --cwd "${CWD:-$PWD}" 2>&1)"; then
+    if _c6_out="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" "$_c6_lib" --command-stdin --cwd "${CWD:-$PWD}" 2>&1)"; then
       _c6_motivos=""
-      while IFS= read -r _c6_l; do
+      sg_split $'\n' "$_c6_out"
+      for _c6_l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
         [[ "$_c6_l" == frena=* ]] && _c6_motivos+="${_c6_motivos:+; }${_c6_l#frena=}"
-      done < <(printf '%s\n' "$_c6_out")
+      done
       if [[ -n "$_c6_motivos" ]]; then ask_rules discards-work ok bash "$_c6_motivos"; fi
     else
       ask_rules discards-work-unread ok bash "${_c6_out%%$'\n'*}"
@@ -2654,10 +2747,14 @@ if [[ "$CMD" =~ (^|[^A-Za-z0-9_-])add[[:space:]] ]] && tool_is_ps; then
   # las barras invertidas, con `tr`: en el bash de la Mac (3.2) `${CMD//\\//}` crece más que con el cuadrado del largo
   # cuando hay muchas (un `git add` de 10.000 caracteres con rutas de Windows tardaba 8 s)
   _PS_GC4="$CMD"
-  if [[ "$_PS_GC4" == *\\* ]]; then _PS_GC4="$(printf '%s' "$CMD" | LC_ALL=C tr '\\' '/')" || _PS_GC4="${CMD//\\//}"; fi
+  if [[ "$_PS_GC4" == *\\* ]]; then _PS_GC4="$(printf '%s' "$CMD" | LC_ALL=C tr '\\' '/')" || _PS_GC4=""; fi
+  # vacío, las reglas que siguen mirarían un comando en blanco
+  if [[ -z "$_PS_GC4" ]]; then _PS_GC4="${CMD//\\//}"; fi
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '\$\{env:(userprofile|home)\}|\$env:(userprofile|home)' home)"
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '(^|[^a-z0-9_.-])(set-location|sl|chdir)([[:blank:]]+-(literal)?path)?[[:blank:]]+' cd)"
   _PS_GC4="$(_ps_ireplace "$_PS_GC4" '(^|[^a-z0-9_.-])(push-location)([[:blank:]]+-(literal)?path)?[[:blank:]]+' pushd)"
+  # un comando con un `git add` nunca queda vacío al reescribirlo: vacío es que no se pudo
+  [[ -n "$_PS_GC4" ]] || cannot_read
   CMD="$_PS_GC4"
 fi
 if [[ "$CMD" =~ $GIT_C4_SHELL_STRING ]]; then GIT_C4_MASS_ADD="$GIT_C4_MASS_ADD_IN_STRING"; fi
@@ -2685,7 +2782,7 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
   # Sin el ayudante no hay ni el texto ni la carpeta con qué comparar: frena de más, nunca de menos (como ESC-C2).
   # No pregunta a la tabla: sin la carpeta de los ayudantes (scripts/lib) tampoco está la tabla, y el cartel corto no
   # diría qué falta. Su fila queda en la tabla con este mismo texto.
-  if [[ -z "$GIT_C4_CLAUDE" ]]; then
+  if [[ -z "$GIT_C4_CLAUDE" || -z "$GIT_C4_INSTALLED" ]]; then
     block "GIT-C4" \
       "Este comando trae un git add -A / git add . y al freno le falta scripts/lib/state-dir.sh, el que le dice dónde están las skills instaladas: no puede saber si el git add cae en ese árbol. Lo que no se pudo mirar no pasa callado." \
       "Stageá por nombre (git add <archivo>), y reinstalá el arnés para que el freno vuelva a tener su ayudante (/tycon-harness dice si quedó bien instalado)."
@@ -2892,7 +2989,8 @@ if [[ "$HAS_NODE" == "1" ]] && { [[ "$CMD" =~ [Mm][Ii][Gg][Rr][Aa][Tt][Ee]_[Vv]6
      || { [[ "$CMD" == *skills* ]] && [[ "$CMD" =~ $_bmad_lanzador ]]; }; }; then
   _bmad_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/bmad-guard.js"
   _bmad_rc=0
-  _bmad_out="$(printf '%s' "$CMD" | "$HNODE" "$_bmad_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _bmad_rc=$?
+  # tolera: el error del ayudante no se muestra; caído, pasa con su renglón en el registro (abajo)
+  _bmad_out="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" "$_bmad_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _bmad_rc=$?
   if [[ "$_bmad_rc" == "3" ]]; then
     _bmad_regla="$(printf '%s\n' "$_bmad_out" | sed -n 1p)"
     _bmad_motivo="$(printf '%s\n' "$_bmad_out" | sed -n 2p)"
@@ -2958,15 +3056,17 @@ _sql_lector() {
   # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
   # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
   _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 0
-  printf '%s' "$CMD" | "$HNODE" "$_lib" "$@" >"$_salida" 2>/dev/null &
+  # tolera: caído, no escribe nada, y quien llama lo toma como «no contestó». La marca `.ok`, como en `_lector_dice`
+  { printf '%s' "$CMD" && : >"$_salida.ok"; } | "$HNODE" "$_lib" "$@" >"$_salida" 2>/dev/null &
   _pid=$!
   # sin `sleep` (un PATH mínimo) no corta: matar al node antes de que conteste frenaría lo que sólo lee
   ( sleep 5 && kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
   _vigia=$!
   wait "$_pid" 2>/dev/null
   kill "$_vigia" 2>/dev/null
-  cat "$_salida" 2>/dev/null
-  rm -f "$_salida"
+  # tolera: lo mismo, una respuesta que no se deja leer es «no contestó»
+  if [[ -e "$_salida.ok" ]]; then cat "$_salida" 2>/dev/null; fi
+  rm -f "$_salida" "$_salida.ok"
   return 0
 }
 # Deja en _SQL_LEYO si el lector leyó (`ok`), se cayó (`failed`) o falta (`missing`: sin la pieza, sin node o PowerShell)
@@ -3088,15 +3188,17 @@ if [[ "$CMD" == *settings*.json* ]]; then
   _c2_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/controls-off.js" || _c2_lib=""
   _c2_out=""; _c2_leido=0; _c2_shell=bash; tool_is_ps && _c2_shell=powershell
   if [[ -n "$_c2_lib" && -f "$_c2_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
-    if _c2_out="$(printf '%s' "$CMD" | "$HNODE" "$_c2_lib" --command-stdin --cwd "$CWD" --shell "$_c2_shell" 2>/dev/null)"; then _c2_leido=1; else _c2_out=""; fi
+    # tolera: el error del lector no se muestra; caído, queda la constancia «sin lector»
+    if _c2_out="$(set -o pipefail; printf '%s' "$CMD" | "$HNODE" "$_c2_lib" --command-stdin --cwd "$CWD" --shell "$_c2_shell" 2>/dev/null)"; then _c2_leido=1; else _c2_out=""; fi
   fi
   if [[ "$_c2_leido" == "0" ]]; then
     constancia HARNESS-C2 sin-lector
   else
     _c2_motivos=""
-    while IFS= read -r _c2_l; do
+    sg_split $'\n' "$_c2_out"
+    for _c2_l in ${SG_PARTS[@]+"${SG_PARTS[@]}"}; do
       [[ "$_c2_l" == frena=* ]] && _c2_motivos+="${_c2_motivos:+; }${_c2_l#frena=}"
-    done < <(printf '%s\n' "$_c2_out")
+    done
     if [[ -n "$_c2_motivos" ]]; then
       block "HARNESS-C2" \
         "El comando saca un control del arnés o le amplía a la IA lo que hace sola, en la configuración de la herramienta: ${_c2_motivos}." \
@@ -3126,7 +3228,7 @@ shopt -u nocasematch
 SEC_BASH=1; SEC_PS=1
 if [[ "$CMD" == *[.][Ss][Ss][Hh][\\/]* || "$CMD" == *[.][Aa][Ww][Ss][\\/]* ]]; then
   _sec_esp=$' \t\r\f\v'
-  _sec_out="$(printf '%s' "$CMD" | awk -v SP="$_sec_esp" '
+  _sec_out="$(set -o pipefail; printf '%s' "$CMD" | awk -v SP="$_sec_esp" '
     BEGIN {
       PB = "(^|[" SP "])(cat|less|more|head|tail)[" SP "]"
       PP = "(^|[" SP "])(get-content|gc|type|cat)[" SP "]"
