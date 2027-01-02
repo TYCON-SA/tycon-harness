@@ -14,7 +14,7 @@
  *
  * Sólo se arma si lo lanzó la herramienta, en una entrada de `WAKE_ENTRYPOINTS` (una sesión de terminal o de fondo, la
  * extensión de VS Code o la app de escritorio): lanzado por otro proceso (un laboratorio, el chequeo de salud, el banco), o bajo `claude -p` o el SDK, que esperan a que el gancho
- * termine para salir, sale enseguida con 0.
+ * termine para salir, sale enseguida con 0; también si los corrió otra sesión y heredaron su entrada (`toolPid`).
  *
  * Un mensaje que pasó su plazo no se entrega: sale del buzón anotado como no entregado, aunque la oficina esté cerrada.
  * Espera con `fs.watch` y repasa cada 5 s por si el aviso del sistema se pierde. Vive menos que el plazo del gancho
@@ -54,25 +54,42 @@ const isToolName = (comm) => /(^|\/)claude(\.exe)?(\s|$)/.test(String(comm || ''
 // No es la lista de las entradas donde alguien lee los avisos del arranque (claude-versions.js): cada una cambia con su medición.
 const WAKE_ENTRYPOINTS = ['cli', 'claude-vscode', 'claude-desktop'];
 
-function wakes(entry = require(path.join(__dirname, '..', 'lib', 'claude-versions.js')).entrypointOf()) {
+const currentEntry = () => require(path.join(__dirname, '..', 'lib', 'claude-versions.js')).entrypointOf();
+
+function wakes(entry = currentEntry()) {
   return WAKE_ENTRYPOINTS.includes(entry);
 }
+
+/** El padre y el nombre de un proceso, o null si no se pudo leer. */
+function processRow(pid) {
+  const r = spawnSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { windowsHide: true, encoding: 'utf8', timeout: 2000 });
+  const m = r.status === 0 ? /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) : null;
+  return m && { ppid: Number(m[1]), comm: m[2] };
+}
+
+const MAX_ANCESTORS = 40;
 
 // El proceso de la herramienta que lanzó este gancho: el padre, o el padre de una consola intermedia. La herramienta lanza el
 // gancho directo; quien lo lanza desde más lejos (un laboratorio, el chequeo de salud, una prueba) espera a que termine y no
 // tiene sesión que despertar. null si no es ninguno de los dos, o en Windows.
-function toolPid() {
+// También null si a esa sesión la lanzó otra: `claude -p` o el SDK, corridos desde la app o la extensión, heredan su entrada
+// (la herramienta sólo corrige `cli`) y se quedarían esperando al gancho. Se los conoce por la otra herramienta que tienen
+// más arriba, o por no tener nada (sueltos con `nohup`; una sesión de la persona cuelga de la app o del editor). Con `cli`
+// no se mira: una sesión de fondo corre debajo de los procesos de la misma herramienta.
+function toolPid({ entry = currentEntry(), pid = process.ppid, read = processRow } = {}) {
   if (process.platform === 'win32') return null;
-  let pid = process.ppid;
-  for (let i = 0; i < 2 && pid > 1; i += 1) {
-    const r = spawnSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { windowsHide: true, encoding: 'utf8', timeout: 2000 });
-    if (r.status !== 0) return null;
-    const m = /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim());
-    if (!m) return null;
-    if (isToolName(m[2])) return pid;
-    pid = Number(m[1]);
+  let tool = null;
+  for (let i = 0; i < MAX_ANCESTORS && pid > 1; i += 1) {
+    const p = read(pid);
+    if (!p) break;
+    if (isToolName(p.comm)) {
+      if (entry === 'cli') return pid;
+      if (tool !== null || p.ppid <= 1) return null;
+      tool = pid;
+    } else if (tool === null && i > 0) return null;
+    pid = p.ppid;
   }
-  return null;
+  return tool;
 }
 
 function main(om, sdir, event, tool) {

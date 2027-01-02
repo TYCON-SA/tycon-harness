@@ -199,6 +199,49 @@ test('Vigilante_SinPlazoPropio_SeVaSolo (8.183 T7, plazo) @story-8.183 @ac-7 @ac
   assert.ok(!fs.existsSync(om.paths(m.sdir).watcher('s1')));
 });
 
+test('toolPid_LaunchedByAnotherSession @T-2875 — con la entrada heredada de la app o de VS Code, una sesión lanzada por otra no tiene a quién despertar', { skip: WIN }, () => {
+  const { toolPid } = require(HOOK);
+  // de abajo hacia arriba: el padre del gancho es el 100, y el último cuelga del arranque del sistema; `?` no se pudo leer
+  const of = (entry, ...names) => toolPid({ entry, pid: 100, read: (pid) => { const i = pid - 100; return names[i] === '?' ? null : { ppid: i + 1 < names.length ? pid + 1 : 1, comm: names[i] }; } });
+  const app = ['/Users/x/Library/Application Support/Claude/claude-code/2.1.354/a/claude.app/Contents/MacOS/claude', '/Applications/Claude.app/Contents/Helpers/disclaimer', '/Applications/Claude.app/Contents/MacOS/Claude'];
+  const vscode = ['/Users/x/.vscode/extensions/anthropic.claude-code-2.1.354/resources/native-binary/claude', 'Code Helper (Plugin)', 'Code'];
+  for (const [entry, session] of [['claude-desktop', app], ['claude-vscode', vscode]]) {
+    assert.strictEqual(of(entry, ...session), 100, `${entry}: la sesión de la persona`);
+    assert.strictEqual(of(entry, '/bin/zsh', ...session), 101, `${entry}: con una consola en el medio`);
+    assert.strictEqual(of(entry, 'claude', '/bin/zsh', ...session), null, `${entry}: claude -p`);
+    assert.strictEqual(of(entry, 'claude', 'node', '/bin/sh', 'npm', '/bin/zsh', ...session), null, `${entry}: claude -p desde un guion`);
+    assert.strictEqual(of(entry, 'claude'), null, `${entry}: claude -p suelto con nohup`);
+    assert.strictEqual(of(entry, session[0], '?'), 100, `${entry}: sin poder leer más arriba, como siempre`);
+  }
+  // una sesión de fondo corre debajo de los procesos de la misma herramienta, y su entrada no es heredada
+  assert.strictEqual(of('cli', 'claude bg-spare', 'claude bg-pty-host', 'claude.exe'), 100);
+  assert.strictEqual(of('claude-desktop', 'node', 'node', 'claude'), null, 'la herramienta no lanzó el gancho');
+});
+
+// 🔴 Falla con: mirar sólo la entrada. `claude -p` corrido desde la app espera al gancho de fondo y no termina: acá el
+//    vigilante entrega el mensaje que lo espera, y el reintento despierta a la sesión (los dos salen con 2).
+test('Nested_RealProcesses @T-2875 — dos procesos de la herramienta, uno adentro del otro: los ganchos de fondo salen 0 sin hacer nada', { skip: WIN }, async () => {
+  const m = toy();
+  om.leave(m.sdir, { sid: 's1', text: 'no debería salir', now: Date.now(), deadlineMs: 60000 });
+  const claude = path.join(m.home, 'claude');
+  fs.symlinkSync(process.execPath, claude);
+  // en Mac `ps` da la ruta con que se lanzó; en Linux, el título
+  const run = (bin, args) => `process.title = 'claude'; const r = require('child_process').spawnSync(${JSON.stringify(bin)}, ${JSON.stringify(args)}, { stdio: 'inherit' }); process.exit(r.status === null ? 99 : r.status);`;
+  for (const [file, event] of [['office-inbox-watch.js', { hook_event_name: 'SessionStart' }], ['provider-retry.js', { hook_event_name: 'StopFailure', error: 'overloaded' }]]) {
+    const inner = run(process.execPath, [path.join(path.dirname(HOOK), file)]);
+    const env = { ...process.env, HOME: m.home, USERPROFILE: m.home, TYCON_EVAL_SANDBOX: '', TYCON_OFFICE_MESSAGES: '', TYCON_OFFICE_WATCH_ANY_PARENT: '', TYCON_PROVIDER_RETRY: '', TYCON_PROVIDER_RETRY_ANY_PARENT: '', TYCON_PROVIDER_RETRY_SCALE: '0.0001', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', TYCON_WAIT_TIMES: 'office.watch_max_ms=6000' };
+    const c = spawn(claude, ['-e', run(claude, ['-e', inner])], { env, stdio: ['pipe', 'ignore', 'pipe'] });
+    started.add(c);
+    let err = '';
+    c.stderr.on('data', (d) => { err += d; });
+    c.stdin.end(JSON.stringify({ session_id: 's1', ...event }));
+    const code = await new Promise((resolve) => c.on('close', resolve));
+    started.delete(c);
+    assert.deepStrictEqual([code, err], [0, ''], file);
+  }
+  assert.strictEqual(inboxFiles(m).length, 1, 'el mensaje sigue en el buzón');
+});
+
 test('isToolName_VersionBinary @fix-T-607 — el binario de una versión de Claude Code es la herramienta; un número fuera de su carpeta, no', () => {
   // 🔴 Falla con: reconocer sólo `claude`: la sesión de fondo de 2.1.337 no se despierta con los mensajes de la oficina
   const W = require('../hooks/office-inbox-watch.js');
