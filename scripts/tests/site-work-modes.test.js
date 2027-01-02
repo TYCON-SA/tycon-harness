@@ -304,8 +304,12 @@ test('T11 Panel_DatosDelModoYLoDeSiempre @story-9.16 @ac-11 — nombre, frase, s
   const urgencia = sinMarcas(dibujo(modos, 'urgent'));
   assert.ok(urgencia.includes(T('editorModos.pasaPrimero')), 'Urgencia pasa primero en la fila');
   assert.doesNotMatch(urgencia, /[Cc]on historia|[Ss]in historia/, 'el panel no habla de si hay historia');
-  const prendidos = modos.list.find((x) => x.key === 'urgent').drawing.steps.filter((s) => s.on).length;
-  assert.ok(urgencia.includes(T('editorModos.nPasos', { n: prendidos })), 'la cuenta es la de las tarjetas prendidas');
+  // la cuenta es la del cuadro donde el dev elige el modo (`priceLine`): la misma frase, con los mismos pasos
+  const propios = modelo(perfil()).modos;
+  for (const [lista, m] of [...WM().FACTORY_MODES.map((x) => [modos, x]), ...WM().readModes({ text: JSON.stringify(REPOS(MODOS)) }).active.map((x) => [propios, x])]) {
+    const [cuadro] = /\d+ pasos/.exec(WM().priceLine(m));
+    assert.strictEqual(/\d+ pasos/.exec(sinMarcas(dibujo(lista, m.id)))[0], cuadro, `${m.id}: la página y el cuadro dicen lo mismo`);
+  }
   assert.ok(sinMarcas(dibujo(modos, 'new-feature')).includes(T('editorModos.esPredeterminado')), 'el predeterminado lo dice');
   // la frase «para qué conviene», si el modo la trae
   const v = modos.list.map(PAGE().vistaDe).find((x) => x.key === 'improvement');

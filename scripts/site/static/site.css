@@ -873,6 +873,19 @@ table.horas td{min-width:13em}
 #wm-new-form{display:grid;gap:10px}
 .wm-bar p{margin:0}.wm-bar p:empty{display:none}
 #wm-said{color:var(--ink-2)}
+/* cuánto gasta un modo, con una barra por paso */
+.wm-cost{display:grid;gap:8px;margin-top:4px;padding-top:12px;border-top:1px solid var(--line)}
+.wm-lado .wm-cost ul{list-style:none;padding:0;gap:7px;font-size:13.5px}
+.wm-cost li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px}
+.wm-cost li b{font-weight:600;font-variant-numeric:tabular-nums}
+.wm-cost li i{grid-column:1/-1;height:5px;border-radius:0 4px 4px 0;background:var(--wm-sesion)}
+.wm-cost li.no b{font-weight:400;color:var(--muted)}
+/* quién cambió qué en los modos */
+.wm-log{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:14px}
+.wm-log li.card{padding:14px 18px;display:grid;gap:8px}
+.wm-log p{margin:0}
+.wm-log ul{margin:0;padding-left:18px;display:grid;gap:4px}
+.wm-log h3{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase}
 @media (max-width:760px){
   .wm-dibujo.editing{grid-template-columns:minmax(0,1fr)}
   .wm-bar{bottom:0;margin:0 -10px;border-radius:12px 12px 0 0}

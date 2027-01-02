@@ -974,14 +974,15 @@ async function main() {
     // al terminar cada ciclo de fuentes
     const invitaciones = require('./invitations.js').crearInvitaciones({ cfg: v.cfg, env, dataDir: v.cfg.dataDir, llave: v.cfg.sessionKey, log });
     fuentes.alRefrescar(() => { invitaciones.enviarPendientes(fuentes.config()); });
+    // la pestaña Corridas: arma su vista en un hilo aparte con el espejo del buzón
+    const corridas = require('./tabs/runs.js').crearRutas({ cfg: v.cfg, fuentes, version: VERSION, skillsDir: env.TYCON_SKILLS_DIR || null, log });
     const rutasExtra = [
       ...require('./tabs/config.js').crearRutas({ cfg: v.cfg, fuentes, versionImagen: VERSION, log, invitaciones, llaves }),
       // la pestaña Cómo trabaja: el recorrido de una historia, con los revisores propios editables
       ...require('./tabs/how-it-works.js').crearRutas({ cfg: v.cfg, fuentes, versionImagen: VERSION, log }),
       // la página Modos de trabajo: cada modo dibujado, a la que se llega desde Cómo trabaja
-      ...require('./tabs/work-modes-page.js').crearRutas({ cfg: v.cfg, fuentes, log }),
-      // la pestaña Corridas: arma su vista en un hilo aparte con el espejo del buzón
-      ...require('./tabs/runs.js').crearRutas({ cfg: v.cfg, fuentes, version: VERSION, skillsDir: env.TYCON_SKILLS_DIR || null, log }),
+      ...require('./tabs/work-modes-page.js').crearRutas({ cfg: v.cfg, fuentes, log, runsFor: corridas.ejecucionesDe }),
+      ...corridas,
       // la pestaña Mantenimiento: lo que encontró la noche, que quien mantiene decide con un clic
       ...require('./tabs/findings.js').crearRutas({ cfg: v.cfg, fuentes, log }),
       // la pestaña Aprendizajes: lo que la noche propone que el equipo aprenda, que quien mantiene aprueba o rechaza

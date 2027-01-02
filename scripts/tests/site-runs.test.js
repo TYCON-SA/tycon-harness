@@ -148,7 +148,7 @@ async function conPestana({ fuentes, opciones = {}, rutasMas = [], sinDisco = fa
     h = await H.arrancarSitio({ env, fuentes, rutasExtra: [...rutasExtra, ...rutasMas] });
     if (!opciones.noEsperar) await rutasExtra.vista.listo();
     const entrar = async (email) => (await H.ingresar(h, emisor, { sub: `s-${email}`, email, email_verified: true })).sesion;
-    await fn({ h, entrar, vista: rutasExtra.vista, cfg });
+    await fn({ h, entrar, vista: rutasExtra.vista, cfg, rutas: rutasExtra });
   } finally { if (h) await h.cerrar(); await emisor.cerrar(); }
 }
 
@@ -2379,8 +2379,49 @@ test('T11 2.78-Sitio_FirmasSoloDeLoTuyo @story-2.78 @ac-11', async () => {
     const ajena = await h.pedir(`/api/corridas/${idDe('4.1')}`, { cookie: dev });
     assert.strictEqual(ajena.status, 404);
     assert.strictEqual(ajena.texto || '', '', '404 sin cuerpo');
-    assert.strictEqual(TAB().FORMATO_VISTA, 2, 'la vista guardada cambió de forma con las firmas');
-    assert.strictEqual(leerGuardada(datos).formato, 2);
+    assert.strictEqual(TAB().FORMATO_VISTA, 3, 'la vista guardada cambió de forma con las firmas y con el modo de trabajo');
+    assert.strictEqual(leerGuardada(datos).formato, 3);
+  });
+});
+
+// ── el modo de trabajo de cada ejecución, para la página de los modos ─────────────────────────────────────────────
+// rojo si: el modo sale en el detalle; la página de los modos no lo recibe; recibe ejecuciones que quien pide no ve; o
+// una falla al leerlas llega a la otra página.
+test('Modo_SoloParaLaPaginaDeLosModos @story-9.16 @ac-30', async () => {
+  const espejo = tmp('site-runs-espejo-');
+  const conModo = (id) => ({ marker: { workMode: { id } } });
+  escribir(path.join(espejo, 'maq-a'), 'a1.json', volcado(SID.a1, '2026-08-05T09:00:00.000Z', conModo('improvement')));
+  escribir(path.join(espejo, 'maq-b'), 'b1.json', volcado(SID.b1, '2026-08-06T09:00:00.000Z', conModo('new-feature')));
+  const fuentes = fuentesCon({ espejo });
+  await conPestana({ fuentes }, async ({ h, entrar, vista, rutas }) => {
+    await vista.listo();
+    const pide = async (quien) => { const r = await rutas.ejecucionesDe({ quien, url: new URL('http://x/') }); return [r.partial, ...r.runs.map((c) => c.modo.id).sort()]; };
+    assert.deepStrictEqual(await pide({ rol: 'maintainer', email: LEAD }), [false, 'improvement', 'new-feature']);
+    assert.deepStrictEqual(await pide({ rol: 'person', email: DEV_A }), [false, 'improvement'], 'con el mismo filtro que la pestaña');
+    // con la última bajada a medias puede faltar alguna, y lo dice
+    fuentes.bajada = { completo: false, generacion: 1 };
+    assert.deepStrictEqual(await pide({ rol: 'maintainer', email: LEAD }), [true, 'improvement', 'new-feature']);
+    fuentes.bajada = { completo: true, generacion: 1 };
+    // un volcado que no se pudo leer es un trabajo que falta
+    vista.modelo().ilegibles = 1;
+    assert.deepStrictEqual(await pide({ rol: 'maintainer', email: 'mas@ejemplo.test' }), [true, 'improvement', 'new-feature']);
+    vista.modelo().ilegibles = 0;
+    // con el buzón sin leer no hay ninguna, y eso no es «ningún trabajo»
+    const leido = vista.modelo().buzon;
+    vista.modelo().buzon = { estado: 'no_medido', motivo: 'ilegible', carpetas_ilegibles: 0 };
+    assert.strictEqual(await rutas.ejecucionesDe({ quien: { rol: 'maintainer', email: 'otra@ejemplo.test' }, url: new URL('http://x/') }), null);
+    vista.modelo().buzon = leido;
+    for (const email of [LEAD, DEV_A]) {
+      const cookie = await entrar(email);
+      for (const c of (await h.pedir('/api/corridas', { cookie })).json.corridas) {
+        assert.ok(!('modo' in c), 'ni en la lista');
+        const r = await h.pedir(`/api/corridas/${c.id}`, { cookie });
+        assert.strictEqual(r.status, 200);
+        assert.ok(!('modo' in r.json), 'ni en el detalle');
+      }
+    }
+    fuentes.config = () => { throw new Error('rota'); };
+    assert.strictEqual(await rutas.ejecucionesDe({ quien: { rol: 'maintainer', email: LEAD }, url: new URL('http://x/') }), null, 'una falla no llega a la otra página');
   });
 });
 

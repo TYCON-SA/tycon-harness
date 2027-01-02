@@ -464,6 +464,8 @@
 /scripts/site/language.js @TYCON-SA/harness-owners
 /scripts/site/latest-release.js @TYCON-SA/harness-owners
 /scripts/site/mode-changes.js @TYCON-SA/harness-owners
+/scripts/site/mode-cost.js @TYCON-SA/harness-owners
+/scripts/site/mode-log.js @TYCON-SA/harness-owners
 /scripts/site/oidc.js @TYCON-SA/harness-owners
 /scripts/site/operations-copy.js @TYCON-SA/harness-owners
 /scripts/site/session.js @TYCON-SA/harness-owners

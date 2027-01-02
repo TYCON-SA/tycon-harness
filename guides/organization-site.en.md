@@ -574,6 +574,29 @@ If someone else changed something different while you were editing, the site joi
 again. If you both changed the same thing, it shows the two versions and you pick which one stays. With a pull request
 already open on the same file it does not open another one: it gives you the link.
 
+**How much a mode uses.** A mode's data says how much one of its jobs uses, in tokens, and how much each step does. The
+number is the typical one (the median) of the jobs with that mode that finished in the last 30 days.
+
+- It shows up with 10 measured jobs. With fewer, it says how many there are. What was not measured is said apart and does
+  not count as zero.
+- A job with no story does not record what it uses yet: the small change and urgent modes say "Not measured".
+- They are tokens, not money. What the model reads again from the same conversation is not counted, same as in "Runs".
+- The agents that review go apart, because they report a total of their own that cannot be split by step. Only the jobs
+  that measured all of them count, and the page says how many.
+- If the runs were not read in full, the page warns that some jobs may be missing.
+- If a mode changed recently, its number mixes jobs from before and after the change.
+
+**Seeing who changed a mode.** From a mode's data, "See the changes to this mode" opens another page
+(`/como-trabaja/modos/cambios`), also for maintainers only. It says who changed it, when it went in and what changed, in
+the same words as "Review"; whatever removed a control goes apart. "All" shows the ones of every mode.
+
+- For a change made from the site, the who is the email of the person who asked for it. For one made by hand in the
+  profile repo, it says "by hand in the repo" and shows the name that person committed with.
+- It comes from that repo's history, which the site downloads in full. It looks at the last 200 times `team-repos.json`
+  was saved, and a new change shows up with the next read.
+- It does not say who approved the pull request. And whoever can write to that repo could put someone else's name: it is
+  there to find out, not to enforce.
+
 <!-- maintainers-only -->
 ### Hours and tokens
 

@@ -13,11 +13,18 @@
  * `drawMode` es la única función que dibuja: el servidor manda la página ya dibujada y el navegador recibe la misma
  * función (`.toString()`) para volver a dibujar al elegir un modo o abrir una ficha. Por eso no usa nada de afuera. Con
  * `editable: false` no pone ningún botón de cambio ni campo. Las demás que viajan están en `SHIPPED`.
+ *
+ * Los datos del modo dicen también cuánto gasta un trabajo suyo (mode-cost.js), ya dibujado por el servidor.
+ *
+ * Desde los datos de un modo se llega a «Ver cambios» (`/como-trabaja/modos/cambios`): quién cambió qué, y cuándo
+ * (mode-log.js). La arma el servidor, sin guion.
  */
 const path = require('path');
 const TX = require('../texts.js');
 const views = require('../views.js');
 const CHANGES = require('../mode-changes.js');
+const LOG = require('../mode-log.js');
+const COST = require('../mode-cost.js');
 const BUSY = require('../busy.js');
 
 const TREE = path.join(__dirname, '..', '..', '..');
@@ -66,7 +73,7 @@ function addedByRules(profileDir) {
  * El modo `m` dibujado: la columna de tarjetas y, al costado, los datos del modo o la ficha del paso `o.open`. `o.t(k, v)`
  * da los textos; `o.loops` dice dónde arranca cada vuelta; `o.base` es la dirección de la página. Con `o.editable`, cada
  * tarjeta suma su llave, `o.fields` (`drawFields`) pone los campos del costado y `o.whole` (`drawWhole`), lo que se hace con
- * el modo entero; `o.side`, si viene, es el costado entero.
+ * el modo entero; `o.side`, si viene, es el costado entero; `o.cost`, el bloque de lo que gasta el modo, ya dibujado.
  */
 function drawMode(m, o) {
   var t = o.t;
@@ -164,11 +171,13 @@ function drawMode(m, o) {
     var noTrae = apagados.filter(function (id) { return !lasSuma(id); });
     var suma = apagados.filter(lasSuma);
     var faltan = [].concat(noTrae.length ? [t('editorModos.noTrae', { pasos: lista(noTrae, t('editorModos.ni')) })] : [], suma.length ? [t('editorModos.suma', { pasos: lista(suma, t('editorModos.y')) })] : []).join('; ');
-    var precio = [].concat(m.priority ? [t('editorModos.pasaPrimero')] : [], [t('editorModos.nPasos', { n: m.steps.filter(function (x) { return x.on; }).length })], faltan ? [faltan] : []).join(' · ');
+    // los pasos de la ejecución, como los cuenta el cuadro donde se elige el modo: «Revisores» trae también los hallazgos
+    var corren = {}; m.steps.forEach(function (x) { if (x.on) x.runs.forEach(function (r) { corren[r] = true; }); });
+    var precio = [].concat(m.priority ? [t('editorModos.pasaPrimero')] : [], [t('editorModos.nPasos', { n: Object.keys(corren).length })], faltan ? [faltan] : []).join(' · ');
     lado = '<section class="wm-lado card" aria-labelledby="wm-modo-titulo"><h2 id="wm-modo-titulo">' + e(m.name) + '</h2>'
       + (o.editable ? o.fields(m, null, o) : m.purpose ? '<p class="wm-nota">' + e(m.purpose) + '</p>' : '')
       + (m.default ? '<p>' + e(t('editorModos.esPredeterminado')) + '</p>' : '')
-      + '<p class="wm-precio">' + e(precio) + '</p><p class="wm-nota">' + e(t(o.editable ? 'editorModos.tocaParaCambiar' : o.fixed ? 'editorModos.noSeEdita' : 'editorModos.tocaUnaTarjeta')) + '</p>' + (o.editable ? o.whole(m, o) : '') + '</section>';
+      + '<p class="wm-precio">' + e(precio) + '</p><p class="wm-nota">' + e(t(o.editable ? 'editorModos.tocaParaCambiar' : o.fixed ? 'editorModos.noSeEdita' : 'editorModos.tocaUnaTarjeta')) + '</p>' + (o.editable ? o.whole(m, o) : (o.cost || '') + '<p><a href="' + e(o.base + '/cambios?modo=' + encodeURIComponent(m.key)) + '">' + e(t('cambiosModos.ver')) + '</a></p>') + '</section>';
   }
   return '<div class="wm-cuerpo">' + dibujo + lado + '</div>';
 }
@@ -393,7 +402,7 @@ function nameIssue(m, list, t, was) {
 }
 
 /** El cuerpo de la página: los modos arriba, el dibujo, el costado y lo que rige siempre. Con `canEdit`, «Editar» y su barra. */
-function renderPage(modos, { idioma, modo = null, paso = null, live = HIW().LIVE, perfil = null, canEdit = false }) {
+function renderPage(modos, { idioma, runs, modo = null, paso = null, live = HIW().LIVE, perfil = null, canEdit = false }) {
   const T = (k, v) => TX.t(idioma, k, v);
   const t = (k, v) => (TX.TEXTOS[k] ? T(k, v) : k);
   if (!live) return `<section class="card wm-aviso"><p>${esc(T('editorModos.apagados'))}</p><p><a href="/como-trabaja">${esc(T('editorModos.volver'))}</a></p></section>`;
@@ -413,8 +422,10 @@ function renderPage(modos, { idioma, modo = null, paso = null, live = HIW().LIVE
     ...(modos.rulesError ? [`<p class="ct-error">${esc(T('modos.reglasIlegibles', { motivo: modos.rulesError }))}</p>`] : []),
   ].join('');
   const todos = [...lista, ...modos.archived.map(vistaDe)];
-  const datos = JSON.stringify({ modos: todos, elegido: elegido.key, abierto }).replace(/</g, '\\u003c');
-  return `${SIMBOLOS}<div class="wm" data-base="${BASE}"><div class="wm-head">${pestanas}${editButton}</div><div id="wm-archived">${drawArchived(todos, { t })}</div>${avisos}<div id="wm-vista">${drawMode(elegido, { t, open: abierto, loops: VUELTAS, base: BASE, editable: false })}</div>${editBar}`
+  // lo que gasta cada modo va ya dibujado: el navegador sólo lo pone. Un sitio que no le pasa ejecuciones (la demo) no lo muestra
+  const cost = runs === undefined ? {} : Object.fromEntries(modos.list.map((m) => [m.key, COST.costHtml(runs, { id: m.id, story: m.drawing.story }, idioma)]));
+  const datos = JSON.stringify({ modos: todos, elegido: elegido.key, abierto, cost }).replace(/</g, '\\u003c');
+  return `${SIMBOLOS}<div class="wm" data-base="${BASE}"><div class="wm-head">${pestanas}${editButton}</div><div id="wm-archived">${drawArchived(todos, { t })}</div>${avisos}<div id="wm-vista">${drawMode(elegido, { t, open: abierto, loops: VUELTAS, base: BASE, editable: false, cost: cost[elegido.key] })}</div>${editBar}`
     + `<p class="wm-siempre">🔒 <b>${esc(T('editorModos.siempre'))}</b> ${esc(T('editorModos.siempreQue'))}</p><p class="ct-fuente"><a href="/como-trabaja">${esc(T('editorModos.volver'))}</a></p></div>`
     + `<script type="application/json" id="wm-datos">${datos}</script>`;
 }
@@ -428,7 +439,7 @@ const SIMBOLOS = '<svg width="0" height="0" style="position:absolute" aria-hidde
 
 /** Los textos que usa el guion: los de la página y los nombres de los pasos y de los niveles. */
 function textosDelGuion(idioma) {
-  const claves = Object.keys(TX.TEXTOS).filter((k) => k.startsWith('editorModos.') || k.startsWith('paso.') || k.startsWith('pantalla.nivel.'));
+  const claves = Object.keys(TX.TEXTOS).filter((k) => k.startsWith('editorModos.') || k === 'cambiosModos.ver' || k.startsWith('paso.') || k.startsWith('pantalla.nivel.'));
   return Object.fromEntries(claves.map((k) => [k, TX.t(idioma, k)]));
 }
 
@@ -468,7 +479,7 @@ function runPage(TXT, LOOPS, window, trabajando) {
   function pintar(foco) {
     var m = modo();
     var reviewed = D.modos.filter(function (x) { return !x.archived && x.steps.some(function (s) { return s.id === 'reviewers' && s.on; }); });
-    vista.innerHTML = drawMode(m, { t: t, open: estado.abierto, loops: LOOPS, base: base, editable: Boolean(E && m.canEdit), fixed: Boolean(E && !m.canEdit), fields: drawFields,
+    vista.innerHTML = drawMode(m, { t: t, cost: (D.cost || {})[m.key], open: estado.abierto, loops: LOOPS, base: base, editable: Boolean(E && m.canEdit), fixed: Boolean(E && !m.canEdit), fields: drawFields,
       whole: drawWhole, list: D.modos, levels: E && E.levels, efforts: E && E.efforts, cap: E && E.cap, lastReviewers: reviewed.length < 2,
       side: E && E.review ? drawReview(E.review, t) : E && E.adding ? drawNew(E.adding, D.modos, t) : null });
     window.history.replaceState(null, '', base + '?modo=' + encodeURIComponent(estado.modo) + (estado.abierto ? '&paso=' + encodeURIComponent(estado.abierto) : ''));
@@ -711,8 +722,8 @@ function guion(idioma) {
   return `'use strict';\n(function () {\n${functions}\n${BUSY.TRABAJANDO}\nTRABAJO.sigue = ${slow};\n(${runPage.toString()})(${JSON.stringify(textosDelGuion(idioma))}, ${JSON.stringify(VUELTAS)}, window, trabajando);\n})();\n`;
 }
 
-/** Las rutas de la página, para `rutasExtra` de crearSitio. Sólo para quien mantiene: un dev recibe 403 en las dos. */
-function crearRutas({ cfg, fuentes, log = () => {}, live = HIW().LIVE }) {
+/** Las rutas de la página, para `rutasExtra` de crearSitio. Sólo para quien mantiene: un dev recibe 403 en todas. */
+function crearRutas({ cfg, fuentes, log = () => {}, runsFor = () => undefined, live = HIW().LIVE }) {
   const solo = ['maintainer'];
   // el estado del perfil, con las palabras de Configuración: sin él valen los modos de fábrica, y se dice
   const perfil = (idioma) => {
@@ -720,9 +731,16 @@ function crearRutas({ cfg, fuentes, log = () => {}, live = HIW().LIVE }) {
     const c = typeof fuentes.clones === 'function' ? fuentes.clones() : { perfil: null };
     if (!cfg.profileRepo || !(c && c.perfil)) return { dir: null, motivo: M('config.faltaPerfil', { archivo: 'team-repos.json' }) };
     if (!c.perfil.dir) return { dir: null, motivo: c.perfil.motivo || M(c.perfil.estado === 'pendiente' ? 'config.perfilBajando' : 'config.perfilSinBajar') };
-    return { dir: c.perfil.dir, motivo: null };
+    // sin historia leída: la bajada falló, o el repo es de ejemplo (la demo) y no tiene cambios; si no, todavía se está bajando
+    const none = c.perfil.motivo ? { problem: c.perfil.motivo } : c.perfil.estado === 'medido' ? { entries: [], cut: false } : null;
+    return { dir: c.perfil.dir, motivo: null, log: c.perfil.modeLog || none, viejo: c.perfil.modeLog && c.perfil.motivo };
   };
-  function pagina(ctx) {
+  const failed = (idioma, e) => {
+    const motivo = String((e && e.message) || e).split('\n')[0];
+    log(`modos de trabajo: la página no se pudo armar (${motivo})`);
+    return `<p class="ct-error">${esc(TX.t(idioma, 'comoTrabaja.noSePudo', { motivo }))}</p>`;
+  };
+  async function pagina(ctx) {
     const idioma = views.idiomaDe(ctx);
     const p = perfil(idioma);
     let cuerpo;
@@ -730,19 +748,32 @@ function crearRutas({ cfg, fuentes, log = () => {}, live = HIW().LIVE }) {
       const modos = live ? HIW().buildModel({ treeDir: TREE, profileDir: p.dir, live: true }).modos : null;
       // con el archivo o la sección ilegibles se ven los de fábrica, y no hay sobre qué escribir
       const canEdit = Boolean(modos) && !p.motivo && !modos.problems.some((x) => x.startsWith('team-repos.json'));
-      cuerpo = renderPage(modos, { idioma, canEdit, modo: ctx.url && ctx.url.searchParams.get('modo'), paso: ctx.url && ctx.url.searchParams.get('paso'), live, perfil: p.motivo && TX.t(idioma, 'editorModos.sinPerfil', { motivo: p.motivo }) });
-    } catch (e) {
-      const motivo = String((e && e.message) || e).split('\n')[0];
-      log(`modos de trabajo: la página no se pudo armar (${motivo})`);
-      cuerpo = `<p class="ct-error">${esc(TX.t(idioma, 'comoTrabaja.noSePudo', { motivo }))}</p>`;
-    }
+      cuerpo = renderPage(modos, { idioma, runs: live ? await runsFor(ctx) : null, canEdit, modo: ctx.url && ctx.url.searchParams.get('modo'), paso: ctx.url && ctx.url.searchParams.get('paso'), live, perfil: p.motivo && TX.t(idioma, 'editorModos.sinPerfil', { motivo: p.motivo }) });
+    } catch (e) { cuerpo = failed(idioma, e); }
     const html = views.layout({ ...ctx, activa: 'comoTrabaja' }, TX.t(idioma, 'editorModos.titulo'), cuerpo, live ? TX.t(idioma, 'editorModos.lede') : null);
     // el token de doble envío de la sesión: lo piden las rutas de Configuración en cada escritura
     const token = String((ctx.sesion && ctx.sesion.tok) || '').replace(/[^A-Za-z0-9_-]/g, '');
     return live ? html.replace('</head>', `<meta name="site-token" content="${token}"><script src="/static/modos-de-trabajo.js?l=${idioma}" defer></script></head>`) : html;
   }
+  /** «Ver cambios»: quién cambió qué en los modos, en todos o en el que se elige. */
+  function changesPage(ctx) {
+    const idioma = views.idiomaDe(ctx);
+    const p = perfil(idioma);
+    let body = `<p class="ct-error">${esc(p.motivo)}</p>`;
+    if (!p.motivo) {
+      try {
+        const { list, archived } = HIW().buildModel({ treeDir: TREE, profileDir: p.dir, live: true }).modos;
+        const modes = [...list, ...archived];
+        const chosen = modes.find((m) => m.key === ctx.url.searchParams.get('modo'));
+        // si la última bajada falló, lo que hay es lo de antes: se dice
+        body = (p.viejo ? `<p class="ct-error">${esc(TX.t(idioma, 'cambiosModos.viejo', { motivo: p.viejo }))}</p>` : '') + LOG.renderLog(p.log, { idioma, modes, mode: chosen ? chosen.id : null, added: addedByRules(p.dir) });
+      } catch (e) { body = failed(idioma, e); }
+    }
+    return views.layout({ ...ctx, activa: 'comoTrabaja' }, TX.t(idioma, 'cambiosModos.titulo'), `<div class="wm">${body}<p class="ct-fuente"><a href="${BASE}">${esc(TX.t(idioma, 'cambiosModos.volver'))}</a></p></div>`, TX.t(idioma, 'cambiosModos.lede'));
+  }
   return [
-    { method: 'GET', path: BASE, needs: solo, handler: (ctx) => ({ status: 200, tipo: 'text/html; charset=utf-8', cuerpo: pagina(ctx) }) },
+    ...(live ? [{ method: 'GET', path: `${BASE}/cambios`, needs: solo, handler: (ctx) => ({ status: 200, tipo: 'text/html; charset=utf-8', cuerpo: changesPage(ctx) }) }] : []),
+    { method: 'GET', path: BASE, needs: solo, handler: async (ctx) => ({ status: 200, tipo: 'text/html; charset=utf-8', cuerpo: await pagina(ctx) }) },
     { method: 'GET', path: '/static/modos-de-trabajo.js', needs: solo, handler: (ctx) => ({ status: 200, tipo: 'text/javascript; charset=utf-8', cuerpo: guion(['es', 'en'].includes(ctx.url && ctx.url.searchParams.get('l')) ? ctx.url.searchParams.get('l') : views.idiomaDe(ctx)) }) },
   ];
 }

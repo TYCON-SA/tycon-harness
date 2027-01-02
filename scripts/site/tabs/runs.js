@@ -53,8 +53,8 @@ const POR_PERSONA_A_DEMANDA = 2;
 const FRASE_SIN_BUZON = 'sin depósito configurado: no medido';
 // la vista guardada en el disco del sitio, y el número de su forma: cambia cuando cambia lo que se guarda
 const ARCHIVO_VISTA = 'runs-view.json';
-// 2: el modelo de cada ejecución trae sus firmas; una vista guardada de antes no las trae y no se sirve
-const FORMATO_VISTA = 2;
+// 3: el modelo de cada ejecución trae sus firmas y su modo de trabajo; una vista guardada de antes no los trae y no se sirve
+const FORMATO_VISTA = 3;
 // la marca de un armado en curso, y cuánto se espera para volver a armar si el proceso murió armando (sin memoria)
 const ARCHIVO_MARCA = 'runs-building';
 const ESPERA_TRAS_CAIDA_MS = 30 * 60000;
@@ -709,7 +709,8 @@ function crearRutas({ cfg, fuentes, version = null, skillsDir = null, armar, dem
         if (r.sinBuzon) return SIN_BUZON;
         if (r.falla) return r.falla;
         const c = corrida(r.vis, ctx.params.id);
-        return c ? json(200, runs.todoEnIdioma(idiomaDe(ctx), runs.paraDetalle(c))) : NO_EXISTE;
+        // sin el modo de trabajo: lo usa sólo la página de los modos, que es de quien mantiene
+        return c ? json(200, { ...runs.todoEnIdioma(idiomaDe(ctx), runs.paraDetalle(c)), modo: undefined }) : NO_EXISTE;
       },
     },
     {
@@ -744,6 +745,17 @@ function crearRutas({ cfg, fuentes, version = null, skillsDir = null, armar, dem
     { method: 'GET', path: '/corridas/vista.css', needs: ['maintainer', 'person'], handler: () => ({ status: 200, tipo: 'text/css; charset=utf-8', cuerpo: runs.CSS_PROPIO }) },
   ];
   rutas.vista = vista;
+  // las ejecuciones que ve quien pide, con el mismo filtro, para otra página, y si puede faltar alguna (lo que la pestaña
+  // dice en sus bandas); null si todavía no hay o no se pudieron leer
+  rutas.ejecucionesDe = async (ctx) => {
+    try {
+      await vista.leida();
+      const { vis, error, guardada } = loSuyo(ctx, true);
+      const b = vis && vis.buzon;
+      if (!b || b.estado !== 'leido') return null;
+      return { runs: vis.corridas, partial: Boolean(error || guardada || b.parcial || b.pendientes || b.grandes || b.carpetas_ilegibles || vis.ilegibles) };
+    } catch (e) { log(`ejecuciones: otra página no las pudo leer (${(e && e.message) || e})`); return null; }
+  };
   return rutas;
 }
 
