@@ -182,7 +182,7 @@ Una regla propia de la organización mira una carpeta, la pantalla o el tamaño,
 
 ## scripts/lib/modes-launch.js — desde qué día deciden los modos en cada repo
 
-**Qué es:** Las fechas en que se prenden los modos, una para los repos del arnés y otra para los productos, y su aviso. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud`. `modes-launch.js open-runs` lista los trabajos abiertos sin modo: se mira antes de poner una fecha.
+**Qué es:** Las fechas en que se prenden los modos, una para los repos del arnés y otra para los productos, y su aviso. **Apagado:** un grupo con su fecha en `null`. En la nube de Claude, los productos se prenden también con `modes_in_cloud`. `runs-without-mode.js` lista los trabajos abiertos sin modo: se mira antes de poner una fecha.
 
 **Por qué existe:** Los productos se prenden cuando se cumplen sus condiciones, no por calendario: la fecha prevista no prende nada.
 
