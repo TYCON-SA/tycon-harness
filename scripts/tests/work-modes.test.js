@@ -291,7 +291,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // el aviso del día en que se prenden los modos los nombra una vez, para contar si hay más de uno que elegir
   const AVISO = 'scripts/hooks/extension-notices.js';
   const aviso = fs.readFileSync(path.join(ROOT, AVISO), 'utf8');
-  assert.deepEqual(aviso.match(/^.*work-modes\.js.*$/gm).map((l) => l.replace(/^.*(\{ activeModes:)/, '$1').trim()), ["{ activeModes: () => require('../lib/work-modes.js').readModes().active.length });"], 'el aviso sólo cuenta los modos');
+  assert.deepEqual(aviso.match(/^.*work-mode-choice\.js.*$/gm).map((l) => l.replace(/^.*(\{ activeModes:)/, '$1').trim()), ["{ activeModes: () => require('../lib/work-mode-choice.js').modosActivos().length });"], 'el aviso sólo cuenta los modos, con la lista del cuadro');
   // leen los modos el registro de la elección, la corrida y el portón del modo (work-mode-gate.js, para verificar el
   // registro en la CI: desde la fecha del grupo del repo)
   const RUN_MODE = 'skills/tycon-pipeline/scripts/lib/run-mode.js';
@@ -299,7 +299,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // step-runners.js lee de work-modes.js sólo la tabla de pasos (MODE_STEPS); el modo de la corrida lo toma de
   // run-mode.js (`modeOf`), es decir del registro aceptado
   const STEP_RUNNERS = 'skills/tycon-pipeline/scripts/lib/step-runners.js';
-  assert.deepEqual(found['work-modes'].sort(), [AVISO, 'scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo, quién hace cada paso y el aviso (salvo los que sólo los anotan)');
+  assert.deepEqual(found['work-modes'].sort(), ['scripts/lib/work-mode-choice.js', PORTON, RUN_MODE, STEP_RUNNERS].sort(), 'leen los modos el registro de la elección, la corrida, el portón del modo y quién hace cada paso (salvo los que sólo los anotan)');
   const sr = fs.readFileSync(path.join(ROOT, STEP_RUNNERS), 'utf8');
   assert.match(sr, /require\('\.\/run-mode\.js'\)\.modeOf\(/, 'step-runners.js toma el modo de la corrida del registro, por run-mode.js');
   assert.ok(!/readModes\(/.test(sr), 'step-runners.js no lee los modos de la organización');
@@ -315,7 +315,7 @@ test('T23 WorkModes_LectoresDetrasDelRegistro @story-9.1 @ac-15 @story-9.5 @ac-2
   // y la lista de lo que la rama ya traía, que sólo usa `una` para limpiar un nombre de archivo en un aviso: no lee el registro
   const limpia = 'skills/tycon-pipeline/scripts/lib/branch-files.js';
   assert.deepEqual(fs.readFileSync(path.join(ROOT, limpia), 'utf8').match(/work-mode-choice\.js'\)[^\s(]*/g), ["work-mode-choice.js').una"], `${limpia} sólo limpia nombres`);
-  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, ...entradas, ...cierre, limpia, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el portón del modo, el cierre de una historia y la lista de lo que la rama ya traía');
+  assert.deepEqual(found['work-mode-choice'].sort(), [gancho, AVISO, ...entradas, ...cierre, limpia, RUN_MODE, PORTON].sort(), 'el registro lo llaman las entradas del encargo, la constancia de Codex, run-mode.js, el gancho del cuadro, el aviso del día, el portón del modo, el cierre de una historia y la lista de lo que la rama ya traía');
   // la elección en la terminal de Codex anda también con los modos apagados: el sello sólo lo da una sesión que la pide
   // las entradas que saben el repo no pasan `live`: decide la fecha de su grupo
   for (const rel of entradas.slice(1)) assert.deepEqual([...new Set(fs.readFileSync(path.join(ROOT, rel), 'utf8').match(/\blive:\s*WMC\.\w+/g))], rel.endsWith('coordination.js') ? ['live: WMC.LIVE'] : [], rel);
@@ -615,8 +615,8 @@ test('T17 WorkModes_ValorQueCuida_Declarado @story-9.10 @ac-17', () => {
   // cada clave: un modo propio que no escribe nada queda entero y vale
   const vacio = WM.completeMode({}, { key: 'propio' });
   assert.deepEqual(vacio.problems, []);
-  // la frase es optativa: un modo propio sin la suya no la recibe
-  assert.deepEqual(Object.keys(vacio.mode).sort(), WM.MODE_KEYS.filter((k) => k !== 'purpose').sort());
+  // la frase y dónde se ofrece son optativos: un modo propio sin los suyos no los recibe
+  assert.deepEqual(Object.keys(vacio.mode).sort(), WM.MODE_KEYS.filter((k) => !['purpose', 'offered_in'].includes(k)).sort());
   for (const s of WM.STEP_IDS) {
     assert.deepEqual(Object.keys(vacio.mode.steps[s]).sort(), [...WM.STEP_KEYS].sort(), s);
     const { checks, ...paso } = vacio.mode.steps[s];
@@ -841,7 +841,7 @@ const says = (m) => ({ person: byPerson(m), lenses: lensesOn(m) });
 
 test('T1 WorkModes_ByPerson_CasillaDelPaso @story-9.10 @ac-1', () => {
   assert.deepEqual(checksIn('approve-plan').map((c) => [c.id, c.name, c.cuida]), [['by_person', 'lo aprueba una persona', true]]);
-  assert.deepEqual(WM.MODE_KEYS, ['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+  assert.deepEqual(WM.MODE_KEYS, ['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'offered_in', 'story', 'steps']);
   assert.deepEqual(WM.STEP_KEYS, ['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
 });
 
@@ -1156,4 +1156,107 @@ test('WorkModesDocs_Indice_DeJuguete — un índice con los renglones y los modo
   // la guía en inglés sola también cuenta, y la frase suelta también
   assert.equal(indexProblems('| x | `guides/work-modes.en.md` |\n', false).length, 1);
   assert.equal(indexProblems('| Elegir el modo de trabajo | `guides/otra.md` |\n', false).length, 1);
+});
+
+// --- dónde se ofrece cada modo ------------------------------------------------------------------------------------------
+
+const PLACES = ['local', 'cloud'];
+/** Lo que da `fn` en una sesión de ese sistema, con la variable de la nube o sin ella; después queda todo como estaba. */
+function inSession(platform, remote, fn) {
+  const before = [WM.PLATFORM, process.env.CLAUDE_CODE_REMOTE];
+  const set = (v) => { if (v == null) delete process.env.CLAUDE_CODE_REMOTE; else process.env.CLAUDE_CODE_REMOTE = v; };
+  WM.PLATFORM = platform; set(remote);
+  try { return fn(); } finally { WM.PLATFORM = before[0]; set(before[1]); }
+}
+const offered = (r, place) => ids(r.active.filter((m) => WM.offeredIn(m, place, r.default)));
+
+// 🔴 Falla con: la marca completada en un modo que no la trae (cambiaría las copias guardadas), o un modo sin ella que
+// deja de ofrecerse en un lado.
+test('WorkModes_SinLaMarca_SeOfreceEnLosDosLados', () => {
+  for (const dir of [tree(), withModes({ improvement: { ...factory('improvement'), name: 'Mejora nuestra' }, propio: { id: 'propio', name: 'Propio' } })]) {
+    const r = WM.readModes({ tree: dir });
+    assert.deepEqual(r.problems, []);
+    for (const place of PLACES) assert.deepEqual(offered(r, place), ids(r.active), place);
+    assert.ok(r.all.every((m) => !('offered_in' in m)), 'la copia de un modo no cambia');
+    assert.ok(!r.completed.some((c) => c.ruta === 'offered_in'));
+  }
+});
+
+// 🔴 Falla con: la marca leída al revés, o el predeterminado que deja de ofrecerse en el lado que no nombra.
+test('WorkModes_ConLaMarca_SeOfreceDondeDice_YElPredeterminadoSiempre', () => {
+  const r = WM.readModes({ tree: withModes({
+    'new-feature': { ...factory('new-feature'), offered_in: ['cloud'] },
+    'small-change': { ...factory('small-change'), offered_in: ['cloud'] },
+    urgent: { ...factory('urgent'), offered_in: ['local'] },
+    improvement: { ...factory('improvement'), offered_in: ['cloud', 'local'] },
+  }) });
+  assert.deepEqual([r.problems, r.ignored], [[], []]);
+  assert.deepEqual(offered(r, 'local'), ['new-feature', 'improvement', 'urgent']);
+  assert.deepEqual(offered(r, 'cloud'), ['new-feature', 'improvement', 'small-change']);
+  // con dos predeterminados rige el de fábrica: a los otros les vale su marca
+  const dos = WM.readModes({ tree: withModes({ 'new-feature': { ...factory('new-feature'), default: false }, improvement: { ...factory('improvement'), default: true }, urgent: { ...factory('urgent'), default: true, offered_in: ['cloud'] } }) });
+  assert.equal(dos.defaultSource, 'fallback');
+  assert.deepEqual([offered(dos, 'local').includes('urgent'), offered(dos, 'cloud').includes('urgent')], [false, true]);
+});
+
+// 🔴 Falla con: una marca vacía o mal escrita que se toma por buena, y el modo desaparece o aparece sin que nadie lo diga.
+test('WorkModes_MarcaMalEscrita_ElModoNoSeUsaYSeDice', () => {
+  const MAL = /offered_in: tiene que ser una lista con "local", "cloud" o los dos, sin repetir/;
+  const VACIA = /offered_in: .*para que no se ofrezca en ningún lado, archivalo/;
+  for (const [marca, dice] of [[[], VACIA], [['nube'], MAL], [['local', 'local'], MAL], ['cloud', MAL], [null, MAL], [{}, MAL]]) {
+    const r = WM.readModes({ tree: withModes({ propio: { ...factory('improvement'), id: 'propio', name: 'Propio', offered_in: marca }, urgent: { ...factory('urgent'), name: 'Apuro', offered_in: marca } }) });
+    const caso = JSON.stringify(marca);
+    assert.deepEqual(ids(r.active), ids(WM.FACTORY_MODES), caso);
+    assert.equal(r.problems.length, 2, caso);
+    for (const p of r.problems) assert.match(p, dice, caso);
+    // en el lugar de uno de fábrica cambiado vuelve el de fábrica, que se ofrece en los dos
+    assert.match(r.problems.find((p) => p.includes('«urgent»')), /queda el de fábrica/);
+    assert.equal(r.active.find((m) => m.id === 'urgent').name, 'Urgencia', caso);
+  }
+});
+
+// 🔴 Falla con: la variable sola tomada por la nube. En una Mac o en Windows la puede poner cualquier comando.
+test('WorkModes_DondeCorre_LaNubeEsLinuxConSuVariable', () => {
+  const casos = [['linux', 'true', 'cloud'], ['linux', null, 'local'], ['linux', 'false', 'local'], ['darwin', 'true', 'local'], ['win32', 'true', 'local'], ['darwin', null, 'local']];
+  for (const [platform, remote, place] of casos) assert.equal(inSession(platform, remote, () => WM.placeNow()), place, `${platform} ${remote}`);
+  assert.equal(WM.PLATFORM, process.platform);
+});
+
+// 🔴 Falla con: la marca metida en lo que el modo hace: sus pasos, sus casillas, sus topes o su precio.
+test('WorkModes_LaMarcaNoCambiaQueHaceElModo', () => {
+  for (const f of WM.FACTORY_MODES) {
+    const con = WM.completeMode({ ...factory(f.id), offered_in: ['local'] }).mode;
+    const { offered_in, ...resto } = con;
+    assert.deepEqual(offered_in, ['local']);
+    assert.deepEqual(resto, factory(f.id), f.id);
+    assert.deepEqual([WM.stepsOf(con), WM.priceLine(con)], [WM.stepsOf(f), WM.priceLine(f)], f.id);
+  }
+});
+
+// 🔴 Falla con: un predeterminado con marca que se calla (quien la puso creería que rige), o una marca que `check` no muestra.
+test('WorkModesCli_Check_DiceDondeSeOfreceCadaUno', () => {
+  const run = (modes) => spawnSync(process.execPath, [CLI, 'check', '--tree', withModes(modes)], { encoding: 'utf8', windowsHide: true });
+  const r = run({ 'new-feature': { ...factory('new-feature'), offered_in: ['cloud'] }, urgent: { ...factory('urgent'), offered_in: ['local'] }, 'small-change': { ...factory('small-change'), offered_in: ['cloud'] } });
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /· urgent — Urgencia \(de la organización\), sólo en una computadora$/m);
+  assert.match(r.stdout, /· small-change — Cambio chico \(de la organización\), sólo en la nube$/m);
+  assert.match(r.stdout, /★ new-feature — Funcionalidad nueva \(de la organización\)$/m);
+  assert.match(r.stdout, /el predeterminado se ofrece siempre en los dos lados: la marca «offered_in» de «new-feature» no rige mientras lo sea/);
+  const sin = run({ 'new-feature': { ...factory('new-feature'), offered_in: PLACES } });
+  assert.doesNotMatch(sin.stdout, /offered_in|sólo en/, 'con los dos lados no hay nada que avisar');
+});
+
+// 🔴 Falla con: un arnés de antes que descarta el modo marcado. Es este mismo lector sin la marca entre lo que conoce.
+test('WorkModes_MaquinaAtrasada_IgnoraLaMarcaYOfreceElModo', () => {
+  const src = fs.readFileSync(CLI, 'utf8').replace(", 'offered_in'", '');
+  assert.ok(src.length < fs.readFileSync(CLI, 'utf8').length, 'la marca salió de lo que conoce');
+  const Module = require('module');
+  const old = new Module(CLI, module);
+  old.filename = CLI;
+  old.paths = Module._nodeModulePaths(path.dirname(CLI));
+  old._compile(src.replace(/^#!.*/, ''), CLI);
+  const r = old.exports.readModes({ tree: withModes({ urgent: { ...factory('urgent'), offered_in: ['cloud'] } }) });
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(ids(r.active), ids(WM.FACTORY_MODES));
+  assert.deepEqual(r.ignored, [{ modo: 'urgent', ruta: 'offered_in' }]);
 });

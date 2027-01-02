@@ -186,6 +186,30 @@ test('T30 Open_CardLeftForProductStillOff_SaysHowToDrop: una tarea ya anotada no
   assert.match(r.message, /Abrila sin --mode-choice\. Si su tarea es de «shop», descartala antes: coordination\.js drop-mode-task 0123456789ab --why "…"\.$/);
 });
 
+// 🔴 Falla con: una sesión que se abre con un modo que en este lado no se ofrece.
+test('OfferedIn_ProposeAndOpen_RefuseModeOfTheOtherPlace: la coordinadora no propone ni abre con un modo que acá no se ofrece', () => {
+  const t = twoRepos();
+  const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+  const marked = { ...JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'urgent'))), offered_in: ['cloud'] };
+  fs.writeFileSync(path.join(t.tree, 'team-repos.json'), JSON.stringify({ version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' },
+    profile: { platform: 'github', org: 'acme', repo: 'team-profile' }, operations: { platform: 'github', org: 'acme', repo: 'team-operations' }, work_modes: { urgent: marked } }));
+  const SAYS = '«Urgencia» no se ofrece en una computadora: tu organización lo marcó sólo para la nube. Valen «Funcionalidad nueva», «Mejora» y «Cambio chico»';
+  const platform = WM.PLATFORM;
+  WM.PLATFORM = 'darwin';
+  try {
+    withDates(ONLY_HARNESS, () => {
+      assert.deepStrictEqual(C.proposeModes({ ...t.opts, tree: t.tree, tasks: [urgent('el login', t.harness)] }), { ok: false, motivo: SAYS });
+      assert.deepStrictEqual(cardsIn(t, 'proposals'), []);
+      require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js')).set({ estado: stateDir(t.opts.home), quien: 'coord', frase: 'me voy', ahora: NOW - 60000 });
+      // `open` lee el perfil de este arnés: la prueba le pasa el suyo
+      const wmc = { LIVE: true, openRefusal: WMC.openRefusal, openProposal: (o) => WMC.openProposal({ ...o, tree: t.tree }) };
+      const r = C.open({ ...t.opts, name: 'n1', task: 'algo', launcher: launcher(t), wmc, cwd: t.harness, proposal: 'urgent', why: 'está caído' });
+      assert.deepStrictEqual(r, { ok: false, message: `--proposal: ${SAYS}: no la abrí.` });
+      assert.deepStrictEqual(cardsIn(t, 'pending'), []);
+    });
+  } finally { WM.PLATFORM = platform; }
+});
+
 test('T31 Cli_ProposeModes_ReadsRepoOfEachTask: --repo va con la tarea que lo precede', () => {
   const t = twoRepos();
   // el programa de verdad, con las fechas fijadas antes de que arranque

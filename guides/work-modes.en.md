@@ -116,7 +116,7 @@ option reminds you of it.
   repo where modes are not on yet it proposes nothing, and the session is opened without a mode.
 - **With nobody there to choose,** such as a nightly job, the default runs. A fix without a story that the
   coordinator opens on your delegation goes in «Cambio chico», and the pull request says so.
-- **With a single active mode,** no box shows up: that one is recorded, and the pull request says it was the only one.
+- **With a single mode to choose,** because it is the only active one or the only one offered there, no box shows up: that one is recorded, and the pull request says it was the only one.
   Nobody checks that it was, so it does not lower any of the gate's controls. A branch that already had another mode keeps
   it.
 - **A pull request with no chosen mode** is not blocked for that. The gate says so and asks for the same checks as always.
@@ -143,11 +143,30 @@ the box apply. The organization can:
 - change one of the four, writing it with its same id: `new-feature`, `improvement`, `small-change` or `urgent`;
 - add its own, with another id;
 - choose which one is the default;
+- say where each one is offered: on a computer, in the Claude cloud or both;
 - archive one: it is no longer offered and keeps what already happened with it.
 
-With work modes on, maintainers do all of that from the organization site, without writing the file: under "How it
-works", the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Whether a mode has a story and its
-extra actions are still written by hand.
+With work modes on, maintainers do almost all of that from the organization site, without writing the file: under "How it
+works", the "Work modes" page ([organization-site.en.md](organization-site.en.md)). Whether a mode has a story, its
+extra actions and where it is offered are still written by hand.
+
+**Where each mode is offered.** With `"offered_in": ["local"]` a mode shows up to be chosen only on a computer; with
+`["cloud"]`, only in the cloud. Without that mark, or with both, it shows up in both places. It only decides whether the
+mode shows up: what the mode does is the same everywhere.
+
+- The default is always offered in both places, even with the mark. To take it out of one, choose another default first.
+- Asking for a mode that is not offered there, by typing its name or through the coordinator, is refused, and the answer
+  says which ones are valid.
+- Work already started keeps its mode and its priority, even if the mode is unmarked later. If you had chosen it and the
+  session had not started yet, it asks you again and says why. If a single mode is left there, that one runs and it says
+  what was discarded.
+- A task with priority that was waiting with a mode that is no longer offered there is not opened. The message brings the
+  command to take it out of the queue, because while it waits no other task is opened.
+- If no mode without a story and without priority, such as «Cambio chico», is offered on a computer, the coordinator cannot
+  open a fix on your delegation, and says so. If only the default is left there, it opens the fix with that one.
+- With an empty list the mode is not valid: to offer it nowhere, archive it. A badly written mark is not valid either; on
+  one of the four that you changed, the original comes back. `check`, below, reports both.
+- A machine with an older harness does not know the mark: it ignores it and offers the mode anyway.
 
 **Only in the Claude cloud.** With `"modes_in_cloud": true` in `team-repos.json`, the products use work modes in the
 sessions that run in the Claude cloud, without waiting for their date. On the team's machines nothing changes. With a

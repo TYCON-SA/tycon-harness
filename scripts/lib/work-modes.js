@@ -9,8 +9,9 @@
  * id de uno de fábrica lo reemplaza; uno con otro id se suma. Un modo archivado no se ofrece, pero conserva su historial.
  *
  * La forma de un modo:
- *   { version: 1, id, name, default, archived, delegate, priority, story: «full» | «short» | «none»,
+ *   { version: 1, id, name, default, archived, delegate, priority, offered_in?: ["local", "cloud"], story: «full» | «short» | «none»,
  *     steps: { <paso>: { on, checks: { <casilla>: <bool> }, max_rounds: 1..6, level, effort, actions } } }
+ * `offered_in` dice dónde aparece el modo para elegir, y sólo eso: lo que el modo hace es lo mismo en los dos lados.
  * Los once pasos están siempre, también los fijos, para que la forma sea una sola. `level` es un nivel de
  * `models.js` (`LEVELS`), nunca el nombre de un modelo: el modo sobrevive a los cambios de modelos.
  *
@@ -35,6 +36,7 @@
  *   validateMode(mode, { key }) → [<problema>, …], los del modo ya completado
  *   stepsOf(mode) → los ids de `steps.js` que corren en ese modo, en su orden
  *   priceLine(mode, o)  lo que cuesta el modo, en una frase (`conLaFila: false` calla «pasa primero en la fila»)
+ *   offeredIn(mode, place, def) → ¿aparece para elegir en `place`?   placeNow() → `local` o `cloud`, donde corre esto
  *
  * Línea de comandos:
  *   node scripts/lib/work-modes.js check [--tree <carpeta>]   los modos activos, el predeterminado, lo completado, lo ignorado y los problemas
@@ -53,9 +55,12 @@ const { LEVELS } = require(path.join(PIPELINE_LIB, 'models.js'));
 
 const VERSION = 1;
 // `purpose`: para qué conviene el modo, en una frase (la leen el cuadro, la terminal de Codex y la página de los modos).
-// Es opcional y no se completa: un modo de la organización sin la suya no toma la de fábrica
-const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'story', 'steps']);
+// Es opcional y no se completa: un modo de la organización sin la suya no toma la de fábrica. `offered_in` tampoco: los de
+// fábrica no lo traen, y sin él un modo se ofrece en los dos lados
+const MODE_KEYS = Object.freeze(['version', 'id', 'name', 'purpose', 'default', 'archived', 'delegate', 'priority', 'offered_in', 'story', 'steps']);
 const SIN_COMPLETAR = Object.freeze(['steps', 'purpose']);
+/** Los lados donde se puede ofrecer un modo, con su nombre. */
+const PLACES = Object.freeze({ local: 'una computadora', cloud: 'la nube' });
 const STEP_KEYS = Object.freeze(['on', 'checks', 'max_rounds', 'level', 'effort', 'actions']);
 const STORY_VALUES = Object.freeze(['full', 'short', 'none']);
 const EFFORTS = Object.freeze(['low', 'medium', 'high', 'max']);
@@ -242,6 +247,11 @@ function problemsOf(mode, { key } = {}) {
     if (typeof mode[k] !== 'boolean') add(k, `tiene que ser true o false (es ${show(mode[k])})`);
   }
   if (!STORY_VALUES.includes(mode.story)) add('story', `tiene que ser ${STORY_VALUES.join(', ')} (es ${show(mode.story)})`);
+  const where = mode.offered_in;
+  if (Array.isArray(where) && !where.length) add('offered_in', 'la lista está vacía: para que no se ofrezca en ningún lado, archivalo');
+  else if (where !== undefined && !(Array.isArray(where) && where.every((p, i) => Object.keys(PLACES).includes(p) && where.indexOf(p) === i))) {
+    add('offered_in', `tiene que ser una lista con "local", "cloud" o los dos, sin repetir (es ${show(where)})`);
+  }
 
   if (!isObject(mode.steps)) { add('steps', `tiene que ser un objeto con los ${STEP_IDS.length} pasos (es ${show(mode.steps)})`); return out; }
   const before = out.length;
@@ -357,6 +367,19 @@ function priceLine(mode, { conLaFila = true } = {}) {
   const not = last > 0 ? `${missing.slice(0, last).join(', ')} ni ${missing[last]}` : missing[0];
   return [...(mode.priority && conLaFila ? ['pasa primero en la fila'] : []), `${stepsOf(mode).length} pasos`, ...(not ? [`no trae ${not}`] : [])].join(' · ');
 }
+
+/**
+ * ¿El modo aparece para elegir en `place`? `def`, el predeterminado que rige (`readModes().default`), siempre: ningún lado se
+ * queda sin modos. Lo pregunta sólo quien ofrece modos; los pasos de una ejecución, los frenos y el portón no, y por eso la
+ * marca no cambia qué hace un modo.
+ */
+const isSame = (a, b) => a.id === b.id && a.source === b.source;
+const offeredIn = (mode, place, def) => isSame(mode, def) || !mode.offered_in || mode.offered_in.includes(place);
+/**
+ * Dónde corre esto: la nube de Claude es Linux con su variable, las dos cosas; todo lo demás es una computadora, también
+ * la CI. En una Mac o en Windows la variable la puede poner cualquier comando. `PLATFORM` la cambian sólo las pruebas.
+ */
+const placeNow = () => (module.exports.PLATFORM === 'linux' && process.env.CLAUDE_CODE_REMOTE === 'true' ? 'cloud' : 'local');
 
 const withSource = (mode, source) => ({ ...clone(mode), source });
 const factoryResult = (problems) => {
@@ -527,8 +550,13 @@ function main(argv) {
   }
   const problems = [...r.problems, ...versionProblems(tree)];
   const lines = [`modos de trabajo de ${path.resolve(tree)}:`];
-  for (const m of r.active) lines.push(`  ${m.id === r.default.id && m.source === r.default.source ? '★' : '·'} ${m.id} — ${m.name} (${m.source === 'factory' ? 'de fábrica' : 'de la organización'})`);
+  const places = (m) => Object.keys(PLACES).filter((p) => offeredIn(m, p, r.default));
+  for (const m of r.active) {
+    const only = places(m).length === 1 ? `, sólo en ${PLACES[places(m)[0]]}` : '';
+    lines.push(`  ${isSame(m, r.default) ? '★' : '·'} ${m.id} — ${m.name} (${m.source === 'factory' ? 'de fábrica' : 'de la organización'})${only}`);
+  }
   lines.push(`  predeterminado: ${r.default.id}${r.defaultSource === 'fallback' ? ' (de fábrica, porque el de la organización no vale)' : ''}`);
+  if ((r.default.offered_in || []).length === 1) lines.push(`  el predeterminado se ofrece siempre en los dos lados: la marca «offered_in» de «${r.default.id}» no rige mientras lo sea`);
   for (const c of r.completed) lines.push(`  el modo «${c.modo}» no tiene «${c.ruta}»: vale ${sayValue(c.valor)} hasta que el perfil lo escriba`);
   for (const c of r.ignored) lines.push(`  el modo «${c.modo}» trae «${c.ruta}», que esta versión no conoce: lo ignoro`);
   if (problems.length) {
@@ -543,6 +571,7 @@ function main(argv) {
 }
 
 module.exports = {
+  PLACES, offeredIn, placeNow, PLATFORM: process.platform,
   VERSION, MODE_KEYS, STEP_KEYS, STORY_VALUES, EFFORTS, MODE_STEPS, MODE_CHECKS, STEP_IDS, FACTORY_MODES, DEFAULT_ID,
   CONTROL_STEPS, ACTION_MOMENTS, ACTIONS_MAX,
   completeMode, validateMode, readModes, stepsOf, priceLine, layerRequires,
