@@ -111,6 +111,10 @@ abrir, mira dos cosas, en orden, y si una falla no abre y dice por qué:
 1. El nombre: sólo letras, números, guion y guion bajo, y que no lo use otra sesión viva.
 2. El tope: si ya trabajan tantas como el tope, no abre.
 
+**El modo de cada tarea lo elige el dueño.** Donde los modos de trabajo están prendidos, la coordinadora le propone uno
+por tarea, con su porqué (`coordination.js propose-modes`); él elige con un click y ella abre la sesión con
+`open … --mode-choice <tarea>`. Cómo, en [Los modos de trabajo](work-modes.md), «Cómo se elige».
+
 **El encargo en un archivo.** Cuando el encargo nombra comandos (el texto de una ficha sobre un freno, un «sed -i»), va
 en un archivo con `--task-file <archivo>`, en lugar de `-- <encargo>`. Escrito en la consola, el freno de las escrituras
 lo lee como un comando de la coordinadora y puede frenar el `open`. Con el archivo, el texto no pasa por la consola. El
@@ -232,6 +236,11 @@ cuentan entre las trabadas, «no recibe mensajes», leyendo el último renglón 
 con `claude attach <nombre>`, eligiendo la cuenta; si nadie puede, hace falta una sesión nueva. También cuenta como
 cuadro lo que la ficha de fondo de Claude Code dice que necesita de la persona, si no es la espera que anotó la sesión.
 
+**La cuenta de la consola y la de la aplicación.** Las sesiones de fondo corren con la cuenta de la consola. Desde la
+aplicación de escritorio, `open` y `relaunch` avisan en su mensaje si no es la misma, y abren igual: con el sí de la
+persona, la coordinadora corre `claude auth login --claudeai` y ella sólo autoriza en el navegador. Las que ya corren con la
+cuenta anterior pueden dejar de recibir mensajes (el párrafo de arriba). Si no las pudo comparar dice «no medido» una vez.
+
 `open` pasa el encargo tal cual al lanzador, sin revisarlo: lo que diga no firma nada (ver «Las firmas del dueño»).
 
 Con Codex, las sesiones las abre el dueño: Codex no tiene un lanzador de sesiones de fondo con nombre.
@@ -268,6 +277,18 @@ vuelve a quedar libre. Al cerrar, un puesto se suelta, no se borra. Nada crea pu
 `guides/git-worktrees.md` §8.
 
 ## Cerrar una sesión
+
+**Lo terminado se cierra en el momento.** Cuando el trabajo de una sesión entró a `main` o se descartó, la coordinadora
+la cierra ahí mismo con `coordination.js close`. La que traspasó su pedido al cuidador no espera a que entre (abajo, «El
+pedido se traspasa al abrirlo»). `stop` queda sólo para la que se va a retomar pronto: una sesión parada deja en el disco
+sus archivos temporales y sigue en la lista de la app.
+
+- **Al cerrar se decide lo que quedó sin subir.** Lo que ya está en `main` se limpia sin preguntar. Lo que no
+  está se sube o se descarta. Descartarlo lo decide la persona, viendo qué contiene: la coordinadora se lo propone con su
+  motivo y no borra nada antes de su sí. Con el sí, se anota el motivo en la ficha y se borra, también la rama, porque
+  con la rama sin entrar `close` no cierra. Ninguna carpeta vieja queda sin decisión.
+- **Las paradas se revisan al empezar la jornada de coordinación y en cada relevo.** `claude agents --json --all` las
+  muestra. Cada una se cierra con `coordination.js close --id <id de fondo>`, o se dice por qué no.
 
 La coordinadora, o una persona en su terminal, cierra una sesión con `coordination.js close --name <nombre>`, o con
 `--id <id de fondo>` la que ya cerró Claude Code, que no tiene archivo de sesión. Antes de
@@ -711,10 +732,13 @@ medir, dice «no medido».
 
 ## La prioridad de un modo
 
-**Apagada hasta que salgan los modos de trabajo.** Un modo del perfil con `priority: true` (de fábrica, Urgencia) hace
-que su trabajo pase primero. La prioridad sale de la elección del dev: el registro del modo de cada cambio, o el click en
-el cuadro de `propose-modes` para una tarea que todavía no tiene sesión. Vale 12 horas desde la elección. Manda en
-cuatro lugares:
+**Rige donde los modos de trabajo están prendidos:** en los repos del arnés ya lo están; en los productos,
+desde el 5 de enero de 2027. Cuenta el repo de la tarea, no el de la coordinadora: por eso `propose-modes` lleva
+`--repo <carpeta>` en cada tarea. Si ahí los modos no están prendidos, no propone ninguna, no anota nada y dice por qué;
+`open` con `--mode-choice` o `--proposal` tampoco abre, y esa sesión se abre sin el modo. Un modo del perfil con
+`priority: true` (de fábrica, Urgencia) hace que su trabajo pase primero. La prioridad sale de la elección del dev: el
+registro del modo de cada cambio, o el click en el cuadro de `propose-modes` para una tarea que todavía no tiene sesión.
+Vale 12 horas desde la elección. Manda en cuatro lugares:
 
 - **La próxima sesión.** `open` sólo abre la tarea con prioridad más vieja (`open --mode-choice <id>`); en el tope, dice
   que va primero cuando se libere un lugar. El aviso la nombra. Una tarea que ya no hace falta se descarta con
@@ -756,14 +780,16 @@ una, la coordinadora:
 - **Aprueba en nombre del dueño sólo con «aprobado»** sobre ese mismo plan, con `plan_review.routine_approval` (O4) en
   `review` y `plan-approval` delegado. Sin coordinadora, ese mismo «aprobado» de la revisión que lanza la propia sesión
   aprueba el plan de rutina sin click: alcanza en los dos casos. Con `person`, el plan de rutina lo firma siempre una
-  persona. Rechazado o sin veredicto, el plan espera. Un plan delicado, y su maqueta, los firma sólo el dueño con su
+  persona, con cualquier modo de trabajo. Con `review` y un modo elegido, lo dice el modo: en «Mejora», por ejemplo, el
+  plan lo firma una persona. Rechazado o sin veredicto, el plan espera. Un plan delicado, y su maqueta, los firma sólo el dueño con su
   click o su «aprobado» (también en la pestaña de la coordinadora), aunque el perfil nombre `plan-approval:delicada`.
   Desde esa pestaña el comando lleva la cita: `marker.js complete-step approve-plan --approved '<la cita de la persona>'
   --for-session <sesión>`; sin ella no se firma ni se arma el cuadro.
   **El plan que aprueba es el de una parte**: si la ejecución anotó su tanda (`set-batch`) y la parte vale (con su
   `files:` o, sin `files:`, con los archivos que la historia le ata a la tanda más los que no ata a ninguna), la delicada
   se mide por la parte, y el plan queda atado a su lista: editar código fuera de ella frena, y al cerrar se mide el diff
-  entero; si sale delicado, el plan vuelve al dueño. La revisión a fondo sigue por la historia entera.
+  entero, en cada repositorio que cambió la historia; si sale delicado, el plan vuelve al dueño. La revisión a fondo
+  sigue por la historia entera.
 - **Da el turno del pase del código.** Del código no lanza nada: con el dueño ausente, contesta en su nombre la pregunta
   cuya celda dice `review` (`review-answer --for-session`, con «dueño ausente» como motivo), y el pase lo lanza la
   propia sesión con su turno, como siempre. Si la celda dice `skip`, lo anota con `--by-profile`: el guion comprueba
@@ -904,10 +930,22 @@ probarla.
   el cuadro de opciones ni nombra los archivos de la firma, que el cuadro cuenta por zonas. Si el cuadro pasa el tope
   del teléfono, suma el renglón «Este cuadro pasa el tope del teléfono (N de M letras)»: no frena nada. Si un renglón
   no se puede mostrar, o su repetición se niega, `owner-next --after <id>` da el siguiente.
-- **Siempre repite el comando la sesión que lo pidió**, con o sin coordinadora. Con el «Sí», la coordinadora le manda el aviso,
-  y la sesión repite el mismo comando: el «Sí» no vence. Con un click sin usar, `owner-next` saltea ese renglón y dice
-  que falta repetir.
-- **Con un «No»:** `coordination.js owner-reject <id>` saca el renglón y nombra la sesión a la que hay que avisarle. Un cuadro
+- **Repite el comando la sesión que lo pidió**, con o sin coordinadora, salvo la firma de un cambio de control (el punto
+  que sigue). Con el «Sí», la coordinadora le manda el aviso, y la sesión repite el mismo comando: el «Sí» no vence. Con un
+  click sin usar, `owner-next` saltea ese renglón y dice que falta repetir.
+- **La firma de un cambio de control se completa donde la persona hizo el click.** Un cambio de control toca un freno o
+  una regla del propio arnés (`control-change`). Con el «Sí» en la pestaña de la coordinadora, la coordinadora corre ahí
+  el comando que da `owner-next`, solo y una vez. Después le avisa a la sesión que pidió la firma. Esa sesión no repite
+  nada: guarda en un commit la constancia, el archivo que prueba que se firmó. El «Sí» no sirve en ninguna otra pestaña.
+  Si los archivos firmados cambiaron después del click, no se firma ni se gasta el click, y la sesión pide la firma de
+  nuevo. Sin coordinadora, la sesión muestra su cuadro y repite ella (T-2482).
+- **Si Claude Code niega ese comando en la pestaña de la coordinadora, la coordinadora frena.** Claude Code tiene su propio
+  control de permisos, que no es del arnés. No corre el comando de otra forma, no se lo pasa a otra sesión y no manda a la
+  persona a otra pestaña: le dice ahí mismo que no se firmó nada. La firma sigue en la lista. Si la persona escribe ahí
+  que la complete, repite el mismo comando, y el click sigue valiendo. Si dice que no, `owner-reject` anula el click.
+- **Con un «No»:** `coordination.js owner-reject <id>` saca el renglón y nombra la sesión a la que hay que avisarle. En un
+  cambio de control, además anula los «Sí» sin usar que esa sesión tenga para firmas de control: la próxima pide un click
+  nuevo. Un cuadro
   cerrado o resuelto solo deja el renglón, y la pasada se corta. El permiso de una sesión de fondo es distinto: con el
   «Sí» no se corre nada, y con el «No» su gancho lo niega solo («El permiso de una sesión de fondo, como cuadro», más
   abajo).
@@ -1118,7 +1156,8 @@ ejecución que el carril no nombra lo sigue juzgando la ejecución. Las cuatro p
   entra en ningún grupo: hay que nombrarla), la máquina está en la lista y el dueño confirmó la designación; si no, sale
   la ventana en la pestaña de la designada. Por esta vía tiene tres límites, y el guion y el freno de edición los
   comprueban: el cupo es de 5 archivos como mucho por defecto, y lo configura cada organización (`short_path` en el perfil
-  del equipo; pedir más se niega, y el freno da el cuadro para el dueño); el arreglo nunca toca lo sensible (la lista de
+  del equipo; pedir más se niega, y el freno da el cuadro para el dueño; en los repos del arnés, de 6 a 8 los abrís también
+  vos si la lista no toca producción ni datos: `guides/owner-signatures.md`); el arreglo nunca toca lo sensible (la lista de
   `scripts/lib/signatures.js`: firmas, frenos, avisos, permisos, el perfil), que va con la firma del dueño; y antes de
   abrirlo le llega al dueño una línea por los canales de los avisos, con la sesión, el motivo y el cupo: sin
   entrega, no hay arreglo. En los repos del arnés que nombra `team-repos.json` esa línea no sale (decisión 99): queda un
@@ -1767,7 +1806,8 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   si ya existe. Por qué: ir por el camino largo sin analizarlo es el error que más se repite.
 - **Una sesión que termina se cierra, y lo siguiente de lo aprobado va a una sesión nueva en ese turno.** Siempre dentro
   del tope. Por qué: una sesión libre es tiempo de máquina perdido, el dueño no tiene que mirar el tablero para asignar, y
-  una ficha encadenada relee todo el contexto de la anterior (arriba, «Una ficha por sesión»).
+  una ficha encadenada relee todo el contexto de la anterior (arriba, «Una ficha por sesión»). Cómo se cierra y qué se
+  decide antes: arriba, «Cerrar una sesión».
 - **Una sesión que espera una firma no queda quieta.** La coordinadora le da lo liviano de la fila: papeleo, choques,
   borradores. La que dejó su ficha en un pedido (espera la CI, la cola o que entre) no recibe nada: lo traspasa al cuidador y se
   cierra; si el traspaso no se anotó, vigila su pedido y se cierra al entrar. Una historia nueva con pipeline va siempre en una sesión nueva. Con dos o más esperando el portón, la coordinadora para las últimas de la fila
@@ -1779,7 +1819,7 @@ Salen de un día entero coordinando varias sesiones. Cada una dice qué hacer y 
   libre arriba del piso; el aviso lo dijo y se ignoró. Esta regla la mide un freno (arriba, «El tope»).
 - **Con la fila de la suite larga no se abre una sesión para programar.** Si más de dos sesiones esperan turno de suite o
   portón, una sesión nueva se abre sólo para trabajo que no pide suite: escribir una historia, revisar o investigar. Las
-  que sólo esperan su turno se pueden cerrar y retomar con su misma conversación cuando les toca (`coordination.js relaunch --id <id>`),
+  que sólo esperan su turno se pueden parar y retomar con su misma conversación cuando les toca (`coordination.js relaunch --id <id>`),
   con el orden anotado. Por qué: la suite corre de a una; una sesión más no adelanta nada, alarga la fila y ocupa memoria.
 - **Un rojo no se deja, aunque no sea del cambio propio.** Se avisa y se arregla antes de seguir. Por qué: los rojos
   tolerados tapan a los nuevos.

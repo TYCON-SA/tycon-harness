@@ -19,6 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { esperarHasta } = require('./lib/time-budget.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'startup-notices.js');
@@ -376,6 +377,74 @@ test('T19 AvisoQueSoloPasaElTope_LosCalladosDeAtrasSalenIgual', () => {
   assert.ok(r.all.includes('Exxx'));
   assert.ok(!/avisos? de arranque más/.test(r.all), `no promete avisos que no hay: ${r.all.slice(0, 200)}`);
   assert.deepStrictEqual(runsLeft(b), []);
+});
+
+// El corredor de fondo escribe después de que el gancho ya pudo entregar todo y borrar la carpeta: su último archivo, o el
+// resultado de un aviso que un mensaje dio por cortado. Qué tan seguido pasa depende de la máquina; esta precarga lo pone
+// siempre en ese orden. `done`: el último archivo espera a que la carpeta no esté. `asleep`: el corredor no late, como en
+// una máquina suspendida. Al salir deja la marca que esperan las pruebas.
+function lateRunner(b, how) {
+  const file = path.join(b.dir, 'late-runner.js');
+  const left = path.join(b.dir, 'runner-left');
+  fs.writeFileSync(file, `
+    const at = process.argv.indexOf('--runner');
+    if (at > 0 && require('worker_threads').isMainThread) {
+      const fs = require('fs'); const path = require('path');
+      const dir = process.argv[at + 1];
+      const last = (p) => p === dir || String(p).startsWith(path.join(dir, 'runner.done'));
+      let waited = ${how !== 'done'};
+      for (const name of ['mkdirSync', 'writeFileSync']) {
+        const real = fs[name];
+        fs[name] = (p, ...rest) => {
+          if (${how === 'asleep'} && p === path.join(dir, 'runner.alive')) return undefined;
+          if (!waited && last(p)) {
+            waited = true;
+            for (let i = 0; i < 1000 && fs.existsSync(dir); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+          }
+          return real(p, ...rest);
+        };
+      }
+      process.on('exit', () => fs.writeFileSync(${JSON.stringify(left)}, ''));
+    }`);
+  const env = { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(file.replace(/\\/g, '/'))}`.trim() };
+  return { env, finished: () => esperarHasta(() => fs.existsSync(left), { que: 'el corredor de fondo terminó' }) };
+}
+
+// 🔴 Falla con: un corredor que crea de nuevo la carpeta para dejar su último archivo.
+test('T31 CorredorQueTerminaDespuesDeEntregar_LaCarpetaNoVuelve', async (t) => {
+  const b = box({ 'sano.js': `console.log('sano');` });
+  t.after(() => fs.rmSync(b.dir, { recursive: true, force: true, maxRetries: 5 }));
+  const late = lateRunner(b, 'done');
+  assert.ok(start(b, { env: late.env }).all.includes('sano'));
+  await late.finished();
+  assert.deepStrictEqual(runsLeft(b), [], 'la carpeta ya entregada no vuelve');
+  assert.ok(!fs.existsSync(path.join(b.state, 'hook-errors.log')), 'el aviso llegó a tiempo: no hay nada que anotar');
+});
+
+// 🔴 Falla con: un aviso que termina después de que un mensaje lo dio por cortado y vuelve a crear la carpeta: el mensaje
+// siguiente la borra, y lo que pasó no queda en ningún lado.
+test('T32 AvisoQueLlegaTarde_NoVuelveLaCarpetaYQuedaAnotado', async (t) => {
+  const b = box({ 'lento.js': `const fs = require('fs'); fs.writeFileSync(process.env.STARTED_FILE, ''); const i = setInterval(() => { if (fs.existsSync(process.env.GATE_FILE)) { clearInterval(i); console.log('lento listo'); } }, 25);` });
+  t.after(() => fs.rmSync(b.dir, { recursive: true, force: true, maxRetries: 5 }));
+  const late = lateRunner(b, 'asleep');
+  const started = path.join(b.dir, 'started'); const gate = path.join(b.dir, 'gate');
+  start(b, { env: { ...late.env, TYCON_NOTICES_WAIT_MS: '300', STARTED_FILE: started, GATE_FILE: gate } });
+  await esperarHasta(() => fs.existsSync(started), { que: 'el aviso lento arrancó' });
+  // arrancó hace diez minutos y dos mensajes seguidos lo encontraron sin latido
+  const dir = path.join(b.state, 'startup-notices', runsLeft(b)[0]);
+  const info = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8'));
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ ...info, started_at: new Date(Date.now() - 600000).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'runner.suspect'), `${Date.now() - 11000} 0`);
+  assert.match(prompt(b).all, /no terminaron \(el corredor de fondo se cortó antes\): lento/);
+  assert.deepStrictEqual(runsLeft(b), [], 'dado por cortado, la carpeta se borra');
+  fs.writeFileSync(gate, '');
+  await late.finished();
+  assert.deepStrictEqual(runsLeft(b), [], 'el aviso que llegó tarde no vuelve a crear la carpeta');
+  const lines = fs.readFileSync(path.join(b.state, 'hook-errors.log'), 'utf8').split('\n').filter((l) => l.includes('«lento» terminó cuando su ejecución ya estaba dada por cortada y borrada'));
+  assert.strictEqual(lines.length, 1, 'queda anotado una vez, con su nombre');
+  const { clasificar } = require(path.join(ROOT, 'scripts', 'hooks', 'hook-failures-notice.js'));
+  assert.strictEqual(clasificar(lines[0].replace(/^\[[^\]]*\] /, '')), null, 'el aviso de fallas no lo cuenta: la persona ya leyó que no terminó');
+  assert.strictEqual(prompt(b).stdout, '', 'ya se dijo que no terminó: no se repite');
 });
 
 test('T20 CorredorVivoConLatido_NoSeDaPorCortadoPorLaHora_YLaClaveDelAplicadorSigueLaLlave', () => {

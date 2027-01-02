@@ -484,7 +484,8 @@ test('OwnerNext_PlanAntesDelClick (T17) — @story-8.153 @ac-17', (t) => {
   let r = pasada(conPlan(t));
   assert.strictEqual(r.tipo, 'plan');
   assert.ok(r.plan.includes('Primer paso'));
-  assert.match(r.texto, /tal cual/);
+  assert.match(r.texto, /tal cual como último mensaje de un turno/);
+  assert.match(r.texto, /owner-next en el turno siguiente/, 'escrito antes de un comando, a la persona le llega resumido');
   assert.strictEqual(r.pregunta, undefined);
   // lo escribió un subagente: la persona no lo vio
   assert.strictEqual(pasada(conPlan(t, { dijo: PLAN, subagente: true })).tipo, 'plan');
@@ -506,7 +507,7 @@ test('OwnerNext_PlanAntesDelClick (T17) — @story-8.153 @ac-17', (t) => {
   r = pasada(conPlan(t, { dijo: PLAN }));
   assert.strictEqual(r.tipo, 'firma');
   assert.strictEqual(r.nota, null);
-  assert.match(r.aviso, /si lo niega porque el plan no está en tu conversación/i);
+  assert.match(r.aviso, /si lo niega porque el plan no está en tu conversación, escribilo tal cual como último mensaje de un turno/i);
   // sin plan escrito, y con la ejecución ya aprobada: cuadro, y lo dice
   r = pasada(conPlan(t, { plan: null }));
   assert.strictEqual(r.tipo, 'firma');
@@ -570,20 +571,55 @@ test('Llave_Apagada_YGuias (T16) — @story-8.153 @ac-16', (t) => {
   const leer = (g) => fs.readFileSync(path.join(RAIZ, 'guides', g), 'utf8');
   const es = leer('coordination.md');
   assert.match(es, /owner-next/);
-  assert.match(es, /siempre repite el comando la sesión que lo pidió/i);
+  assert.match(es, /repite el comando la sesión que lo pidió/i);
+  // un cambio de control, no: se completa donde la persona hizo el click (T-2482)
+  assert.match(es, /La firma de un cambio de control se completa donde la persona hizo el click/);
+  assert.match(es, /no manda a la\s+persona a otra pestaña/);
   assert.match(es, /un permiso va primero/i);
   assert.match(es, /la lista no firma/i);
   assert.match(es, /approvals\.signature_list/);
   assert.match(es, /sin coordinadora/i);
   const en = leer('coordination.en.md');
   assert.match(en, /owner-next/);
-  assert.match(en, /always repeats the command/i);
+  assert.match(en, /the session that asked repeats the command/i);
+  assert.match(en, /The signature of a control change is completed where the person clicked/);
+  assert.match(en, /send the\s+person to another tab/);
   assert.match(en, /a permission goes first/i);
   assert.match(en, /the list does not sign/i);
   const firmas = leer('owner-signatures.md');
   assert.match(firmas, /approvals\.signature_list/);
   assert.match(firmas, /la lista no firma/i);
   assert.match(firmas, /no deja renglón|no dejan renglón/i);
+});
+
+// 🔴 Falla con: el texto que manda a repetir a la sesión, o que no dice qué hacer si Claude Code niega el comando.
+test('OwnerNext_CambioDeControl_LeDiceALaCoordinadoraQueLoComplete (T-2482)', (t) => {
+  const toy = casaNueva(t);
+  sesion(toy.casa, 'ses-coord');
+  sesion(toy.casa, 'ses-a', { nombre: 'Alma' });
+  designar(toy.casa);
+  const f = firma(toy, { firmaId: 'control-change', ses: 'ses-a', comando: APROBAR_LISTA('/r/slot', ['scripts/a.js']), titulo: 'aprobar un cambio de los controles' });
+  const r = sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }) }));
+  assert.strictEqual(r.id, f.id, JSON.stringify(r));
+  const completa = (texto) => {
+    assert.ok(texto.includes(`\n${r.complete}\n`), 'el comando va entero, en su renglón');
+    assert.match(texto, /Si Claude Code lo niega, frená: no lo corras de otra forma ni se lo pases a otra sesión, y no mandes a la persona a otra pestaña/);
+    assert.match(texto, /«Claude Code no me dejó completar la firma\. No se firmó nada y sigue en tu lista\. ¿La completo igual o la dejamos\?»/);
+    assert.match(texto, new RegExp(`coordination\\.js" owner-reject ${f.id}, que anula su «Sí»`));
+    assert.match(texto, /mandale este mensaje a Alma:\nTu cambio de control ya quedó firmado/);
+    assert.doesNotMatch(texto, /esto no se corre acá|falta que su sesión repita/);
+  };
+  const cuadro = C.ownerNextText(r, 'ses-coord');
+  completa(cuadro);
+  assert.match(cuadro, /Con «Sí, aprobar», completala vos, acá: ese click no le sirve a Alma ni a otra pestaña/);
+  // aprobada y sin completar: que la corra, o que frene si ya se negó
+  const falta = C.ownerNextText({ tipo: 'nada', texto: 'No queda nada para preguntar.', problemas: [], faltaRepetir: [{ id: r.id, destino: 'ses-a', nombre: 'Alma', aviso: r.aviso, complete: r.complete }] }, 'ses-coord');
+  completa(falta);
+  assert.match(falta, /la firma no está completa\. Si todavía no corriste el comando, corrélo ahora\. Si Claude Code ya lo negó, no lo corras de nuevo/);
+  // en Windows, lo que sólo firma en la terminal sigue por ahí
+  sl.escribir(toy.casa, crudas(toy).map((x) => ({ ...x, windows: 'solo-terminal' })));
+  const win = sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }) }));
+  assert.deepStrictEqual([win.tipo, win.complete], ['via', undefined], JSON.stringify(win));
 });
 
 // `owner-next` lee la casa de la cuenta, que no mira HOME: acá la cuenta es la casa de juguete, para no tocar nunca la real

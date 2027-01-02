@@ -189,15 +189,19 @@ test('T11c FormasDeConsola_ExpresionIgualALaDeAntes @story-10.35 @ac-8', () => {
   const casa = '/Users/un usuario.x';
   const guardia = `${escRe(`${casa}/.claude`)}/rm-guard/`;
   // sin la entrada del tramo de vuelta, la expresión es letra por letra la de antes
-  const antes = R.FORMAS_DE_CONSOLA.filter((f) => f.id !== 'mac-sin-foto-vuelta');
-  assert.strictEqual(antes.length, R.FORMAS_DE_CONSOLA.length - 1, 'la tabla tiene la entrada del tramo de vuelta');
+  // (las formas nuevas de bash suman otros tramos, con sus casos en owner-window-windows-console.test.js: acá se mira la tabla sin ellas)
+  const BASH_NUEVAS = ['linux-failglob', 'linux-nube', 'linux-ld-library-path', 'windows-failglob', 'windows-cierre', 'windows-2.1.351'];
+  const tabla = R.FORMAS_DE_CONSOLA.filter((f) => !BASH_NUEVAS.includes(f.id));
+  assert.strictEqual(tabla.length, R.FORMAS_DE_CONSOLA.length - BASH_NUEVAS.length, 'la tabla tiene las formas nuevas de bash');
+  const antes = tabla.filter((f) => f.id !== 'mac-sin-foto-vuelta');
+  assert.strictEqual(antes.length, tabla.length - 1, 'la tabla tiene la entrada del tramo de vuelta');
   assert.strictEqual(R.expresionDe('mac', { casa, guardia }, antes).source, new RegExp(viejaMac(casa, guardia)).source);
   assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }, antes).source, new RegExp(viejaMac(casa, null)).source);
   // con la tabla entera, la única diferencia es ese tramo, escrito acá entero: otro tramo, o uno cambiado, da rojo
   const VUELTA = '${BASH_VERSINFO+false}${ZSH_VERSION+false} || { \\builtin [ "$PWD" = "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin [ ! -d "${__CLAUDE_CC_RETURN_TO-}" ] || \\builtin cd -P -- "$__CLAUDE_CC_RETURN_TO" >/dev/null || \\builtin exit 126; \\builtin unset -v __CLAUDE_CC_RETURN_TO; }; ';
-  assert.strictEqual(R.expresionDe('mac', { casa, guardia }).source, new RegExp(viejaMac(casa, guardia, VUELTA)).source);
-  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }).source, new RegExp(viejaMac(casa, null, VUELTA)).source);
-  for (const c of ['C:\\Users\\dev', 'D:\\Usuarios\\otra.persona']) assert.strictEqual(R.expresionDe('windows', { casa: c }).source, new RegExp(viejaWin(c)).source, c);
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia }, tabla).source, new RegExp(viejaMac(casa, guardia, VUELTA)).source);
+  assert.strictEqual(R.expresionDe('mac', { casa, guardia: null }, tabla).source, new RegExp(viejaMac(casa, null, VUELTA)).source);
+  for (const c of ['C:\\Users\\dev', 'D:\\Usuarios\\otra.persona']) assert.strictEqual(R.expresionDe('windows', { casa: c }, tabla).source, new RegExp(viejaWin(c)).source, c);
 });
 
 // --- la tabla de casos de las reglas de forma y de sesión -----------------------------------------------------------

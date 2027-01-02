@@ -19,6 +19,7 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   T13 lo que otra parte anota en el carril mientras se mide el código queda
  *   T14 un comando que no muestra nada no es pasar
  *   T15 los argumentos del comando llegan enteros: espacios, comillas, `$` y `*`
+ *   T16 si no hay con qué lanzar el envoltorio, no corre ni anota, y dice por qué
  *
  * stable-data: crea repos de git y casas en carpetas temporales; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/lane-live-check.test.js < /dev/null
@@ -230,7 +231,22 @@ test('T14 SinNadaQueVer_NoEsPasar', () => {
 
 test('T15 LosArgumentosDelComando_LleganEnteros', () => {
   const l = lab();
-  const raros = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '; echo no'];
-  assert.equal(correr(l, [...PASA, ...nodo("console.log('ARGS' + JSON.stringify(process.argv.slice(1)))"), ...raros]).status, 0);
-  assert.ok(fs.readFileSync(carril(l).enVivo.salida, 'utf8').includes(`ARGS${JSON.stringify(raros)}`));
+  const raros = ['con espacio', 'com"illa', "d'a", '$HOME', '*', '; echo no', '', '\\\\srv\\x y', 'fin b\\', '{a,b}', '~', 'a\nb'];
+  const codigo = "console.log('ARGS' + JSON.stringify(process.argv.slice(1))); console.log('HEREDA' + ('BASH_SCRIPT_CALL' in process.env))";
+  assert.equal(correr(l, [...PASA, ...nodo(codigo), ...raros]).status, 0);
+  const salida = fs.readFileSync(carril(l).enVivo.salida, 'utf8');
+  assert.ok(salida.includes(`ARGS${JSON.stringify(raros)}`), salida);
+  assert.match(salida, /HEREDAfalse/, 'el comando no hereda la variable con los argumentos');
+});
+
+test('T16 SiNoSePuedeLanzar_NoCorreYDiceElMotivo', () => {
+  const l = lab();
+  const previo = path.join(l.dir, '..', 'sin-lanzador.js');
+  fs.writeFileSync(previo, `const t = require(${JSON.stringify(path.join(SCRIPTS, 'lib', 'portable-tools.js'))});
+t.scriptLaunch = () => ({ file: null, args: [], env: {}, error: 'no hay con qué lanzarlo' });
+`);
+  const r = correr(l, VERDE, ['--require', previo]);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no hay con qué lanzarlo; no corrí nada/);
+  assert.equal(carril(l).enVivo, undefined, 'no anotó');
 });

@@ -51,7 +51,8 @@ const QUE_ES = Object.freeze({ A: 'auth o security en la ruta', B: 'payment en l
   D: 'un .sql o drizzle/ dentro de las pruebas', otros: 'ninguno de los cuatro' });
 
 function gitPorDefecto(repo, args) {
-  const r = spawnGit(repo, ['-c', 'core.quotepath=false', ...args], { timeout: 60000, maxBuffer: SALIDA_MAX });
+  // `log.showroot` en false en la máquina deja sin archivos al primer commit, y sin error
+  const r = spawnGit(repo, ['-c', 'core.quotepath=false', '-c', 'log.showroot=true', ...args], { timeout: 60000, maxBuffer: SALIDA_MAX });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`git ${args[0]}: ${String(r.stderr || '').trim().split('\n')[0] || `salió con ${r.status}`}`);
   return r.stdout;

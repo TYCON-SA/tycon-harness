@@ -12,7 +12,7 @@ const {
   VALID_PIPELINE_STATUSES, VALID_STATUSES, anotarAprobacion, anotarArranque,
   anotarSalteoEnElRegistro, antesDeLaRevision, appendLog,
   carpetaDeLaCorrida, conHoraDelPaso, dondeViveLaHistoria, estado,
-  firmaDelDueno, formasDeFirmarArchivo, fs, huellaDelPlan, nn, nowIso, os,
+  firmaDelDueno, formasDeFirmarArchivo, fs, nn, nowIso, os,
   ownerWindow, path, porDe, quitarSalteoDelRegistro,
   readMarker, readOwnMarkerRaw, resolveStoryPath, sellosDe, syncSessionState,
   trabajarSobreElDestino, vueltaCongeladaComprobada, writeMarker,
@@ -32,14 +32,28 @@ function cmdSnapshotIter(nRaw, flags) {
     console.error('marker.js snapshot-iter: N debe ser entero >= 1');
     process.exit(2);
   }
-  const marker = readMarker();
+  let marker = readMarker();
   if (!marker) {
     console.error('marker.js snapshot-iter: no hay marker activo para esta sesión');
     process.exit(1);
   }
   // el sello de la vuelta es el de su lanzamiento: la foto lo copia, nunca lo recalcula sobre la carpeta viva
   const congelada = vueltaCongeladaComprobada('revisores', 'snapshot-iter');
-  marker.iterations = marker.iterations || {};
+  // Comprobar las copias tarda, y la foto puede seguir de fondo con la corrida andando: el marcador se vuelve a leer
+  // después de eso y antes de guardar, para no pisar lo que se anotó en el medio. Si la corrida se cerró o es otra, no
+  // hay dónde guardar la foto: escribirla reviviría la cerrada o le daría a la nueva una vuelta que no lanzó
+  const releer = () => {
+    const m = readMarker();
+    if (!m || String(m.storyId) !== String(marker.storyId) || m.startedAt !== marker.startedAt) {
+      // de fondo nadie lee la pantalla: queda en gates.log, con los datos de la corrida que pidió la foto
+      appendLog('gates.log', { name: 'snapshot-discarded', storyId: marker.storyId || null, repoPath: marker.repoPath || null, storyPath: marker.storyPath || null, iter: n, motivo: 'la corrida se cerró o cambió mientras se tomaba la foto' });
+      console.error(`marker.js snapshot-iter ${n}: la corrida se cerró o cambió mientras se tomaba la foto; no la guardo.`);
+      process.exit(1);
+    }
+    m.iterations = m.iterations || {};
+    return m;
+  };
+  marker = releer();
   // Los probes transitorios del pase adversarial NO entran a la foto: son archivos `__probe*`/`_probe_*`
   // que nadie escribió y se borran solos. Contaminan el insumo del re-loop y hacen parecer sano un
   // registro ciego. Convención de nombres: la guía del paso «Pase adversarial».
@@ -83,6 +97,7 @@ function cmdSnapshotIter(nRaw, flags) {
   const selloDeLaVuelta = congelada && congelada.etiqueta === `rev-iter${n}` ? Date.parse(congelada.ts) : NaN;
   const escribir = (ts0) => {
     const ts = Number.isFinite(selloDeLaVuelta) && Date.parse(ts0) > selloDeLaVuelta ? new Date(selloDeLaVuelta).toISOString() : ts0;
+    marker = releer();
     marker.iterations[String(n)] = {
       ts,
       filesSnapshot: foto,
@@ -254,14 +269,11 @@ function planSigueAprobado(marker, parte = null) {
   const declarada = parte && parte.valid && !parte.derivada && Array.isArray(parte.files) && parte.files.length ? parte.files : null;
   if (deLaRevision && !declarada) return { mantener: false, caso: 'la aprobación fue de la revisión automática y la parte no declara una lista de archivos (files:) que valga: con la parte la da de nuevo quien la dio' };
   if (!ap.planSha) return { mantener: false, caso: 'la aprobación es de antes de guardar la huella del plan' };
-  const ahora = huellaDelPlan(marker);
-  if (!ahora.sha) return { mantener: false, caso: `no pude leer el plan de ahora (${ahora.motivo})` };
-  if (ahora.sha !== ap.planSha) return { mantener: false, caso: `el plan cambió desde que lo aprobó ${quien}` };
-  const maqueta = marker.mockupApproval;
-  if (maqueta) {
-    let sha = null;
-    try { sha = require('../mockup.js').mockupHash(fs.readFileSync(maqueta.file, 'utf8')); } catch (_) { sha = null; }
-    if (!sha || sha !== maqueta.sha256) return { mantener: false, caso: 'la maqueta aprobada cambió o no se puede leer' };
+  const change = require('./plan-review.js').approvedPlanChange(marker, { always: true });
+  if (change) {
+    return { mantener: false, caso: change.plan === 'unreadable' ? `no pude leer el plan de ahora (${change.detail})`
+      : change.plan === 'not-recorded' ? 'la aprobación anotada es de otra ejecución'
+        : change.plan ? `el plan cambió desde que lo aprobó ${quien}` : 'la maqueta aprobada cambió o no se puede leer' };
   }
   if (deLaRevision) return { mantener: true, caso: 'el plan no cambió desde que lo aprobó la revisión automática: el portón de la parte usa la lista de archivos que la historia le declara', lista: declarada };
   return { mantener: true, caso: 'el plan no cambió desde que lo aprobó una persona' };
@@ -378,10 +390,21 @@ function cmdSetBatch(nombre) {
 /**
  * `sync-mode`: el marcador de esta sesión con el modo de trabajo del registro de la rama y lo que sumó el núcleo
  * (lib/run-mode.js). Lo llama `pipeline.js next` antes de decir qué sigue. Sin marcador o sin cambios, no escribe nada.
+ * Con el plan cambiado desde que se aprobó, antes deja «Aprobar el plan» pendiente otra vez: así `next` no manda a programar
+ * lo que nadie aprobó.
  */
 function cmdSyncMode() {
   const marker = readMarker();
-  if (!marker || !marker.storyId || marker.stepScheme !== 2) return;
+  if (!marker || !marker.storyId) return;
+  const PR = require('./plan-review.js');
+  const change = PR.approvedPlanChange(marker);
+  if (PR.voidsPlanApproval(change)) {
+    PR.reopenPlanApproval(marker, change);
+    writeMarker(marker);
+    syncSessionState(estado.SID);
+    appendLog('gates.log', { name: 'plan-reopened', status: 'ok', story: marker.storyId, via: 'next', plan: change.plan, mockup: change.mockup });
+  }
+  if (marker.stepScheme !== 2) return;
   const RM = require('./run-mode.js');
   const log = (l) => appendLog('gates.log', l);
   let s = RM.sync(marker, { log }).marker;

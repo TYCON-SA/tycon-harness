@@ -47,7 +47,8 @@ const { writeAtomic } = require('../../setup/harness/state.js');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 // los lugares de las historias los dice la pieza de crear historias; se carga recién al leer, no cuando la oficina carga esto
 const swb = () => require(path.join(ROOT, 'skills', 'tycon-create-story', 'scripts', 'story-without-bmad.js'));
-const OWNER_REPO = /^[^/\s]+\/[^/\s]+$/;
+// un repo con su dueño, que en alguna plataforma es un grupo con subgrupos: `dueño/repo`, `grupo/sub/repo`
+const OWNER_REPO = /^[^/\s]+(?:\/[^/\s]+)+$/;
 const STATES = require(path.join(ROOT, 'scripts', 'metrics', 'states.json'));
 const wip = () => require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
 const evidence = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'evidence-config.js'));
@@ -820,8 +821,8 @@ function whoOf(story, runs, { nameOf = () => null, assigned = null } = {}) {
 /**
  * El cruce de una historia con lo asignado a la persona (`mine`, de my-assigned.js `readMine`): `(historia, proyecto)
  * → 'yes' | 'no' | null`. Cuenta sólo una lista medida de la plataforma que el perfil elige hoy para los pedidos de
- * trabajo (`workPlatform`); si no, siempre null (como hoy). Un pedido cuyo proyecto es `dueño/repo` tiene un número de
- * cada repo: se cruza por número más el repo de los pedidos del proyecto (`repoPedidos`, de su work-items.yaml) o, si no
+ * trabajo (`workPlatform`); si no, siempre null (como hoy). Un pedido cuyo proyecto es `dueño/repo`, o `grupo/sub/repo`,
+ * tiene un número de cada repo: se cruza por número más el repo de los pedidos del proyecto (`repoPedidos`, de su work-items.yaml) o, si no
  * lo declara, el remoto del lugar (sin la plataforma delante), sin mayúsculas. Sin ninguno de los dos con forma
  * `dueño/repo` no se puede cruzar: null, nunca «no». Los demás tienen un id de toda la plataforma: se cruzan por id. Una
  * lista recortada no dice «no».

@@ -317,12 +317,12 @@ function renglonDe(c, s, actual) {
     case 'reviewers': {
       const h = hallazgos(c);
       const bloq = h.lista.filter((a) => a.bloquea);
-      const n = RR.vueltas(m);
+      const n = RR.vueltasMedidas(m, { stateDir: c.estado });
       if (bloq.length) {
         const max = tope(c);
         const ex = extras(c);
         const total = max === null || !ex.completo ? 'no medido' : String(max + ex.n);
-        return { mark: '✗', motive: `vuelta ${n} de ${total}: ${bloq[0].regla}` };
+        return { mark: '✗', motive: `vuelta ${n === null ? 'no medida' : n} de ${total}: ${bloq[0].regla}` };
       }
       const pendiente = otraVuelta(m);
       if (pendiente && pendiente.noMedida) return { mark: '●', motive: 'si falta otra vuelta: no medido' };
@@ -488,7 +488,7 @@ function final(opts) {
     coordinadora: r.lineas.filter((l) => l && l.tipo !== 'manual' && l.delegacion).length,
   };
 
-  return finalText({ entro, trabajoMs: trabajo, esperaMs: espera, vueltas: RR.vueltas(m), extras: extras(c), firmas, consumo: dump ? dump.consumo : undefined });
+  return finalText({ entro, trabajoMs: trabajo, esperaMs: espera, vueltas: RR.vueltasMedidas(m, { stateDir: c.estado, hasta: dump && dump.archivedAt }), extras: extras(c), firmas, consumo: dump ? dump.consumo : undefined });
 }
 
 /** El texto del aviso del cierre: el título, los renglones en ✗ y el renglón final. */

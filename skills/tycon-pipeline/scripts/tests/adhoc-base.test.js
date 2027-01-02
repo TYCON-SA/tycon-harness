@@ -517,6 +517,127 @@ test('T16 AdhocBase_UnbackedClose_NoTip @story-8.276 @ac-21', async (t) => {
   });
 });
 
+// ── lo ya revisado no se olvida, aunque después hayan guardado muchas otras sesiones ──────────────────────────────────
+/** `n` guardados de otras ramas después de los de la prueba, como los dejan las otras sesiones de la máquina. */
+function guardanOtras(h, n, { repo = '/otro/repo' } = {}) {
+  const uno = (i) => JSON.stringify({ ts: new Date().toISOString(), repo, rama: `wt/otra-${i}`, base: 'a'.repeat(40), carril: 'b'.repeat(16), marca: false, revisado: true, archivos: {} });
+  fs.appendFileSync(guardadosPath(h), `${Array.from({ length: n }, (_, i) => uno(i)).join('\n')}\n`);
+}
+
+// 🔴 Falla con: los últimos 200 guardados de toda la máquina elegidos antes que la rama: un trabajo revisado hace dos días
+// pide revisar todo otra vez, porque las otras sesiones guardaron más que eso en el medio.
+test('T19 AdhocBase_OtherSessionsSavedALot_TheReviewedTipIsNotForgotten', async (t) => {
+  const conLaPunta = (tt, n) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    carril(h, d);
+    guardarPorElCarril(h, d, archivos('a', 3));
+    const P = sh(d, 'rev-parse', 'HEAD');
+    cerrarCarril(h);
+    guardanOtras(h, n);
+    return { d, h, P };
+  };
+  await t.test('con 2.500 guardados de otras ramas después, mide desde lo revisado', (tt) => {
+    const { d, h, P } = conLaPunta(tt, 2500);
+    carril(h, d);
+    escribir(d, 'src/a0.js', '// el arreglo\n');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a0.js']);
+  });
+  // lo que NO puede pasar: que recordar más dé por revisado código que cambió
+  await t.test('lo cambiado después de lo revisado cuenta, guardado o sin guardar', (tt) => {
+    const { d, h, P } = conLaPunta(tt, 2500);
+    escribir(d, 'src/a1.js', '// cambiado sin pasar por el freno\n');
+    escribir(d, 'src/sin-revisar.js', '// nuevo, sin pasar por el freno\n');
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'sin revisar');
+    carril(h, d);
+    escribir(d, 'src/a2.js', '// el arreglo\n');
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+    assert.deepStrictEqual(rutasDe(e), ['src/a1.js', 'src/a2.js', 'src/sin-revisar.js']);
+  });
+  await t.test('la rama rehecha con otro contenido, el mismo nombre y la misma base: no vale', (tt) => {
+    const { d, h } = conLaPunta(tt, 2500);
+    const M = sh(d, 'rev-parse', 'origin/main');
+    sh(d, 'reset', '-q', '--hard', M);
+    for (const r of archivos('a', 3)) escribir(d, r, `// ${r} con otro contenido\n`);
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'rehecha');
+    carril(h, d);
+    const e = medida(h, d);
+    assert.deepStrictEqual(e.base, { sha: M, de: 'integracion' });
+    assert.deepStrictEqual(rutasDe(e), archivos('a', 3));
+  });
+  await t.test('el mismo nombre de rama en otro repo: no vale', (tt) => {
+    const d = repoConOrigin(tt);
+    const h = home(tt);
+    for (const r of archivos('a', 2)) escribir(d, r, `// ${r} v1\n`);
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'sin revisar');
+    const blob = (r) => sh(d, 'rev-parse', `HEAD:${r}`);
+    fs.writeFileSync(guardadosPath(h), `${JSON.stringify({ ts: new Date().toISOString(), repo: '/otro/repo', rama: RAMA, base: sh(d, 'rev-parse', 'origin/main'), carril: 'b'.repeat(16), marca: false, revisado: true,
+      archivos: Object.fromEntries(archivos('a', 2).map((r) => [r, { indice: blob(r), disco: blob(r) }])) })}\n`);
+    guardanOtras(h, 300);
+    carril(h, d);
+    assert.strictEqual(medida(h, d).base.de, 'integracion');
+  });
+  // un renglón cortado a la mitad se dice mientras es de los últimos; uno viejo no avisa para siempre ni tapa lo revisado
+  await t.test('un renglón viejo que no se lee no tapa lo revisado ni avisa', (tt) => {
+    for (const renglon of ['{"esto no cierra', `{"ts":"x","repo":"/otro","rama":${JSON.stringify(RAMA)},"ba`, JSON.stringify({ repo: '/otro', rama: RAMA, base: 'x' })]) {
+      const d = repoConOrigin(tt);
+      const h = home(tt);
+      fs.writeFileSync(guardadosPath(h), `${renglon}\n`);
+      guardanOtras(h, 300);
+      carril(h, d);
+      guardarPorElCarril(h, d, archivos('a', 2));
+      const P = sh(d, 'rev-parse', 'HEAD');
+      cerrarCarril(h);
+      carril(h, d);
+      const e = medida(h, d);
+      assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' }, renglon);
+      assert.ok(!e.avisos.some((a) => /que no se leen/.test(a)), `${renglon}: ${e.avisos.join(' · ')}`);
+    }
+  });
+});
+
+// 🔴 Falla con: los últimos 50 cierres de la máquina elegidos antes que la rama: lo que cerró una historia se olvida cuando
+// las otras sesiones cierran 50 más.
+test('T19b AdhocBase_OtherRunsClosedALot_TheClosedRunIsNotForgotten', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  for (const r of archivos('b', 3)) escribir(d, r, `// ${r}\n`);
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '-m', 'la corrida');
+  const P = sh(d, 'rev-parse', 'HEAD');
+  corridaArchivada(h, d);
+  const dir = path.join(estado(h), 'timing-history');
+  // una hora fija, muy posterior a la del cierre de la prueba
+  const despues = Date.UTC(2100, 0, 1) / 1000;
+  for (let i = 0; i < 60; i += 1) {
+    const f = path.join(dir, `otra-${i}.json`);
+    fs.writeFileSync(f, JSON.stringify({ marker: { storyId: '1.1', cierre: { estado: 'completa' }, prepareCommitHuellas: [{ repo: '/otro/repo', rama: 'wt/otra', arbol: 'a'.repeat(40), cabeza: 'b'.repeat(40) }] } }));
+    fs.utimesSync(f, despues + i, despues + i);
+  }
+  carril(h, d);
+  escribir(d, 'src/b1.js', '// el arreglo\n');
+  const e = medida(h, d);
+  assert.deepStrictEqual(e.base, { sha: P, de: 'constancia' });
+  assert.deepStrictEqual(rutasDe(e), ['src/b1.js']);
+});
+
+// 🔴 Falla con: las ramas de un carril viejo buscadas en los últimos 2.000 guardados de la máquina.
+test('T19c RamasDelCarril_CarrilViejo_NoSePierden', (t) => {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  carril(h, d);
+  const a = leerCarril(h);
+  guardarPorElCarril(h, d, archivos('a', 1));
+  guardanOtras(h, 2500);
+  assert.deepStrictEqual([...base().ramasDelCarril({ adhoc: a, repo: d, dir: estado(h) }).ramas], [RAMA]);
+});
+
 // 🔴 Falla con: lo que trajo un merge de `main` commiteado después de la punta contado como del carril, o el pedido entero
 // contado de nuevo. Con main traído después de la punta, se mide contra la punta juntada con main (fila 262, decisión del
 // dueño del 25/11 23:10, cambia el AC 15 de la 8.276): cuenta sólo el arreglo.
@@ -543,8 +664,9 @@ test('T17 AdhocBase_MainMergedAfterTip_MeasuresFromTipJoinedWithMain @story-8.27
   assert.deepStrictEqual(rutasDe(e), ['src/a1.js']);
 });
 
-// 🔴 Falla con: una punta que no junta limpio con main tomada igual como base (lo que resolvió el choque quedaría afuera).
-test('T17b AdhocBase_TipConflictsWithMain_MainAsToday @story-8.276 @ac-15 @fila-262', (t) => {
+// 🔴 Falla con: una punta que no junta limpio con main que manda a medir la rama entera, o tomada como base con lo que
+// resolvió el choque afuera de la cuenta.
+test('T17b AdhocBase_TipConflictsWithMain_CountsTheConflictAndTheFix @story-8.276 @ac-15 @fila-262', (t) => {
   const d = repoConOrigin(t);
   const h = home(t);
   carril(h, d);
@@ -564,8 +686,128 @@ test('T17b AdhocBase_TipConflictsWithMain_MainAsToday @story-8.276 @ac-15 @fila-
   carril(h, d);
   escribir(d, 'src/a1.js', '// el arreglo\n');
   const e = medida(h, d);
-  assert.deepStrictEqual(e.base, { sha: sh(d, 'rev-parse', 'origin/main'), de: 'integracion' });
+  assert.strictEqual(e.base.de, 'constancia-con-main', JSON.stringify(e.base));
   assert.deepStrictEqual(rutasDe(e), ['src/a0.js', 'src/a1.js']);
+});
+
+/**
+ * Una rama ya guardada por un carril y `main` con otro pedido encima: chocan en `src/choca.js`, los dos cambiaron
+ * `src/los-dos.js` en renglones que git junta solo, y main borró `src/borrado.js`, que la rama cambió. Los tres
+ * `src/a<n>.js` son sólo de la rama, y `src/de-main.js`, sólo de main.
+ */
+function ramaYMainQueChocan(t) {
+  const d = repoConOrigin(t);
+  const h = home(t);
+  const renglones = (cabeza, pie) => `${[cabeza, ...Array.from({ length: 8 }, (_, i) => `// ${i}`), pie].join('\n')}\n`;
+  const guardarEnMain = (cambios) => {
+    sh(d, 'checkout', '-q', 'main');
+    for (const [r, c] of Object.entries(cambios)) { if (c === null) sh(d, 'rm', '-q', r); else escribir(d, r, c); }
+    sh(d, 'add', '-A');
+    sh(d, 'commit', '-q', '-m', 'de otro pedido');
+    sh(d, 'push', '-q', 'origin', 'main');
+    sh(d, 'checkout', '-q', RAMA);
+  };
+  guardarEnMain({ 'src/los-dos.js': renglones('// cabeza', '// pie'), 'src/choca.js': '// base\n', 'src/borrado.js': '// base\n' });
+  sh(d, 'merge', '-q', '--ff-only', 'main');
+  carril(h, d);
+  escribir(d, 'src/los-dos.js', renglones('// cabeza de la rama', '// pie'));
+  escribir(d, 'src/choca.js', '// la rama\n');
+  escribir(d, 'src/borrado.js', '// la rama\n');
+  const freno = guardarPorElCarril(h, d, archivos('a', 3));
+  assert.ok(!(freno && freno.texto), JSON.stringify(freno));
+  cerrarCarril(h);
+  guardarEnMain({ 'src/los-dos.js': renglones('// cabeza', '// pie de main'), 'src/choca.js': '// main\n', 'src/borrado.js': null, 'src/de-main.js': '// main\n' });
+  return { d, h };
+}
+/** La unión con main, con cada choque resuelto (`{ ruta: contenido }`, null la borra), y lo que mide un carril nuevo. */
+function medirLaUnion({ d, h }, resuelto, { base = 'constancia-con-main' } = {}) {
+  const r = spawnSync('git', ['-C', d, 'merge', '-q', '--no-edit', 'main'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  assert.strictEqual(r.status, 1, `la unión tiene que chocar: ${r.stdout}${r.stderr}`);
+  for (const [ruta, c] of Object.entries(resuelto)) { if (c === null) fs.rmSync(path.join(d, ruta), { force: true }); else escribir(d, ruta, c); }
+  sh(d, 'add', '-A');
+  sh(d, 'commit', '-q', '--no-edit');
+  sh(d, 'fetch', '-q', 'origin');
+  carril(h, d);
+  const e = medida(h, d);
+  assert.strictEqual(e.base.de, base, JSON.stringify([e.base, e.avisos, e.fallas]));
+  if (base === 'integracion') assert.ok(e.avisos.some((a) => /merge-tree/.test(a)), JSON.stringify(e.avisos));
+  return rutasDe(e);
+}
+
+// 🔴 Falla con: una salida de git que no es ni «juntan limpio» ni «chocan» usada como base; o la rama entera medida sin
+// decir por qué.
+test('T17d AdhocBase_MergeTreeFails_WholeBranchWithNotice @T-1877', async (t) => {
+  const R = require(path.join(SCRIPTS, 'lib', 'path-resolver.js'));
+  const real = R.runGit;
+  for (const [name, answer] of [['git no pudo', { ok: false, status: 128, raw: `${'a'.repeat(40)}\0src/choca.js\0`, err: 'fatal: de prueba' }],
+    ['choque sin el árbol', { ok: false, status: 1, raw: '', err: '' }], ['limpio sin el árbol', { ok: true, status: 0, raw: '', err: '' }]]) {
+    await t.test(name, (tt) => {
+      const { d, h } = ramaYMainQueChocan(tt);
+      tt.mock.method(R, 'runGit', (repo, args, ...rest) => (args.includes('merge-tree') ? answer : real(repo, args, ...rest)));
+      const e = medirLaUnion({ d, h }, { 'src/choca.js': '// las dos\n', 'src/borrado.js': '// la rama\n' }, { base: 'integracion' });
+      assert.deepStrictEqual(e, ['src/a0.js', 'src/a1.js', 'src/a2.js', 'src/borrado.js', 'src/choca.js', 'src/los-dos.js']);
+    });
+  }
+});
+
+// 🔴 Falla con: lo de la rama dado por revisado, o lo de main contado como de la rama, cuando una carpeta de un lado tiene
+// el nombre de un archivo del otro: git nombra ese choque con una ruta que no está en ninguno de los dos.
+test('T17e AdhocBase_FolderAgainstFile_WholeBranchWithNotice @T-1877', async (t) => {
+  for (const [name, inBranch, inMain] of [['carpeta en la rama, archivo en main', 'src/d/adentro.js', 'src/d'], ['archivo en la rama, carpeta en main', 'src/d', 'src/d/adentro.js']]) {
+    await t.test(name, (tt) => {
+      const d = repoConOrigin(tt);
+      const h = home(tt);
+      carril(h, d);
+      guardarPorElCarril(h, d, ['src/a0.js', inBranch]);
+      cerrarCarril(h);
+      sh(d, 'checkout', '-q', 'main');
+      escribir(d, inMain, '// main\n');
+      sh(d, 'add', '-A');
+      sh(d, 'commit', '-q', '-m', 'de otro pedido');
+      sh(d, 'push', '-q', 'origin', 'main');
+      sh(d, 'checkout', '-q', RAMA);
+      const joined = spawnSync('git', ['-C', d, 'merge', '-q', '--no-edit', 'main'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+      assert.strictEqual(joined.status, 1, `la unión tiene que chocar: ${joined.stdout}${joined.stderr}`);
+      // resuelta dejando los dos: lo de main como está, y lo de la rama con otro nombre
+      fs.rmSync(path.join(d, 'src', 'd'), { recursive: true, force: true });
+      for (const f of fs.readdirSync(path.join(d, 'src'))) if (f.startsWith('d~')) fs.rmSync(path.join(d, 'src', f), { recursive: true });
+      escribir(d, inMain, '// main\n');
+      escribir(d, 'src/e.js', '// la rama\n');
+      sh(d, 'add', '-A');
+      sh(d, 'commit', '-q', '--no-edit');
+      sh(d, 'fetch', '-q', 'origin');
+      carril(h, d);
+      const e = medida(h, d);
+      assert.strictEqual(e.base.de, 'integracion', JSON.stringify([e.base, rutasDe(e)]));
+      assert.ok(e.avisos.some((a) => /choca una carpeta contra un archivo/.test(a)), JSON.stringify(e.avisos));
+      assert.deepStrictEqual(rutasDe(e), ['src/a0.js', 'src/e.js']);
+    });
+  }
+});
+
+// 🔴 Falla con: la rama entera pedida de nuevo por un choque; un choque resuelto que no se cuenta; o lo que git juntó solo
+// adentro de un archivo que cambiaron los dos lados dado por revisado.
+test('T17c AdhocBase_ConflictWithMain_CountsConflictsAndFilesChangedOnBothSides @T-1877', async (t) => {
+  const resuelto = { 'src/choca.js': '// las dos\n', 'src/borrado.js': '// la rama\n' };
+  await t.test('lo que chocó y lo que cambiaron los dos; ni lo de la rama ya revisado ni lo de main', (tt) => {
+    assert.deepStrictEqual(medirLaUnion(ramaYMainQueChocan(tt), resuelto), ['src/borrado.js', 'src/choca.js', 'src/los-dos.js']);
+  });
+  await t.test('un choque resuelto dejando lo de la rama cuenta igual', (tt) => {
+    assert.deepStrictEqual(medirLaUnion(ramaYMainQueChocan(tt), { ...resuelto, 'src/choca.js': '// la rama\n' }), ['src/borrado.js', 'src/choca.js', 'src/los-dos.js']);
+  });
+  await t.test('resuelto dejando lo de main no queda nada de la rama en ese archivo, como al medir contra main', (tt) => {
+    assert.deepStrictEqual(medirLaUnion(ramaYMainQueChocan(tt), { 'src/choca.js': '// main\n', 'src/borrado.js': null }), ['src/los-dos.js']);
+  });
+  await t.test('lo que la sesión toca de paso en un archivo ya revisado cuenta', (tt) => {
+    assert.deepStrictEqual(medirLaUnion(ramaYMainQueChocan(tt), { ...resuelto, 'src/a1.js': '// de paso\n' }), ['src/a1.js', 'src/borrado.js', 'src/choca.js', 'src/los-dos.js']);
+  });
+  await t.test('un commit de la rama sin constancia, anterior a la unión, cuenta', (tt) => {
+    const lab = ramaYMainQueChocan(tt);
+    escribir(lab.d, 'src/sin-revisar.js', '// nadie lo miró\n');
+    sh(lab.d, 'add', '-A');
+    sh(lab.d, 'commit', '-q', '-m', 'sin pasar por el freno');
+    assert.deepStrictEqual(medirLaUnion(lab, resuelto), ['src/borrado.js', 'src/choca.js', 'src/los-dos.js', 'src/sin-revisar.js']);
+  });
 });
 
 // ── ampliar la lista del mismo trabajo ─────────────────────────────────────────────────────────────────────────────

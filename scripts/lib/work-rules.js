@@ -20,13 +20,15 @@
  * otra forma las descarta y el archivo sigue valiendo. Cada regla la valida este archivo: una regla rota queda afuera
  * con su problema y las demás siguen; si tenía el id de una de fábrica, vale la de fábrica.
  *
- * Las reglas todavía no deciden nada: hasta la salida de los modos (9.24) las leen sus pruebas, esta línea de comandos y
- * el sitio, y rule-check.js toma de las de fábrica sólo el nombre y lo que suma cada una (lo que se pide lo sigue
- * decidiendo el riesgo alto de hoy).
+ * Qué decide cada una. Una regla propia (`source: org`) suma sus controles a un trabajo con modo (`ownHits`): mira una
+ * carpeta, la pantalla o el tamaño, lo que se sabe con la lista de archivos. Las de fábrica y las convertidas sólo ponen
+ * el nombre: lo que piden lo sigue decidiendo el riesgo alto de hoy.
  *
  *   readRules({ tree }) → { all, applied, suggested, removed, problems }
  *   validateRule(rule, { key, topics, modes }) → [<problema>, …]
  *   appliesToMode(rule, modeId) → si la regla aplicada vale en ese modo
+ *   ownRules(modeId, { tree }) → { rules, problems }: las propias que deciden en ese modo, y lo que no se puede usar
+ *   ownHits({ files, repo, modeId, tree }) → { hits: [{ regla, nombre, tema, archivo, por, adds }], unmeasured }
  *
  * Línea de comandos:
  *   node scripts/lib/work-rules.js check [--tree <carpeta>]          las reglas con su estado y los problemas
@@ -45,10 +47,13 @@ const ROOT = path.join(__dirname, '..', '..');
 const PIPELINE_LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
 const T = require(path.join(PIPELINE_LIB, 'topics.js'));
 const { matchGlob } = require(path.join(PIPELINE_LIB, 'match-glob.js'));
+const { sameName } = require(path.join(PIPELINE_LIB, 'path-resolver.js'));
 
 const VERSION = 1;
 const RULE_KEYS = Object.freeze(['version', 'id', 'name', 'topic', 'params', 'modes', 'adds', 'skippable', 'state', 'source']);
 const ADDS = Object.freeze(['reviewers', 'adversarial-pass', 'live-check', 'human-plan']);
+// los temas que se saben con la lista de archivos: los que puede mirar una regla propia
+const BY_FILES = Object.freeze(['folder', 'screen', 'size']);
 const STATES = Object.freeze(['applied', 'suggested', 'removed']);
 const SOURCES = Object.freeze(['factory', 'org', 'converted']);
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -237,6 +242,101 @@ function readRules({ tree = ROOT } = {}) {
   };
 }
 
+// ── las reglas propias de la organización ─────────────────────────────────────────────────────────────────────────
+
+/** Las propias que no suman nada, con su motivo: las aplicadas que miran un tema que no se sabe con la lista de archivos. */
+const idleRules = (rules) => rules.filter((r) => r.source === 'org' && !BY_FILES.includes(r.topic))
+  .map((r) => `regla «${r.id}»: no suma nada: una regla propia mira una carpeta, la pantalla o el tamaño, no el tema «${r.topic}»`);
+
+/**
+ * Las reglas propias que deciden en el modo `modeId`, y en `problems` lo que no se puede usar: nunca se calla. Un problema
+ * de una de fábrica no va: ésa la decide el riesgo de hoy.
+ */
+function ownRules(modeId, { tree = ROOT } = {}) {
+  const { applied, problems } = readRules({ tree });
+  const own = applied.filter((r) => r.source === 'org' && appliesToMode(r, modeId));
+  return { rules: own.filter((r) => BY_FILES.includes(r.topic)),
+    problems: [...problems.filter((p) => !FACTORY_IDS.some((id) => p.includes(`«${id}»`))), ...idleRules(own)] };
+}
+
+/**
+ * Cómo puede nombrar una regla al repo de `dir`. `root`: el nombre de su carpeta principal y, por su `origin`, «repo»,
+ * «proyecto/repo» y «organización/repo»: la carpeta cambia de una máquina a otra, y dos proyectos pueden tener un repo que
+ * se llama igual. `top` es la raíz del repo. Con `dir` adentro de otro repo, `prefix` es su ruta y `folder` su nombre; las dos
+ * son null si git no las dijo. `known`: si se leyó el `origin`.
+ */
+function repoNames(dir) {
+  const { mainOf, gitIn } = require('./sibling-copy.js');
+  const id = require('./owner-approval.js').folderRepo(dir);
+  const folder = path.basename(path.resolve(dir));
+  const place = gitIn(dir, ['rev-parse', '--show-toplevel', '--show-prefix']);
+  const [top, prefix = ''] = place.code === 0 ? place.out.split(/\r?\n/) : [null, null];
+  return {
+    root: [path.basename(mainOf(dir) || path.resolve(dir)), ...(id ? [id.repo, ...[id.project, id.org].filter(Boolean).map((x) => `${x}/${id.repo}`)] : [])],
+    top, prefix, folder, known: Boolean(id),
+  };
+}
+
+/** Si `file` cae en `glob`. Una carpeta escrita sin comodines («docs», «docs/») alcanza todo lo que tiene adentro. */
+const reaches = (file, glob) => matchGlob(file, glob) || (!/[*{]/.test(glob) && matchGlob(file, `${glob.replace(/\/+$/, '')}/**`));
+
+/** El primer archivo que cae en una carpeta de la regla, null si ninguno, o undefined si no se sabe si es este repo. */
+function inFolder(rule, files, names) {
+  const named = (list) => rule.params.filter((p) => list.some((n) => sameName(n, p.repo)));
+  const fromRoot = named(names.root);
+  const fromHere = names.prefix ? named([names.folder]) : [];
+  const file = files.find((f) => fromRoot.some((p) => reaches(fromTop(f, names), p.glob)) || fromHere.some((p) => reaches(f, p.glob)));
+  if (file) return file;
+  return names.prefix !== null && (names.known || fromRoot.length || fromHere.length) ? null : undefined;
+}
+
+/** La ruta de `file` (relativa a la carpeta del trabajo) desde la raíz de su repo; con «../» adelante, está afuera. */
+const fromTop = (file, names) => path.posix.normalize(`${names.prefix || ''}${file}`);
+
+/** La ruta de `file` desde la carpeta del trabajo. Una entera se mide contra la raíz que dijo git, que viene sin enlaces. */
+function fromWork(file, repo, names) {
+  if (!path.isAbsolute(file)) return file;
+  const relative = (root) => path.relative(root, file).split(path.sep).join('/');
+  const top = names.top ? relative(names.top) : '../';
+  return top.startsWith('../') || path.isAbsolute(top) ? relative(path.resolve(repo)) : path.posix.relative(names.prefix, top);
+}
+
+/**
+ * Lo que suman las reglas propias del modo `modeId` por `files` (relativos a `repo`, o enteros si están afuera de esa
+ * carpeta): un hit por regla, con su primer archivo. Mira todo el repo aunque el trabajo sea en una carpeta de adentro; lo
+ * de otro repo no lo mira, y lo dice. El tamaño se cuenta por repo. `hasPlan`: si el modo aprueba un plan; sin él, una
+ * regla que sólo pide el plan de una persona no suma nada, y se dice.
+ */
+function ownHits({ files: given, repo, modeId, tree = ROOT, hasPlan = true }) {
+  if (!modeId) return { hits: [], unmeasured: [] };
+  const { rules, problems } = ownRules(modeId, { tree });
+  const unmeasured = [...problems];
+  if (!repo || !given.length || !rules.length) return { hits: [], unmeasured };
+  const names = repoNames(repo);
+  const name = path.basename(path.resolve(repo));
+  const all = [...new Set(given.map((f) => fromWork(f, repo, names)))];
+  const files = all.filter((f) => !path.isAbsolute(f) && !fromTop(f, names).startsWith('../'));
+  const other = all.filter((f) => !files.includes(f));
+  if (other.length) unmeasured.push(`las reglas propias no miran ${other[0]}${other.length > 1 ? ` y ${other.length - 1} más` : ''}: queda afuera del repo de este trabajo`);
+  const hits = [];
+  for (const r of rules) {
+    const hit = (archivo, por) => {
+      hits.push({ regla: r.id, nombre: r.name, tema: r.topic, archivo, por, adds: [...r.adds] });
+      if (!hasPlan && r.adds.every((a) => a === 'human-plan')) unmeasured.push(`regla «${r.id}»: no suma nada: pide que una persona apruebe el plan, y este modo no tiene plan`);
+    };
+    if (r.topic === 'folder') {
+      const file = inFolder(r, files, names);
+      if (file === undefined) unmeasured.push(`regla «${r.id}»: no pude saber de qué repo es ${repo}`);
+      if (file) hit(file, file);
+      continue;
+    }
+    const seen = T.detect({ files: files.map((file) => ({ repo: name, file })), roots: { [name]: repo }, params: { [r.topic]: r.params },
+      catalog: { detectors: T.CORE_DETECTORS.filter((d) => d.topic === r.topic) } }).hits[0];
+    if (seen) hit(seen.file, seen.texto);
+  }
+  return { hits, unmeasured };
+}
+
 // ── la conversión de las carpetas de hoy ───────────────────────────────────────────────────────────────────────────
 
 /** El id de un repo para el id de una regla: minúsculas, números y guiones. */
@@ -414,7 +514,7 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
     return c.problemas.length ? 1 : 0;
   }
   const r = readRules({ tree });
-  const problems = [...r.problems, ...versionProblems(tree)];
+  const problems = [...r.problems, ...idleRules(r.applied), ...versionProblems(tree)];
   if (cmd === 'list') {
     out(JSON.stringify(r, null, 2));
     for (const p of problems.slice(r.problems.length)) err(`work-rules: ${p}`);
@@ -435,7 +535,7 @@ function main(argv, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => 
 }
 
 module.exports = {
-  VERSION, RULE_KEYS, ADDS, STATES, SOURCES, FACTORY_RULES, FACTORY_IDS, validateRule, readRules, appliesToMode, convert, slug, main,
+  VERSION, RULE_KEYS, ADDS, STATES, SOURCES, FACTORY_RULES, FACTORY_IDS, validateRule, readRules, appliesToMode, ownRules, ownHits, convert, slug, main,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

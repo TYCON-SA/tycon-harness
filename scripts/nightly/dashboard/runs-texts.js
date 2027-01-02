@@ -801,7 +801,9 @@ const TEXTOS = {
   'corridas.m.esperaSinPasos': { es: 'Aprobar el plan no tiene arranque: la espera no se puede medir', en: 'Approve the plan has no start: the wait cannot be measured' },
   'corridas.m.esperaSinPasosPorNumero': { es: 'los pasos de espera (3 y 7) no tienen arranque: la espera no se puede medir', en: 'the waiting steps (3 and 7) have no start: the wait cannot be measured' },
   // los cambios de una ejecución (scripts/nightly/dashboard/changes.js)
-  'corridas.m.sinCambioGit': { es: 'esta ejecución no tiene el cambio de git guardado (es de antes de que se guardara, o el archivador no lo pudo armar)', en: 'this run has no saved git change (it predates that record, or the archiver could not build it)' },
+  'corridas.m.sinCambioGit': { es: 'esta ejecución no tiene el cambio de git guardado (es de antes de que se guardara, el archivador no lo pudo armar o su copia ya se borró por antigüedad)', en: 'this run has no saved git change (it predates that record, the archiver could not build it, or its copy was already deleted because of its age)' },
+  // la frase como se escribía antes de nombrar el borrado: un resumen ya guardado la puede traer
+  'corridas.m.sinCambioGitAntes': { es: 'esta ejecución no tiene el cambio de git guardado (es de antes de que se guardara, o el archivador no lo pudo armar)', en: 'this run has no saved git change (it predates that record, or the archiver could not build it)' },
   'corridas.m.cambioGitIlegible': { es: 'el cambio de git de esta ejecución no se pudo leer ({codigo})', en: "this run's git change could not be read ({codigo})" },
   'corridas.m.hiloIlegible': { es: 'la conversación no se pudo leer ({codigo})', en: 'the conversation could not be read ({codigo})' },
   // el cambio de git que arma el archivador (scripts/metrics/run-change.js): el del cambio entero y el de cada repo

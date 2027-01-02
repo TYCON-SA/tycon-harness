@@ -586,7 +586,7 @@ test('T21 Pipeline_NamesNoneOfThirteen', () => {
   assert.deepEqual(sinDefinicion, [], 'cada revisor que pipeline.js nombra es del núcleo (los de un stack viven en su paquete)');
   // el control de commit que corre la paridad Codex y la vida del revisor tocado mira también los de un paquete
   const hook = path.join(RAIZ, '.githooks', 'pre-commit-checks');
-  if (fs.existsSync(hook)) assert.match(fs.readFileSync(hook, 'utf8'), /git diff --cached --name-only -- 'agents\/\*\.md' 'packs\/\*\/agents\/\*\.md'/);
+  if (fs.existsSync(hook)) assert.match(fs.readFileSync(hook, 'utf8'), /git (?:-c core\.quotePath=false )?diff --cached --name-only -- 'agents\/\*\.md' 'packs\/\*\/agents\/\*\.md'/);
   // el escalamiento: un componente nuevo sin uso es un ambiguo WIRING-C1
   const d = repo();
   fs.writeFileSync(path.join(d, 'src', 'Nuevo.tsx'), 'export function Nuevo() { return null; }\n');

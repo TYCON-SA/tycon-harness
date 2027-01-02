@@ -1,0 +1,16 @@
+{
+  "__doc": "Los archivos de un cambio para T35 de risk-by-content.test.js: «lee» dice si el lector lo recibe, «saltea» si cuenta como lo que no es texto, y «clase» la clase de archivo que marca. Todo es inventado.",
+  "cambio": [
+    { "archivo": "precios.md", "texto": "# Precios\n\n- Medialuna: $ 800\n", "lee": true },
+    { "archivo": "datos/precios.csv", "texto": "producto;precio\nmedialuna;800\n", "lee": true },
+    { "archivo": "datos/precios.json", "texto": "{ \"medialuna\": 800 }\n", "lee": true },
+    { "archivo": "tasks/arreglo.js", "texto": "borrarTodo();\n", "lee": true },
+    { "archivo": "specs/otra-historia.md", "texto": "Otra historia, que no es la de este trabajo.\n", "lee": true },
+    { "archivo": "db/12.sql", "texto": "alter table pedidos add nota text;\n", "lee": true, "clase": "database" },
+    { "archivo": "package.json", "texto": "{ \"dependencies\": {} }\n", "lee": true, "clase": "dependencies" },
+    { "archivo": "fotos/torta.png", "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "lee": false, "saltea": true },
+    { "archivo": ".advisors/dod-runtime/1.4-smoke-ledger.jsonl", "texto": "{\"evidencia\":\"del arnés\"}\n", "lee": false },
+    { "archivo": "specs/story-1.4-precios.md", "texto": "---\nstory: \"1.4\"\n---\n\n# La historia de este trabajo\n", "lee": false },
+    { "archivo": "specs/story-1.4-precios.intent.md", "texto": "La intención de este trabajo\n", "lee": false }
+  ]
+}

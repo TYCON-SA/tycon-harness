@@ -30,6 +30,18 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#guideswhat-the-harness-doesmd)
 
+## guides/work-modes.md
+
+**What it is:** The guide to work modes, in Spanish and in English: the four out of the box, how one is chosen, the suggested one, what none of them turns off, where they are configured and what changed for those who already used the harness.
+
+**Why it exists:** The mode decides which steps a piece of work takes. Whoever chooses it has to know what it brings and what it leaves out.
+
+**Who uses it:** Whoever sees the mode box, the coordinator that proposes one and whoever configures them.
+
+**Where it is tested:** `scripts/tests/work-modes.test.js`
+
+**Detail:** [see](../maintaining/pieces-in-detail.md#guideswork-modesmd)
+
 ## artifacts/mapa-arnes.html
 
 **What it is:** The visual map of the harness in blocks: work intake, stages in order, who watches the controls and what runs without the dev. It has a public version that is generated on its own.

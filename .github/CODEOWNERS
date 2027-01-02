@@ -206,6 +206,7 @@
 /scripts/lib/live-sessions.js @TYCON-SA/harness-owners
 /scripts/lib/loose-logs.js @TYCON-SA/harness-owners
 /scripts/lib/mac-temp-file.sh @TYCON-SA/harness-owners
+/scripts/lib/machine-chrome.js @TYCON-SA/harness-owners
 /scripts/lib/machine-id.js @TYCON-SA/harness-owners
 /scripts/lib/maintainers-sync.js @TYCON-SA/harness-owners
 /scripts/lib/manifest-engram.js @TYCON-SA/harness-owners
@@ -519,6 +520,7 @@
 /scripts/tools/trust-folder.js @TYCON-SA/harness-owners
 /scripts/tools/work-in-progress.js @TYCON-SA/harness-owners
 /scripts/tools/work-slots.js @TYCON-SA/harness-owners
+/skills/tycon-create-story/scripts/story-number.js @TYCON-SA/harness-owners
 /skills/tycon-create-story/scripts/story-without-bmad.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/adversarial-verify.workflow.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/dispatch.js @TYCON-SA/harness-owners
@@ -577,6 +579,7 @@
 /skills/tycon-pipeline/scripts/lib/bash-gate-words.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/bash-gate-zones.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/batch-scope.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/branch-files.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/browser-test.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/capture-file.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/chained-add.js @TYCON-SA/harness-owners
@@ -645,6 +648,7 @@
 /skills/tycon-pipeline/scripts/lib/layer-probe.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-honesty.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/ledger-visible.js @TYCON-SA/harness-owners
+/skills/tycon-pipeline/scripts/lib/live-example.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/main-check.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/manual-checks.js @TYCON-SA/harness-owners
 /skills/tycon-pipeline/scripts/lib/marker-adhoc.js @TYCON-SA/harness-owners

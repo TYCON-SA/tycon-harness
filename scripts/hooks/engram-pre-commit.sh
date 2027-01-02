@@ -23,6 +23,8 @@
 #   - Fail-open ante lo que falta: cualquier condición faltante (no es repo, no hay
 #     .engram-project, engram no instalado) => exit 0 sin bloquear el commit. Lo que no
 #     alcanza a decidir en su tope (su reloj, más abajo) sí frena: sale 2.
+#   - Apagado para un commit: `TYCON_ENGRAM_HOOK=0 git commit …` no exporta ni prepara nada, y saca de ese commit
+#     la memoria que este hook preparó para uno anterior que otro freno rechazó.
 #   - Portable: el binario de engram se autodetecta vía PATH; overridable con
 #     la env var ENGRAM_BIN si está en una ubicación no estándar.
 #   - Debug: ENGRAM_HOOK_DEBUG=1 loguea cada invocación a /tmp/engram-hook.log
@@ -304,6 +306,11 @@ log "match commit=$ES_COMMIT push=$ES_PUSH"
 if [ "$ES_COMMIT" = "0" ] && [ "$ES_PUSH" = "0" ]; then
   log "no match, exit 0"; exit 0
 fi
+# ¿El comando trae esta asignación (`X=1`) escrita adelante? Con el mismo criterio POSICIONAL que `_GIT`: la variable le
+# llega al comando y no a este hook, que corre antes, así que se lee del texto. Adentro de otro texto no cuenta.
+# Límites: va primera, sin otra asignación delante; y un renglón de un mensaje de varios que empiece así sí cuenta.
+escrito_adelante() { printf '%s' "$CMD_SIN_STRINGS" | grep -qE "(^|[;&|({\`!]|&&|\|\|)[[:space:]]*$1[[:space:]]"; }
+commit_con_a() { printf '%s' "$CMD_SIN_STRINGS" | grep -qE "${_GIT}commit([[:space:]]+[^[:space:]]+)*[[:space:]]+(-a|--all|-[a-zA-Z]*a[a-zA-Z]*)([[:space:]]|\$)"; }
 
 # 🔴 En un `git push` NO se sincroniza: stagear lo exportado y avisar «commiteala y volvé a pushear»
 # deja el manifest modificado sin commit, porque ese commit de limpieza casi nunca llega.
@@ -486,6 +493,68 @@ fi
 
 cd "$REPO" || exit 0
 
+# ── El apagado escrito adelante: `TYCON_ENGRAM_HOOK=0 git commit …` ──────────────
+# Ese commit no lleva memoria nueva: no se exporta ni se prepara nada. El cruce del índice corre igual: el apagado no es
+# una salida de ese freno.
+APAGADO_ESCRITO=0; AVISO_APAGADO=""
+if escrito_adelante 'TYCON_ENGRAM_HOOK=0'; then APAGADO_ESCRITO=1; log "apagado escrito en el comando: no se exporta"; fi
+
+# Los frenos de un comando corren todos a la vez: otro puede rechazar el commit cuando este hook ya preparó la memoria,
+# y queda para el commit siguiente. Sin el apagado es lo buscado: viaja en el reintento. Con el apagado hay que sacarla,
+# y sólo a ella: lo que la persona preparó o borró a mano no se toca. Por eso el hook anota lo que prepara, en la carpeta
+# de git de esta copia: dos renglones por archivo, como los da `git ls-files -s`: cómo lo dejó y cómo estaba.
+# Lo que sacó queda en otra lista y viaja en el primer commit sin el apagado: se pierde demora, no memoria.
+ANOTADO="$(git rev-parse --git-path tycon-engram-prepared)"
+AFUERA="$(git rev-parse --git-path tycon-engram-left-out)"
+preparar() { # $1 = archivo → `git add`, con su anotación; sale 1 si no se pudo preparar
+  local antes ahora sha
+  antes=$(git ls-files -s -- "$1")
+  git add -- "$1" 2>/dev/null || return 1 # tolera: el que llama nombra lo que no se pudo preparar
+  ahora=$(git ls-files -s -- "$1")
+  [ "$antes" = "$ahora" ] && return 0
+  sha=${ahora#* }; sha=${sha%% *}
+  [ -n "$antes" ] || antes="0 ${sha//?/0} 0"$'\t'"${ahora#*$'\t'}" # no estaba: la forma con que git saca una entrada
+  printf '%s\n%s\n' "$ahora" "$antes" >> "$ANOTADO" \
+    || echo "⚠️  tycon: no pude anotar que preparé $1; si este commit no se hace, un TYCON_ENGRAM_HOOK=0 no la va a sacar del siguiente." >&2
+  return 0
+}
+rutas_anotadas() { cut -f2 "$ANOTADO" | sort -u; }
+# Con el commit hecho, nada de lo anotado sigue preparado: la anotación ya no vale.
+anotado_sigue_preparado() { [ -n "$(rutas_anotadas | tr '\n' '\0' | xargs -0 git diff --cached --name-only --)" ]; }
+# Deja cada archivo anotado como estaba, del último al primero: el índice de memoria va después de sus trozos, así que
+# es lo primero que vuelve, y ante algo que cambió desde que se anotó se corta ahí. Un trozo nunca sale sin su entrada.
+sacar_lo_preparado() {
+  local l=() x i ahora sacados="" no="⚠️  tycon: pediste no llevar memoria (TYCON_ENGRAM_HOOK=0), pero no saqué de este commit la que preparé para uno que no se hizo"
+  if [ -e "$ANOTADO" ]; then
+    if ! [ -f "$ANOTADO" ] || ! awk '!/^[0-7]+ [0-9a-f]+ 0\t./ { mal = 1 } END { exit mal || NR % 2 }' "$ANOTADO"; then
+      AVISO_APAGADO="$no: no pude leer $ANOTADO. Miralo con: git status .engram/"; return 0
+    fi
+    if anotado_sigue_preparado; then
+      # un trozo que algún commit ya tiene pudo volver al índice por una mezcla sin guardar: sacarlo lo borraría de ella.
+      # Sin trozos no se busca: el xargs de Linux correría igual, y sin rutas git contesta el último commit
+      x=$(rutas_anotadas | grep -vx '\.engram/manifest\.json')
+      if [ -n "$x" ] && [ -n "$(printf '%s\n' "$x" | tr '\n' '\0' | xargs -0 git rev-list -1 --all --)" ]; then
+        AVISO_APAGADO="$no: otro commit ya la tiene. Si no va en éste: git restore --staged .engram/"; return 0
+      fi
+      while IFS= read -r x; do l+=("$x"); done < "$ANOTADO"
+    fi
+  fi
+  if [ "$INDICE_LOCAL" = "0" ] && commit_con_a && { [ "${#l[@]}" -gt 0 ] || [ -s "$AFUERA" ]; }; then
+    AVISO_APAGADO="$no: con -a, git suma el índice de memoria del disco, que ya la nombra. Commiteá sin -a, con los archivos preparados."; return 0
+  fi
+  for ((i = ${#l[@]} - 1; i > 0; i -= 2)); do
+    x="${l[i]#*$'\t'}"
+    ahora=$(git ls-files -s -- "$x")
+    [ -z "$ahora" ] || [ "$ahora" = "${l[i]}" ] && continue # ya está como estaba
+    if [ "$ahora" != "${l[i-1]}" ] || ! printf '%s\n' "$x" >> "$AFUERA" || ! printf '%s\n' "${l[i]}" | git update-index --index-info; then
+      AVISO_APAGADO="$no: $x cambió desde entonces, o git no me dejó. Miralo con: git status .engram/"; return 0
+    fi
+    sacados="$x $sacados"
+  done
+  [ ! -e "$ANOTADO" ] || rm -f "$ANOTADO"
+  [ -z "$sacados" ] || AVISO_APAGADO="ℹ️  tycon: saqué de este commit la memoria que había preparado para uno que no se hizo (TYCON_ENGRAM_HOOK=0). Viaja en el próximo commit sin el apagado: ${sacados% }"
+}
+
 # 🔴 Foto de `.engram/` ANTES del sync. El `git add .engram/`
 # incondicional stagearía TODO lo que hubiera ahí — incluidos chunks que el dev tenía sin commitear
 # de antes, o que dejó a propósito fuera del commit. Un falso positivo del matcher
@@ -518,7 +587,8 @@ fi
 if [ "$IGNORADO_RC" -eq 0 ] \
    && ! git -C "$REPO" ls-files --error-unmatch -- .engram/manifest.json >/dev/null 2>&1; then
   INDICE_LOCAL=1
-  if [ -f "$LIB_MANIFEST" ] && command -v "$HNODE" >/dev/null 2>&1; then
+  if [ "$APAGADO_ESCRITO" = "1" ]; then : # sin exportación no hay para quién rehacerlo
+  elif [ -f "$LIB_MANIFEST" ] && command -v "$HNODE" >/dev/null 2>&1; then
     REHECHO_ERR=$("$HNODE" "$LIB_MANIFEST" rebuild --repo "$REPO" 2>&1 >/dev/null); REHECHO_RC=$?
     log "índice local: rebuild rc=$REHECHO_RC"
     if [ "$REHECHO_RC" != "0" ]; then
@@ -538,8 +608,9 @@ ANTES_FOTO=$(foto_engram)
 # desde acá el reloj tiene la prórroga de la exportación (ver EP_SYNC_EXTRA_S, arriba)
 # (la marca dice la etapa: «exportando» y, al terminar, «hecha»; con «hecha», un corte no culpa a la exportación)
 [ -n "$EP_PRORROGA" ] && { printf 'exportando' > "$EP_PRORROGA"; } 2>/dev/null
-"$ENGRAM_BIN" sync --project "$PROJECT" >/dev/null 2>&1
-SYNC_RC=$?
+SYNC_RC=0
+# tolera: si la exportación falla, lo dice el aviso de abajo por su código de salida
+if [ "$APAGADO_ESCRITO" = "1" ]; then sacar_lo_preparado; else "$ENGRAM_BIN" sync --project "$PROJECT" >/dev/null 2>&1; SYNC_RC=$?; fi
 [ -n "$EP_PRORROGA" ] && { printf 'hecha' > "$EP_PRORROGA"; } 2>/dev/null
 log "engram sync rc=$SYNC_RC"
 # 🔴 Un sync que falla deja stdout/stderr vacíos y el commit/push sigue como si nada
@@ -554,6 +625,7 @@ fi
 # Stagea SÓLO los archivos de `.engram/` que esta invocación creó o modificó. Si no se pudo tomar
 # la foto previa, NO se stagea nada: ante la duda, no tocar el índice del dev.
 stagear_lo_nuevo() {
+  [ "$APAGADO_ESCRITO" = "1" ] && return 0
   AHORA_FOTO=$(foto_engram)
   # Si HABÍA archivos y la foto previa salió vacía, algo falló al tomarla: NO se stagea. Ante la
   # duda no se toca el índice del dev — es su working tree, no el nuestro.
@@ -569,13 +641,20 @@ stagear_lo_nuevo() {
   # En índice local el sync también escribe el índice, que no viaja: fuera de la lista (un `git add` de un archivo
   # ignorado falla, y acá el error va a /dev/null).
   [ "${INDICE_LOCAL:-0}" = "1" ] && NUEVOS=$(printf '%s\n' "$NUEVOS" | grep -v '/\.engram/manifest\.json$')
+  # lo que un apagado sacó de su commit va primero: el índice de memoria queda siempre después de los trozos que nombra
+  [ -f "$AFUERA" ] && NUEVOS=$({ grep -vx '\.engram/manifest\.json' "$AFUERA"; printf '%s\n' "$NUEVOS"; grep -x '\.engram/manifest\.json' "$AFUERA"; } \
+    | while IFS= read -r f; do [ -n "$f" ] && [ -e "$f" ] && printf '%s\n' "$f"; done)
   if [ -z "$NUEVOS" ]; then log "el sync no cambió nada en .engram/"; return 0; fi
+  # la anotación de un commit que ya se hizo no se arrastra
+  if [ -f "$ANOTADO" ] && ! anotado_sigue_preparado; then rm -f "$ANOTADO"; fi
   # lo que no se pudo preparar se nombra: esa memoria quedó exportada pero no viaja en este commit
   NO_PREPARADOS=$(printf '%s\n' "$NUEVOS" | while IFS= read -r f; do
-    [ -n "$f" ] && { git add -- "$f" 2>/dev/null || printf '%s\n' "$f"; }
+    [ -n "$f" ] && { preparar "$f" || printf '%s\n' "$f"; }
   done)
   if [ -n "$NO_PREPARADOS" ]; then
     echo "⚠️  tycon: no se preparó para el commit (git add falló), esa memoria no viaja en este commit: $(printf '%s' "$NO_PREPARADOS" | tr '\n' ' ')" >&2
+  else
+    rm -f "$AFUERA"
   fi
   log "staged (sólo lo del sync): $(printf '%s' "$NUEVOS" | tr '\n' ' ')"
 }
@@ -630,7 +709,7 @@ cruzar_indice() {
   # eso el cruce corre DESPUÉS de `stagear_lo_nuevo`: lo del sync ya está en el índice.
   # La excepción es `-a`/`--all`: ahí git stagea todo lo modificado en el momento del commit, o sea
   # que lo que va a viajar es el DISCO — y se mira el disco.
-  if printf '%s' "$CMD_SIN_STRINGS" | grep -qE "${_GIT}commit([[:space:]]+[^[:space:]]+)*[[:space:]]+(-a|--all|-[a-zA-Z]*a[a-zA-Z]*)([[:space:]]|\$)"; then
+  if commit_con_a; then
     log "commit -a: se cruza el árbol de trabajo (es lo que -a va a stagear)"
     CRUCE=$("$HNODE" "$LIB_MANIFEST" cross --repo "$REPO" --json 2>/dev/null)
   else
@@ -713,12 +792,10 @@ cruzar_indice() {
 
   # Los dos escapes. Ninguno apaga el sync ni las validaciones de siempre: sólo el bloqueo.
   if [ "${TYCON_ENGRAM_MANIFEST_GUARD:-1}" = "0" ]; then constancia "$REGLA" aviso; return 0; fi
-  # El escape pegado al comando, con el mismo criterio POSICIONAL que `_GIT`: vale para ESE commit,
-  # no para toda la sesión. Un `echo "TYCON_ENGRAM_MANIFEST_OK=1"` adentro de otro comando no cuenta.
-  if printf '%s' "$CMD_SIN_STRINGS" | grep -qE "(^|[;&|({\`!]|&&|\|\|)[[:space:]]*TYCON_ENGRAM_MANIFEST_OK=1[[:space:]]"; then
-    constancia "$REGLA" escape; return 0
-  fi
+  # El escape pegado al comando vale para ESE commit, no para toda la sesión.
+  if escrito_adelante 'TYCON_ENGRAM_MANIFEST_OK=1'; then constancia "$REGLA" escape; return 0; fi
   constancia "$REGLA" bloqueo
+  [ -n "$AVISO_APAGADO" ] && echo "$AVISO_APAGADO" >&2
   exit 2
 }
 
@@ -765,5 +842,6 @@ fi
 
 # En un push el hook sale antes del sync — ver la salida temprana junto al matcher.
 
+[ -n "$AVISO_APAGADO" ] && visible_notice "$AVISO_APAGADO"
 
 exit 0
