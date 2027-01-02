@@ -116,14 +116,48 @@ jobs:
         node: [24]
         part: [checks, controls-bench, controls-bench-base, suites-1-of-5, suites-2-of-5, suites-3-of-5, suites-4-of-5, suites-5-of-5]
     steps:
-      # la descarga del código que se queda muda (T-2416): checkout reintenta hasta tres veces, pero sólo si git falla, y git
-      # espera para siempre una conexión que no manda nada. Con estas dos variables falla a los 60 s de bajar menos de 1000
-      # bytes por segundo. Los tres intentos entran en los 10 minutos; lo normal son segundos
+      # la descarga del código, hasta tres veces (T-2416): a veces git se traba y no termina nunca, sin error. Cada intento
+      # tiene 3 minutos (lo normal son segundos) y los dos primeros pueden fallar sin poner rojo el trabajo; el tercero, no.
+      # El que sigue arranca en una carpeta nueva: en Linux el git trabado sigue vivo después del corte y, si revive, escribe
+      # en la que se apartó. El intento cortado no llega a borrar la credencial que checkout guarda en la carpeta temporal: la
+      # borra la limpieza, antes de que corra código del pedido. El aviso queda en el registro, para contar cuántas veces
+      # hizo falta. Los cinco pasos van copiados a la letra en cada trabajo: los compara scripts/ci/check-public-workflow.js
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -301,10 +335,41 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -349,10 +414,41 @@ jobs:
         scenario: [all, waiver, old-node, npx]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -401,10 +497,41 @@ jobs:
         scenario: [install-pwsh, install-gitbash, update-published, edges, brakes-by-shell, brake-suites-1-of-4, brake-suites-2-of-4, brake-suites-3-of-4, brake-suites-4-of-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -468,10 +595,41 @@ jobs:
         scenario: [bench-1-of-6, bench-2-of-6, bench-3-of-6, bench-4-of-6, bench-5-of-6, bench-6-of-6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -504,9 +662,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -594,10 +749,41 @@ jobs:
       checks: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 10
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 1000
-          GIT_HTTP_LOW_SPEED_TIME: 60
+        id: code-1
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 1 no bajó el código
+        if: steps.code-1.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 1 falló o no terminó, va el 2 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-1"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: code-2
+        if: steps.code-1.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Una carpeta nueva, porque el intento 2 no bajó el código
+        if: steps.code-2.outcome == 'failure'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "::warning::descarga del código: el intento 2 falló o no terminó, va el 3 en una carpeta nueva"
+          rm -f git-credentials-*.config
+          mv "${GITHUB_WORKSPACE}" "${RUNNER_TEMP}/stuck-checkout-2"
+          mkdir "${GITHUB_WORKSPACE}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.code-2.outcome == 'failure'
+        timeout-minutes: 3
         with:
           fetch-depth: 0
           persist-credentials: false

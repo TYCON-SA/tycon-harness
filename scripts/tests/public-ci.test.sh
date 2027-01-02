@@ -1178,7 +1178,8 @@ else
   # las de los disparadores, los secretos, las acciones y los permisos
   altered "con pull_request_target" "pull-request-target triggers" 'return t.replace(/^  pull_request:/m, "  pull_request_target:");'
   altered "con secrets." "base-controls secrets" 'return t.replace(/^(\s*)TYCON_PUBLIC_CI_OUT:.*$/m, (l, s) => l + "\n" + s + "TOKEN: ${{ secrets.GITHUB_TOKEN }}");'
-  altered "con un uses por tag" "uses-by-sha" 'return t.replace(/actions\/checkout@[0-9a-f]{40} # v[0-9.]+/, "actions/checkout@v7");'
+  # tocar la primera descarga de `checks` rompe además la copia a la letra de sus cinco pasos (T-2416): por eso las otras reglas
+  altered "con un uses por tag" "aggregate-job fast-path uses-by-sha" 'return t.replace(/actions\/checkout@[0-9a-f]{40} # v[0-9.]+/, "actions/checkout@v7");'
   altered "sin permissions" "permissions" 'return t.replace(/^permissions:\n  contents: read\n/m, "");'
   altered "sin el job public-ci" "aggregate-job fast-path" 'return t.replace(/^  public-ci:\n(?:(?:    .*)?\n)*/m, "");'
   # las otras formas de romper las de arriba
@@ -1215,6 +1216,14 @@ else
   altered "con un job que deja pasar su rojo" "plain-form" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    continue-on-error: true");'
   # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en coverage-main
   altered "el veredicto deja pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        continue-on-error: true");'
+  # T-2416: la descarga del código se repite hasta tres veces; los dos primeros intentos son los únicos pasos que pueden
+  # fallar sin rojo, y sólo con sus cinco pasos copiados a la letra
+  altered "el tercer intento de bajar el código deja pasar su rojo" "aggregate-job fast-path" 'return t.replace(/^(        if: steps\.code-2\.outcome == \x27failure\x27\n)(        timeout-minutes: 3)$/m, "$1        continue-on-error: true\n$2");'
+  altered "el tercer intento deja pasar su rojo donde no se hereda nada" "aggregate-job" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?        if: steps\.code-2\.outcome == \x27failure\x27\n)(        timeout-minutes: 3)$/m, "$1        continue-on-error: true\n$2");'
+  altered "la descarga se repite en la misma carpeta" "aggregate-job fast-path" 'return t.replace(/^          mv "\$\{GITHUB_WORKSPACE\}" .*\n/m, "");'
+  altered "el paso de la carpeta nueva corre algo más" "aggregate-job fast-path" 'return t.replace(/^(          mkdir "\$\{GITHUB_WORKSPACE\}")$/m, "$1\n          true");'
+  altered "una descarga suelta que deja pasar su rojo" "aggregate-job" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?)        id: code-1\n/m, "$1");'
+  altered "otro paso deja pasar su rojo, con la descarga en su lugar" "aggregate-job" 'return t.replace(/^(      - uses: actions\/setup-node@.*)$/m, "$1\n        continue-on-error: true");'
   altered "las suites dejan pasar su rojo" "aggregate-job base-controls" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
   altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(  installer-floor:)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
   altered "coverage-main con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'
@@ -1274,7 +1283,7 @@ else
   altered "sin el bloque de la matriz" "base-controls" 'return t.replace(/^    strategy:\n(?:      .*\n)+/m, "");'
   altered "con la lista de Node fuera de matrix" "base-controls" 'return t.replace(/^      matrix:$/m, "      versions:");'
   altered "con matrix fuera de strategy" "base-controls plain-form" 'return t.replace(/^    strategy:$/m, "    defaults:");'
-  altered "sin ningún checkout" "aggregate-job" 'return t.replace(/^      - uses: actions\/checkout@.*\n(?:        .*\n)+/gm, "");'
+  altered "sin ningún checkout" "aggregate-job fast-path" 'return t.replace(/^      - uses: actions\/checkout@.*\n(?:        .*\n)+/gm, "");'
 
   # ── lo copiado: los renglones de código de lo que juzga son los que el control lleva adentro, en ese orden ──
   altered "con una línea de más al final" "plain-form" 'return t + "          echo fin\n";'
@@ -1307,13 +1316,13 @@ else
   altered "clase 15: un tabulador" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes:\t90");'
   altered "clase 15: un carácter de control" "plain-form" 'return t.replace("    timeout-minutes: 90", "    timeout-minutes: 90\u0007");'
   altered "clase 16: el job public-ci con los textos sueltos y sin fallar" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "echo \"${r} success exit 1\"");'
-  altered "clase 17: fetch-depth 0 fuera de with" "permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "          fetch-depth: 0\n");'
+  altered "clase 17: fetch-depth 0 fuera de with" "aggregate-job fast-path permissions" 'return t.replace("        with:\n          fetch-depth: 0\n          persist-credentials: false\n", "        env:\n          fetch-depth: 0\n");'
   altered "clase 20: exit 1 sólo dentro de un echo" "aggregate-job" 'return t.replace("[ \"${r}\" = \"success\" ] || exit 1", "[ \"${r}\" = \"success\" ] || echo \"exit 1\"");'
   # lo que el pase dejó «a verificar aparte» (otra regla u otro mecanismo que el de su clase)
   altered "aparte: un uses por rama dentro de una lista en estilo flujo" "plain-form uses-by-sha" 'return t.replace(/^  public-ci:\n/m, "  extra: { runs-on: ubuntu-latest, steps: [uses: evil/action@main] }\n  public-ci:\n").replace("needs: [checks, installer-floor, windows, windows-pr, windows-bench]", "needs: [checks, installer-floor, windows, windows-pr, windows-bench, extra]");'
   altered "aparte: la condición del pull request invertida" "base-controls" 'return t.replace("= \"pull_request\" ]", "!= \"pull_request\" ]");'
   altered "aparte: un if en el paso que corre el guion" "base-controls" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        if: ${{ false }}");'
-  altered "aparte: sin persist-credentials false en el checkout" "permissions" 'return t.replace(/^          persist-credentials: false\n/m, "");'
+  altered "aparte: sin persist-credentials false en el checkout" "aggregate-job fast-path permissions" 'return t.replace(/^          persist-credentials: false\n/m, "");'
   # la parte `checks`, la que corre los controles, está en la matriz y le llega al guion
   altered "sin la parte checks" "base-controls" 'return t.replace("part: [checks, ", "part: [");'
   altered "con la lista de partes dos veces" "plain-form" 'return t.replace(/^(        part: .*)$/m, "$1\n$1");'
@@ -1401,7 +1410,7 @@ else
   altered "el paso de los controles sale antes de mirar la base" "base-controls" 'return t.replace(/^( *)(BASE="\$\{BASE_SHA:-)/m, "$1exit 0\n$1$2");'
   altered "el paso de los controles con otra consola" "base-controls" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        shell: bash -n {0}");'
   altered "otro trabajo con el nombre del chequeo exigido" "aggregate-job" 'return t.replace(/^    name: Node 22 · installer-floor$/m, "    name: public-ci");'
-  altered "un checkout que guarda la credencial" "permissions" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?)          persist-credentials: false\n/m, "$1");'
+  altered "un checkout que guarda la credencial" "aggregate-job permissions" 'return t.replace(/^(  installer-floor:\n(?:.*\n)*?)          persist-credentials: false\n/m, "$1");'
   still_green "otra hora de tope en un trabajo" 'return t.replace(/^    timeout-minutes: 90$/m, "    timeout-minutes: 80");'
   still_green "un trabajo nuevo que avisa" 'return t.replace(/^  windows-bench:$/m, "  aviso:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hola\n  windows-bench:");'
 
