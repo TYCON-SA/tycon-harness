@@ -1101,3 +1101,65 @@ test('T40 TextoDeUnPedido_EnUnHeredocConComillas_NoEsUnComando — y el merge de
     ...['printf -v PATH %s /tmp/mal', 'read -r PATH <<<"/tmp/mal"', 'hash -r -p /tmp/mal/gh gh', '. ./funciones.sh', 'source ./funciones.sh'].map((p) => `${p}\ngh pr create -R acme/arnes --title t --body-file - <<'X'\n\`x\`. gh pr merge 5 -R acme/arnes --squash\nX`),
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });
+
+// Caso (T-2877): de 101 frenos de GIT-C7 en una semana, ninguno tenía una orden. En 33 el comando parecía mandar la salida
+// a otra terminal sin hacerlo: un punto que es «esta carpeta» se tomaba por el `.` que corre un archivo, y `comm` entre dos
+// listas de git, por una terminal que recibe un texto. 🔴 Falla con: contar ese punto o ese `comm`, o con soltar el `.` que
+// corre un archivo, una lista que trae la salida de un `gh`, o una tubería a una terminal detrás de cualquiera de los dos.
+test('T41 CurrentFolderAndComparedLists_AreNotAShell — y el punto que corre un archivo sigue frenando — @ficha-T-2877', () => {
+  const leer = require(LECTOR).leer;
+  const G = 'gh pr view 5 -R acme/arnes --json mergeable,body -q .body';
+  const LISTAS = 'comm -12 <(git diff --name-only main...HEAD | sort) <(git diff --name-only main...origin/wt/x | sort)';
+  for (const cmd of [
+    `grep -rn LIVE . --include='*.js' | head; ${G}`,
+    `grep -rn LIVE . 2>/dev/null | head; ${G}`,
+    `node index.js --repo . 2>&1 | grep x; ${G}`,
+    `git diff --stat main -- . | cat; ${G}`,
+    `grep -rn LIVE .; ${G}`, `grep -rn LIVE .\n${G}`, `(grep -rn LIVE . ); ${G}`,
+    `${LISTAS}; ${G}`, `git fetch -q\n${LISTAS}\n${G}`, `for f in a b; do diff <(git show main:$f) <(git show HEAD:$f); done; ${G}`,
+    `git merge-tree --write-tree main HEAD | tail -4; ${LISTAS}; ${G}`,
+    `diff <(git show main:a.js) <(git show HEAD:a.js); ${G}`,
+    `git diff --name-only main | sort | comm -12 - lista.txt; ${G}`,
+    `seq 4 | paste - -; ${G}`,
+    `${G} | paste - -`, `${G} | comm -12 - lista.txt`, `${G} | diff - lista.txt`,
+    // comparar ramas, y la rama de prueba de un pedido, no son una orden
+    `git merge-base main HEAD; x="$(gh run view 7 --json jobs)"`, `git merge-tree main HEAD; x="$(gh run view 7 --json jobs)"`,
+    `echo refs/pull/5/merge; x="$(gh run view 7 --json jobs)"`,
+    // un `gh` suelto al principio o al final no le pasa su salida a las tuberías de los demás
+    `${G}; grep '^index' f.diff | sed -E 's/a/b/' | while read b; do git ls-tree -r main | grep -q " $b" && echo esta; done | sort`,
+    `curl -s https://ejemplo.com/x | python3 -c "import json,sys;print(json.load(sys.stdin))"; git fetch -q; ${G}`,
+    `gh pr checks $n -R "$R" 2>/dev/null; ${G} && cat a.txt | node resumen.js`,
+    // la fila y una corrida de la CI, con el número del trabajo en una variable
+    `gh api graphql -f query='query{repository(owner:"a",name:"b"){mergeQueue(branch:"main"){entries(first:9){nodes{position}}}}}'; J=$(gh run view 7 -R acme/arnes --json jobs --jq '.jobs[0].databaseId'); gh api repos/acme/arnes/actions/jobs/$J/logs > t.txt 2>/dev/null; sed -E 's/^[^ ]+ //' t.txt | grep -n Error | head`,
+    `${G}; gh api repos/$R/actions/runs/$id | jq .status`,
+  ]) assert.deepStrictEqual(leer(cmd), [], cmd);
+
+  for (const cmd of [
+    // el punto que corre un archivo, también detrás de un punto que es una carpeta
+    `. ./f; ${G}`, `true; . f; ${G}`, `if . f; then ${G}; fi`, `2>/dev/null . f; ${G}`, `env . f; ${G}`, `x -a . f; ${G}`,
+    `grep -rn x .; . f; ${G}`, `grep -rn x . | head; . ./f; ${G}`, `. <(${G})`,
+    // una terminal detrás de la carpeta o de las listas
+    `${G} | bash -s .`, `grep -rn x . | bash; ${G}`, `${LISTAS} | bash; ${G}`, `${LISTAS}; ${G} | bash`,
+    // una lista que no sale de un git a la vista, u otro programa que recibe las dos
+    `comm -12 <(${G}) <(git diff --name-only main)`, `comm <(git log $(${G})) <(git log)`, `comm <(git log) >(bash); ${G}`,
+    `bash <(git log) <(git log); ${G}`, `comm <(git log; ${G} | bash) <(git log)`,
+    // un `gh` que no está suelto: su salida va a la tubería, a un archivo, a una variable, a un grupo o a un bucle
+    `${G} | while read l; do $l; done`, `${G} > f; cat f | bash`, `x=$(${G}); echo "$x" | bash`, `{ echo a; ${G}; } | bash`, `(${G}) | bash`,
+    `for n in 1; do ${G}; done | bash`, `if true; then ${G}; fi | bash`, `{ ${G}; cat x | sort; } | bash`, `exec > f; ${G}; cat f | bash`,
+    `exec > >(bash); ${G}`, `${G}; x=$(${G}); echo "$x" | bash`, `${G} |\nbash`, `${G} \\\n| bash`, `cat <<EOF | bash\n${G}\nEOF`,
+    `${G}; echo 7 | xargs -I{} gh pr merge {} -R acme/arnes`, `${G}; gh pr merge 7 -R acme/arnes | cat`, `bash -c '${G.replace(/'/g, '')} | bash'; ${G}`,
+    // lo mismo con un programa que no es una terminal: lo que lo frena es que el `gh` no está suelto
+    `exec > f; ${G}; cat f | node`, `cat <<X\n1\nX\ncat f | node; ${G}`, `${G} > f; cat f | node`, `${G} &> f; cat f | node`, `{ ${G}; } | node`, `(${G}) | node`,
+    `x=$(${G}); echo "$x" | node`, `${G} "$(cat f | node)"`, `${G} \\\n| node`, `${G} # a\ncat f | node; gh api x`, `cat f | node; x=1 ${G}`, `command . -p f; ${G}`,
+    // la ruta de un pedido, o la de una ejecución de la CI que además escribe
+    'gh pr view 5 --json mergeable; gh api repos/acme/arnes/pulls/$n/$v', 'gh pr view 5 --json mergeable; gh api $r',
+    'gh pr view 5 --json mergeable; gh api -X PUT repos/acme/arnes/actions/jobs/$J/logs', 'gh pr view 5 --json mergeable; gh api repos/acme/arnes/actions/jobs/$J/logs $x',
+    // los lectores nuevos, redefinidos por el mismo comando
+    `comm() { bash; }; ${G} | comm`, `alias paste=bash; ${G} | paste`, `diff() { bash "$1"; }; diff <(git log) <(git log); ${G}`,
+    // comparar ramas no tapa una orden ni la salida que corre
+    'git merge-tree main HEAD; gh pr merge 5 -R acme/arnes --auto', 'git merge-base main HEAD; for v in merge; do gh pr $v 5 -R acme/arnes; done',
+    `git merge-tree main HEAD; ${G} | bash`, `git merge-base main HEAD; x=$(${G}); eval "$x"`,
+    'gh api "repos/acme/arnes/code-scanning/alerts?ref=refs/pull/5/merge"; gh api -X PUT repos/acme/arnes/pulls/5/merge',
+    'P=refs/pull/5/merge; gh api -X PUT repos/acme/arnes/${P#refs/}',
+  ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
+});
