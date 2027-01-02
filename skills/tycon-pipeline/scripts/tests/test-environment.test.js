@@ -386,3 +386,34 @@ for (const [deQuien, propio] of [['del mismo usuario', true], ['de otro usuario'
       assert.equal(salio, propio);
     });
 }
+
+// 🔴 Falla con: seguir sin el candado y no decirlo, frenar la corrida porque no se pudo crear, o avisar cuando sí se creó.
+const SIN_PERMISO_NO_MEDIBLE = (process.platform === 'win32' || process.getuid() === 0)
+  && 'NO MEDIDO en Windows ni como administrador: el permiso de la carpeta no impide escribir en ella';
+for (const [caso, codigo, skip, romper] of [
+  ['sin permiso para escribir', 'EACCES', SIN_PERMISO_NO_MEDIBLE, (t, lockDir) => fs.chmodSync(lockDir, 0o500)],
+  ['con el disco lleno', 'ENOSPC', false, (t) => {
+    const escribir = fs.writeSync;
+    t.mock.method(fs, 'writeSync', (fd, texto, ...resto) => {
+      if (String(texto).includes('"group"')) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+      return escribir(fd, texto, ...resto);
+    });
+  }],
+  ['el candado se crea', null, false, () => {}],
+]) {
+  test(`T18 TestEnvironment_LockNotCreated_SaysSoAndGoesOn (${caso})`, { skip }, async (t) => {
+    const d = tmp('te-sin-candado-');
+    const lockDir = tmp('te-lock-');
+    t.after(() => { fs.chmodSync(lockDir, 0o700); for (const c of [d, lockDir]) fs.rmSync(c, { recursive: true, force: true }); });
+    romper(t, lockDir);
+    const dicho = [];
+    t.mock.method(process.stderr, 'write', (s) => { dicho.push(String(s)); return true; });
+    const code = await tenv.run(d, { environment: { name: 'acme-sin', label: 'acme-sin', requires: ['ACME_TEST_SQL'], timeout_s: 60, prepare: 'export ACME_TEST_SQL=x' },
+      storyArg: '', cmd: [process.execPath, '-e', 'process.exit(process.env.ACME_TEST_SQL === "x" ? 0 : 9)'], lockDir });
+    t.mock.restoreAll();
+    const avisos = dicho.join('').split('\n').filter((l) => /candado/.test(l));
+    assert.equal(code, 0, `prepara y corre igual: ${dicho.join('')}`);
+    assert.equal(avisos.length, codigo ? 1 : 0, `un renglón, y sólo si no se creó: ${dicho.join('')}`);
+    if (codigo) assert.match(avisos[0], new RegExp(`no pude crear el candado del entorno «acme-sin» \\(${codigo}\\)`));
+  });
+}

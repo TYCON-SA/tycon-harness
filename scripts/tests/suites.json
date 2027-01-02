@@ -7668,6 +7668,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-2559: en Windows, un archivo que otro proceso está soltando contesta EPERM, EACCES o EBUSY aunque el permiso esté (lib/held-file.js). Los candados de las firmas, los tiempos, la primera historia, el juicio de un cambio, la toma de un camino corto, el tablero, la oficina y la espera de la CI lo esperan, llegan a su tope si no se libera y lo dicen en el acto en Mac y Linux. En un solo proceso, con el error puesto a mano y el reloj adelantado; levanta un servidor propio en 127.0.0.1, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/held-file.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Dos programas piden el mismo candado a la vez y el sistema contesta EPERM (en Windows, crear una carpeta que otro está terminando de borrar): board-core, work-slots, wait-notice, temp-sweep, install-third-party y quick-suite-run lo esperan y lo toman, y con el permiso negado de verdad hacen lo que hacen sin poder usar su candado. También, que el candado de install-third-party que quedó sin pid se tome por su edad. En un solo proceso, con el error puesto a mano y un reloj simulado; sin red.",
       "raiz": "arnes",
       "ruta": "tests/dir-lock-busy.test.js",

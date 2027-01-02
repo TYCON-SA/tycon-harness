@@ -322,3 +322,25 @@ test('T12b Mode_InEnglish @story-9.18 @ac-12 — el renglón del modo, los pasos
   const { FACTORY_MODES } = require(path.join(__dirname, '..', 'lib', 'work-modes.js'));
   assert.deepStrictEqual(FACTORY_MODES.map((m) => m.name).filter((n) => !EN[n]), [], 'modos de fábrica sin su nombre en inglés');
 });
+
+test('T12d Added_InEnglish @story-9.18 @ac-12 — lo que sumó una regla, en inglés; el nombre que escribió la organización queda como vino', () => {
+  const { traducir } = block({ source: 'local', browser: 'en-US' });
+  assert.strictEqual(traducir(' · sumado: Base de datos'), ' · added: Database');
+  assert.strictEqual(traducir(' · sumado Revisar el plan: Pagos'), ' · added Review the plan: Payments');
+  assert.strictEqual(traducir('+ Revisores, Hallazgos: Base de datos'), '+ Reviewers, Findings: Database');
+  assert.strictEqual(traducir('+ Revisión a fondo: control fijo del arnés'), '+ Adversarial pass: fixed harness control');
+  assert.strictEqual(traducir('sumado: no se pudo medir el cambio'), 'added: the change could not be measured');
+  assert.strictEqual(traducir('sumado: no se sabe qué lo pidió'), 'added: unknown what asked for it');
+  // el motivo de la nube, tal como lo escribe plan-review.js
+  const cloud = /sumaRevision: \{ regla: null, texto: '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'), 'utf8'))[1];
+  assert.strictEqual(traducir(`sumado Revisar el plan: ${cloud}`), 'added Review the plan: in the cloud the organization adds it, and the mode does not include it');
+  assert.strictEqual(traducir('sumado: Facturas de la tienda'), 'added: Facturas de la tienda');
+  const { FACTORY_RULES } = require(path.join(__dirname, '..', 'lib', 'work-rules.js'));
+  const same = FACTORY_RULES.filter((r) => traducir(`sumado: ${r.name}`) === `added: ${r.name}`).map((r) => r.name);
+  assert.deepStrictEqual(same, [], 'reglas de fábrica sin su nombre en inglés');
+  assert.strictEqual(traducir('sumado: Superficie compartida de tienda'), 'added: Shared surface of tienda');
+  assert.strictEqual(traducir('sumado: Concurrencia de tienda'), 'added: Concurrency of tienda');
+  // el nombre suelto de una regla y un título que empieza con «+» no se traducen: sin modo, la oficina no cambia
+  for (const title of ['Pagos', '+ Pagos: reintentos del cobro', 'T-12 · + Pagos: x', '+ constructor: x']) assert.strictEqual(traducir(title), title);
+  assert.strictEqual(traducir('+ Proyecto: 3 abiertas'), '+ Proyecto: 3 open');
+});
