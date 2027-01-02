@@ -28,8 +28,9 @@ Así vienen los cuatro de fábrica, con una historia de rutina. Tu organización
 **Si el cambio toca algo delicado,** se suma lo que al modo le falta:
 
 - Los revisores y la revisión a fondo corren en los cuatro.
-- El plan, si el modo lo lleva, lo aprueba una persona.
-- En «Mejora» se suma además la revisión del plan. Ahí sólo informa: aprueba la persona.
+- El plan, si el modo lo lleva, lo aprueba una persona. La única excepción es la nube de Claude, si tu organización lo
+  deja a la revisión (abajo, «Dejar lo delicado a la revisión»).
+- En «Mejora», con historia, se suma además la revisión del plan. Ahí sólo informa: aprueba la persona.
 
 **Sin historia,** el plan lo aprueba siempre una persona, también en «Funcionalidad nueva». La revisión del plan informa y
 no aprueba. Los revisores, la revisión a fondo y la prueba en vivo que trae el modo se piden antes de guardar.

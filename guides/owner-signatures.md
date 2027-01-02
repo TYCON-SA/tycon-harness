@@ -67,14 +67,18 @@ es un click tuyo, pero no es una firma: por eso no está en las tablas de esta g
 | Cambio chico | No hay plan | No | Sí |
 | Urgencia | No hay plan | No | Sí |
 
+La tabla supone que tu perfil no delega nada. Si delega `save`, por ejemplo, abrir el pull request no te llega.
+
 - **Un ejemplo.** Sumás un filtro a una lista con «Mejora»: aprobás el plan y, al final, el pull request. Corregís un
-  texto con «Cambio chico»: sólo el pull request.
+  texto sin historia, con «Cambio chico»: aprobás que se abra el arreglo y, al final, el pull request.
 - **Sin historia,** el plan te llega siempre, también en «Funcionalidad nueva». Y abrir el arreglo es otra firma,
   `adhoc-lane`, con cualquier modo.
 - **Un paso que el modo no trae no se saltea: no está.** Con «Mejora», por ejemplo, no hace falta firmar que se saltea la
   revisión a fondo (`adversarial-skip`). El pedido dice que no la tuvo.
 - **Lo delicado no depende del modo.** Si el cambio toca algo delicado, el plan de un modo que lo lleva lo aprobás vos, y
-  corren los revisores y la revisión a fondo. Saltearla ahí sí pide tu firma.
+  corren los revisores y la revisión a fondo. Saltearla ahí sí pide tu firma. La única excepción es el plan en la nube
+  de Claude, si tu organización lo deja a la revisión ([automatic-reviews.md](automatic-reviews.md), «Dejar lo delicado a
+  la revisión»).
 - **Tampoco dependen del modo** las firmas de producción, las de cambiar un control y la emergencia.
 
 Quién da cada firma, con coordinadora y sin ella, está en «Quién firma cada nivel».

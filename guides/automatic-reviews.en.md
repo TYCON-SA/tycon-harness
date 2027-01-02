@@ -28,8 +28,9 @@ This is how the four built-in modes come, with a routine story. Your organizatio
 **If the change touches something delicate,** what the mode lacks is added:
 
 - The reviewers and the deep review run in all four.
-- The plan, if the mode has one, is approved by a person.
-- In «Mejora» the plan review is added too. There it only informs: the person approves.
+- The plan, if the mode has one, is approved by a person. The only exception is Claude's cloud, if your organization
+  leaves it to the review (below, «Leaving delicate plans to the review»).
+- In «Mejora», with a story, the plan review is added too. There it only informs: the person approves.
 
 **Without a story,** a person always approves the plan, in «Funcionalidad nueva» too. The plan review informs and does
 not approve. The reviewers, the deep review and the live check the mode brings are required before saving.
