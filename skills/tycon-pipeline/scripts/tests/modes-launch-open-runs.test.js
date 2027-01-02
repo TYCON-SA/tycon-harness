@@ -11,7 +11,7 @@ require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada 
  *   · el modo de un arreglo sin historia en la misma rama no se lo lleva la historia;
  *   · sin la persona, la historia sigue con el predeterminado y queda anotado;
  *   · sacar la fecha no le cambia el modo a lo que está a medio hacer;
- *   · la lista de lo abierto sin modo (`modes-launch.js open-runs`) no calla un trabajo, ni uno que no pudo leer.
+ *   · la lista de lo abierto sin modo (`runs-without-mode.js`) no calla un trabajo, ni uno que no pudo leer.
  *
  * stable-data: las fechas se fijan en cada guion con una precarga, lejos de hoy; el reloj es el de la máquina porque el
  * click del modo se mira contra él. Cada prueba arma su casa y su repo en temporales, sin red.
@@ -52,8 +52,8 @@ function next(E, sid, on) {
 }
 const asked = (r) => { const p = r.json && r.json.pending_action; return p && p.kind === 'modo-sin-elegir' ? p : null; };
 
-/** `modes-launch.js open-runs` en la casa de `E`, con la hora de Buenos Aires. */
-const listRuns = (E, args = ['open-runs']) => spawnSync(process.execPath, [path.join(MR.RAIZ, 'scripts', 'lib', 'modes-launch.js'), ...args],
+/** `runs-without-mode.js` en la casa de `E`, con la hora de Buenos Aires. */
+const listRuns = (E, args = [], program = 'runs-without-mode.js') => spawnSync(process.execPath, [path.join(MR.RAIZ, 'scripts', 'lib', program), ...args],
   { encoding: 'utf8', windowsHide: true, env: { ...E.env('s-mira'), TZ: 'America/Argentina/Buenos_Aires' } });
 const NOTHING = 'No hay trabajos abiertos sin modo.\n';
 
@@ -108,10 +108,13 @@ test('OpenRuns_Lista_LoQueNoSeLee_NoEsQueNoHay @story-9.24 @ac-28', () => {
     fs.rmSync(at(folder, name));
   }
   assert.deepEqual([listRuns(E).status, listRuns(E).stdout], [0, NOTHING]);
-  for (const args of [[], ['otra-cosa'], ['open-runs', '--json']]) {
+  for (const args of [['otra-cosa'], ['open-runs'], ['--json']]) {
     const r = listRuns(E, args);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'uso: modes-launch.js open-runs\n'], args.join(' '));
+    assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'uso: runs-without-mode.js (sin opciones)\n'], args.join(' '));
   }
+  // el archivo de las fechas no la lista: llamado como programa dice dónde está, y nunca sale como «no hay ninguno»
+  const r = listRuns(E, ['open-runs'], 'modes-launch.js');
+  assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'la lista de los trabajos abiertos sin modo: node scripts/lib/runs-without-mode.js\n']);
 });
 
 test('OpenRuns_SinFechas_LaHistoriaSigueComoHoy @story-9.24 @ac-31', () => {
