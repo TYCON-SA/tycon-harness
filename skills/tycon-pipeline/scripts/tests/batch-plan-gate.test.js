@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/own-tmp.js'); // la carpeta temporal propia del archivo, borrada al salir: va antes de que algo lea os.tmpdir()
 /**
  * batch-plan-gate.test.js — el plan delegado queda atado a la lista de su parte.
  *
