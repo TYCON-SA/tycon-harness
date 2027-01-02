@@ -1727,15 +1727,28 @@ test('T79 exam_reads_team_key_from_maintainers_clone: la máquina designada sale
 
 test('T80 notice_reads_team_key_from_maintainers_clone: con la máquina designada en el clon, el aviso no calla sobre un examen que no corrió', () => {
   const b = maquinaConClaveDelEquipo();
-  const r = spawnSync(process.execPath, [path.join(b.arbol, 'scripts', 'hooks', 'bench-notice.js')], {
-    encoding: 'utf8', input: '{"source":"startup"}',
-    env: ambienteDeLaMaquina(b, {
-      TYCON_BENCH_DIR: path.join(b.repo, 'scripts', 'controls-bench', '.bench'),
-      TYCON_SUITES_REPORT: b.reporteSuites, TYCON_BENCH_REPORT: b.reporteBanco, TYCON_EVAL_SANDBOX: '',
-    }),
-  });
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /examen de los revisores NO ESTÁ CORRIENDO/, `el aviso denuncia el examen que falta — «${r.stdout}»`);
+  const avisa = () => {
+    const r = spawnSync(process.execPath, [path.join(b.arbol, 'scripts', 'hooks', 'bench-notice.js')], {
+      encoding: 'utf8', input: '{"source":"startup"}',
+      env: ambienteDeLaMaquina(b, {
+        TYCON_BENCH_DIR: path.join(b.repo, 'scripts', 'controls-bench', '.bench'),
+        TYCON_SUITES_REPORT: b.reporteSuites, TYCON_BENCH_REPORT: b.reporteBanco, TYCON_EVAL_SANDBOX: '',
+      }),
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  // el clon empujó y nunca se trajo: falta el examen, pero puede haber uno que esta copia no ve. El aviso dice que no
+  // sabe, por qué, y cómo salir de la duda
+  const sinTraer = avisa();
+  assert.match(sinTraer, /examen de revisores: no sé si corrió — no consta ninguna traída .*no veo ninguna medición completa/, `sin traída, el aviso lo dice — «${sinTraer}»`);
+  assert.match(sinTraer, /Para traerla: git .*fetch origin/, `y dice cómo traerla — «${sinTraer}»`);
+  assert.doesNotMatch(sinTraer, /NO ESTÁ CORRIENDO/);
+  // con la copia recién traída no hay duda: el examen no corrió
+  b.git('fetch', '-q', 'origin');
+  const traido = avisa();
+  assert.match(traido, /examen de los revisores NO ESTÁ CORRIENDO/, `el aviso denuncia el examen que falta — «${traido}»`);
+  assert.doesNotMatch(traido, /no sé si corrió/);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────

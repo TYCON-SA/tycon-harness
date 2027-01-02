@@ -198,11 +198,16 @@ function renglon(hit, controles = hit.adds) {
   return `${que}: lo pide la regla ${hit.nombre}${hit.archivo ? `, por ${hit.archivo}` : ''}`;
 }
 
-/** `computeDelicate` con el marcador: sin modo, tal cual; con modo, el mismo veredicto y el motivo con la regla. */
+/**
+ * `computeDelicate` con el marcador: sin modo, tal cual; con modo, el mismo veredicto y el motivo con la regla. Con lo
+ * delicado en manos de la revisión (plan-review.js `delicadaPorSuRevision`), el motivo queda tal cual también con modo: no lo
+ * aprueba una persona, y de ese texto saca el cierre qué partes tocó el cambio.
+ */
 function delicada(marker, args) {
   const r = require('./pipeline-risk.js').computeDelicate(args);
   if (!marker || !marker.workMode || !r || !r.value) return r;
   const hits = nombrar(r, { story: args && args.story, repo: args && args.repo, files: args && args.files });
+  if (require('./plan-review.js').delicadaPorSuRevision(marker)) return { ...r, reglas: hits };
   return { ...r, reglas: hits, reason: hits.map((h) => renglon(h, ['human-plan'])).join('; ') };
 }
 
@@ -377,8 +382,9 @@ function alCerrar(marker, { paso, log = gatesLog, tree } = {}) {
  * La revisión del plan que una regla le sumó a un modo sin «Revisar el plan» (plan-review.js approverOf `sumaRevision`:
  * `{ regla, nombre, archivo, por }`): el marcador con su renglón en `workMode.sumados` y su `rule-added` en gates.log,
  * como lo demás que suman las reglas, para que el pedido la nombre. No entra en `pasos` ni en los pendientes: la revisión
- * del plan es parte de «Aprobar el plan», no un paso. Una vez por corrida. `corrio`: si la revisión corrió sobre el plan
- * aprobado (true, false, o null si no se supo); el pedido lo dice, para no hacer creer que hubo una revisión.
+ * del plan es parte de «Aprobar el plan», no un paso. Una vez por corrida. Si no la sumó una regla (la nube de Claude),
+ * trae `texto` con el porqué. `corrio`: si la revisión corrió sobre el plan aprobado (true, false, o null si no se supo);
+ * el pedido lo dice, para no hacer creer que hubo una revisión.
  */
 function sumarRevisionDelPlan(marker, suma, { log = gatesLog, step = 'approve-plan', corrio = null } = {}) {
   const wm = marker && marker.workMode;
@@ -386,7 +392,7 @@ function sumarRevisionDelPlan(marker, suma, { log = gatesLog, step = 'approve-pl
   const previos = Array.isArray(wm.sumados) ? wm.sumados : [];
   if (previos.some((s) => s.paso === 'plan-review')) return marker;
   const h = { regla: suma.regla || null, nombre: suma.nombre || suma.regla || 'no medido', archivo: suma.archivo || null, por: suma.por || 'no pude saber' };
-  const texto = renglon(h, ['plan-review']);
+  const texto = suma.texto ? `${DICHO['plan-review']}: ${suma.texto}` : renglon(h, ['plan-review']);
   let rama = null;
   try { rama = require('./run-mode.js').branchOf(marker.repoPath); } catch (_) { rama = null; }
   log({ name: 'rule-added', status: 'ok', repo: marker.repoPath || null, rama, tanda: wm.tanda == null ? null : wm.tanda, step, paso: 'plan-review',

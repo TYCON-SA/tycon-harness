@@ -2,9 +2,9 @@
 
 En inglés: [work-modes.en.md](work-modes.en.md).
 
-> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, todavía no: la fecha se avisa
-> antes, y mientras tanto se trabaja como siempre; en la nube de Claude, tu equipo los puede prender antes. Si el arnés no
-> te preguntó el modo, donde trabajás todavía no están prendidos.
+> **Desde cuándo.** En los repos del arnés ya están prendidos. En los productos, desde el 5 de enero de 2027
+> a las 00:00 de la hora universal; hasta esa hora se trabaja como siempre. En la nube de Claude, tu equipo los puede
+> prender antes. Si el arnés no te preguntó el modo, donde trabajás todavía no están prendidos.
 
 ## Qué elegís y qué te cambia
 
@@ -139,15 +139,18 @@ cuatro de fábrica. La organización puede:
 - elegir cuál es el predeterminado;
 - archivar uno: deja de ofrecerse y conserva lo que ya pasó con él.
 
-Con los modos prendidos, quien mantiene los cambia desde el sitio de la organización, sin escribir el archivo: en «Cómo
-trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Sumar uno, archivarlo o elegir el
-predeterminado todavía se escribe a mano.
+Con los modos prendidos, quien mantiene hace todo eso desde el sitio de la organización, sin escribir el archivo: en «Cómo
+trabaja», la página «Modos de trabajo» ([organization-site.md](organization-site.md)). Si un modo lleva historia y sus
+acciones extra todavía se escriben a mano.
 
 **Sólo en la nube de Claude.** Con `"modes_in_cloud": true` en `team-repos.json`, los productos usan los modos en las
 sesiones que corren en la nube de Claude, sin esperar su fecha. En las máquinas del equipo no cambia nada. Con otro valor
 que no sea `true` o `false` siguen apagados, y la sesión lo dice al arrancar. Escribila cuando todas las máquinas tengan
 la versión 2026.12.30.4 del arnés o una más nueva: una anterior no la conoce y descarta el archivo entero. Si el producto
 tiene el portón del arnés en su CI, ese portón sigue con la fecha ([ci-gate.md](ci-gate.md), «Las tres fases»).
+
+En la nube, el programa que manda un pedido deja activo un solo modo, el que eligió la persona, y el arnés arranca sin volver a
+preguntar. Quién aprueba ahí el plan está en [automatic-reviews.md](automatic-reviews.md), «Dejar lo delicado a la revisión».
 
 En cada modo, cada paso dice si va, qué controles corre adentro, cuántas vueltas de revisión tiene y con qué nivel de
 modelo. Si un repo fija sus vueltas en `review.max_rounds`, mandan las del repo. Un arreglo sin
@@ -165,7 +168,7 @@ Si ya usabas el arnés, esto es lo que cambia donde los modos están prendidos:
 | Camino corto o camino rápido | Se sigue abriendo igual, con su lista de archivos y su tope. Qué pasos lleva lo dice el modo; lo usual, «Cambio chico» o «Urgencia» |
 | Historia delicada o de riesgo alto | Se mide igual. Suma los revisores y la revisión a fondo en cualquier modo, y el pedido dice qué regla los pidió |
 | Quién aprueba un plan de rutina (`plan_review.routine_approval`) | Con `person`, siempre una persona. Con `review`, lo dice el modo |
-| Dejar un plan delicado a la revisión (`plan_review.delicate_approval`) | No vale con un modo: lo aprueba una persona |
+| Dejar un plan delicado a la revisión (`plan_review.delicate_approval`) | Con un modo vale sólo en la nube de Claude, y ahí alcanza también al plan de «Mejora». En una Mac o en Windows lo aprueba una persona |
 | Las lentes de la revisión del plan (`plan_review.lenses`) | Son controles del paso «Revisar el plan» de cada modo |
 | Cuándo corre la revisión a fondo (`deep_review`) | Primero el modo dice si la trae. Si la trae, o la suma algo delicado, esas opciones siguen igual |
 | El tope de vueltas (`review.max_rounds`) | El del repo sigue mandando. Sin él, vale el del modo y no el de la organización |

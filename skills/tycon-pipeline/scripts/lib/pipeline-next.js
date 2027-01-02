@@ -195,6 +195,10 @@ function computeNext() {
   const reloop = STEPS_TABLE.reviewersRound(marker);
   const ultimoViejo = STEPS_TABLE.prepareCommitStale(marker);
 
+  // lo aprobado cambió o no se pudo leer, y el marcador todavía dice que el paso está hecho: no se sigue de largo
+  const PR = require('./plan-review.js');
+  const planChange = PR.approvedPlanChange(marker);
+
   const stepState = [];
   let nextStep = null;
   // con modo de trabajo (lib/run-mode.js), un paso que el modo no tiene sale con `off: true` y nunca es el que sigue; la
@@ -208,6 +212,7 @@ function computeNext() {
     let done = STEPS_TABLE.isDone(marker, s.id);
     let skip = null;
     let still = null;
+    if (s.id === 'approve-plan' && planChange) done = false;
     if (s.id === 'reviewers' && reloop) done = false;
     if (s.id === 'prepare-commit' && ultimoViejo) done = false;
     if (s.id === 'live-check' && !done && story) {
@@ -232,6 +237,15 @@ function computeNext() {
     ? ` Falta revisar lo cambiado después de los revisores: ${nextStep.to_review.slice(0, 5).join(', ')}${nextStep.to_review.length > 5 ? ` y ${nextStep.to_review.length - 5} más` : ''}.`
       + (nextStep.small_round ? ' Sólo cambiaron textos: es una vuelta chica (smart-reloop devuelve sólo el revisor de seguridad, sin firma aunque se haya pasado el tope).' : '')
     : nextStep && nextStep.again ? ` Otra vez: ${nextStep.again}.` : '';
+
+  // por qué se aprueba de nuevo: lo anotó `sync-mode`, el cierre de «Armar el plan» o la adopción. Con la corrida anotada:
+  // lo de una historia anterior de la misma sesión no es de ésta. Una aprobación vieja sin huella sigue, y se dice
+  const reabierto = !nextStep || nextStep.step !== 'approve-plan' ? null
+    : planChange ? PR.approvedPlanNotice(planChange)
+      : marker.planReopened && marker.planReopened.run === (marker.startedAt || null) ? marker.planReopened.notice : null;
+  const avisoDelPlan = reabierto ? ` ${reabierto.map((l) => l.trim()).join(' ')}`
+    : PR.approvalWithoutPrint(marker)
+      ? ' El plan se aprobó con una versión del arnés que no guardaba con qué compararlo: la aprobación sigue valiendo, pero no puedo decir si el plan cambió.' : '';
 
   // Pre-condiciones del next conocidas por el script.
   const preconditions = [];
@@ -270,6 +284,9 @@ function computeNext() {
   const cierre = (st) => {
     if (st.step === 'adversarial-pass') return NOTA_CIERRE_5B;
     if (st.step === 'live-check') return NOTA_CIERRE_7C;
+    if (st.step === 'approve-plan' && planChange && !planChange.plan) return 'marker.js approve-mockup --approved "<quién aprobó la maqueta y por qué vía>"';
+    // sin el plan no hay qué aprobar: aprobar acá pisaría una aprobación que puede seguir siendo buena
+    if (st.step === 'approve-plan' && planChange && planChange.plan === 'unreadable') return 'volvé a poner el plan como estaba y repetí `next`; si ya no está, escribilo de nuevo y cerrá «Armar el plan» (marker.js complete-step plan)';
     if (st.step === 'approve-plan') return notaCierre3(marker);
     if (st.step === 'reviewers') return 'marker.js run-check advisors -- pipeline.js check-count … y recién después marker.js complete-step reviewers (bloquea sin el verde real)';
     return `marker.js complete-step ${st.step}`;
@@ -319,6 +336,7 @@ function computeNext() {
     steps: stepState,
     ...(avisoArnes ? { harness_notice: avisoArnes } : {}),
     ...(startParts.length ? { start_parts: startParts } : {}),
+    ...(reabierto ? { plan_reopened: reabierto } : {}),
     ...(warnings.length ? { warnings } : {}),
     ...(pending ? { pending_action: pending } : {}),
     ...(pase.adversarial_note ? { adversarial_note: pase.adversarial_note } : {}),
@@ -326,7 +344,7 @@ function computeNext() {
     note: exempt7c
       ? `${partes}${antesDelPase}Sigue ${etiqueta}. ${NOTA_7C_EXENTA}`
       : nextStep
-      ? `${partes}${antesDelPase}Sigue ${etiqueta}.${faltaRevisar}${nextStep.still_required ? ` Ojo: ${nextStep.still_required}.` : ''} Leé SOLO ${path.basename(nextStep.file)} y ejecutalo. Los skips listados son mecánicos (verificables) — no infieras otros (regla E.i). Al completar: ${cierre(nextStep)}.${pending && pending.kind.endsWith('-pase-ajeno') ? ` ⚠️ ${pending.message} Regla: ${pending.rule} (${pending.why}).` : ''}${notaDelTamano(marker, nextStep) ? ` ${notaDelTamano(marker, nextStep)}` : ''}${warnings.length ? ` ${warnings.join(' · ')}.` : ''}`
+      ? `${partes}${antesDelPase}Sigue ${etiqueta}.${avisoDelPlan}${faltaRevisar}${nextStep.still_required ? ` Ojo: ${nextStep.still_required}.` : ''} Leé SOLO ${path.basename(nextStep.file)} y ejecutalo. Los skips listados son mecánicos (verificables) — no infieras otros (regla E.i). Al completar: ${cierre(nextStep)}.${pending && pending.kind.endsWith('-pase-ajeno') ? ` ⚠️ ${pending.message} Regla: ${pending.rule} (${pending.why}).` : ''}${notaDelTamano(marker, nextStep) ? ` ${notaDelTamano(marker, nextStep)}` : ''}${warnings.length ? ` ${warnings.join(' · ')}.` : ''}`
       : `${antesDelPase}No quedan pasos pendientes — cerrá con marker.js clear (o ${STEPS_TABLE.CLOSE_STEP.file} si vas a cerrar la story en ADO: «${STEPS_TABLE.CLOSE_STEP.name}»).`,
   };
 }
@@ -498,7 +516,8 @@ function cmdNext(cmd, args) {
     }
     if (c && c.aviso) result.plan_review_aviso = c.aviso;
     // al llegar a «Aprobar el plan» con el plan cerrado: qué toca con su revisión según la matriz de la organización
-    if (m && result.next_step === 'approve-plan') {
+    // (con el plan aprobado y sólo la maqueta cambiada, no hay un plan que revisar)
+    if (m && result.next_step === 'approve-plan' && !STEPS_TABLE.isDone(m, 'approve-plan')) {
       const a = pr.accionDelPlan({ estado: stateDirOf(os.homedir()), sesion: sessionIdFileKey(), marker: m, home: os.homedir() });
       if (a && a.decision) result.plan_review_action = a;
     }

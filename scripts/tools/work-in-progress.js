@@ -573,7 +573,12 @@ const closedAtOf = (m) => {
   return [t8 && t8.completedAt, m.lastTouch].map((v) => Date.parse(v)).find(Number.isFinite) || null;
 };
 // el fin de una story con el paso 8 cerrado: sin un pedido en la cola no hay hora que estimar
-const closedEnd = (state, m, entry, nowMs, info) => (state.startsWith(STALLED) ? 'sin estimación (ningún pedido está en la cola: hay que encolarlo)' : enteringEnd(m, entry, nowMs, info));
+const OFF_QUEUE = '(fuera de la cola)';
+const closedEnd = (state, m, entry, nowMs, info) => {
+  if (!state.startsWith(STALLED)) return enteringEnd(m, entry, nowMs, info);
+  // el que su título retiene («No encolar») está afuera a propósito: no se pide encolarlo
+  return `sin estimación (ningún pedido está en la cola: ${state.includes(OFF_QUEUE) ? 'hay que encolarlo' : 'su título dice «No encolar»'})`;
+};
 
 // La hora que la corrida prometió al arrancar, en milisegundos: su arranque más su estimado, los dos campos que el
 // marcador guarda desde `pipeline.js start` (y reinicia al cambiar de historia). null si le falta alguno.
@@ -913,11 +918,13 @@ function askLayer(args, perMs, env, children, onValue) {
 function runQuery(q, perMs, env, children) {
   const args = ['change-request', 'list', '--repo', JSON.stringify(identityOf(q)),
     '--args', JSON.stringify({ sourceBranch: q.branch, checks: false, deadlineMs: Date.now() + perMs })];
+  const { retenidoPorTitulo } = require('../lib/ready-to-queue.js');
   return askLayer(args, perMs, env, children, (value) => {
     if (!Array.isArray(value)) return { bad: 'respuesta ilegible (no es una lista)' };
     const prs = value.map((p) => ({
       number: p && p.number, draft: Boolean(p && p.draft === true), conflict: Boolean(p && p.mergeState === 'conflict'),
       offQueue: Boolean(p && typeof p === 'object' && offQueueOf(p)),
+      held: (retenidoPorTitulo(p) || {}).codigo === 'no-encolar',
       // sin borrador ni auto-completar, la plataforma no supo si está en la cola: se dice, no se da por encolado
       queueUnknown: Boolean(p && typeof p === 'object' && p.draft !== true && !p.autoComplete && p.inQueue === null),
     }));
@@ -1231,7 +1238,7 @@ function enteringState(m, prsOf, unreadable, wanted, ctx, found = []) {
     for (const p of res.prs) {
       const ref = `${q.kind === 'github' ? '#' : '!'}${p.number}`;
       found.push({ repo: q.name, ref, draft: p.draft, conflict: p.conflict, offQueue: p.offQueue });
-      shown.push(`${q.name} ${ref}${p.draft ? ' (borrador)' : ''}${p.conflict ? ' (choca con main)' : ''}${p.offQueue ? ' (fuera de la cola)' : ''}${p.queueUnknown ? ' (cola sin verificar)' : ''}`);
+      shown.push(`${q.name} ${ref}${p.draft ? ' (borrador)' : ''}${p.conflict ? ' (choca con main)' : ''}${p.offQueue ? ` ${p.held ? '(no encolar)' : OFF_QUEUE}` : ''}${p.queueUnknown ? ' (cola sin verificar)' : ''}`);
       if (!p.draft && !p.offQueue) queued += 1;
       if (p.offQueue) off += 1;
     }

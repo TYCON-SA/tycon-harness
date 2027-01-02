@@ -195,13 +195,15 @@ const CHARLA = record({
 
 // Lo asignado a la persona de la máquina: lo que deja my-assigned.js, con la misma lista blanca que la
 // noche. `nota` (el detalle del «no») y `ultimo_medido` no están en la forma: no viajan. `motivo` es sólo un código del
-// contrato de la capa de plataforma. Hasta ASSIGNED_MAX pedidos; lo que no entra en 64 KB se corta desde el final.
+// contrato de la capa de plataforma. Hasta ASSIGNED_MAX pedidos; lo que no entra en 64 KB se corta desde el final. `otras`:
+// las demás herramientas de la persona, cada una con la misma forma sin `v`. Un sitio que no la conoce la ignora.
 const ASSIGNED_MAX = 200;
 const ASSIGNED_STATES = ['medido', 'no_medido'];
-const ASIGNADOS = record({
-  v: count, estado: oneOf(ASSIGNED_STATES), motivo: oneOf(require('../../lib/platform/contract.js').REASONS), plataforma: text, medido_en: text, recortado: flag,
+const ONE_TOOL = {
+  estado: oneOf(ASSIGNED_STATES), motivo: oneOf(require('../../lib/platform/contract.js').REASONS), plataforma: text, medido_en: text, recortado: flag,
   pedidos: list(record({ id: text, proyecto: text, tipo: text, estado: text, asignado: account, dias_en_estado: count, enlace: link, dependencias: flag, titulo: text })),
-});
+};
+const ASIGNADOS = record({ v: count, ...ONE_TOOL, otras: list(record({ ...ONE_TOOL })) });
 
 function validHour(value) {
   const m = LOCAL_HOUR.exec(value);

@@ -365,7 +365,7 @@ function hookSection() {
   const lines = text.slice(start).split('\n');
   const end = lines.findIndex((l) => l === 'fi');
   const fn = (name) => { const i = text.indexOf(`${name}() {`); return text.slice(i, text.indexOf('\n}\n', i) + 3); };
-  return `${fn('solo_lectura')}\n_checks_wanted() { local _c; for _c in "$@"; do case "$_checks_only" in *" $_c "*) return 0 ;; esac; done; return 1; }\n${lines.slice(0, end + 1).join('\n')}\necho FIN-DEL-TRAMO\n`;
+  return `${fn('solo_lectura')}\n${fn('any_line')}\n_checks_wanted() { local _c; for _c in "$@"; do case "$_checks_only" in *" $_c "*) return 0 ;; esac; done; return 1; }\n${lines.slice(0, end + 1).join('\n')}\necho FIN-DEL-TRAMO\n`;
 }
 function runSection(t, d, { env = {}, checksOnly = '' } = {}) {
   const sh = path.join(tmp(t, 'lint-tramo-'), 'tramo.sh');

@@ -1701,6 +1701,8 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, corr
     q.detalle.unshift(...enteras);
   }
   q.detalle.push(...delComando);
+  // un cambio de control se completa en la pestaña donde la persona hizo el click (owner-approvals.js, T-2482)
+  if (DE_CONTROL.has(firma)) q.whereClicked = true;
   return q;
 }
 
@@ -1777,6 +1779,19 @@ function aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd, ap
 }
 
 /**
+ * En una pestaña que pide permisos, el click ya dado ahí a un cambio de control de otra sesión (T-2482) vale antes que la
+ * ventana, que le pediría otro a la persona: `{ aprobadaAntes }`. Sin él, `{}`, y sale la ventana como siempre. Acá sólo se
+ * mira; se gasta más abajo.
+ */
+function controlClickGiven(e) {
+  if (e.enWindows || e.destino === e.sesion || !esDeControl(e.pendientes) || !e.can || !hayAprobacionesAnotadas({ aprobaciones: e.aprobaciones, casa: e.casa, sesion: e.sesion, ahora: e.ahora })) return {};
+  const cuadro = cuadroPara({ firma: e.pendientes[0], comando: e.comando, palabras: e.can.palabras, destino: e.destino, cwd: e.evento.cwd, casa: e.casa, sesion: e.sesion, memo: e.criterios });
+  const ap = aprobacionExplicita({ pendientes: e.pendientes, sesion: e.sesion, destino: e.destino, casa: e.casa, ahora: e.ahora, cwd: e.evento.cwd, aprobaciones: e.aprobaciones,
+    herramienta: { pid: e.tool.pid, inicio: e.tool.inicio }, cuadro, arbol: e.arbol });
+  return ap.ok ? { aprobadaAntes: ap } : {};
+}
+
+/**
  * La negativa donde la ventana no llega: trae el cuadro armado, que es el camino por defecto, y después las otras dos
  * formas de aprobarlo. Lo irreversible, sólo la terminal. `anotado`: ya quedó en la lista de firmas y una coordinadora
  * viva se lo va a pasar a la persona (`anotarNegativa`): la sesión sólo espera el aviso para repetir el comando.
@@ -1834,9 +1849,9 @@ function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, a
   }
   if (!cuadro || cuadro.error || ids.length !== 1) return { decision: 'deny', firmas: ids, texto: `${motivo}. Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle.` };
   // una sola vía (T-864): la firma la da el dueño en el cuadro de la coordinadora, y un «aprobado» escrito acá no la firma
-  if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de la coordinadora, y ya quedó anotado en su lista: un «aprobado» escrito en esta pestaña no lo firma. No muestres el cuadro ni mandes un mensaje. No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando.` };
+  if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de la coordinadora, y ya quedó anotado en su lista: un «aprobado» escrito en esta pestaña no lo firma. No muestres el cuadro ni mandes un mensaje. ${cuadro.whereClicked ? 'No repitas el comando: la firma la completa la coordinadora en su pestaña, con el click de la persona, y repetirlo acá no firma. No cambies lo que se firma. Cuando te avisen que quedó firmada, guardá la constancia en un commit.' : 'No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando.'}` };
   return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
-    + `${REPETIR_TAL_CUAL} ${deFondo ? 'Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. ' : ''}`
+    + `${REPETIR_TAL_CUAL} ${deFondo && !cuadro.whereClicked ? 'Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. ' : ''}`
     + `No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «${cuadro.sello}» y ella contesta «aprobado».` };
 }
 
@@ -2592,7 +2607,8 @@ function carpetaYMotivoDelPedido({ palabras, cwd, casa, sesion }) {
 /**
  * ¿La negativa `clave` del camino corto se levanta porque el pedido es de los repos del arnés (decisión 98, T-2195)?
  * Sólo cuando lo abre o pasa el tope la coordinadora, la clave lo dice (`enElArnes: 'coordinadora'` en
- * NEGATIVAS_DELEGADAS) y la lista normalizada es entera del arnés (adhoc-list.js `listaDelArnes`). En duda, false.
+ * NEGATIVAS_DELEGADAS) y la lista normalizada es entera del arnés, medida para esa clave (adhoc-list.js `listaDelArnes`).
+ * La que no se levanta con producción en la lista se mide con lo que la copia ya cambió, como en el guion. En duda, false.
  */
 function pedidoDelArnes({ clave, riesgo = null, porLaCoordinadora, cwd, allowedFiles, arnes = null }) {
   const L = require(path.join(LIB, 'adhoc-list.js'));
@@ -2600,7 +2616,7 @@ function pedidoDelArnes({ clave, riesgo = null, porLaCoordinadora, cwd, allowedF
   if (!porLaCoordinadora || !cwd || !n || n.enElArnes !== 'coordinadora' || !Array.isArray(allowedFiles)) return false;
   try {
     const nn = L.normalizar(allowedFiles, { cwd });
-    return Boolean(nn && nn.lista) && L.listaDelArnes(nn.lista, { arnes, riesgo });
+    return Boolean(nn && nn.lista) && L.listaDelArnes(n.salvoProduccion ? L.riesgoConLaRama(nn.lista).lista : nn.lista, { arnes, riesgo, clave });
   } catch (_) { return false; }
 }
 
@@ -2946,7 +2962,8 @@ const PASOS = Object.freeze({
    */
   modoDeLaPestana(e) {
     const modo = e.evento.permission_mode == null ? null : String(e.evento.permission_mode);
-    return { sinVentana: modo === null || !MODOS_QUE_PREGUNTAN.has(modo),
+    const sinVentana = modo === null || !MODOS_QUE_PREGUNTAN.has(modo);
+    return { sinVentana, ...(sinVentana ? {} : controlClickGiven(e)),
       laPestana: modo === null ? 'la herramienta no dice si esta pestaña pide permisos' : `esta pestaña no pide permisos (${una(modo, 40)})` };
   },
   /**

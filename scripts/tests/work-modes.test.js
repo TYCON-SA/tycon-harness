@@ -592,7 +592,7 @@ test('T28 WorkModes_LectoresDeLasAcciones @story-9.14 @ac-28', () => {
       if (rel === 'build/deploy-shared-skills.js') continue;
       // `actions` de otra cosa que un modo: los permisos de un espacio de seguridad de Azure DevOps
       if (rel === 'integrations/azure-devops/scripts/grant-new-product-permissions.js') continue;
-      // no las corre: vacía las de un paso que se apaga desde la página de los modos, y las nombra al revisar
+      // no las corre: las conserva al escribir un modo desde su página, también las de un paso apagado, y las nombra al revisar
       if (rel === 'scripts/site/mode-changes.js') continue;
       const src = fs.readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       if (/\.actions\b|\[['"]actions['"]\]/.test(src)) lectores.push(rel);

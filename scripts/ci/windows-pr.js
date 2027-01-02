@@ -59,12 +59,16 @@
  *
  * Uso: node scripts/ci/windows-pr.js --scenario <escenario> --work <carpeta> --mode <warn|block>
  * SALIDAS: 0 ensayó (y con `block`, sin hallazgos) · 1 no pudo ensayar, o hallazgos con `block` · 2 uso.
+ *
+ * LA FOTO, un modo aparte que corre al lado de una parte de la noche: `--snapshot <minutos> --work <carpeta>` espera esos
+ * minutos, o a que la parte termine, y deja en `<carpeta>-photo/snapshot.json` qué suites corren. La noche la sube en el
+ * momento: si la plataforma pierde la máquina, el registro y lo que quedó en ella se pierden. Sale siempre con 0.
  */
 if (require.main === module) try { require('../lib/script-output.js').salidaEntera(); } catch { /* sin la pieza, la salida queda como estaba */ } // la salida llega entera aunque salga en el acto
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { execFile, spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 // Las suites portables también en Windows (T-1053, decisión del dueño, opción d). En cada pedido, sólo las de los frenos,
@@ -1584,9 +1588,61 @@ function workProblem(dir, { home = os.homedir(), root = path.resolve(ROOT), isWi
   return null;
 }
 
+// ── la foto de lo que corre ─────────────────────────────────────────────────────────────────────────────────────────
+// Queda en un repo público: de lo que lee toma sólo nombres de suites y de programas, nunca una ruta, un usuario, una
+// variable ni una línea de comando.
+
+/** `running.txt` del corredor de portables («3 de 57 · corren: tests/a.test.js (12s), …») → cuántas terminaron y cuáles corren. */
+function runningSuites(text) {
+  const n = /^(\d+) de (\d+) /.exec(String(text || ''));
+  const suites = [...String(text || '').matchAll(/([\w.-]+\.(?:js|sh)) \((\d+)s\)/g)].map((m) => ({ suite: m[1], s: Number(m[2]) }));
+  return { finished: n ? Number(n[1]) : null, total: n ? Number(n[2]) : null, suites };
+}
+/** La salida de `tasklist /fo csv /nh` → cuántos procesos hay de cada programa, los quince con más. */
+function programCounts(csv) {
+  const out = new Map();
+  for (const l of String(csv || '').split(/\r?\n/)) {
+    const m = /^"([^"\\/]{1,60})","\d+"/.exec(l);
+    if (m) out.set(m[1].toLowerCase(), (out.get(m[1].toLowerCase()) || 0) + 1);
+  }
+  return Object.fromEntries([...out].sort((a, b) => b[1] - a[1]).slice(0, 15));
+}
+/** La lista de procesos, o null. El reloj propio la suelta aunque Windows no pueda lanzar ni cortar el programa. */
+const taskList = () => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(null), 20000);
+  const end = (v) => { clearTimeout(timer); resolve(v); };
+  try {
+    execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, timeout: 15000, maxBuffer: 8 * 1024 * 1024 }, (e, stdout) => end(e ? null : stdout));
+  } catch (_) { end(null); }
+});
+/**
+ * Espera `minutes`, o a que la parte termine, y deja la foto al lado de `work`: la carpeta de la parte tiene que estar
+ * vacía cuando arranca. Con foto escribe `live=yes` en la salida del paso. Siempre 0: una que falla no cambia el color.
+ */
+async function snapshot(work, minutes, { processes = taskList, now = Date.now, sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }), output = process.env.GITHUB_OUTPUT } = {}) {
+  try {
+    const finished = () => fs.existsSync(path.join(work, 'windows-pr.json'));
+    const until = now() + minutes * 60 * 1000;
+    while (!finished() && now() < until) await sleep(2000);
+    if (finished()) return 0;
+    let running = '';
+    try { running = fs.readFileSync(path.join(work, 'suites-out', 'running.txt'), 'utf8'); } catch (_) { /* todavía no corre ninguna */ }
+    const list = await processes();
+    const mb = (bytes) => Math.round(bytes / 1024 / 1024);
+    const photo = { at: new Date(now()).toISOString(), ...runningSuites(running), free_mb: mb(os.freemem()), total_mb: mb(os.totalmem()), programs: list === null ? null : programCounts(list) };
+    fs.mkdirSync(`${work}-photo`, { recursive: true });
+    fs.writeFileSync(path.join(`${work}-photo`, 'snapshot.json'), `${JSON.stringify(photo)}\n`);
+    console.log(`foto: ${JSON.stringify(photo)}`);
+    if (output) fs.appendFileSync(output, 'live=yes\n');
+  } catch (e) { console.log(`foto: no salió (${(e && e.code) || 'error'})`); }
+  return 0;
+}
+
 async function main(argv) {
   const scenario = opt(argv, '--scenario');
   const work = opt(argv, '--work');
+  // con un escenario manda el escenario: la foto sale siempre con 0, y una parte nunca puede salir verde sin correr
+  if (scenario === null && work && /^\d{1,2}$/.test(String(opt(argv, '--snapshot')))) return snapshot(path.resolve(work), Number(opt(argv, '--snapshot')));
   // sin modo no se supone ninguno: «avisar» por descuido dejaría pasar lo que el dueño eligió frenar
   const mode = opt(argv, '--mode');
   if (!ALL_SCENARIOS.includes(scenario) || !work || !MODES.includes(mode)) {
@@ -1673,4 +1729,4 @@ function finish(report, dir, list) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
-module.exports = { NAMED_SCENARIOS, NAMED_MAX, PARTIAL_NOTE, namedSuites, shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, NIGHT_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, heldHarnessLock, waitHarnessLock, lockUpdateStep, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, ANNOTATION_MAX, annotationText, annotations, main };
+module.exports = { NAMED_SCENARIOS, NAMED_MAX, PARTIAL_NOTE, namedSuites, shfmtOnPath, WINDOWS_PUSH_REPO, windowsPushRepoVerdict, SHELLS, BENCH_PARTS, BENCH_SCENARIOS, benchPart, benchOutcome, benchReds, benchIntermittent, safeSample, BRAKE_SUITE_CAP_S, NIGHT_SUITE_CAP_S, WARN_UNTIL_GREEN, modeFor, newBlocks, freshReds, scenarioSuites, partialSuites, SUITE_PARTS, SUITE_SCENARIOS, ALL_SCENARIOS, BRAKE_SCENARIOS, BRAKE_SUITES, brakePart, brakeSuites, runsSuites, NOT_ON_WINDOWS, suitePart, suitesOutcome, knownStepOk, T389, T389_KEY, T389_DECLARED_SKIP, waiverKeyVerdict, LINT_INSTALL, lintInstallVerdict, WINDOWS_LAUNCH, windowsLaunchVerdict, whichGit, gitWorkdirVerdict, GIT_PROBE, GIT_PROBE_CASES, NODE_FLOOR, SCENARIOS, MODES, CAP, STEP_IDS, OLD_TAG, NEW_TAG, verdict, readKnown, knownFileName, KNOWN_DIR, makeBare, logsIn, updateOutcome, heldHarnessLock, waitHarnessLock, lockUpdateStep, newReport, step, blocked, hookName, renderMarkdown, startupCommands, preToolHooks, hooksFor, hookDenies, installedTreeCases, installedTreeVerdict, workProblem, ANNOTATION_MAX, annotationText, annotations, snapshot, main };

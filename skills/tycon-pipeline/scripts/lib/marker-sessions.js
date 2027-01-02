@@ -10,7 +10,7 @@
 const {
   ACTIVE_DIR, SCRIPTS_DIR, STALE_HOURS, STATE_DIR, STEPS_LIB, appendLog, avisarOficina,
   cerrarEjecucion, conRutas, estado, firmaDelDueno, frenarSiIlegible,
-  frenarSiPerdida, fs, huellaDelPlan, marcaDe, markerFilePath, nowIso, parkedPath, path, porDe,
+  frenarSiPerdida, fs, marcaDe, markerFilePath, nowIso, parkedPath, path, porDe,
   pruneStale, readMarker, sessionLiveness, syncSessionState, untilIso,
   warnPastUntil, writeMarker,
 } = require('./marker-shared.js');
@@ -361,23 +361,19 @@ function cmdSalidaPerdida(modo, sesion) {
  * `huellaPlan` es la huella del plan sólo si trajo su aprobación.
  */
 function heredarElPlan(m) {
-  const huella = huellaDelPlan(m);
   const ap = m.planApproval;
   if (!ap) return { hereda: false, huellaPlan: null, herencia: 'sin plan aprobado' };
-  if (!ap.planSha || !huella.sha || ap.planSha !== huella.sha) {
-    require('./batch-scope.js').volverAlPlan(m);
-    // en el esquema viejo de pasos `volverAlPlan` no toca nada: el paso del plan es el 3
-    if (STEPS_LIB.schemeOf(m) === 1) {
-      m.stepsCompleted = (m.stepsCompleted || []).filter((s) => String(s) !== '3');
-      if (!(m.stepsPending || []).map(String).includes('3')) m.stepsPending = ['3', ...(m.stepsPending || [])];
-    }
-    delete m.planApproval;
-    const herencia = !huella.sha ? `no pude leer el plan (${huella.motivo}): «Aprobar el plan» vuelve a pendiente`
-      : !ap.planSha ? 'la aprobación no guardó la huella del plan: «Aprobar el plan» vuelve a pendiente'
-        : 'el plan cambió desde que se aprobó: «Aprobar el plan» vuelve a pendiente';
-    return { hereda: false, huellaPlan: null, herencia };
+  const PR = require('./plan-review.js');
+  const change = PR.approvedPlanChange(m, { always: true });
+  // con sólo la maqueta cambiada, la del plan sigue: la maqueta la frenan `next` y el freno de código
+  if (!ap.planSha || (change && change.plan)) {
+    PR.reopenPlanApproval(m, change && change.plan ? change : { ...change, plan: 'no-print' });
+    const motivo = !ap.planSha ? 'la aprobación no guardó la huella del plan'
+      : change.plan === 'unreadable' ? `no pude leer el plan (${change.detail})`
+        : change.plan === 'not-recorded' ? 'la aprobación anotada es de otra ejecución' : 'el plan cambió desde que se aprobó';
+    return { hereda: false, huellaPlan: null, herencia: `${motivo}: «Aprobar el plan» vuelve a pendiente` };
   }
-  return { hereda: true, huellaPlan: huella.sha, herencia: 'el plan es el que se aprobó: la aprobación sigue' };
+  return { hereda: true, huellaPlan: ap.planSha, herencia: 'el plan es el que se aprobó: la aprobación sigue' };
 }
 
 // El renglón de la corrida que cambió de sesión, en gates.log: de cuál vino, por qué camino (`via`) y si trajo la

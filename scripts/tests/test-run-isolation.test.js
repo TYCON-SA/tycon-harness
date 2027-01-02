@@ -877,6 +877,102 @@ test('T8 IsolatedRun_CarriesRootsWithGuard @story-8.321 @ac-1 @ac-3', { skip: !P
   assert.ok(red.allow.includes(fuera), `admite la raíz del humo: ${red.allow}`);
 });
 
+// La carpeta de los arranques de la red es de cada usuario: lleva su número en el nombre. En Windows no hay número, y la
+// temporal ya es de cada usuario
+const CARPETA_DE_ARRANQUES = POSIX ? `tycon-red-${process.getuid()}` : 'tycon-red';
+/** Corre un comando aislado con `temporal` como carpeta temporal; `ruta`, el arranque que recibió el comando. */
+function correrConTemporal(t, temporal, previos = []) {
+  const env = ambiente(cuenta(t), { TMPDIR: temporal, TMP: temporal, TEMP: temporal, TYCON_COMPARE_SANDBOX: 'off' });
+  const r = spawnSync(process.execPath, [...previos, ISO, 'exec', '--root', temporal, '--', process.execPath, '-e', "console.log('opciones=' + process.env.NODE_OPTIONS)"], { cwd: temporal, env, encoding: 'utf8' });
+  const m = /opciones=--require "([^"]+)"/.exec(r.stdout);
+  return { r, ruta: m && path.resolve(m[1]) };
+}
+// 🔴 mutación: crearla sin decir los permisos, o sin el número de usuario.
+test('Aislada_LaCarpetaDeArranques_EsDeCadaUsuario: la crea sólo para quien corre, y la corrida siguiente usa la misma', (t) => {
+  const temporal = carpeta(t, 'aislada-tmp-');
+  const red = path.join(temporal, CARPETA_DE_ARRANQUES);
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    const { r, ruta } = correrConTemporal(t, temporal);
+    assert.strictEqual(r.status, 0, salida(r));
+    assert.strictEqual(ruta && path.dirname(ruta), red, salida(r));
+    if (POSIX) assert.strictEqual(fs.statSync(red).mode & 0o777, 0o700);
+  }
+  assert.deepStrictEqual(fs.readdirSync(temporal).filter((n) => /^tycon-red/.test(n)), [CARPETA_DE_ARRANQUES]);
+});
+// 🔴 mutación: usarla sin mirar que sea una carpeta, propia y que otros no puedan escribir; o no correr el comando.
+for (const [como, soloPosix, preparar] of [
+  ['un enlace', false, (red, otra) => fs.symlinkSync(otra, red, 'junction')],
+  ['un archivo', false, (red) => fs.writeFileSync(red, 'algo\n')],
+  ['abierta a otros', true, (red) => { fs.mkdirSync(red); fs.chmodSync(red, 0o702); }],
+  ['abierta al grupo', true, (red) => { fs.mkdirSync(red); fs.chmodSync(red, 0o770); }],
+  ['de otro usuario', true, (red) => fs.mkdirSync(red, { mode: 0o700 })],
+]) {
+  test(`Aislada_LaCarpetaDeArranques_NoSirve (${como}): el comando corre con una nueva y propia, y lo que había queda como estaba`, { skip: soloPosix && !POSIX }, (t) => {
+    const b = carpeta(t);
+    const [temporal, otra] = ['tmp', 'otra'].map((n) => { const d = path.join(b, n); fs.mkdirSync(d); return d; });
+    const viejo = path.join(otra, 'viejo.txt');
+    fs.writeFileSync(viejo, 'algo\n');
+    fs.utimesSync(viejo, new Date(FECHA), new Date(FECHA));
+    const previos = [];
+    let nombre = CARPETA_DE_ARRANQUES;
+    if (como === 'de otro usuario') {
+      // quien corre tiene otro número que el dueño de la carpeta
+      const pre = path.join(b, 'otro-usuario.js');
+      fs.writeFileSync(pre, `process.getuid = () => ${process.getuid() + 1};\n`);
+      previos.push('--require', pre);
+      nombre = `tycon-red-${process.getuid() + 1}`;
+    }
+    // la de nombre común y la del usuario: ninguna se usa
+    const puestas = [...new Set(['tycon-red', nombre])].map((n) => path.join(temporal, n));
+    for (const p of puestas) preparar(p, otra);
+    const { r, ruta } = correrConTemporal(t, temporal, previos);
+    assert.strictEqual(r.status, 0, salida(r));
+    assert.deepStrictEqual(fs.readdirSync(otra), ['viejo.txt'], 'la otra carpeta queda como estaba');
+    for (const p of puestas) {
+      if (fs.lstatSync(p).isDirectory()) assert.deepStrictEqual(fs.readdirSync(p), [], 'no escribe adentro');
+      else if (como === 'un archivo') assert.strictEqual(fs.readFileSync(p, 'utf8'), 'algo\n');
+    }
+    assert.ok(ruta, salida(r));
+    const nueva = path.dirname(ruta);
+    assert.strictEqual(path.dirname(nueva), temporal);
+    assert.match(path.basename(nueva), new RegExp(`^${nombre}-[A-Za-z0-9]{6}$`));
+    assert.ok(fs.existsSync(ruta), 'el arranque sigue ahí al terminar: un node que quedó de fondo lo carga');
+    if (POSIX) assert.strictEqual(fs.statSync(nueva).mode & 0o777, 0o700);
+  });
+}
+
+// Los arranques de la red viven en la carpeta temporal, que es de todas las sesiones, y la noche corre pruebas con el
+// reloj adelantado (grace-deadlines.js)
+// 🔴 mutación: medir la edad con el reloj del proceso. Adelantado, una corrida se lleva los arranques recién escritos de
+// las otras, y un node que alguna dejó de fondo ya no arranca; atrasado, no se lleva ninguno. Y volver a ese reloj cuando
+// no se puede saber la hora del disco.
+test('Aislada_BarreLosArranques_ConLaHoraDelDisco: con el reloj adelantado, en hora o atrasado, se va el de más de un día y queda el recién escrito; sin la hora, quedan los dos', (t) => {
+  const { relojAdelantado } = require(path.join(RAIZ, 'scripts', 'tools', 'grace-deadlines.js'));
+  for (const [hoy, sinHora] of [['2099-01-01T00:00:00Z'], [null], ['2020-01-01T00:00:00Z'], ['2099-01-01T00:00:00Z', true]]) {
+    const c = cuenta(t);
+    // no deja crear la carpeta de la que sale la hora; las demás temporales, sí
+    const negada = path.join(c.b, 'sin-hora.js');
+    fs.writeFileSync(negada, "const fs = require('fs'); const crear = fs.mkdtempSync;\n"
+      + "fs.mkdtempSync = (p, ...r) => { if (/tycon-clock-$/.test(p)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return crear(p, ...r); };\n");
+    const temporal = carpeta(t, 'aislada-tmp-');
+    const red = path.join(temporal, CARPETA_DE_ARRANQUES);
+    fs.mkdirSync(red, { mode: 0o700 });
+    const [reciente, viejo] = ['reciente.js', 'viejo.js'].map((n) => path.join(red, n));
+    for (const f of [reciente, viejo]) fs.writeFileSync(f, '\n');
+    fs.utimesSync(viejo, new Date(FECHA), new Date(FECHA));
+    const reloj = hoy && relojAdelantado(Date.parse(hoy));
+    if (reloj) t.after(() => fs.rmSync(reloj.dir, { recursive: true, force: true }));
+    // sin el encierro: con el reloj corrido buscaría sus negaciones en otro día del registro del sistema, y esperaría
+    const env = ambiente(c, { TMPDIR: temporal, TMP: temporal, TEMP: temporal, TYCON_COMPARE_SANDBOX: 'off' });
+    const r = spawnSync(process.execPath, [...(reloj ? ['--require', reloj.require] : []), ...(sinHora ? ['--require', negada] : []), ISO, 'exec', '--root', temporal, '--', process.execPath, '-e', '0'], { cwd: temporal, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, salida(r));
+    const quedan = fs.readdirSync(red).filter((n) => !/^[0-9a-f]{32}\.js$/.test(n));
+    const esperan = sinHora ? ['reciente.js', 'viejo.js'] : ['reciente.js'];
+    assert.deepStrictEqual(quedan.sort(), esperan, `con el reloj ${hoy ? `en ${hoy}` : 'en hora'}${sinHora ? ', sin la hora del disco' : ''}: ${salida(r)}`);
+    assert.strictEqual(fs.readdirSync(red).length, esperan.length + 1, 'el suyo, los que quedan y nada más');
+  }
+});
+
 // fila 88c: una prueba en vivo que necesita Claude Code corre en la casa aparte con una llave de prueba propia, pasada
 // sólo para esa corrida; la credencial de quien la lanza nunca llega al comando, y la llave no se muestra
 const LLAVE_DE_PRUEBA = 'llave-de-prueba-0000-de-juguete';

@@ -175,6 +175,13 @@ plataforma ni la consulta.
 - **Con lo de la noche**: de cada plataforma gana lo más nuevo. Debajo de la lista, una línea por origen («al día hace
   N min, desde tu máquina» o «de la noche del dd/mm»); si tu máquina no pudo leer, lo dice, y se ve lo de la noche.
   Si la cuenta de la plataforma no es una de tus identidades, la línea lo dice: así se nota un token equivocado.
+- **Con más de una herramienta**: si parte del trabajo está en otra, la organización la agrega en el perfil del equipo con
+  `assigned.also`, una lista de hasta 5: `[{ "platform": "<conector>", "org": "<espacio de trabajo>" }]`. `org` y `host` (el
+  servidor) van sólo si la herramienta los pide: lo dice la guía de cada una, en `guides/integrations/`. Uno que la
+  herramienta no usa, o uno obligatorio que falta, es un error del perfil. Se agrega con un pedido al repo del perfil, no desde la pantalla, y sólo cuando el perfil pide una versión del arnés que la sabe leer. En el archivo de una
+  máquina no cuenta. El Inicio junta las listas: cada tarea dice, al lado de su número, de qué herramienta es, porque dos
+  pueden tener el mismo. Debajo dice, por herramienta, a qué hora se leyó y si le falta una parte. Con una sola
+  herramienta, las tareas no la nombran. Si una no contesta, la otra se sigue leyendo: de la que falló se ve la última lista buena, con el motivo.
 - **Cómo se apaga**: `assigned.live: off` en el perfil del equipo (Configuración → Lo asignado en vivo), para toda la
   organización; una máquina sola, con `TYCON_ASSIGNED_LIVE=0`. Cada cuántos minutos: `assigned.every_minutes` (de 1 a
   1440). Apagado, el Inicio muestra lo de la noche, como antes.
@@ -546,6 +553,18 @@ conviene (lo que lee el dev al elegirlo) y si pasa primero en la fila. Se pueden
 - Un plan que nadie miraría no se puede enviar, y la barra dice qué falta. Siempre tiene que quedar un modo con
   «Revisores»: al último no se le puede apagar.
 - «Arreglar la verificación sola» se ve y se guarda, pero todavía no funciona.
+
+**Crear, archivar y elegir el predeterminado.** También con «Editar», y se manda junto con lo demás:
+
+- **«+ Nuevo»** pide un nombre y de qué modo copiar. Se copia una vez, como se ve en ese momento, con sus acciones; después
+  cada uno va por su lado. Una regla que nombra los modos en que vale no lo alcanza: la página dice cuáles.
+- **«Usar como predeterminado»** elige el modo que sale primero y el que corre si no hay una persona para elegir. El que lo
+  era deja de serlo en el mismo cambio. Si el nuevo tiene menos controles, «Revisar» lo pone primero y dice cuáles.
+- **«Archivar»** deja de ofrecer un modo y no lo borra: sigue en el archivo, y lo que ya se hizo con él vale igual. Está
+  apagado, con el motivo, en el predeterminado, en el único que queda y en el último con «Revisores». En «Archivados»,
+  **«Volver a ofrecerlo»** lo trae de vuelta; si otro ya usa su nombre, pide cambiarlo.
+- **«Volver al de fábrica»** sale en un modo de fábrica que tu organización cambió. Primero muestra qué se pierde, y recién
+  después lo cambia. Sigue siendo el predeterminado si lo era.
 
 «Revisar» dice en palabras qué cambia. Lo que saca un control va primero y aparte, con lo que se pierde. «Enviar» abre un
 pull request en el repo del perfil, o lo aplica solo si la organización lo eligió, con el mismo camino y los mismos

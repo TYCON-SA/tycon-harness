@@ -682,14 +682,14 @@ test('AdhocSet_ReposDelArnes_RiesgoAlto_LoAbreLaCoordinadoraConElRenglon — T-2
 // del arnés tampoco lo niega el guion, como el freno (la tabla de who-signs-table.test.js, «sc arnes»); en un producto,
 // la niega como hoy.
 // 🔴 Falla con: el guion que niega el riesgo alto al pasar el tope en el arnés (el freno lo ofrece y el guion lo niega), o
-//    que lo deja pasar en un producto.
+//    que lo deja pasar en un producto; o la coordinadora que saca un archivo de una lista que pasa el tope.
 test('AdhocSet_ReposDelArnes_PasarElTope_RiesgoAlto — T-2195', (t) => {
   const arbol = copiaConPerfil(t, { approvals: { relay_session: 'coordinadora', delegated_signing: ['adhoc-lane', 'adhoc-lane:sobre-cupo'] } });
   const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
   fs.writeFileSync(path.join(arbol.raiz, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
     operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
   const destino = 'sess-dest';
-  const chequeo = (nombre) => {
+  const chequeo = (nombre, { abiertos = null, pide = null } = {}) => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
     t.after(() => fs.rmSync(home, { recursive: true, force: true }));
     const repo = path.join(home, nombre);
@@ -697,9 +697,11 @@ test('AdhocSet_ReposDelArnes_PasarElTope_RiesgoAlto — T-2195', (t) => {
     spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
     fs.mkdirSync(path.join(home, '.claude', 'projects', '-destino'), { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', 'projects', '-destino', `${destino}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo })}\n`);
-    const pedido = JSON.stringify({ reason: 'arreglo del instalador del freno', maxFiles: 10, datos: 'sin-cambio', allowedFiles: ['src/a.js', 'scripts/production/install-guard.sh'] });
-    return spawnSync('node', [arbol.marker, 'adhoc', 'set', pedido, '--for-session', destino], { encoding: 'utf8', cwd: home, windowsHide: true,
-      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'sess-coord', TYCON_SIGN_PRECHECK: '1', TYCON_SIGN_PRECHECK_VIA: 'delegacion' } });
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 'sess-coord' };
+    const correr = (allowedFiles, conEnv) => spawnSync('node', [arbol.marker, 'adhoc', 'set', JSON.stringify({ reason: 'arreglo del instalador del freno', maxFiles: 10, datos: 'sin-cambio', allowedFiles }),
+      '--for-session', destino], { encoding: 'utf8', cwd: home, windowsHide: true, env: conEnv });
+    if (abiertos) { const r = correr(abiertos, conVentana(env, { delegadaPor: 'sess-coord' })); assert.equal(r.status, 0, `${r.stdout}${r.stderr}`); }
+    return correr(pide || ['src/a.js', 'scripts/production/install-guard.sh'], { ...env, TYCON_SIGN_PRECHECK: '1', TYCON_SIGN_PRECHECK_VIA: 'delegacion' });
   };
   const arnes = chequeo('tycon-harness');
   assert.equal(arnes.status, 0, `${arnes.stdout}${arnes.stderr}`);
@@ -707,6 +709,94 @@ test('AdhocSet_ReposDelArnes_PasarElTope_RiesgoAlto — T-2195', (t) => {
   const producto = chequeo('juguete-producto');
   assert.equal(producto.status, 1, `${producto.stdout}${producto.stderr}`);
   assert.doesNotMatch(producto.stdout, /tycon-sign-precheck: ok/);
+  // sacar un archivo de una lista que pasa el tope sigue con una persona, también en el arnés; sumarle uno, no
+  const diez = Array.from({ length: 10 }, (_, i) => `src/f${i}.js`);
+  const saca = chequeo('tycon-harness', { abiertos: diez, pide: diez.slice(1) });
+  assert.equal(saca.status, 1, `${saca.stdout}${saca.stderr}`);
+  assert.match(saca.stderr, /sacar una entrada lo (decide una persona|decidís vos)/);
+});
+
+// Decisión 98: en los repos del arnés que nombra team-repos.json, la coordinadora abre también de 6 a 8 archivos de
+// programa, y saca un archivo de una lista ya firmada; con producción o datos en la lista, lo da una persona. El guion
+// guarda el cupo que se pidió y deja anotado quién lo abrió, la regla y los archivos.
+// 🔴 Falla con: 6, 7 u 8 archivos negados a la coordinadora, o abiertos con el cupo recortado a 5; un carril sin quién lo
+//    abrió, sin la regla o sin sus archivos; lo de producción, un producto, «hecho y avisado» o el trámite que abren de 6 a
+//    8 sin una persona; o una lista firmada que pierde su archivo de producción sin una persona.
+test('AdhocSet_ReposDelArnes_DeSeisAOcho_LosAbreLaCoordinadora — decisión 98', (t) => {
+  const arbol = copiaConPerfil(t, null);
+  const ref = (repo) => ({ platform: 'github', org: 'acme', repo });
+  fs.writeFileSync(path.join(arbol.raiz, 'team-repos.json'), JSON.stringify({ version: 1, public: ref('tycon-harness'), profile: ref('harness-team-profile'),
+    operations: ref('harness-team-operations'), maintainers: ref('harness-maintainers') }));
+  const coord = 'sess-coord';
+  const destino = 'sess-dest';
+  const CONTROL = 'scripts/lib/signatures.js';
+  const PROD = 'scripts/production/guard-libs-check.js';
+  const comunes = (n) => Array.from({ length: n }, (_, i) => `src/f${i}.js`);
+  const casaCon = (nombre) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const repo = path.join(home, nombre);
+    spawnSync('git', ['init', '-q', repo], { windowsHide: true });
+    spawnSync('git', ['-C', repo, 'remote', 'add', 'origin', `https://github.com/acme/${nombre}.git`], { windowsHide: true });
+    fs.mkdirSync(path.join(home, '.claude', 'projects', '-destino'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'projects', '-destino', `${destino}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo })}\n`);
+    return { home, repo };
+  };
+  const pedir = ({ home }, allowedFiles, { maxFiles, chequeo = null } = {}) => {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: coord };
+    return spawnSync('node', [arbol.marker, 'adhoc', 'set', JSON.stringify({ reason: 'arreglo de la lista', datos: 'sin-cambio', allowedFiles, ...(maxFiles ? { maxFiles } : {}) }), '--for-session', destino],
+      { encoding: 'utf8', cwd: home, windowsHide: true, env: chequeo ? { ...env, TYCON_SIGN_PRECHECK: '1', TYCON_SIGN_PRECHECK_VIA: chequeo } : conVentana(env, { delegadaPor: coord }) });
+  };
+  const anotado = (home, kind) => adhocLog(home).filter((e) => e.kind === kind);
+  // en el arnés: 6, 7 y 8, con el cupo entero
+  const arnes = casaCon('tycon-harness');
+  for (const [lista, maxFiles] of [[comunes(6), 6], [[...comunes(6), CONTROL], 7], [[...comunes(7), CONTROL], 8]]) {
+    const r = pedir(arnes, lista, { maxFiles });
+    assert.equal(r.status, 0, `${lista.length}: ${r.stdout}${r.stderr}`);
+    const c = declaracion(arnes.home, destino);
+    assert.deepStrictEqual([c.via, c.by, c.maxFiles, c.allowedFiles.length], ['delegacion', coord, maxFiles, lista.length]);
+    assert.doesNotMatch(r.stderr, /el cupo queda en/);
+  }
+  // queda anotado quién lo abrió, con sus archivos; y la regla y el archivo de riesgo alto, para nombrárselo a la persona
+  const [abrio, sumo7, sumo8] = [...anotado(arnes.home, 'ADHOC_SET'), ...anotado(arnes.home, 'ADHOC_UPDATE')];
+  assert.deepStrictEqual([abrio, sumo7, sumo8].map((e) => [e.via, e.by, e.destino, e.allowedFiles.length]), [6, 7, 8].map((n) => ['delegacion', coord, destino, n]));
+  assert.deepStrictEqual(anotado(arnes.home, 'ADHOC_NOTICE_LOGGED').map((e) => e.riesgo || null), [null, { regla: 'controles', archivo: CONTROL }, { regla: 'controles', archivo: CONTROL }]);
+  // sin decir el número, el cupo es el de la lista y no el de la organización
+  const sinNumero = casaCon('tycon-harness');
+  assert.equal(pedir(sinNumero, comunes(6)).status, 0);
+  assert.equal(declaracion(sinNumero.home, destino).maxFiles, 6);
+  // sacar archivos de la lista firmada, también
+  const menos = pedir(arnes, comunes(3), { maxFiles: 3 });
+  assert.equal(menos.status, 0, `${menos.stdout}${menos.stderr}`);
+  assert.equal(declaracion(arnes.home, destino).allowedFiles.length, 3);
+  // con producción en la lista, de 6 a 8 los abre una persona: no abre ni anota
+  const conProd = casaCon('tycon-harness');
+  const niega = pedir(conProd, [...comunes(5), PROD], { maxFiles: 6 });
+  assert.equal(niega.status, 1, `${niega.stdout}${niega.stderr}`);
+  assert.match(niega.stderr, /sin una persona se abren hasta 5/);
+  assert.equal(declaracion(conProd.home, destino), null);
+  assert.deepStrictEqual(adhocLog(conProd.home), []);
+  // y sacar el archivo de producción de una lista ya firmada, también una persona: la lista queda como estaba
+  assert.equal(pedir(conProd, ['src/f0.js', PROD], { maxFiles: 5 }).status, 0);
+  const saca = pedir(conProd, ['src/f0.js'], { maxFiles: 5 });
+  assert.equal(saca.status, 1, `${saca.stdout}${saca.stderr}`);
+  assert.match(saca.stderr, /sacar una entrada lo (decide una persona|decidís vos)/);
+  assert.equal(declaracion(conProd.home, destino).allowedFiles.length, 2);
+  // un producto, y un repo cuyo nombre es el del arnés pero cuya dirección no: una persona, como siempre
+  const ajeno = casaCon('tycon-harness');
+  spawnSync('git', ['-C', ajeno.repo, 'remote', 'set-url', 'origin', 'https://github.com/otra/tycon-harness.git'], { windowsHide: true });
+  for (const casa of [casaCon('juguete-producto'), ajeno]) {
+    const r = pedir(casa, comunes(6), { maxFiles: 6 });
+    assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /sin una persona se abren hasta 5/);
+    assert.equal(declaracion(casa.home, destino), null);
+  }
+  // «hecho y avisado» y el trámite no son la coordinadora: en el arnés tampoco pasan de 5
+  for (const via of ['avisado', 'automatica']) {
+    const r = pedir(casaCon('tycon-harness'), comunes(6), { maxFiles: 6, chequeo: via });
+    assert.equal(r.status, 1, `${via}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /sin una persona se abren hasta 5/, via);
+  }
 });
 
 // 🔴 Falla con: un carril sin número que guarda el 8 de fábrica en vez del tope de la organización.
