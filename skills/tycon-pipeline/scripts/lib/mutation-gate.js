@@ -13,8 +13,7 @@
  * de ATDD fuera del pipeline):
  *   - exit 1 del chequeo (CERO mutantes muertos habiendo generado alguno)
  *     → BLOQUEA `complete-step run-tests`. Es el único caso que frena: los tests no
- *     ejercen el código nuevo. Con una receta que no es `node --test`, hasta
- *     MUTATION_NOTICE_UNTIL avisa y deja pasar (las recetas nuevas entran avisando).
+ *     ejercen el código nuevo. Vale para todas las recetas.
  *   - exit 0 con sobrevivientes → AVISA (archivo:línea [operador]) y deja pasar.
  *   - exit 0 limpio → sigue en silencio.
  *   - exit 0 con SIN_MUTANTES (no se generó ningún mutante) → AVISA «NO MEDIDO» con el motivo y deja pasar: cero
@@ -61,13 +60,6 @@ const HARD_TIMEOUT_MS = Math.max(chequeo.MEASURED_TOTAL_CEIL_MS, ...Object.value
 const SALIDA_MAX = 64 * 1024 * 1024;
 // Cada ejemplo del cartel, recortado: un renglón de un archivo minificado puede tener cientos de KB.
 const recorte = (s) => { const t = String(s).trim(); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
-
-// Las recetas nuevas del chequeo (todas menos `node --test`) entran avisando: hasta esta fecha, cero mutantes cazados
-// avisa y deja pasar; desde esta fecha, frena como `node --test`. Son dos semanas desde que las recetas nuevas entran:
-// el tiempo para que cada equipo agregue las pruebas que faltan antes de que el chequeo frene.
-const MUTATION_NOTICE_UNTIL = '2026-11-18';
-// La receta de bash entró después que las demás: tiene sus propias dos semanas, sin mover la fecha de las otras.
-const MUTATION_BASH_NOTICE_UNTIL = '2026-11-30';
 
 // Borde real: spawnea mutation-check.js y devuelve { code, result, stderr,
 // timedOut } con el exit code REAL y el JSON parseado (o null si no parseó).
@@ -164,7 +156,7 @@ function runMutationGate({
   sinMutantes = null,
 }) {
   // La casilla del modo de trabajo (lib/run-mode.js): apagada, el chequeo no corre ni avisa (el renglón `mode-check` lo
-  // dejó el arranque); prendida, frena con cero detectados también en el período de aviso de una receta nueva.
+  // dejó el arranque); prendida, `--no-mutation` no la saltea.
   const casilla = require('./run-mode.js').checkOn(marker, 'mutation');
   if (casilla === false) return { invoked: false, block: false, reason: 'modo' };
   // Apagado global: no se invoca, pero queda en bypass.log para que la revisión de la noche lo cuente. Antes de la fecha
@@ -222,14 +214,14 @@ function runMutationGate({
   // El código y sus pruebas pueden vivir en un repo hermano (`evidence.companion_repos`), no en el de la story: se
   // mide en cada hermano que la story toca, y en el de la story sólo si declara código ahí
   const destinos = (destinosDe || destinosDeLaStory)(repo, storyPath, log, marker.filesTouched);
-  const ctx = { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, today, corrida, sinAviso: casilla === true };
+  const ctx = { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, corrida };
   const resultados = destinos.map((r) => medirEn(r, ctx));
   // gana el que frena; si no frena ninguno, el que no salió limpio: un «no medido» en otro repo no queda tapado
   return resultados.find((x) => x.block) || resultados.find((x) => x.reason !== 'ok') || resultados[0];
 }
 
 /** Una corrida del chequeo en `repo`, con su veredicto en gates.log y su aviso: `{ invoked, block, reason }`. */
-function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, today, corrida = {}, sinAviso = false }) {
+function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPath, invokeCheck, corrida = {} }) {
   let out;
   try {
     out = (invokeCheck || defaultInvokeCheck)({ scriptPath, repo, storyPath, maxMutants });
@@ -305,19 +297,6 @@ function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPa
     volcarStderr();
     return { invoked: true, block: false, reason: 'exit1-incoherente' };
   }
-  // Período de aviso de las recetas nuevas: cero cazados avisa y deja pasar hasta su fecha (bash, la suya). Con la casilla
-  // del modo prendida no hay período de aviso: frena (sin tercer valor «avisa»).
-  const hoy = (today instanceof Date ? today : new Date(today)).toISOString().slice(0, 10);
-  const hasta = res.runner === 'bash' ? MUTATION_BASH_NOTICE_UNTIL : MUTATION_NOTICE_UNTIL;
-  if (code === 1 && !sinAviso && res.runner && res.runner !== 'node-test' && hoy < hasta) {
-    appendLog('gates.log', { ...entryBase, status: 'warn-notice', until: hasta });
-    log(`⚠️  Chequeo de mutantes (${res.runner}): NINGÚN mutante murió — los tests no ejercen el código que la story agregó.`);
-    for (const m of survived.slice(0, 3)) {
-      log(`    · ${m.file}:${m.line} [${m.operator}] — ${recorte(m.before)} → ${recorte(m.after)}`);
-    }
-    log(`   Avisa y deja pasar: la receta ${res.runner} entra frenando el ${hasta}.`);
-    return { invoked: true, block: false, reason: 'aviso-receta-nueva' };
-  }
   if (code === 1) {
     appendLog('gates.log', { ...entryBase, status: 'blocked' });
     log('marker.js complete-step run-tests BLOQUEADO — chequeo de mutantes: NINGÚN mutante murió.');
@@ -387,4 +366,4 @@ function medirEn(repo, { marker, storyPath, appendLog, log, maxMutants, scriptPa
   return { invoked: true, block: false, reason: 'exit-raro' };
 }
 
-module.exports = { runMutationGate, destinosDeLaStory, defaultInvokeCheck, DEFAULT_MAX_MUTANTS, HARD_TIMEOUT_MS, MUTATION_NOTICE_UNTIL, MUTATION_BASH_NOTICE_UNTIL };
+module.exports = { runMutationGate, destinosDeLaStory, defaultInvokeCheck, DEFAULT_MAX_MUTANTS, HARD_TIMEOUT_MS };

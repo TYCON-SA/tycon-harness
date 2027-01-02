@@ -746,6 +746,24 @@ test('instalado_SinElPerfilDelEquipoNoMira', () => {
   } finally { borrar(a.T); }
 });
 
+// 🔴 Falla con: el freno espera sin fin a un git que no contesta en qué carpeta está el repo (T-1589), o sigue callado.
+test('instalado_UnGitQueNoContesta_LoDiceYCuentaIgual', { skip: process.platform === 'win32' ? 'el git de mentira es un guion de sh' : false }, () => {
+  const a = arbolInstalado();
+  try {
+    // el tope, más corto en la copia: se mide que corte y qué dice, no cuánto espera de fábrica
+    const guion = path.join(a.arnes, 'scripts', 'hooks', 'pre-push-ci-queue.js');
+    fs.writeFileSync(guion, leer(guion).replace(/const GIT_TIMEOUT_MS = \d+/, 'const GIT_TIMEOUT_MS = 1000'));
+    const bin = path.join(a.T, 'git-mudo');
+    fs.mkdirSync(bin);
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--show-toplevel*) exec sleep 60 ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const mudo = a.empujar({ FAKE_REQUESTS: '3', PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+    assert.match(mudo.stderr, /^⚠ freno de empujes: git no contestó en 1 s en qué carpeta está el repo; cuento los pedidos sin ese dato\.\n/);
+    assert.strictEqual(mudo.status, Q.WAIT_EXIT, `con 3 en marcha espera igual: ${mudo.stderr}`);
+    assert.match(fs.readFileSync(a.delEstado(Q.LOG), 'utf8'), /git no contestó en 1 s en qué carpeta está el repo/);
+  } finally { borrar(a.T); }
+});
+
 test('instalado_UnaRespuestaLargaLlegaEntera', () => {
   const a = arbolInstalado();
   try {

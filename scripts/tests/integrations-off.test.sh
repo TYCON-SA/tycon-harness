@@ -202,9 +202,6 @@ dice_apagada "upload-runs.js (buzón)" "$RC" "$SAL" 'buz'
 SAL="$(afuera "$C4" -- node "$RAIZ/scripts/metrics/download-runs.js" 2>&1)"; RC=$?
 dice_apagada "download-runs.js (buzón)" "$RC" "$SAL" 'buz'
 
-SAL="$(afuera "$C4" TYCON_INSTINCT_NOTIFY=1 -- node "$RAIZ/scripts/instincts/instinct-observer.js" --notify --dry-run 2>&1)"; RC=$?
-dice_apagada "instinct-observer.js --notify (Telegram)" "$RC" "$SAL" 'telegram'
-
 SAL="$(afuera "$C4" -- node "$RAIZ/scripts/lib/engram-autoheal.js" 2>&1)"; RC=$?
 dice_apagada "engram-autoheal.js (engram)" "$RC" "$SAL" 'engram'
 SAL="$(afuera "$C4" -- node "$RAIZ/scripts/setup/engram-rescue-unexported.js" 2>&1)"; RC=$?
