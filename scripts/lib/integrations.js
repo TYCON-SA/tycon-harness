@@ -386,7 +386,7 @@ function problemsOf(m, folder) {
   return out;
 }
 
-const cache = new Map();   // carpeta → { stamp, result }
+const cache = new Map();   // carpeta → { read: [{ name, text, error }], result }
 /**
  * Los manifiestos de la carpeta: `{ manifests: [{ name, label, kind, dir, onWork, hooks, dispatch, settings }], problems:
  * [{ name, reasons }] }`. Uno que no se lee o no vale queda en `problems` y no se usa. Sin carpeta, ninguno.
@@ -418,16 +418,20 @@ function listManifests({ env = process.env, dir = integrationsDir(env) } = {}) {
     if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return { manifests: [], problems: [] };
     return { manifests: [], problems: [{ name: '(integrations/)', reasons: [`la carpeta no se puede leer (${e.code || e.message})`] }] };
   }
-  const stamp = entries.map((n) => { try { return `${n}:${fs.statSync(path.join(dir, n, 'integration.json')).mtimeMs}`; } catch (_) { return `${n}:-`; } }).join('|');
+  // lo ya leído se reconoce por el texto de cada manifiesto, no por su fecha: dos escrituras seguidas pueden caer en la misma
+  const read = entries.map((name) => {
+    const file = path.join(dir, name, 'integration.json');
+    try { return { name, text: fs.readFileSync(file, 'utf8'), error: null }; } catch (e) { return { name, text: null, error: fs.existsSync(file) ? e.message : null }; }
+  });
   const hit = cache.get(dir);
-  if (hit && hit.stamp === stamp) return hit.result;
+  if (hit && hit.read.length === read.length && read.every((r, i) => ['name', 'text', 'error'].every((k) => r[k] === hit.read[i][k]))) return hit.result;
   const manifests = [];
   const problems = [];
-  for (const name of entries) {
-    const file = path.join(dir, name, 'integration.json');
-    if (!fs.existsSync(file)) continue;
+  for (const { name, text, error } of read) {
+    if (error !== null) { problems.push({ name, reasons: [`integration.json no se lee (${error})`] }); continue; }
+    if (text === null) continue;
     let m;
-    try { m = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { problems.push({ name, reasons: [`integration.json no se lee (${e.message})`] }); continue; }
+    try { m = JSON.parse(text); } catch (e) { problems.push({ name, reasons: [`integration.json no se lee (${e.message})`] }); continue; }
     const reasons = problemsOf(m, name);
     if (reasons.length) { problems.push({ name, reasons }); continue; }
     manifests.push({
@@ -445,7 +449,7 @@ function listManifests({ env = process.env, dir = integrationsDir(env) } = {}) {
     });
   }
   const result = { manifests, problems };
-  cache.set(dir, { stamp, result });
+  cache.set(dir, { read, result });
   return result;
 }
 

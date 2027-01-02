@@ -544,6 +544,76 @@ test('T-1893 EsperarALaSuiteSync_ConTope_CortaSoloLosSuyos @story-10.33 @ac-2', 
   assert.deepStrictEqual(LAB.esperarALaSuiteSync(d, { leer: () => null }), { visto: false, esperados: [], ms: 0, cortados: [] });
 });
 
+/** Corre `fn` con otro `ps`: el que lanza `execFile` y el que lanza `execFileSync`. */
+async function conEstePs(execFile, execFileSync, fn) {
+  const cp = require('child_process');
+  const de = { execFile: cp.execFile, execFileSync: cp.execFileSync };
+  Object.assign(cp, { execFile, execFileSync });
+  try { return await fn(); } finally { Object.assign(cp, de); }
+}
+/** Corre `fn` con un `ps` que el sistema no deja lanzar: Node tira EPERM en el acto, sin avisarlo en la función. */
+function sinPoderLanzarPs(fn) {
+  const falla = () => { throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', syscall: 'spawn' }); };
+  return conEstePs(falla, falla, fn);
+}
+
+// 🔴 mutación: leer un `ps` que salió con error como una lista vacía → «no quedó ninguno» sin haber mirado.
+test('T-2477 EsperarALaSuite_PsSaleConError_NoSeSabe', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't8-abc');
+  const o = { plataforma: 'darwin', matar: () => assert.fail('sin saber, no se corta nada') };
+  const [e, sync] = await conEstePs((p, a, op, avisar) => avisar(Object.assign(new Error('ps'), { code: 1 }), ''),
+    () => { throw Object.assign(new Error('ps'), { status: 1 }); },
+    async () => [await LAB.esperarALaSuite(d, o), LAB.esperarALaSuiteSync(d, o)]);
+  for (const r of [e, sync]) assert.deepStrictEqual([r.visto, r.problema], [false, 'ps salió 1']);
+});
+
+// 🔴 mutación: tomar el renglón de `ps` entero como el comando → el renglón del registro no sale limpio.
+test('T-2477 EsperarALaSuite_ElAvisoNoTraeElAmbiente', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't9-abc');
+  const texto = `  41 node server.js --port 80 LLAVE_FALSA=no-es-un-secreto con espacio TMPDIR=${d}\n`;
+  const o = { plataforma: 'darwin', tope: 0, dormir: () => {}, matar: () => {} };
+  const [e, sync] = await conEstePs((p, a, op, avisar) => avisar(null, texto), () => texto,
+    async () => [await LAB.esperarALaSuite(d, o), LAB.esperarALaSuiteSync(d, o)]);
+  for (const r of [e, sync]) {
+    assert.deepStrictEqual(r.cortados, [{ pid: 41, cmd: 'node server.js' }], 'se lo reconoce por su ambiente, y el ambiente no sale');
+    for (const aviso of [r, { ...r, cortados: [] }, { ...r, cortados: [], problema: 'ps: EPERM' }]) {
+      assert.doesNotMatch(LAB.detalleDeLaEspera(aviso, 'x.test.js'), /LLAVE_FALSA|no-es-un-secreto|con espacio/);
+    }
+  }
+});
+
+// 🔴 mutación: lanzar `ps` sin atajar lo que tira en el acto → el corredor se cae y la actualización vuelve sola a la
+//    versión anterior; o seguir sin decirlo → una corrida que no miró los procesos se lee como limpia.
+test('T-2477 EsperarALaSuite_SinPoderLanzarPs_SigueYLoDice', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't6-abc');
+  const muertos = [];
+  const o = { plataforma: 'darwin', matar: (pid) => muertos.push(pid) };
+  const [lista, e, sync] = await sinPoderLanzarPs(async () => [
+    await LAB.procesosDeLaSuite(d, o), await LAB.esperarALaSuite(d, o), LAB.esperarALaSuiteSync(d, o)]);
+  assert.strictEqual(lista, null, 'no es una lista vacía: no se sabe');
+  assert.deepStrictEqual(e, { visto: false, esperados: [], ms: 0, cortados: [], problema: 'ps: EPERM' });
+  assert.deepStrictEqual(sync, e, 'la espera sincrónica dice lo mismo');
+  assert.deepStrictEqual(muertos, [], 'sin saber, no se corta nada');
+  assert.match(LAB.detalleDeLaEspera(e, 'scripts/tests/x.test.js'), /no pude mirar los procesos \(ps: EPERM\).*no esperé ni corté ninguno/);
+  assert.strictEqual(LAB.detalleDeLaEspera(sync, 'scripts/tests/y.test.js'), null, 'un renglón por corrida, no uno por suite');
+});
+
+// 🔴 mutación: tomar «no pude volver a leerlos» como «ya no queda ninguno» → un proceso vivo se da por terminado.
+test('T-2477 EsperarALaSuite_PsFallaEnElMedio_NoLosDaPorTerminados', async () => {
+  const d = path.join(path.sep, 'tmp', 'suite-tmps-1-x', 't7-abc');
+  const muertos = [];
+  const armar = () => {
+    let veces = 0;
+    return { tope: 60000, paso: 1, dormir: () => {}, matar: (pid) => muertos.push(pid),
+      leer: () => (veces++ ? { problema: 'ps: EPERM' } : [{ pid: 31, cmd: 'mio', env: [`TMPDIR=${d}`] }]) };
+  };
+  for (const e of [await LAB.esperarALaSuite(d, armar()), LAB.esperarALaSuiteSync(d, armar())]) {
+    assert.deepStrictEqual([e.visto, e.esperados.map((p) => p.pid), e.cortados, e.problema], [false, [31], [], 'ps: EPERM']);
+    assert.match(LAB.detalleDeLaEspera(e, 'scripts/tests/x.test.js'), /x\.test\.js: .*\(ps: EPERM\).*no sé si terminaron.*\(mio\)/);
+  }
+  assert.deepStrictEqual(muertos, [], 'sin saber, no se corta nada');
+});
+
 /**
  * Un `node` con el entorno de una suite (`entornoDeSuite`) y una casa verdadera de mentira: un arranque cargado antes que
  * todo hace que la base de usuarios devuelva `verdadera`, como si fuera la de la cuenta. Nunca se mira la de esta máquina.
@@ -792,6 +862,97 @@ test('T-2420 CambioDeCasa_LaPruebaArmaSuCuenta_GanaLaDeLaPrueba', () => {
     // sin cambiar nada: la casa de la suite
     assert.strictEqual(LAB.real(correr(pideStub).sinQuien), LAB.real(casa));
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: que el cambio de casa calle cuando no toma la cuenta que recibe → la prueba lee la cuenta de quien corre y
+//    sale verde. O que tire un error → quien lo atrapa sigue con otra casa. O que corte antes de la pregunta → se cae un
+//    proceso que no mira la cuenta (T-2764).
+test('T-2764 AccountStub_RejectedAccount_StopsAndSaysSo', () => {
+  const s = suiteConCasaVerdadera();
+  try {
+    const other = path.join(s.raiz, 'otra');
+    fs.mkdirSync(other);
+    const moved = { TMPDIR: other, TEMP: other, TMP: other };
+    const ask = (env, code) => {
+      const r = spawnSync(process.execPath, ['-e', code, path.join(RAIZ, 'scripts', 'lib', 'real-home.js')], { encoding: 'utf8', env: { ...s.e, ...env }, windowsHide: true });
+      // se compara por sí o por no: un rojo no muestra la cuenta de nadie
+      return { status: r.status, out: r.stdout, err: r.stderr, machine: r.stdout !== '' && LAB.real(r.stdout) === LAB.real(s.verdadera) };
+    };
+    const plain = 'process.stdout.write(require(process.argv[1]).casaDeLaCuenta())';
+    const caught = "const h = require(process.argv[1]); let c; try { c = h.casaDeLaCuenta(); } catch (_) { c = 'atrapado'; } process.stdout.write(c);";
+    for (const [name, env, code] of [['afuera de la carpeta temporal', moved, plain], ['con quien atrapa el error', moved, caught],
+      ['una ruta relativa', { TYCON_TEST_ACCOUNT_HOME: 'cuenta' }, plain],
+      // la de la máquina, aunque la carpeta temporal esté al lado: sólo vale el nombre que arma lab-home.js
+      ['la de la máquina', { ...moved, TYCON_TEST_ACCOUNT_HOME: s.verdadera }, plain]]) {
+      const r = ask(env, code);
+      assert.ok(!r.machine, `${name}: lee la cuenta de quien corre`);
+      assert.strictEqual(r.status, 98, `${name}: ${r.err}`);
+      assert.strictEqual(r.out, '', `${name}: no sigue`);
+      assert.match(r.err, /account-home-stub: .*TYCON_TEST_ACCOUNT_HOME/, name);
+    }
+    // el que no pregunta por la cuenta, el que dice a quién y la prueba que arma la suya siguen como siempre
+    assert.strictEqual(ask(moved, "require(process.argv[1]); process.stdout.write('sigue')").out, 'sigue');
+    assert.ok(ask(moved, "process.stdout.write(require(process.argv[1]).casaDeLaCuenta({ userInfo: require('os').userInfo }))").machine, 'diciendo a quién, la verdadera');
+    assert.strictEqual(ask(moved, "const os = require('os'); os.userInfo = () => ({ homedir: os.tmpdir() }); process.stdout.write(require(process.argv[1]).casaDeLaCuenta())").out, other);
+    // una que todavía no existe, adentro de la carpeta temporal, vale: también si a la carpeta se llega por un enlace
+    const link = path.join(s.raiz, 'enlace');
+    fs.symlinkSync(s.dir, link, 'junction');
+    const fresh = path.join(link, 'nueva', 'cuenta');
+    const r = ask({ TMPDIR: link, TEMP: link, TMP: link, TYCON_TEST_ACCOUNT_HOME: fresh }, plain);
+    assert.strictEqual(r.status, 0, r.err);
+    assert.strictEqual(r.out, fresh);
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: que el cambio de casa no haga nada sin la variable → la prueba que limpia las TYCON_ de su ambiente lee la cuenta
+//    de quien corre, callada (lost-run-auto-close.test.js). O que le dé la de la suite → la que la sacó para ver a la persona
+//    presente lee que no está (T-2764).
+test('T-2764 AccountStub_NoAccountInTheEnvironment_AnEmptyOne', () => {
+  const s = suiteConCasaVerdadera();
+  try {
+    const env = { ...s.e };
+    delete env.TYCON_TEST_ACCOUNT_HOME;
+    const other = path.join(s.dir, 'otra');
+    fs.mkdirSync(other);
+    for (const [tmp, extra] of [[s.dir, {}], [other, { TMPDIR: other, TEMP: other, TMP: other }]]) {
+      const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(require(process.argv[1]).casaDeLaCuenta())', path.join(RAIZ, 'scripts', 'lib', 'real-home.js')], { encoding: 'utf8', env: { ...env, ...extra }, windowsHide: true });
+      assert.strictEqual(r.status, 0, r.stderr);
+      // se compara por sí o por no: un rojo no muestra la cuenta de nadie
+      assert.ok(LAB.real(r.stdout) !== LAB.real(s.verdadera), 'sin la variable lee la cuenta de quien corre');
+      assert.ok(LAB.adentro(r.stdout, tmp), 'la que lee está adentro de su carpeta temporal');
+      assert.strictEqual(fs.existsSync(r.stdout), false, 'y está vacía');
+      // lo que una prueba escriba ahí no cuenta como algo que dejó
+      fs.mkdirSync(r.stdout, { recursive: true });
+      assert.strictEqual(LAB.juzgarLoQueQueda(tmp, 'x.test.js', {}, { rm: () => {} }).dejo, tmp === s.dir ? 1 : 0);
+    }
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
+});
+
+// 🔴 mutación: que la pieza tome sólo la cuenta que está adentro de la carpeta temporal del proceso → una prueba que se arma
+//    la suya adentro de la de la suite (own-tmp.js, el laboratorio de instalación, un corredor adentro de otra suite) deja la
+//    cuenta un tramo más arriba y se corta, o lee la de quien corre (T-2764).
+test('T-2764 AccountStub_TmpInsideTheSuiteTmp_KeepsTheSuiteAccount', () => {
+  const s = suiteConCasaVerdadera();
+  try {
+    const js = (...p) => path.join(RAIZ, ...p).replace(/\\/g, '/');
+    const realHome = js('scripts', 'lib', 'real-home.js');
+    const ask = `require('child_process').spawnSync(process.execPath, ['-e', 'process.stdout.write(require(process.argv[1]).casaDeLaCuenta())', ${JSON.stringify(realHome)}], { stdio: 'inherit' })`;
+    const inner = path.join(s.dir, 'corredor', 't0');
+    fs.mkdirSync(inner, { recursive: true });
+    const cases = [
+      ['own-tmp.js', [process.execPath, ['-e', `require(${JSON.stringify(js('skills', 'tycon-pipeline', 'scripts', 'tests', 'lib', 'own-tmp.js'))}); ${ask}`]], s.e],
+      ['un corredor adentro de otra suite', [process.execPath, ['-e', ask]], LAB.entornoDeSuite(s.e, inner)],
+      // el guion es de bash
+      ...(process.platform === 'win32' ? [] : [['el laboratorio de instalación',
+        ['bash', ['-c', 'source "$HL" && harness_lab_create "$D/lab" >/dev/null && node -e "$ASK"']], { ...s.e, HL: js('scripts', 'tests', 'lib', 'harness-lab.sh'), D: s.dir, ASK: ask }]]),
+    ];
+    for (const [name, [cmd, args], env] of cases) {
+      const r = spawnSync(cmd, args, { encoding: 'utf8', env, windowsHide: true });
+      // se compara por sí o por no: un rojo no muestra la cuenta de nadie
+      assert.ok(r.stdout !== '' && LAB.real(r.stdout) !== LAB.real(s.verdadera), `${name}: lee la cuenta de quien corre, o no lee ninguna: ${r.stderr}`);
+      assert.strictEqual(LAB.real(r.stdout), LAB.real(s.e.TYCON_TEST_ACCOUNT_HOME), name);
+    }
+  } finally { fs.rmSync(s.raiz, { recursive: true, force: true }); }
 });
 
 // 🔴 mutación: pedir el cambio de casa aunque no esté al lado (una copia de lab-home.js sola) → ningún Node de la suite

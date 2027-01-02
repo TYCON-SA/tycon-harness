@@ -75,11 +75,18 @@ grep -q '"ready": true' <<<"$S1" || mal "pipeline.js start no abrió el recorrid
 editar s874c "$R/src/formato.js"
 if negado && grep -q 'Aprobar el plan' <<<"$OUT"; then ok "con el recorrido abierto y sin plan aprobado, se niega por el plan"
 else mal "sin plan aprobado no se negó por el plan: rc=$RC $(head -c 300 <<<"$OUT")"; fi
+# el plan queda escrito donde lo dice «Armar el plan» (steps/step-03-plan.md): en la carpeta de la ejecución, que da `run-dir`
+RUN_DIR="$( cd "$R" && HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874c node "$SKILL/pipeline.js" run-dir --story "$R/specs/story-1-1.md" --repo "$R" --create 2>"$T/run-dir.err" )"
+if [ -n "$RUN_DIR" ] && [ -d "$RUN_DIR" ]; then
+  printf '# Plan\n\n## Qué hace\n\nMuestra el precio en pesos, con coma y dos decimales.\n\n## Archivos\n\n- src/formato.js\n- test/formato.test.js\n\n## Suposiciones sobre el código\n\n- `src/formato.js:1` — `enPesos` arma el texto del precio\n' > "$RUN_DIR/step-02-bmad-plan.md"
+else mal "run-dir no dio la carpeta de la ejecución: «${RUN_DIR}» $(head -c 300 "$T/run-dir.err")"; fi
 ( cd "$R" && for n in validate-story plan; do HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874c node "$SKILL/marker.js" complete-step $n || exit 1; done
   # la firma del plan la da el dueño en la ventana de permiso; acá se da por pasada (scripts/tests/lib/window-passed.js)
   HOME="$H" USERPROFILE="$H" CLAUDE_CODE_SESSION_ID=s874c NODE_OPTIONS="--require $ROOT/scripts/tests/lib/window-passed.js" \
     node "$SKILL/marker.js" complete-step approve-plan --approved "dale, implementala" --approved-by prueba@ejemplo.invalid ) >"$T/pasos.out" 2>&1 \
   || mal "no se pudieron cerrar los pasos 1 a 3: $(tail -c 300 "$T/pasos.out")"
+# la aprobación guarda la huella del plan sólo si lo encontró escrito: sin ella, el plan quedó en otro lado
+grep -q '"planSha"' "$T/pasos.out" || mal "la aprobación no encontró el plan escrito en ${RUN_DIR}"
 editar s874c "$R/test/formato.test.js"
 pasa && ok "con el plan aprobado, la edición pasa" || mal "con el plan aprobado, la prueba no se pudo escribir: rc=$RC $(head -c 300 <<<"$OUT")"
 

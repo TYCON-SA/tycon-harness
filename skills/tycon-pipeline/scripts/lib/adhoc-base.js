@@ -543,8 +543,9 @@ function loQueLaRamaYaGuardo(repo) {
 // una sesión: los guardados del carril que el freno dejó pasar, y los cierres archivados de las corridas.
 const GUARDADOS = 'carril-guardados.jsonl';
 const CIERRES = 'timing-history';
-// cuánto se mira hacia atrás: los commits de la rama, los cierres de corrida, los guardados, las puntas encadenadas y, por
-// cierre, los commits desde su foto
+// cuánto se mira hacia atrás: los commits de la rama, sus cierres de corrida, sus guardados, las puntas encadenadas y, por
+// cierre, los commits desde su foto. Los registros son de toda la máquina: primero se elige lo de la rama y después se
+// corta. Al revés, lo de las otras sesiones empuja afuera lo ya revisado de ésta, y se pide todo otra vez
 const COMMITS_MAX = 50;
 const CIERRES_MAX = 50;
 const GUARDADOS_MAX = 200;
@@ -626,10 +627,8 @@ function anotarGuardadoDelCarril({ adhoc, medida, repo, dir = estadoDelArnes(), 
   }
 }
 
-// cuántos guardados se miran para saber en qué ramas guardó un carril: más que los de las puntas, porque un carril viejo
-// (el que se adjudicaba el pedido ajeno) guardó hace días
-const RAMAS_MAX = 2000;
-// el archivo leído una vez por proceso mientras no cambie: /wip y la oficina preguntan por cada camino corto
+// el archivo leído una vez por proceso mientras no cambie: /wip y la oficina preguntan por cada camino corto. Se lee entero:
+// un carril viejo (el que se adjudicaba el pedido ajeno) guardó hace días
 let ramasLeidas = null;
 
 /**
@@ -649,7 +648,7 @@ function ramasDelCarril({ adhoc, repo, dir = estadoDelArnes() } = {}) {
     const porCarril = new Map();
     let texto = '';
     try { texto = fs.readFileSync(archivo, 'utf8'); } catch (_) { return vacio; }
-    for (const l of texto.split('\n').filter((x) => x.trim()).slice(-RAMAS_MAX)) {
+    for (const l of texto.split('\n').filter((x) => x.trim())) {
       let g;
       try { g = JSON.parse(l); } catch (_) { continue; }
       if (!g || typeof g.carril !== 'string' || typeof g.repo !== 'string' || typeof g.rama !== 'string' || !g.rama) continue;
@@ -666,7 +665,12 @@ function ramasDelCarril({ adhoc, repo, dir = estadoDelArnes() } = {}) {
 }
 
 const esContenido = (x) => x === null || (typeof x === 'string' && ES_SHA.test(x));
-/** Los guardados anotados de ese repo y esa rama, del más nuevo al más viejo. Un renglón que no se lee lo dice el aviso. */
+/**
+ * Los guardados anotados de ese repo y esa rama, del más nuevo al más viejo, hasta GUARDADOS_MAX. Recordar más no da por
+ * bueno nada que cambió: la punta se reconoce por el contenido de cada archivo (`puntaConConstancia`). De los últimos
+ * renglones del registro se leen todos, y uno que no se lee lo dice el aviso; más atrás, sólo los que nombran la rama: el
+ * archivo crece, y se lee en cada medida. Uno viejo que no se lee no avisa para siempre: sin él se revisa de más.
+ */
 function guardadosDe(dir, repo, rama, { delRepo = (r) => r === repo } = {}) {
   let texto;
   try { texto = fs.readFileSync(path.join(dir, GUARDADOS), 'utf8'); } catch (e) {
@@ -675,12 +679,16 @@ function guardadosDe(dir, repo, rama, { delRepo = (r) => r === repo } = {}) {
   }
   const lista = [];
   let rotos = 0;
-  for (const l of texto.split('\n').filter((x) => x.trim()).slice(-GUARDADOS_MAX).reverse()) {
+  const deLaRama = `"rama":${JSON.stringify(rama)}`;
+  for (const [i, l] of texto.split('\n').filter((x) => x.trim()).reverse().entries()) {
+    if (lista.length >= GUARDADOS_MAX) break;
+    const reciente = i < GUARDADOS_MAX;
+    if (!reciente && !l.includes(deLaRama)) continue;
     let g;
-    try { g = JSON.parse(l); } catch (_) { rotos += 1; continue; }
+    try { g = JSON.parse(l); } catch (_) { rotos += reciente ? 1 : 0; continue; }
     const forma = g && ES_SHA.test(String(g.base)) && g.archivos && typeof g.archivos === 'object'
       && Object.values(g.archivos).every((c) => c && esContenido(c.indice) && esContenido(c.disco));
-    if (!forma) { rotos += 1; continue; }
+    if (!forma) { rotos += reciente ? 1 : 0; continue; }
     if (g.rama === rama && delRepo(g.repo)) lista.push(g);
   }
   return { lista, ...(rotos ? { aviso: noPudeLeer(GUARDADOS, { code: `${rotos} renglón(es) que no se leen` }) } : {}) };
@@ -705,9 +713,16 @@ function fotosDe(dir, repo, rama, desde) {
   }
   const fotos = [];
   let rotos = 0;
-  for (const { n } of recientes.sort((a, b) => b.t - a.t).slice(0, CIERRES_MAX)) {
+  // como los guardados: de los últimos se leen todos, y más atrás sólo los que nombran la rama
+  for (const [i, { n }] of recientes.sort((a, b) => b.t - a.t).entries()) {
+    if (fotos.length >= CIERRES_MAX) break;
+    const reciente = i < CIERRES_MAX;
     let m;
-    try { m = JSON.parse(fs.readFileSync(path.join(carpeta, n), 'utf8')).marker; } catch (_) { rotos += 1; continue; }
+    try {
+      const texto = fs.readFileSync(path.join(carpeta, n), 'utf8');
+      if (!reciente && !texto.includes(JSON.stringify(rama))) continue;
+      m = JSON.parse(texto).marker;
+    } catch (_) { rotos += reciente ? 1 : 0; continue; }
     if (!m || !m.cierre || m.cierre.estado !== 'completa' || !Array.isArray(m.prepareCommitHuellas)) continue;
     for (const h of m.prepareCommitHuellas) {
       if (h && rutaReal(String(h.repo)) === repo && h.rama === rama && ES_SHA.test(String(h.arbol))) fotos.push({ arbol: h.arbol, cabeza: ES_SHA.test(String(h.cabeza)) ? h.cabeza : null, ...(Array.isArray(h.sinLaHistoria) ? { sinLaHistoria: h.sinLaHistoria } : {}) });

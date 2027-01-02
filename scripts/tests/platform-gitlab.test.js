@@ -288,7 +288,8 @@ test('Gitlab_ChangeRequestOpen_HeldRequest_IsNotTouched @T-2752', async () => {
   const RETENIDO = 'su título dice «No encolar»';
   const SIN_TITULO = 'no pude leer su título, y puede decir «No encolar»: sin saberlo no lo encolo';
   const titulos = [['No encolar: espera al martes', RETENIDO], ['Draft: No encolar: espera al martes', RETENIDO], ['[Draft] No encolar: espera al martes', RETENIDO],
-    ['(Draft) No encolar: espera al martes', RETENIDO], [null, SIN_TITULO]];
+    ['(Draft) No encolar: espera al martes', RETENIDO], ['Draft: Draft: No encolar: espera al martes', RETENIDO],
+    ['[draft] (Draft)DRAFT:  No encolar: espera al martes', RETENIDO], [null, SIN_TITULO]];
   for (const [title, motivo] of titulos) {
     for (const estado of pasos) {
       const mr = { iid: 4, state: 'opened', title, description: 'el de antes', source_branch: 'story/x', target_branch: 'main', sha, has_conflicts: false, head_pipeline: estado.pipelines ? { status: 'running' } : null };
@@ -298,6 +299,45 @@ test('Gitlab_ChangeRequestOpen_HeldRequest_IsNotTouched @T-2752', async () => {
       assert.deepStrictEqual(m.guardado().mrs[PROYECTO], [mr], `${title}: queda como estaba`);
       assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'rechazado', `pedido !4: ${motivo}: no lo toqué, sigue abierto`], JSON.stringify(r));
     }
+  }
+});
+
+test('Gitlab_ChangeRequestOpen_ForkRequest_IsNotTaken @T-2768', async () => {
+  // dos proyectos pueden tener una rama con el mismo nombre: el pedido de una copia ajena (fork) no es el de este repo
+  const deLaRama = (iid, extra) => ({ iid, state: 'opened', title: `pedido ${iid}`, description: 'el de antes', source_branch: 'story/x', target_branch: 'main', sha: 'b'.repeat(40), head_pipeline: { status: 'running' }, ...extra });
+  const AJENO = deLaRama(4, { source_project_id: 99 });
+  const conPedidos = (...mrs) => mundo({ estado: { pipelines: { 'story/x': 'running' }, mrs: { [PROYECTO]: mrs } } });
+  const escrituras = (m) => m.llamadas().filter((l) => l.method !== 'GET').map((l) => `${l.method} ${l.ruta}`);
+  const queda = (r) => [r.ok, r.value && r.value.id, r.value && r.value.reused];
+
+  // sólo el ajeno: queda como estaba, y se abre uno propio. Tampoco lo retiene su título
+  for (const title of ['el de otra persona', 'No encolar: el de otra persona']) {
+    const ajeno = { ...AJENO, title };
+    const m = conPedidos(ajeno);
+    const r = await pedir(m, 'change-request.open', ABRIR);
+    assert.deepStrictEqual(m.guardado().mrs[PROYECTO][0], ajeno, 'el ajeno queda como estaba');
+    assert.deepStrictEqual(queda(r), [true, 5, false], JSON.stringify(r));
+    assert.deepStrictEqual(escrituras(m), [`POST ${RUTA}/merge_requests`, `PUT ${RUTA}/merge_requests/5/merge`]);
+  }
+
+  // el ajeno primero y el propio después: se toma el propio
+  const dos = conPedidos(AJENO, deLaRama(6));
+  const propio = await pedir(dos, 'change-request.open', ABRIR);
+  assert.deepStrictEqual(queda(propio), [true, 6, true], JSON.stringify(propio));
+  assert.deepStrictEqual(escrituras(dos), [`PUT ${RUTA}/merge_requests/6`, `PUT ${RUTA}/merge_requests/6/merge`]);
+
+  // sin saber de qué proyecto sale, o a cuál va, no se toca ni se abre otro: es un «no» con su número
+  for (const falta of [{ source_project_id: null }, { target_project_id: null }, { source_project_id: null, target_project_id: null }]) {
+    const dudoso = deLaRama(4, falta);
+    const m = conPedidos(dudoso);
+    const r = await pedir(m, 'change-request.open', ABRIR);
+    assert.deepStrictEqual(escrituras(m), [], `${JSON.stringify(falta)}: no escribe nada`);
+    assert.deepStrictEqual([r.ok, r.reason, r.detail], [false, 'no_medido', 'pedido !4: GitLab no dijo de qué proyecto sale, y puede ser de una copia ajena (fork) con la misma rama: no lo toqué, sigue abierto'], JSON.stringify(r));
+    // con el propio a la vista, el dudoso no estorba y queda como estaba
+    const conPropio = conPedidos(dudoso, deLaRama(6));
+    const s = await pedir(conPropio, 'change-request.open', ABRIR);
+    assert.deepStrictEqual(queda(s), [true, 6, true], JSON.stringify(s));
+    assert.deepStrictEqual(conPropio.guardado().mrs[PROYECTO][0], dudoso);
   }
 });
 

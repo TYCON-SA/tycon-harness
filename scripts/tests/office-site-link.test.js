@@ -48,14 +48,31 @@ test.after(async () => {
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (cond, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(20); } return Boolean(cond()); };
+// Esperar lo que tiene que pasar. El tope es uno solo y holgado: sólo se gasta cuando algo no pasa, y uno justo daba rojo con
+// la máquina cargada sin que nada estuviera roto. Lo que faltó lo dice el mensaje de quien llama o, sin mensaje, la
+// condición, que Node cita entera.
+const UNTIL_MS = 30000;
+const until = async (cond, ms = UNTIL_MS) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await sleep(20); } return Boolean(await cond()); };
+// Una pausa para mirar que algo NO pase: no hay nada que esperar, y por eso es fija. Alcanza porque lo que no tiene que
+// pasar saldría enseguida del paso anterior, en este mismo proceso o en uno que tarda en salir lo que tarda Node en
+// arrancar; donde lo que se mira es que un proceso no se apague, pasa de largo su plazo. Con la máquina cargada nota menos,
+// pero nunca da un rojo falso. Donde se puede saber que ya no va a pasar nada (un proceso que terminó), se espera eso.
+const nothingFor = sleep;
+// «No tarda de más»: la carga de la máquina sólo suma tiempo, así que alcanza con que una vez de varias entre en el límite;
+// una espera de más en el código está en todas. Devuelve lo que tardó la última.
+async function quickEnough(measure, limit, tries = 5) {
+  let ms = await measure();
+  for (let i = 1; i < tries && ms >= limit; i += 1) ms = await measure();
+  return ms;
+}
+const { tiempoDeProcesador } = require('./lib/time-budget.js');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 // los restos de una carpeta de la oficina: temporales y reclamos que quedaron. Lo que escribe el servidor después de
 // que el gancho volvió (lo lanza sin esperarlo) no es un resto mientras se está escribiendo: su candado
 // (`server.json.<pid>.tmp`) y el estado del alta (`site-key-state.json.<pid>.tmp`), que se escriben enteros y se renombran.
 // Se espera a que se renombren, con tope (`ms`); uno que no se renombra en el tope sigue contando, no cuelga la suite
 const DEL_SERVIDOR = /^(server|site-key-state)\.json\.\d+\.tmp$/;
-const restos = async (dir, ms = 4000) => {
+const restos = async (dir, ms = UNTIL_MS) => {
   await until(() => !fs.readdirSync(dir).some((f) => DEL_SERVIDOR.test(f)), ms);
   return fs.readdirSync(dir).filter((f) => /\.tmp|claim/.test(f));
 };
@@ -105,11 +122,27 @@ const REMOVED = ['TF_BUILD', 'AGENT_ID', 'BUILD_BUILDID', 'SYSTEM_TEAMFOUNDATION
 // verdad. Sin esto la casa de juguete es una casa de prueba, y el gancho no pide el alta ni lanza el proceso. La precarga
 // va por NODE_OPTIONS para que llegue también a la puesta al día que el gancho lanza aparte. TEST_ACCOUNT_HOME vacío: la
 // casa vuelve a ser de prueba.
+// Con TEST_LAUNCHES, la precarga anota además cada proceso de la oficina que se lanza («lanzado <pid>», lo escribe quien
+// lanza, antes de terminar) y cada uno que se va («salió <pid>»). TEST_SLOW_START demora, en ms, el arranque anotado.
+const LAUNCHES = `const launches = process.env.TEST_LAUNCHES;
+if (launches && require('worker_threads').isMainThread) {
+  const fs = require('fs'); const cp = require('child_process'); const append = fs.appendFileSync;
+  const isOffice = (p) => /office[\\\\/]server\\.js$/.test(String(p));
+  const spawn = cp.spawn;
+  cp.spawn = (...a) => { const c = spawn(...a); if (Array.isArray(a[1]) && a[1].some(isOffice) && c.pid) append(launches, 'lanzado ' + c.pid + '\\n'); return c; };
+  if (isOffice(process.argv[1])) {
+    process.on('exit', () => append(launches, 'salió ' + process.pid + '\\n'));
+    const slow = Number(process.env.TEST_SLOW_START) || 0;
+    if (slow) fs.appendFileSync = (f, ...a) => { if (/starts\\.log$/.test(String(f))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); return append(f, ...a); };
+  }
+}
+`;
 let precarga = null;
 function comoLaCuenta(home) {
   if (!precarga) {
     precarga = path.join(tmp('office-cuenta-'), 'cuenta.js');
-    fs.writeFileSync(precarga, "const os = require('os'); const h = process.env.TEST_ACCOUNT_HOME; if (h) { const o = os.userInfo; os.userInfo = (...a) => ({ ...o(...a), homedir: h }); }\n");
+    fs.writeFileSync(precarga, `const os = require('os'); const h = process.env.TEST_ACCOUNT_HOME; if (h) { const o = os.userInfo; os.userInfo = (...a) => ({ ...o(...a), homedir: h }); }
+${LAUNCHES}`);
   }
   return { TEST_ACCOUNT_HOME: home, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(precarga.replace(/\\/g, '/'))}`.trim() };
 }
@@ -122,6 +155,31 @@ const lockOf = (m) => path.join(m.sdir, 'office', 'server.json');
 const startingOf = (m) => path.join(m.sdir, 'office', 'server.starting');
 const readLock = (m) => { try { return JSON.parse(fs.readFileSync(lockOf(m), 'utf8')); } catch { return null; } };
 const startsOf = (m) => { try { return fs.readFileSync(path.join(m.sdir, 'office', 'starts.log'), 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };
+const launchesOf = (m) => path.join(m.home, 'launches.log');
+/**
+ * Los arranques anotados, cuando ya no puede aparecer otro. El proceso escribe su candado y anota su arranque después, así
+ * que ver el candado no alcanza; y el segundo de dos puede llegar más tarde que el primero. Se espera a que cada proceso
+ * lanzado (TEST_LAUNCHES) haya anotado su arranque o se haya ido, y a que haya al menos `atLeast`. Se llama con los ganchos
+ * ya terminados: cada uno anota lo que lanzó antes de terminar. Si en `ms` no pasa, falla y dice qué proceso faltó, si vive
+ * y lo último que dejó en su registro: un candado de un proceso que se cayó al arrancar se ve ahí.
+ */
+async function settledStarts(m, { atLeast = 1, ms = UNTIL_MS } = {}) {
+  let text = '';
+  const pids = (word) => text.split('\n').filter((l) => l.startsWith(`${word} `)).map((l) => l.slice(word.length + 1));
+  const undecided = () => {
+    try { text = fs.readFileSync(launchesOf(m), 'utf8'); } catch { text = ''; }
+    const done = new Set([...startsOf(m), ...pids('salió')]);
+    return pids('lanzado').filter((pid) => !done.has(pid) && alive(Number(pid)));
+  };
+  const ok = await until(() => undecided().length === 0 && startsOf(m).length >= atLeast, ms);
+  if (!ok) {
+    const list = (pidList) => pidList.map((pid) => `${pid}${alive(Number(pid)) ? '' : ' (ya no vive)'}`).join(', ') || 'ninguno';
+    let said = '';
+    try { said = fs.readFileSync(path.join(m.sdir, 'office', 'server.log'), 'utf8').trim().split('\n').pop(); } catch { /* sin registro */ }
+    assert.fail(`en ${ms} ms no se supo cuántos arrancaron: lanzados ${list(pids('lanzado'))}; sin arrancar ni irse ${list(undecided())}; arrancados ${list(startsOf(m))}; candado de ${(readLock(m) || {}).pid || 'nadie'}; su registro: ${said || 'vacío'}`);
+  }
+  return startsOf(m);
+}
 const logOf = (m) => { try { return fs.readFileSync(path.join(m.sdir, 'office', 'site-link.log'), 'utf8'); } catch { return ''; } };
 
 // Con `killAfterMs`, uno que no termina se corta ahí: cuenta lo que tardó hasta el corte, y su estado es null.
@@ -150,7 +208,7 @@ async function openLocal(m, more) {
 }
 async function stopServer(m) {
   const lock = readLock(m);
-  if (lock && lock.pid) await stopOffice(lock, { signal: 'SIGTERM', waitMs: 4000 });
+  if (lock && lock.pid) await stopOffice(lock, { signal: 'SIGTERM', waitMs: UNTIL_MS });
   // Windows no tiene SIGTERM: el proceso muere en el acto, sin su limpieza, y su candado queda (el arranque siguiente lo
   // toma como abandonado). Se saca acá, sólo si es el del proceso que se cortó. En Mac y Linux lo saca el proceso.
   if (process.platform === 'win32' && lock && !alive(lock.pid) && (readLock(m) || {}).pid === lock.pid) fs.rmSync(lockOf(m), { force: true });
@@ -291,9 +349,14 @@ function linkOf(m, site, state = 'pedida', more = {}) {
   sl.ensureKey(m.sdir);
   sl.writeLinkState(m.sdir, state);
   const clock = fakeClock();
-  const link = sl.createLink({ site: site.url || site, sdir: m.sdir, home: m.home, clock, random: () => 0, ...more });
+  // cuántas respuestas al latido le llegaron: el sitio ve salir la suya, no cuándo llega
+  let answered = 0;
+  class Counted extends WebSocket {
+    constructor(...a) { super(...a); this.on('message', (raw) => { if (/"type":"pong"/.test(String(raw))) answered += 1; }); }
+  }
+  const link = sl.createLink({ site: site.url || site, sdir: m.sdir, home: m.home, clock, random: () => 0, WebSocket: Counted, ...more });
   closers.add(async () => link.stop());
-  return { link, clock };
+  return { link, clock, pongs: () => answered };
 }
 
 const FOTO = (txt = 'Hace algo') => ({ agents: [{ nombre: 'Alfa', estado: 'trabajando', haciendo: txt, titulo: null, carpeta: '~/SourceCode/acme-repo', fin: null }], items: [], meta: { actualizado: '10:00' }, rows: [], free: [], unreadable: [] });
@@ -579,7 +642,7 @@ test('T3 Foto_TopeDe64KB: la de 21,4 KB sale entera, una de más de 64 KB sale r
   assert.ok(site.fotos[1].bytes <= MAX_MESSAGE_BYTES, String(site.fotos[1].bytes));
   assert.match(site.fotos[1].data.meta.recorte, /\d+ de \d+ sesiones/);
   link.update(NO_ENTRA());
-  await sleep(150);
+  await nothingFor(150);
   assert.strictEqual(site.fotos.length, 2, 'la que ni así entra no sale');
   assert.match(logOf(m), /64 KB y ni achicada entra: no se mandó/);
   assert.strictEqual(site.connections[0].readyState, WebSocket.OPEN, 'la conexión sigue; el sitio se queda con la anterior');
@@ -736,7 +799,7 @@ test('Foto_QueNoSale_ElLatidoLoDice_YLaSiguienteLoBorra', async () => {
   assert.strictEqual(site.pings[0].retenida, undefined, 'con todo mandado, el latido no dice nada');
   const desde = clock.now();
   link.update(NO_ENTRA());
-  await sleep(100);
+  await nothingFor(100);
   assert.strictEqual(site.fotos.length, 1, 'la que ni achicada entra no sale');
   clock.advance(60000);
   assert.ok(await until(() => site.pings.length === 2));
@@ -753,23 +816,23 @@ test('Foto_QueNoSale_ElLatidoLoDice_YLaSiguienteLoBorra', async () => {
 test('T4 Envio_EnteraAlConectar_CambiosDespues: entera al conectar; igual no sale; latido a los 60 s', async () => {
   const m = toy();
   const site = await toySite();
-  const { link, clock } = linkOf(m, site);
+  const { link, clock, pongs } = linkOf(m, site);
   link.update(FOTO('uno'));
   link.start();
   assert.ok(await until(() => site.fotos.length === 1));
   assert.deepStrictEqual(site.fotos[0].data, fields().pick(FOTO('uno'), m.home), 'la foto entera, armada con la lista');
   link.update(FOTO('uno'));
-  await sleep(150);
+  await nothingFor(150);
   assert.strictEqual(site.fotos.length, 1, 'una foto igual no se manda');
   link.update(FOTO('dos'));
   assert.ok(await until(() => site.fotos.length === 2), 'un cambio sale enseguida');
   assert.strictEqual(site.pings.length, 0, 'todavía no toca el latido');
   clock.advance(59000);
-  await sleep(100);
+  await nothingFor(100);
   assert.strictEqual(site.pings.length, 0);
   clock.advance(1000);
   assert.ok(await until(() => site.pings.length === 1), 'latido a los 60 s');
-  await sleep(50);
+  assert.ok(await until(() => pongs() === 1), 'y la respuesta llegó a la máquina');
   clock.advance(60000);
   assert.ok(await until(() => site.pings.length === 2), 'y otro a los 60 s siguientes');
   assert.strictEqual(site.fotos.length, 2, 'el latido no manda foto');
@@ -781,7 +844,7 @@ test('T5 Reconexion_EsperaCreciente_FotoEntera: de 2 s a 5 min, y al volver, la 
   const m = toy();
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  const { link, clock } = linkOf(m, url);
+  const { link, clock, pongs } = linkOf(m, url);
   link.update(FOTO('uno'));
   link.start();
   const delays = [];
@@ -790,7 +853,6 @@ test('T5 Reconexion_EsperaCreciente_FotoEntera: de 2 s a 5 min, y al volver, la 
     const [t] = waits(clock);
     delays.push(t.ms);
     clock.advance(t.ms);
-    await sleep(5);
   }
   assert.deepStrictEqual(delays, [2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 300000, 300000]);
   // con azar, cada espera queda entre la que le toca y el tope
@@ -802,7 +864,6 @@ test('T5 Reconexion_EsperaCreciente_FotoEntera: de 2 s a 5 min, y al volver, la 
     const [t] = waits(jitter.clock);
     noisy.push(t.ms);
     jitter.clock.advance(t.ms);
-    await sleep(5);
   }
   jitter.link.stop();
   assert.ok(noisy[0] > 2000 && noisy[0] <= 2500, String(noisy[0]));
@@ -817,7 +878,7 @@ test('T5 Reconexion_EsperaCreciente_FotoEntera: de 2 s a 5 min, y al volver, la 
   // con el primer pong la conexión es estable: la espera vuelve a 2 s
   clock.advance(BEAT_MS);
   assert.ok(await until(() => site.pings.length === 1));
-  await sleep(50);
+  assert.ok(await until(() => pongs() === 1), 'y la respuesta llegó a la máquina');
   await site.stop();
   site = await toySite({ port });
   assert.ok(await until(() => waits(clock).some((t) => t.ms === 2000)), 'con la conexión estable, la espera vuelve a 2 s');
@@ -878,7 +939,7 @@ test('T6 SinClaveAprobada_NoManda: pendiente, 4401 y ninguna foto; de baja, 4403
   linkConnection.close(4403, 'baja');
   assert.ok(await until(() => siteLink().readLinkState(m.sdir) === 'de-baja'), 'quedó de baja');
   assert.match(logOf(m), /de baja/);
-  await sleep(100);
+  await nothingFor(100);
   assert.deepStrictEqual(clock.pending(), [], 'no reintenta en el aire');
   withSite(m, site.url);
   const again = await hook(m);
@@ -911,7 +972,7 @@ test('T7 CanalDeVuelta_Cerrado: lo que no es ack, pong ni el desafío cierra con
   site.broadcast(JSON.stringify({ type: 'ack', cmd: `touch ${witness}`, foto: { agents: [] } }));
   site.broadcast(JSON.stringify({ type: 'pong', cmd: `touch ${witness}` }));
   site.broadcast(JSON.stringify({ type: 'challenge', nonce: crypto.randomBytes(32).toString('base64') }));
-  await sleep(150);
+  await nothingFor(150);
   assert.strictEqual(site.closes.length, 0, 'válidos: la conexión sigue');
   assert.strictEqual(site.auths.length, 1, 'firma una vez por conexión');
 
@@ -965,30 +1026,29 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   const site = await toySite();
   // lanza y reusa
   const a = withSite(toy(), site.url);
-  assert.strictEqual((await hook(a)).status, 0);
+  assert.strictEqual((await hook(a, { TEST_LAUNCHES: launchesOf(a) })).status, 0);
   assert.ok(await until(() => readLock(a)), 'lanzó el proceso sin esperarlo');
   started.office(readLock(a));
-  assert.strictEqual((await hook(a)).status, 0);
-  assert.strictEqual(startsOf(a).length, 1, 'el segundo reusa');
+  assert.strictEqual((await hook(a, { TEST_LAUNCHES: launchesOf(a) })).status, 0);
+  assert.strictEqual((await settledStarts(a)).length, 1, 'el segundo reusa');
   assert.ok(await until(() => site.fotos.length >= 1), 'y la foto llega sola, sin ninguna página');
   await stopServer(a);
 
   // dos ganchos a la vez: un solo proceso
   const two = withSite(toy(), site.url);
-  await Promise.all([hook(two), hook(two)]);
+  await Promise.all([hook(two, { TEST_LAUNCHES: launchesOf(two) }), hook(two, { TEST_LAUNCHES: launchesOf(two) })]);
   assert.ok(await until(() => readLock(two)));
   started.office(readLock(two));
-  await sleep(300);
-  assert.strictEqual(startsOf(two).length, 1, 'un solo proceso');
+  assert.strictEqual((await settledStarts(two)).length, 1, 'un solo proceso');
   await stopServer(two);
 
   // uno vivo y ocupado no cuenta como muerto: el gancho no lanza otro, y el candado sigue siendo del que estaba
   const busy = withSite(toy(), site.url);
   const owner = await busyOffice(busy, 1500);
-  assert.strictEqual((await hook(busy)).status, 0);
-  assert.ok(await until(() => !fs.existsSync(startingOf(busy)), 8000), 'el que esperaba se fue');
+  assert.strictEqual((await hook(busy, { TEST_LAUNCHES: launchesOf(busy) })).status, 0);
+  assert.ok(await until(() => !fs.existsSync(startingOf(busy))), 'el que esperaba se fue');
   assert.strictEqual(fs.readFileSync(lockOf(busy), 'utf8'), owner.lockText, 'el candado no se tocó');
-  assert.deepStrictEqual(startsOf(busy), [], 'ningún otro proceso arrancó');
+  assert.deepStrictEqual(await settledStarts(busy, { atLeast: 0 }), [], 'ningún otro proceso arrancó');
 
   // sigue vivo con una sesión viva, sin páginas, más allá del plazo; muerta la sesión, se apaga
   const helper = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
@@ -998,10 +1058,10 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   assert.strictEqual((await hook(b, fast)).status, 0);
   assert.ok(await until(() => readLock(b)));
   const { pid } = started.office(readLock(b));
-  await sleep(1500);
+  await nothingFor(1500);
   assert.ok(alive(pid), 'con una sesión viva sigue');
   helper.kill('SIGKILL');
-  assert.ok(await until(() => !alive(pid), 5000), 'sin sesiones, se apaga solo');
+  assert.ok(await until(() => !alive(pid)), 'sin sesiones, se apaga solo');
   assert.strictEqual(readLock(b), null, 'y borra su candado');
 
   // el tope, aun con sesiones
@@ -1009,7 +1069,7 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   assert.strictEqual((await hook(c, { TYCON_WAIT_TIMES: 'office.max_ms=900' })).status, 0);
   assert.ok(await until(() => readLock(c)));
   const capped = started.office(readLock(c)).pid;
-  assert.ok(await until(() => !alive(capped), 5000), 'el tope lo cierra');
+  assert.ok(await until(() => !alive(capped)), 'el tope lo cierra');
 
   // sin site.url el gancho no lanza nada, y el proceso se porta como siempre: sin páginas se va, con sesiones o sin ellas
   const d = toy();
@@ -1019,8 +1079,32 @@ test('T8 Proceso_ViveConLasSesiones: el gancho lanza o reusa; sin sesiones se ap
   const before = site.connections.length;
   assert.strictEqual((await openLocal(d, { TYCON_WAIT_TIMES: 'office.idle_ms=600' })).status, 0);
   const plain = readLock(d).pid;
-  assert.ok(await until(() => !alive(plain), 5000), 'se fue con la sesión viva');
+  assert.ok(await until(() => !alive(plain)), 'se fue con la sesión viva');
   assert.strictEqual(site.connections.length, before, 'y sin tocar el sitio');
+  await site.stop();
+});
+
+// 🔴 Falla con: contar los arranques a los 300 ms de ver el candado. En un ensayo de Windows, T8 contó 0.
+test('T8b Arranques_SeCuentanCuandoYaNoPuedeHaberOtro: uno que se anota tarde cuenta, un segundo que llega tarde también, y uno que no se decide se dice', async () => {
+  const site = await toySite();
+  const late = withSite(toy(), site.url);
+  assert.strictEqual((await hook(late, { TEST_LAUNCHES: launchesOf(late), TEST_SLOW_START: '1500' })).status, 0);
+  assert.ok(await until(() => readLock(late)));
+  const { pid } = started.office(readLock(late));
+  assert.deepStrictEqual(startsOf(late), [], 'con el candado escrito, el arranque todavía no está anotado');
+  assert.deepStrictEqual(await settledStarts(late), [String(pid)]);
+
+  // un segundo proceso, lanzado a la vez, que anota su arranque bastante después del primero
+  const second = spawn(process.execPath, ['-e', `setTimeout(() => require('fs').appendFileSync(process.argv[1], process.pid + '\\n'), 1200); setInterval(() => {}, 1000);`, path.join(late.sdir, 'office', 'starts.log')], { stdio: 'ignore' });
+  started.child(second);
+  fs.appendFileSync(launchesOf(late), `lanzado ${second.pid}\n`);
+  assert.deepStrictEqual(await settledStarts(late), [String(pid), String(second.pid)], 'si arrancan dos, se cuentan dos');
+
+  const mute = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  started.child(mute);
+  fs.appendFileSync(launchesOf(late), `lanzado ${mute.pid}\n`);
+  await assert.rejects(settledStarts(late, { ms: 300 }), (e) => e.message.includes(`sin arrancar ni irse ${mute.pid};`));
+  await stopServer(late);
   await site.stop();
 });
 
@@ -1048,7 +1132,7 @@ test('Memoria_LoRecienCreadoTieneTope @T-2500: lanzada por el gancho o con --ope
     const probe = newSpaceProbe();
     const r = await launch(m, probe.options(m));
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.ok(await until(() => probe.read('proceso') > 0 && probe.read('foto') > 0, 15000), `${how}: midió el proceso y su hilo`);
+    assert.ok(await until(() => probe.read('proceso') > 0 && probe.read('foto') > 0), `${how}: midió el proceso y su hilo`);
     started.office(readLock(m));
     // con el tope son 8 MB; sin él, los dos llegan a 32 o 64
     for (const who of ['proceso', 'foto']) assert.ok(probe.read(who) <= 16,`${how}, ${who}: ${probe.read(who)} MB`);
@@ -1063,9 +1147,9 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   const { displayFingerprint, fingerprintOf } = fields();
   const site = await toySite();
   const m = withSite(toy(), site.url);
+  // que no cuelga el arranque se mide más abajo, contra un sitio que no contesta
   const first = await hook(m);
   assert.strictEqual(first.status, 0, first.stderr);
-  assert.ok(first.ms < 3000, `${first.ms} ms`);
   const keyFile = path.join(m.sdir, 'office', 'site-key.json');
   const key = siteLink().readKey(m.sdir);
   assert.ok(key && key.publicKey && key.fingerprint, 'armó el par');
@@ -1183,7 +1267,7 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   const { link, clock } = linkOf(lost, gone);
   link.start();
   assert.ok(await until(() => siteLink().readLinkState(lost.sdir) === 'desconocida'));
-  await sleep(100);
+  await nothingFor(100);
   assert.deepStrictEqual(clock.pending(), [], 'no reintenta con una clave que el sitio no conoce');
   link.stop();
   await gone.stop();
@@ -1225,10 +1309,10 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   // un sitio que acepta y no contesta no cuelga el arranque: el gancho le espera 2 s y se corta solo a los 2,8 s de vida.
   // Arrancar y cerrar Node se suma a eso, y en una máquina cargada varía de una corrida a la otra: el tope es la vida del
   // gancho más el doble de lo que tarda ahí el mismo gancho con un sitio que contesta, medido antes y después, y se toma
-  // la más lenta de las dos. Una sola medición rápida dejaba un tope de 60 ms de margen. Colgado es no terminar: a los 8 s
+  // la más lenta de las dos. Una sola medición rápida dejaba un tope de 60 ms de margen. Colgado es no terminar: a los 30 s
   // se corta y queda en rojo, sin colgar la suite
   const HOOK_LIFE_MS = 2800;
-  const CAP_MS = 8000;
+  const CAP_MS = UNTIL_MS;
   const answeredRun = async () => {
     const answered = withSite(toy(), site.url);
     const r = await hook(answered);
@@ -1239,10 +1323,16 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   };
   const answeredBeforeMs = await answeredRun();
   site.hangEnroll = true;
-  const hanging = withSite(toy(), site.url);
-  const slow = await hook(hanging, {}, CAP_MS);
+  // la carga sólo suma: se queda con la más rápida de tres, y una espera de más en el gancho está en las tres
+  let slow = null;
+  for (let i = 0; i < 3; i += 1) {
+    const hanging = withSite(toy(), site.url);
+    const r = await hook(hanging, {}, CAP_MS);
+    await stopServer(hanging);
+    assert.strictEqual(r.status, 0, `terminó solo (${r.ms} ms)`);
+    if (!slow || r.ms < slow.ms) slow = r;
+  }
   site.hangEnroll = false;
-  await stopServer(hanging);
   const answeredAfterMs = await answeredRun();
   const baselineMs = Math.max(answeredBeforeMs, answeredAfterMs);
   const limit = Math.min(CAP_MS, HOOK_LIFE_MS + 2 * baselineMs);
@@ -1260,7 +1350,6 @@ test('T10 Alta_SinSitio_NoHaceNada: sin site.url no arma clave ni manda nada', a
   assert.strictEqual(r.stdout, '');
   assert.ok(!fs.existsSync(path.join(m.sdir, 'office', 'site-key.json')), 'sin clave');
   assert.strictEqual(readLock(m), null, 'sin proceso');
-  assert.ok(r.ms < 3000);
   // ni tampoco apagado o en un agente de compilación
   const site = await toySite();
   for (const more of [{ TYCON_OFFICE_LINK: '0' }, { TF_BUILD: 'True' }, { TYCON_EVAL_SANDBOX: '1' }]) {
@@ -1321,15 +1410,16 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   const site = await toySite();
   const m = withSite(toy(), site.url);
   // sin la vigilancia y con el reloj de la carga a 10 min, sólo un aviso rearma la foto, enseguida y otra vez al segundo.
-  // Las pausas de 1,5 s dejan pasar esa segunda foto: sin ellas, el aviso anterior traería la novedad que sigue
+  // Las pausas de 1,5 s dejan pasar esa segunda foto: sin ellas, el aviso anterior traería la novedad que sigue. Son fijas
+  // porque esa foto, sin novedades, no le llega a nadie; si queda corta, la prueba nota menos y no da rojo
   const r = await openLocal(m, { TYCON_OFFICE_NO_WATCH: '1', TYCON_WAIT_TIMES: 'office.machine_photo_ms=600000,office.session_check_ms=600000' });
   assert.strictEqual(r.status, 0, r.stderr);
   const lock = readLock(m);
   // la clave la arma el gancho: acá el proceso ya está y recibe la novedad por el aviso
   assert.strictEqual((await hook(m)).status, 0);
-  assert.ok(await until(() => site.fotos.length >= 1, 30000), 'la foto llega al sitio de juguete');
+  assert.ok(await until(() => site.fotos.length >= 1), 'la foto llega al sitio de juguete');
   const page = pageOf(lock);
-  assert.ok(await until(() => page.fotos.length >= 1, 30000));
+  assert.ok(await until(() => page.fotos.length >= 1));
 
   // lo que no es un aviso bien formado no pasa
   assert.strictEqual(await postEvent(lock, { query: '' }), 403);
@@ -1351,12 +1441,12 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   markerEnv.NODE_OPTIONS = `${markerEnv.NODE_OPTIONS} --require ${JSON.stringify(modesOff.replace(/\\/g, '/'))}`;
   const set = await run(MARKER(), ['set', JSON.stringify({ storyId: '7.1', storyPath: story, stepsCompleted: ['start'], stepsPending: ['validate-story', 'implement'] })], markerEnv);
   assert.strictEqual(set.status, 0, set.stderr);
-  assert.ok(await until(() => says(page, 'La oficina en el sitio') && says(site, 'La oficina en el sitio'), 30000), 'llegó a la página y al sitio');
+  assert.ok(await until(() => says(page, 'La oficina en el sitio') && says(site, 'La oficina en el sitio')), 'llegó a la página y al sitio');
   // un cambio de paso
   const stepped = await run(MARKER(), ['complete-step', 'validate-story'], markerEnv);
   assert.strictEqual(stepped.status, 0, stepped.stderr);
   const nextStep = 'Va por el paso «Armar el plan».';
-  assert.ok(await until(() => says(page, nextStep) && says(site, nextStep), 30000), `${stepped.stderr}${JSON.stringify(site.fotos[site.fotos.length - 1].data.agents)}`);
+  assert.ok(await until(() => says(page, nextStep) && says(site, nextStep)), `${stepped.stderr}${JSON.stringify(site.fotos[site.fotos.length - 1].data.agents)}`);
 
   // una espera de la ventana del dueño, en el orden real: el freno avisa antes de abrir la ventana, y la herramienta
   // escribe el estado de la sesión recién después
@@ -1365,19 +1455,20 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   const arbol = [{ pid: 1, ppid: 0, inicio, comando: '/sbin/launchd' }, { pid: 100, ppid: 1, inicio, comando: '/Applications/x/native-binary/claude --output-format stream-json --verbose' },
     { pid: 200, ppid: 100, inicio, comando: '/bin/bash /h/scripts/hooks/safety-guard-pre.sh' }, { pid: 201, ppid: 200, inicio, comando: 'node /h/scripts/lib/owner-window.js gate' }];
   await sleep(1500);
+  const readsBefore = (await countersOf(lock)).reads;
   const askedAt = Date.now();
   const asked = ow.decidir({
     evento: { session_id: 's1', tool_use_id: 'toolu_01', hook_event_name: 'PreToolUse', tool_name: 'Bash', permission_mode: 'default', tool_input: { command: `node ${shellPath(MARKER())} mark-tested --acs 3` } },
     arbol, plataforma: 'darwin', pid: 201, casa: m.home, ahora: askedAt, delegacion: () => ({ ok: false, motivo: 'sin delegación en la prueba' }), clasificar: () => null, comprobar: () => null, aprobador: () => ({ label: 'Tu firma' }),
   });
   assert.strictEqual(asked.decision, 'ask', JSON.stringify(asked));
-  // más que lo que tarda el aviso en llegar y recalcular: el primer recálculo no ve el estado
-  await sleep(700);
+  // el estado se escribe apenas empezó el primer recálculo del aviso, que no lo ve: lo trae el segundo, un segundo después
+  assert.ok(await until(async () => (await countersOf(lock)).reads > readsBefore), 'el aviso hizo recalcular la foto');
   const waits = 'tu respuesta en su pantalla';
   assert.ok(!says(site, waits), 'el estado todavía no está escrito');
   const stateFile = path.join(m.sessions, 's1.json');
   fs.writeFileSync(stateFile, JSON.stringify({ pid: process.pid, sessionId: 's1', name: 'Alfa', nameSource: 'user', status: 'waiting_for_permission', statusUpdatedAt: 2000 }));
-  assert.ok(await until(() => says(page, waits) && says(site, waits), 30000), 'la espera llegó');
+  assert.ok(await until(() => says(page, waits) && says(site, waits)), 'la espera llegó');
   // quien espera sigue diciendo por qué paso va; lo que espera va aparte, y la tarjeta del sitio lo dice igual que la local
   const asking = (holder) => says(holder, waits).data.agents.find((a) => a.nombre === 'Alfa');
   assert.strictEqual(asking(site).estado, 'firma');
@@ -1394,9 +1485,9 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   // medido en esta misma máquina: una cota fija de 200 ms fallaba con la máquina cargada y el medidor de cobertura (A76)
   const waitCost = () => { const t = Date.now(); spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 200)']); return Date.now() - t; };
   const esperaria = waitCost();
-  const quick = Date.now();
-  assert.doesNotThrow(() => event.notify('s1', { home: m.home }));
-  assert.ok(Date.now() - quick < esperaria / 2, `sin candado, vuelve enseguida (${Date.now() - quick} ms; esperar al aviso tarda ${esperaria} ms)`);
+  const notifyTime = () => { const t = Date.now(); assert.doesNotThrow(() => event.notify('s1', { home: m.home })); return Date.now() - t; };
+  const quick = await quickEnough(notifyTime, esperaria / 2);
+  assert.ok(quick < esperaria / 2, `sin candado, vuelve enseguida (${quick} ms; esperar al aviso tarda ${esperaria} ms)`);
   const timed = async () => { const x = await run(MARKER(), ['touch'], markerEnv); assert.strictEqual(x.status, 0, x.stderr); return x; };
   // la ventana del dueño, por su camino de siempre: pide la misma firma con proceso o sin él
   const ask = (id) => {
@@ -1431,9 +1522,8 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   assert.strictEqual(lastStale.stderr, '', 'y se calla');
   assert.strictEqual(lastStale.stdout, lastWithout.stdout, 'el comando dice lo mismo');
   assert.ok(extra(staleWindow, withoutWindow) < halfWait, `ventana sin proceso: ${withoutWindow} ms, con candado viejo: ${staleWindow} ms (límite: ${halfWait} ms de más)`);
-  const q2 = Date.now();
-  assert.doesNotThrow(() => event.notify('s1', { home: m.home }));
-  assert.ok(Date.now() - q2 < esperaria / 2, `con candado viejo, tampoco espera (${Date.now() - q2} ms; esperar al aviso tarda ${esperaria} ms)`);
+  const q2 = await quickEnough(notifyTime, esperaria / 2);
+  assert.ok(q2 < esperaria / 2, `con candado viejo, tampoco espera (${q2} ms; esperar al aviso tarda ${esperaria} ms)`);
   fs.unlinkSync(lockOf(m));
 
   // con la vigilancia prendida, un cambio que no avisa también llega
@@ -1441,10 +1531,10 @@ test('T40 Eventos_LoTraeElAviso_SinProcesoNoFrena: el aviso llega; sin proceso n
   assert.strictEqual((await openLocal(w, { TYCON_WAIT_TIMES: 'office.machine_photo_ms=600000,office.session_check_ms=600000' })).status, 0);
   assert.strictEqual((await hook(w)).status, 0);
   const watched = pageOf(readLock(w));
-  assert.ok(await until(() => watched.fotos.length >= 1, 30000));
+  assert.ok(await until(() => watched.fotos.length >= 1));
   await sleep(1500);
   fs.writeFileSync(path.join(w.sessions, 's9.json'), JSON.stringify({ pid: process.pid, sessionId: 's9', name: 'Sin aviso', nameSource: 'user', status: 'busy', statusUpdatedAt: 1000 }));
-  assert.ok(await until(() => says(watched, 'Sin aviso') && says(site, 'Sin aviso'), 30000), 'la vigilancia sigue de respaldo');
+  assert.ok(await until(() => says(watched, 'Sin aviso') && says(site, 'Sin aviso')), 'la vigilancia sigue de respaldo');
   watched.terminate();
   await stopServer(w);
   await site.stop();
@@ -1466,7 +1556,7 @@ fs.writeFileSync(${JSON.stringify(photo)}, JSON.stringify({ at: new Date().toISO
 test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con sitio y sin él, abrir y cerrar páginas', async () => {
   const opened = (ws) => new Promise((resolve) => { if (ws.fotos.length) resolve(); else ws.once('message', () => resolve()); });
   const closeOf = (ws) => new Promise((resolve) => { ws.once('close', resolve); ws.close(); });
-  const waitAll = (lock, ms) => until(() => !alive(lock.pid), ms);
+  const waitAll = (lock) => until(() => !alive(lock.pid));
   // la lectura de los pedidos se apaga con TYCON_STUCK_PR_NOTICE=0, como lo traen las casas de prueba de la
   // coordinadora: el proceso de la oficina de esta prueba la tiene prendida (T-2318)
   const prOn = { TYCON_STUCK_PR_NOTICE: '1' };
@@ -1481,32 +1571,32 @@ test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con
   const first = pageOf(lockA);
   await opened(first);
   // abrir la página cancela el apagado: pasa de largo el plazo y sigue, leyendo los pedidos
-  await sleep(2400);
+  await nothingFor(2400);
   assert.ok(alive(lockA.pid), 'con una página abierta no se apaga');
-  assert.ok(readerA.reads() >= 2, `con una página se leen los pedidos (${readerA.reads()})`);
+  assert.ok(await until(() => readerA.reads() >= 2), `con una página se leen los pedidos (${readerA.reads()})`);
   // cerrar una de dos no corta nada: la otra sigue mirando
   const second = pageOf(lockA);
   await opened(second);
   await closeOf(first);
   const withOne = readerA.reads();
-  await sleep(2400);
+  await nothingFor(2400);
   assert.ok(alive(lockA.pid), 'queda una página: no se apaga');
-  assert.ok(readerA.reads() > withOne, 'queda una página: se siguen leyendo los pedidos');
+  assert.ok(await until(() => readerA.reads() > withOne), 'queda una página: se siguen leyendo los pedidos');
   // sin ninguna, el reloj de los pedidos se corta enseguida y el proceso se apaga a su plazo
   await closeOf(second);
   const atClose = readerA.reads();
-  await sleep(300);
+  await nothingFor(300);
   assert.ok(readerA.reads() <= atClose + 1, 'sin páginas deja de leer');
   const settled = readerA.reads();
   // volver antes del plazo cancela el apagado y vuelve a leer
   const third = pageOf(lockA);
   await opened(third);
-  await sleep(2400);
+  await nothingFor(2400);
   assert.ok(alive(lockA.pid), 'la página que volvió canceló el apagado');
-  assert.ok(readerA.reads() > settled, 'y el reloj de los pedidos volvió a andar');
+  assert.ok(await until(() => readerA.reads() > settled), 'y el reloj de los pedidos volvió a andar');
   await closeOf(third);
   const last = readerA.reads();
-  assert.ok(await waitAll(lockA, 6000), 'sin páginas ni sitio, se apaga');
+  assert.ok(await waitAll(lockA), 'sin páginas ni sitio, se apaga');
   assert.ok(readerA.reads() <= last + 1, 'no leyó más mientras se apagaba');
   assert.strictEqual(readLock(a), null);
 
@@ -1519,16 +1609,15 @@ test('Regresion_SinPaginas_ElRelojDePedidosSeCorta_LaVidaLaDecideReviewLife: con
   const lockB = readLock(b);
   const pageB = pageOf(lockB);
   await opened(pageB);
-  await sleep(700);
-  assert.ok(readerB.reads() >= 2, `con una página se leen los pedidos (${readerB.reads()})`);
+  assert.ok(await until(() => readerB.reads() >= 2), `con una página se leen los pedidos (${readerB.reads()})`);
   await closeOf(pageB);
   const atCloseB = readerB.reads();
-  await sleep(1000);
+  await nothingFor(1000);
   assert.ok(alive(lockB.pid), 'sin páginas, la sesión viva lo sostiene');
   assert.ok(readerB.reads() <= atCloseB + 1, 'sin páginas no se leen los pedidos, aunque el proceso siga');
   // sin sesiones ni páginas, el repaso arranca el apagado
   fs.rmSync(session);
-  assert.ok(await waitAll(lockB, 6000), 'sin sesiones ni páginas, se apaga');
+  assert.ok(await waitAll(lockB), 'sin sesiones ni páginas, se apaga');
   assert.strictEqual(readLock(b), null);
   await site.stop();
 });
@@ -1605,12 +1694,11 @@ test('Regresion_ProcesoOcupado_ElGanchoNoLanzaOtro: uno vivo que tarda en contes
   const site = await toySite();
   const m = withSite(toy(), site.url);
   const owner = await busyOffice(m, 1500);
-  const r = await hook(m);
+  const r = await hook(m, { TEST_LAUNCHES: launchesOf(m) });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(await until(() => !fs.existsSync(startingOf(m)), 8000), 'nadie quedó esperando');
-  await sleep(300);
+  assert.ok(await until(() => !fs.existsSync(startingOf(m))), 'nadie quedó esperando');
+  assert.deepStrictEqual(await settledStarts(m, { atLeast: 0 }), [], 'ningún otro proceso arrancó');
   assert.strictEqual(fs.readFileSync(lockOf(m), 'utf8'), owner.lockText, 'el candado sigue siendo del que estaba');
-  assert.deepStrictEqual(startsOf(m), [], 'ningún otro proceso arrancó');
   assert.strictEqual(site.connections.length, 0, 'y nadie más se conectó');
   await site.stop();
 });
@@ -1618,17 +1706,18 @@ test('Regresion_ProcesoOcupado_ElGanchoNoLanzaOtro: uno vivo que tarda en contes
 test('Regresion_ProcesoCongelado_SigueUnoSolo: de punta a punta, con el proceso real frenado durante el gancho', { skip: WIN }, async () => {
   const site = await toySite();
   const m = withSite(toy(), site.url);
-  assert.strictEqual((await hook(m)).status, 0);
+  assert.strictEqual((await hook(m, { TEST_LAUNCHES: launchesOf(m) })).status, 0);
   assert.ok(await until(() => readLock(m) && site.fotos.length >= 1), 'el proceso está conectado');
   const { pid } = started.office(readLock(m));
   process.kill(pid, 'SIGSTOP');
   // despierta aunque el gancho falle: congelada no contesta, y el cierre de la prueba la dejaría viva
   try {
-    assert.strictEqual((await hook(m)).status, 0);
+    assert.strictEqual((await hook(m, { TEST_LAUNCHES: launchesOf(m) })).status, 0);
+    // un rato congelado, para que el que lanzó el gancho le pregunte y no le conteste; si es corto, le contesta al despertar
     await sleep(1000);
   } finally { process.kill(pid, 'SIGCONT'); }
-  assert.ok(await until(() => !fs.existsSync(startingOf(m)), 8000), 'nadie quedó esperando');
-  assert.deepStrictEqual(startsOf(m), [String(pid)], 'un solo proceso arrancó');
+  assert.ok(await until(() => !fs.existsSync(startingOf(m))), 'nadie quedó esperando');
+  assert.deepStrictEqual(await settledStarts(m), [String(pid)], 'un solo proceso arrancó');
   assert.strictEqual(readLock(m).pid, pid, 'y el candado sigue siendo suyo');
   assert.ok(alive(pid));
   assert.strictEqual(site.connections.filter((c) => c.readyState === WebSocket.OPEN).length, 1, 'una sola conexión al sitio');
@@ -1696,7 +1785,7 @@ test('Regresion_ProcesoQuePerdioElCandado_SeVa: si otro escribió su candado enc
   fs.writeFileSync(lockOf(m), JSON.stringify({ ...lock, pid: other.pid }));
   // el aviso sólo lo despierta: si una foto en curso ya lo apagó, el aviso se corta, y eso también es que se fue
   assert.ok([204, 'gone'].includes(await nudge(lock)));
-  assert.ok(await until(() => !alive(lock.pid), 5000), 'se fue');
+  assert.ok(await until(() => !alive(lock.pid)), 'se fue');
   assert.strictEqual(readLock(m).pid, other.pid, 'sin tocar el candado del otro');
 });
 
@@ -1709,7 +1798,7 @@ test('Regresion_ProcesoQuePerdioElCandado_SeVaAunqueCorteElAviso: el aviso a un 
   const lock = readLock(m);
   fs.writeFileSync(lockOf(m), JSON.stringify({ ...lock, pid: other.pid }));
   assert.ok([204, 'gone'].includes(await nudge(lock)));
-  assert.ok(await until(() => !alive(lock.pid), 5000), 'se fue');
+  assert.ok(await until(() => !alive(lock.pid)), 'se fue');
   assert.strictEqual(await nudge(lock), 'gone', 'el aviso a un proceso ido se rechaza');
   assert.strictEqual(readLock(m).pid, other.pid, 'sin tocar el candado del otro');
 
@@ -1829,6 +1918,7 @@ test('Regresion_SaludoMudo_SeCortaYReintenta: sin desafío o sin ack a tiempo se
     link.start();
     assert.ok(await until(() => site.connections.length === 1), name);
     if (site.mode === 'mute') assert.ok(await until(() => site.auths.length === 1), name);
+    // deja abrirse la conexión, para cortar una abierta; si queda corta, se corta mientras se abre y da lo mismo
     await sleep(50);
     assert.ok(clock.pending().some((t) => t.ms === GREETING_MS), `${name}: un reloj cubre el saludo`);
     clock.advance(GREETING_MS);
@@ -1855,12 +1945,13 @@ test('Regresion_LatidoNoDependeDeLasFotos: con fotos cada 45 s hay latido, y un 
   site.muteHeartbeat = true;
   const [conn] = site.connections;
   // el reloj de juguete salta: el latido sale a los 90 s, y el siguiente vence a los 150 s
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     clock.advance(45000);
     link.update(FOTO(`foto ${i}`));
-    await sleep(30);
+    assert.ok(await until(() => site.fotos.length === i + 2), `salió la foto ${i}`);
+    if (i === 1) assert.ok(await until(() => site.pings.length === 1), 'hubo latido, aunque hubo fotos');
   }
-  assert.ok(await until(() => site.pings.length === 1), 'hubo latido, aunque hubo fotos');
+  clock.advance(45000);
   assert.ok(await until(() => conn.readyState !== WebSocket.OPEN), 'el sitio que no contesta el latido se corta');
   link.stop();
   await site.stop();
@@ -1870,7 +1961,7 @@ test('Regresion_AckSeguidoDeCierre_LaEsperaSigueCreciendo: sólo el primer pong 
   const m = toy();
   const site = await toySite();
   site.closeAfterAck = true;
-  const { link, clock } = linkOf(m, site);
+  const { link, clock, pongs } = linkOf(m, site);
   link.update(FOTO());
   link.start();
   const delays = [];
@@ -1880,7 +1971,6 @@ test('Regresion_AckSeguidoDeCierre_LaEsperaSigueCreciendo: sólo el primer pong 
     const [t] = waits(clock);
     delays.push(t.ms);
     if (i < 5) clock.advance(t.ms);
-    await sleep(5);
   }
   assert.deepStrictEqual(delays, [2000, 4000, 8000, 16000, 32000, 64000]);
   assert.strictEqual(logOf(m).split('\n').filter((l) => l.includes('reintenta')).length, 1, 'un renglón por corte, no uno por vuelta');
@@ -1890,10 +1980,10 @@ test('Regresion_AckSeguidoDeCierre_LaEsperaSigueCreciendo: sólo el primer pong 
   clock.advance(waits(clock)[0].ms);
   assert.ok(await until(() => site.auths.length === auths + 1));
   assert.ok(await until(() => site.connections[site.connections.length - 1].readyState === WebSocket.OPEN));
-  await sleep(50);
+  assert.ok(await until(() => clock.pending().some((t) => t.ms === BEAT_MS)), 'aceptada: el latido está en el reloj');
   clock.advance(BEAT_MS);
   assert.ok(await until(() => site.pings.length === 1));
-  await sleep(50);
+  assert.ok(await until(() => pongs() === 1), 'y la respuesta llegó a la máquina');
   site.connections[site.connections.length - 1].close(1011, 'el sitio se reinicia');
   assert.ok(await until(() => waits(clock).length === 1));
   assert.strictEqual(waits(clock)[0].ms, 2000);
@@ -1906,12 +1996,13 @@ test('Regresion_AckSeguidoDeCierre_LaEsperaSigueCreciendo: sólo el primer pong 
 test('Regresion_BorrarElMarcadorYLaNota_AvisanALaOficina: con la vigilancia apagada, cada cambio llega por el aviso', async () => {
   const m = toy();
   fs.writeFileSync(path.join(m.sessions, 's2.json'), JSON.stringify({ pid: process.pid, sessionId: 's2', name: 'Beta', nameSource: 'user', status: 'busy', statusUpdatedAt: 1000 }));
-  assert.strictEqual((await openLocal(m, { TYCON_OFFICE_NO_WATCH: '1' })).status, 0);
+  // también sin la foto de cada 30 s ni el repaso de las sesiones: dentro del tope de la espera traerían el cambio sin aviso
+  assert.strictEqual((await openLocal(m, { TYCON_OFFICE_NO_WATCH: '1', TYCON_WAIT_TIMES: 'office.machine_photo_ms=600000,office.session_check_ms=600000' })).status, 0);
   const page = pageOf(readLock(m));
   assert.ok(await until(() => page.fotos.length >= 1));
   const lastSays = (text) => { const f = page.fotos[page.fotos.length - 1]; return Boolean(f) && JSON.stringify(f.data).includes(text); };
-  const shows = (text, step) => until(() => lastSays(text), 4000).then((ok) => assert.ok(ok, `${step}: llegó`));
-  const hides = (text, step) => until(() => !lastSays(text), 4000).then((ok) => assert.ok(ok, `${step}: se fue`));
+  const shows = (text, step) => until(() => lastSays(text)).then((ok) => assert.ok(ok, `${step}: llegó`));
+  const hides = (text, step) => until(() => !lastSays(text)).then((ok) => assert.ok(ok, `${step}: se fue`));
   const env1 = envOf(m, { CLAUDE_CODE_SESSION_ID: 's1' });
   const env2 = envOf(m, { CLAUDE_CODE_SESSION_ID: 's2' });
   const mark = async (args, env) => { const r = await run(MARKER(), args, env); assert.strictEqual(r.status, 0, `${args.join(' ')}: ${r.stdout}${r.stderr}`); };
@@ -2084,18 +2175,21 @@ test('T44 CadaTreintaMinutos_SinEsperar: un pedido lanza la puesta al día apart
   const first = await hookOn(m, 'UserPromptSubmit', env);
   assert.strictEqual(first.status, 0, first.stderr);
   assert.strictEqual(first.stdout, '', 'al pedir no dice nada');
-  assert.ok(first.ms < 2500, `no espera la puesta al día, que tarda 3 s (${first.ms} ms)`);
+  // si con la carga tardó más, se mide de nuevo en otra máquina de juguete
+  const again = async () => { const o = toy(); return (await hookOn(o, 'UserPromptSubmit', { TYCON_TEAM_REFRESH_RUN: refreshFake(o, { sleepMs: 3000 }).file })).ms; };
+  const waited = first.ms < 2500 ? first.ms : await quickEnough(again, 2500);
+  assert.ok(waited < 2500, `no espera la puesta al día, que tarda 3 s (${waited} ms)`);
   assert.ok(fs.existsSync(stampOf(m)), 'el sello, escrito al lanzarla');
-  assert.ok(await until(() => fake.runs().length === 1, 8000), 'la puesta al día corrió aparte');
+  assert.ok(await until(() => fake.runs().length === 1), 'la puesta al día corrió aparte');
   assert.deepStrictEqual(fake.runs(), ['team-refresh --json']);
   // dentro de los 30 min, aunque la anterior no haya terminado: nada
   assert.strictEqual((await hookOn(m, 'UserPromptSubmit', env)).status, 0);
-  await sleep(600);
+  await nothingFor(600);
   assert.strictEqual(fake.runs().length, 1, 'dentro de los 30 min no lanza otra');
   // pasados los 30 min, otra
   ageStamp(m, 31);
   assert.strictEqual((await hookOn(m, 'UserPromptSubmit', env)).status, 0);
-  assert.ok(await until(() => fake.runs().length === 2, 8000), 'pasados los 30 min, otra');
+  assert.ok(await until(() => fake.runs().length === 2), 'pasados los 30 min, otra');
   // apagada, en un agente de compilación, o al abrir la sesión (eso lo hace el arranque del arnés): nada
   const agents = [{ CI: 'true' }, { TF_BUILD: 'True' }, { GITHUB_ACTIONS: 'true' }, { AGENT_ID: '7' }, { BUILD_BUILDID: '123' }, { SYSTEM_TEAMFOUNDATIONCOLLECTIONURI: 'https://dev.azure.com/acme/' }];
   for (const more of [{ TYCON_TEAM_REFRESH: '0' }, ...agents, { TYCON_OFFICE_LINK: '0' }]) {
@@ -2104,33 +2198,33 @@ test('T44 CadaTreintaMinutos_SinEsperar: un pedido lanza la puesta al día apart
   }
   ageStamp(m, 31);
   assert.strictEqual((await hookOn(m, 'SessionStart', env)).status, 0);
-  await sleep(600);
+  await nothingFor(600);
   assert.strictEqual(fake.runs().length, 2, 'apagada, en un agente o al abrir sesión, no lanza nada');
   // un sello roto cuenta como vencido: no deja a la máquina sin puesta al día para siempre
   fs.writeFileSync(stampOf(m), '{roto');
   assert.strictEqual((await hookOn(m, 'UserPromptSubmit', env)).status, 0);
-  assert.ok(await until(() => fake.runs().length === 3, 8000), 'un sello roto no frena');
+  assert.ok(await until(() => fake.runs().length === 3), 'un sello roto no frena');
   // un pedido largo (un registro pegado) pasa de lo que el gancho lee: igual es un pedido, no la apertura de una sesión
   ageStamp(m, 31);
   const long = await hookOn(m, 'UserPromptSubmit', env, 'x '.repeat(50 * 1024));
   assert.strictEqual(long.status, 0);
   assert.strictEqual(long.stdout, '', 'como pedido no dice nada');
-  assert.ok(await until(() => fake.runs().length === 4, 8000), 'con un pedido de más de 64 KB también lanza la puesta al día');
+  assert.ok(await until(() => fake.runs().length === 4), 'con un pedido de más de 64 KB también lanza la puesta al día');
   // lo que no corrió también queda en el registro de la oficina; una instalación sin capa (`off`) no anota nada
   for (const [status, said] of [['busy', /otra sesión estaba actualizando/], ['none', /no miró nada/]]) {
     const other = refreshFake(m, { status });
     ageStamp(m, 31);
     assert.strictEqual((await hookOn(m, 'UserPromptSubmit', { TYCON_TEAM_REFRESH_RUN: other.file })).status, 0);
-    assert.ok(await until(() => said.test(logOf(m)), 8000), `${status}: ${logOf(m)}`);
+    assert.ok(await until(() => said.test(logOf(m))), `${status}: ${logOf(m)}`);
   }
   const off = refreshFake(m, { status: 'off' });
   const lines = logOf(m).split('\n').length;
   ageStamp(m, 31);
   assert.strictEqual((await hookOn(m, 'UserPromptSubmit', { TYCON_TEAM_REFRESH_RUN: off.file })).status, 0);
-  assert.ok(await until(() => off.runs().length === 1, 8000));
-  await sleep(800);
-  assert.strictEqual(logOf(m).split('\n').length, lines, 'sin capa, nada que anotar cada 30 min');
+  assert.ok(await until(() => off.runs().length === 1));
+  // terminado el proceso aparte, ya no puede anotar nada
   assert.ok(await refreshesExited(), `los procesos aparte terminaron: ${stillAlive()}`);
+  assert.strictEqual(logOf(m).split('\n').length, lines, 'sin capa, nada que anotar cada 30 min');
 });
 
 // Cada paso del enlace sin abrir sesión espera esto: el gancho lanza aparte un proceso que pide el alta, arma la clave,
@@ -2178,12 +2272,12 @@ test('T45 Enlace_LlegaSiteUrl_PideElAltaYLanza: la capa nueva trae site.url y la
   const n = toy();
   const quiet = refreshFake(n, { status: 'same' });
   applySite({ url: null });
-  assert.strictEqual((await hookOn(n, 'UserPromptSubmit', { TYCON_TEAM_REFRESH_RUN: quiet.file })).status, 0);
-  assert.ok(await until(() => quiet.runs().length === 1, 8000));
-  await sleep(800);
-  assert.strictEqual(siteLink().readKey(n.sdir), null, 'sin dirección no arma clave');
-  assert.strictEqual(readLock(n), null, 'ni lanza el proceso');
+  assert.strictEqual((await hookOn(n, 'UserPromptSubmit', { TYCON_TEAM_REFRESH_RUN: quiet.file, TEST_LAUNCHES: launchesOf(n) })).status, 0);
+  assert.ok(await until(() => quiet.runs().length === 1));
+  // terminado el proceso aparte, ya no puede armar una clave ni lanzar nada
   assert.ok(await refreshesExited(), `los procesos aparte terminaron: ${stillAlive()}`);
+  assert.strictEqual(siteLink().readKey(n.sdir), null, 'sin dirección no arma clave');
+  assert.ok(!fs.existsSync(launchesOf(n)), 'ni lanza el proceso');
   await site.stop();
 });
 
@@ -2207,28 +2301,29 @@ const sinCuenta = () => (accountHome() ? false : 'el sistema no dice la carpeta 
 test('T-CASA-1 CasaDePrueba_NoSeEnlaza: con una HOME que no es la de la cuenta, ni el arranque ni un pedido mandan nada al sitio ni lanzan el proceso', { skip: sinCuenta() }, async () => {
   const site = await toySite();
   const m = withSite(toy(), site.url);
-  const deCasa = { TEST_ACCOUNT_HOME: '' };
+  const deCasa = { TEST_ACCOUNT_HOME: '', TEST_LAUNCHES: launchesOf(m) };
   const first = await hook(m, deCasa);
   assert.strictEqual(first.status, 0, first.stderr);
   assert.strictEqual(first.stdout, '', 'no dice nada');
   const pedido = await hookOn(m, 'UserPromptSubmit', deCasa);
   assert.strictEqual(pedido.status, 0, pedido.stderr);
   assert.ok(!fs.existsSync(stampOf(m)), 'un pedido no lanza la puesta al día de la capa');
-  await sleep(800);
+  // los dos ganchos ya terminaron: lo que fueran a mandar o a lanzar ya está hecho
   assert.strictEqual(site.enrolls.length, 0, 'la clave de la casa de prueba llegó al sitio');
   assert.strictEqual(siteLink().readKey(m.sdir), null, 'armó una clave');
-  assert.strictEqual(readLock(m), null, 'lanzó el proceso de la oficina');
+  assert.ok(!fs.existsSync(launchesOf(m)), 'lanzó el proceso de la oficina');
   await site.stop();
 });
 
 test('T-CASA-2 CasaDeLaCuenta_SeEnlaza: con la HOME de la cuenta, el mismo arranque pide el alta y lanza el proceso, como siempre', { skip: sinCuenta() }, async () => {
   const site = await toySite();
   const m = withSite(toy(), site.url);
-  const first = await hook(m);
+  const first = await hook(m, { TEST_LAUNCHES: launchesOf(m) });
   assert.strictEqual(first.status, 0, first.stderr);
   assert.strictEqual(site.enrolls.length, 1, 'un pedido de alta');
   assert.ok(siteLink().readKey(m.sdir), 'armó el par');
   assert.ok(await until(() => readLock(m) !== null), 'lanzó el proceso');
+  assert.strictEqual((await settledStarts(m)).length, 1, 'y quedó anotado');
   await stopServer(m);
   await site.stop();
 });
@@ -2248,31 +2343,31 @@ test('T46 ProcesoVivo_ReleeSiteUrl: el proceso vivo se enlaza, cambia de sitio o
   // aparece la dirección: el aviso de la capa nueva lo enlaza, con la foto entera y la vida de las sesiones
   m.url = one.url; applySite(m);
   assert.strictEqual(await postEvent(lock, { body: '{"type":"config"}' }), 204);
-  assert.ok(await until(() => one.fotos.length >= 1, 8000), 'se enlazó y mandó la foto entera');
+  assert.ok(await until(() => one.fotos.length >= 1), 'se enlazó y mandó la foto entera');
   assert.strictEqual(one.fotos[0].data.meta.sitio, one.url, 'la foto relee la dirección');
   assert.deepStrictEqual((await countersOf(lock)).linked, { site: one.url, idleMs: 10 * 60 * 1000, capMs: 12 * 3600 * 1000 });
   assert.strictEqual(readLock(m).pid, lock.pid, 'el mismo proceso');
   // otra dirección: corta la vieja y abre la nueva (también con el aviso de una sesión)
   m.url = two.url; applySite(m);
   assert.strictEqual(await postEvent(lock, { body: '{"type":"session"}' }), 204);
-  assert.ok(await until(() => two.fotos.length >= 1 && one.closes.length >= 1, 8000), 'cambió de sitio');
+  assert.ok(await until(() => two.fotos.length >= 1 && one.closes.length >= 1), 'cambió de sitio');
   assert.strictEqual(two.fotos[0].data.meta.sitio, two.url);
   // la configuración ilegible: queda como estaba y lo anota
   fs.writeFileSync(inTree('team-profile.json'), '{roto');
   assert.strictEqual(await postEvent(lock, { body: '{"type":"config"}' }), 204);
-  assert.ok(await until(() => /no se pudo leer la dirección del sitio/.test(logOf(m)), 8000), logOf(m));
+  assert.ok(await until(() => /no se pudo leer la dirección del sitio/.test(logOf(m))), logOf(m));
   assert.strictEqual((await countersOf(lock)).linked.site, two.url, 'sigue enlazado al de antes');
   // una dirección que no es web la rechaza el lector: es una configuración que no se lee, y el enlace queda como estaba
   const before = (logOf(m).match(/no se pudo leer la dirección del sitio/g) || []).length;
   m.url = 'ftp://sitio.acme.example'; applySite(m);
   assert.strictEqual(await postEvent(lock, { body: '{"type":"config"}' }), 204);
-  assert.ok(await until(() => (logOf(m).match(/no se pudo leer la dirección del sitio/g) || []).length > before, 8000), 'y lo anota de nuevo');
+  assert.ok(await until(() => (logOf(m).match(/no se pudo leer la dirección del sitio/g) || []).length > before), 'y lo anota de nuevo');
   assert.strictEqual((await countersOf(lock)).linked.site, two.url, 'una dirección rechazada no corta el enlace');
   // sin dirección, corta y vuelve a la vida de la oficina local: 2 min sin la página y 8 h de tope. La dirección la saca el
   // arranque de una sesión, no la puesta al día de la capa: el gancho de la sesión nueva le avisa al proceso vivo
   m.url = null;
   assert.strictEqual((await hookOn(m, 'SessionStart')).status, 0);
-  assert.ok(await until(() => two.closes.length >= 1, 8000), 'cortó el enlace');
+  assert.ok(await until(() => two.closes.length >= 1), 'cortó el enlace');
   assert.deepStrictEqual((await countersOf(lock)).linked, { site: '', idleMs: 2 * 60 * 1000, capMs: 8 * 3600 * 1000 });
   await stopServer(m);
   applySite({ url: null });
@@ -2427,7 +2522,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   assert.ok(await until(() => today.fotos.length === 1));
   oc.advance(CHARLA_EVERY_MS + 1);
   old.charla('Alfa', conv(3));
-  await sleep(200);
+  await nothingFor(200);
   assert.ok(!today.raw.some((r) => r.includes('"charla"')), 'a un sitio de hoy no le llega ninguna charla');
   assert.strictEqual(today.closes.length, 0, 'y la conexión sigue');
   old.stop();
@@ -2436,14 +2531,15 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   const site = await toySite();
   site.puede = ['charla'];
   const n = toy();
-  const { link, clock } = linkOf(n, site, 'aprobada');
+  const { link, clock, pongs } = linkOf(n, site, 'aprobada');
   // each one-minute jump also fires the heartbeat, and the next one cuts a link whose pong has not landed yet (on Windows
   // it lands later): wait for the ping at the site and for its pong, as the heartbeat tests of this file do
   const unMinuto = async () => {
     const antes = site.pings.length;
+    const answered = pongs();
     clock.advance(CHARLA_EVERY_MS + 1);
     assert.ok(await until(() => site.pings.length === antes + 1), `el latido del minuto (cierres: ${site.closes.length})`);
-    await sleep(50);
+    assert.ok(await until(() => pongs() === answered + 1), 'y su respuesta');
   };
   link.update(FOTO());
   link.charla('Alfa', conv(2, `con un token ${fake}`));
@@ -2451,7 +2547,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   link.start();
   // al conectar salen todas, de a una: juntas pasarían el tope de mensajes por segundo del sitio
   assert.ok(await until(() => site.charlas.length === 1), 'al conectar, la primera enseguida');
-  await sleep(150);
+  await nothingFor(150);
   assert.strictEqual(site.charlas.length, 1, 'la segunda espera su turno');
   clock.advance(CHARLA_GAP_MS);
   assert.ok(await until(() => site.charlas.length === 2), 'al conectar, todas');
@@ -2461,16 +2557,15 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   // igual no se manda; distinta antes del minuto, espera; pasado el minuto, sale
   link.charla('Alfa', conv(2, `con un token ${fake}`));
   link.charla('Alfa', conv(4));
-  await sleep(150);
+  await nothingFor(150);
   assert.strictEqual(site.charlas.length, 2, 'dentro del minuto no sale otra de la misma sesión');
   await unMinuto();
   assert.ok(await until(() => site.charlas.length === 3), 'pasado el minuto, sale la última');
   assert.strictEqual(site.charlas[2].datos.conCoordinadora.length, 4);
   // cada texto hasta 8000; el mensaje hasta 64 KB, sacando los más viejos y con la marca
   await unMinuto();
-  const t0 = Date.now();
-  link.charla('Beta', conv(30, 'palabra '.repeat(1200)));
-  assert.ok(Date.now() - t0 < 3000, `armar una conversación grande no traba el proceso (${Date.now() - t0} ms)`);
+  const bigMs = tiempoDeProcesador(() => link.charla('Beta', conv(30, 'palabra '.repeat(1200))));
+  assert.ok(bigMs < 3000, `armar una conversación grande no traba el proceso (${bigMs} ms de procesador)`);
   assert.ok(await until(() => site.charlas.length === 4));
   const big = site.charlas[3];
   assert.strictEqual(big.datos.recortada, true);
@@ -2487,15 +2582,14 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   // entera. Vale para letras, puntos, guiones o lo que sea: lo que no es un espacio
   const textOf = (texto, home = '/h') => fields().pickCharla({ conCoordinadora: [{ de: 'Alfa', texto, at: 1, propio: false }] }, home).conCoordinadora[0].texto;
   for (const ch of ['x', '.', '-', 'á', '/']) {
-    const t1 = Date.now();
-    const run = textOf(`antes ${ch.repeat(16000)} después`);
-    assert.ok(Date.now() - t1 < 1000, `«${ch}»: ${Date.now() - t1} ms`);
+    let run = null;
+    const runMs = tiempoDeProcesador(() => { run = textOf(`antes ${ch.repeat(16000)} después`); });
+    assert.ok(runMs < 1000, `«${ch}»: ${runMs} ms de procesador`);
     assert.strictEqual(run, 'antes [16000 caracteres seguidos: no viajan] después', `«${ch}»`);
   }
   // muchas tiradas cortas también: un mensaje entero de ellas no traba el proceso
-  const t2 = Date.now();
-  textOf(`${'-'.repeat(200)} `.repeat(80));
-  assert.ok(Date.now() - t2 < 1000, `tiradas cortas: ${Date.now() - t2} ms`);
+  const shortMs = tiempoDeProcesador(() => { textOf(`${'-'.repeat(200)} `.repeat(80)); });
+  assert.ok(shortMs < 1000, `tiradas cortas: ${shortMs} ms de procesador`);
   // el corte de un texto muy largo cae en un espacio: una clave en el borde no deja pasar su punta, aunque lo saneado achique
   const home = '/Users/nadie';
   const filler = `${home}/a `.repeat(Math.ceil((CHARLA_TEXT_MAX * 2 - 5) / `${home}/a `.length));
@@ -2520,7 +2614,7 @@ test('T48 Charla_ViajaAparte_SaneadaConTope: la conversación sale en su mensaje
   assert.ok(await until(() => site.charlas.length === 8), 'con la foto que la nombra, sale de nuevo');
   assert.strictEqual(site.charlas[7].sesion, 'Gama');
   link.update({ ...FOTO('Otra cosa'), agents: [...FOTO('Otra cosa').agents, { nombre: 'Gama', estado: 'trabajando' }] });
-  await sleep(300);
+  await nothingFor(300);
   assert.strictEqual(site.charlas.length, 8, 'una foto que ya la nombraba no la vuelve a mandar');
   // forSite decide qué sale: una conversación sin mensajes escritos desde la oficina sale igual
   const { forSite } = require(SERVER);
@@ -2772,9 +2866,9 @@ test('Candado_RespuestaCortada_NoQuedaColgada — el puerto del candado manda la
   await new Promise((r) => cortador.listen(0, '127.0.0.1', r));
   const lock = { pid: process.pid, port: cortador.address().port, token: 'x' };
   // un vigilante: sin el arreglo, la pregunta no termina nunca
-  const conPlazo = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r('colgada'), 3000))]);
+  const conPlazo = (p) => { let t; return Promise.race([p, new Promise((r) => { t = setTimeout(() => r('colgada'), UNTIL_MS); })]).finally(() => clearTimeout(t)); };
   try {
-    assert.strictEqual(await conPlazo(lockOwner(lock, 1000)), 'foreign');
+    assert.strictEqual(await conPlazo(lockOwner(lock, 10000)), 'foreign');
     assert.strictEqual(await conPlazo(answers(lock)), false);
   } finally { cortador.close(); }
 });
@@ -2843,9 +2937,12 @@ test('A441 Restos_ElCandadoQueSeEstaEscribiendoNoEsUnResto', async () => {
   clearTimeout(t2);
   // uno que no se renombra en el tope es un resto: rojo, sin colgar
   fs.writeFileSync(path.join(d, 'server.json.4244.tmp'), '{}');
-  const antes = Date.now();
-  assert.ok((await restos(d, 200)).includes('server.json.4244.tmp'), 'el candado que queda cuenta');
-  assert.ok(Date.now() - antes < 2000, 'y no espera más que su tope');
+  const capped = await quickEnough(async () => {
+    const t = Date.now();
+    assert.ok((await restos(d, 200)).includes('server.json.4244.tmp'), 'el candado que queda cuenta');
+    return Date.now() - t;
+  }, 2000);
+  assert.ok(capped < 2000, `y no espera más que su tope (${capped} ms)`);
 });
 
 test('T718e Office_LaFotoDiceLaVersionDelArnes @t-718', async () => {
@@ -2926,8 +3023,9 @@ test('BoardRequest_SlowBodyLongerThanTheTimeout_IsRead_AndANoDataGapIsCut', asyn
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const site = `http://127.0.0.1:${server.address().port}`;
   try {
-    gapMs = 150;
-    const slow = await siteLink().boardRequest(site, '{}', { 'content-type': 'application/json' }, 400);
+    // el cuerpo entero tarda más que el plazo, y cada tramo entra cinco veces en él: una demora por la carga no lo corta
+    gapMs = 500;
+    const slow = await siteLink().boardRequest(site, '{}', { 'content-type': 'application/json' }, 2900);
     assert.ok(!slow.error, slow.error && slow.error.message);
     assert.strictEqual(slow.cuerpo.filler.length, 6 * chunk.length);
     gapMs = 1000;
