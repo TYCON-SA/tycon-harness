@@ -833,6 +833,12 @@ function withRule(m, controls, { id = 'base-de-datos', name = 'Base de datos', f
   return RULE_CHECK().sumar(m, { hits: [hit], adds: controls }, { log() {}, step: 'start' });
 }
 const withPlanReview = (m) => RULE_CHECK().sumarRevisionDelPlan(m, { regla: 'pagos', nombre: 'Pagos', archivo: 'src/Cobro.cs', por: 'la prueba' }, { log() {} });
+/** La revisión del plan que suma la organización en la nube, con el motivo tal como lo escribe plan-review.js. */
+function withCloudReview(m) {
+  const reason = /sumaRevision: (\{ regla: null, texto: '[^']+' \})/.exec(fs.readFileSync(path.join(PIPE_LIB, 'plan-review.js'), 'utf8'));
+  assert.ok(reason, 'plan-review.js ya no escribe así el motivo de la nube');
+  return RULE_CHECK().sumarRevisionDelPlan(m, { regla: null, texto: /'([^']+)'/.exec(reason[1])[1] }, { log() {} });
+}
 /** Un modo propio con «Revisión a fondo» y sin «Revisores»: ya trae «Hallazgos», y el control fijo le suma los revisores. */
 function deepWithoutReviewers() {
   const m = markerWithMode('small-change', ['start']);
@@ -870,6 +876,10 @@ test('T3b Board_SumadoSinRegla @story-9.18 @ac-3 — sin una regla que nombrar, 
   assert.match(line(markerWithMode('small-change', ['start'], { core: true })), / · \+ Revisores, Hallazgos: control fijo del arnés · /);
   assert.match(line(withRule(small, ['reviewers'], { id: null, name: 'no medido', file: null })), / · \+ Revisores, Hallazgos: no se pudo medir el cambio · /);
   assert.match(line(withoutReasons(withRule(small, ['reviewers']))), / · \+ Revisores, Hallazgos: no se sabe qué lo pidió · /);
+  // en la nube la revisión del plan la suma la organización, sin una regla: se dice eso, no que faltó medir
+  assert.match(line(withCloudReview(markerWithMode('improvement', UNTIL_PLAN))), / · \+ Revisar el plan: en la nube la suma la organización, y el modo no la trae · /);
+  // el archivo de otro repo de la historia va con su repo
+  assert.match(line(withRule(small, ['reviewers'], { file: '(formularios) src/pagos.js' })), / · \+ Revisores, Hallazgos: Base de datos \(formularios: src\/pagos\.js\) · /);
   // «Hallazgos» no es sumado si el modo ya lo traía; si la revisión a fondo la sumó una regla, sí
   assert.match(line(deepWithoutReviewers()), / · \+ Revisores: control fijo del arnés · /);
   assert.match(line(withoutReasonsOfCore(deepWithoutReviewers())), / · \+ Revisores: no se sabe qué lo pidió · /);
@@ -894,7 +904,7 @@ test('T7b Board_SumadosIgualQueLaOficina @story-9.18 @ac-1 @ac-3 @ac-11 — el c
     const base = markerWithMode(id, ['start']);
     const core = markerWithMode(id, ['start'], { core: true });
     const ruled = withRule(base, ['reviewers', 'adversarial-pass']);
-    const markers = [base, core, ruled, withRule(core, ['adversarial-pass']), withPlanReview(base),
+    const markers = [base, core, ruled, withRule(core, ['adversarial-pass']), withPlanReview(base), withCloudReview(base),
       withRule(base, ['reviewers'], { id: null, name: 'no medido', file: null }), withRule(base, ['reviewers', 'live-check'], { name: 'Datos | uno\nrenglón' }),
       deepWithoutReviewers(), withRule(withoutReasonsOfCore(deepWithoutReviewers()), ['live-check'])];
     if (ruled !== base) markers.push(withoutReasons(ruled));

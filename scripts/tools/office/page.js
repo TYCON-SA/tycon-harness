@@ -133,7 +133,8 @@ const EN={
 // lo que se le sumó a una ejecución: las reglas de fábrica (work-rules.js) y los motivos sin regla. Van aparte de EN: el
 // nombre suelto de una regla puede ser un tema del tablero, que queda como lo escribieron
 const SUMADO_EN={"Base de datos":"Database","Pagos":"Payments","Permisos":"Permissions","Secretos y cifrado":"Secrets and encryption","Producción":"Production","Controles del arnés":"Harness controls","Dependencias":"Dependencies","Concurrencia":"Concurrency","Declarada por la historia":"Declared by the story",
-  "Revisar el plan":"Review the plan","control fijo del arnés":"fixed harness control","no se pudo medir el cambio":"the change could not be measured","no se sabe qué lo pidió":"unknown what asked for it"};
+  "Revisar el plan":"Review the plan","control fijo del arnés":"fixed harness control","no se pudo medir el cambio":"the change could not be measured","no se sabe qué lo pidió":"unknown what asked for it",
+  "en la nube la suma la organización, y el modo no la trae":"in the cloud the organization adds it, and the mode does not include it"};
 const sumadoEn=x=>Object.prototype.hasOwnProperty.call(SUMADO_EN,x)?SUMADO_EN[x]:x.replace(/^Superficie compartida de /,"Shared surface of ").replace(/^Concurrencia de /,"Concurrency of ");
 // las frases con un dato adentro: el texto entero, con el dato en su lugar. Una función recibe lo encontrado y traduce lo
 // que hace falta de adentro

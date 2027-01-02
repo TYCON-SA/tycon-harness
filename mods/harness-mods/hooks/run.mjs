@@ -94,8 +94,12 @@ function addedSteps(m, steps) {
   if (!isObj(m.workMode)) return [];
   const list = (v) => (Array.isArray(v) ? v : []);
   const reasons = new Map();
+  // sin regla, `texto` trae el motivo después de «<control>: »; «no medido (…)» es que no se pudo medir
+  const withoutRule = (s) => (/^[^:]+: (?!no medido)(.+)$/.exec(oneLine(s.texto)) || [])[1] || ADDED_TEXT.unmeasured;
+  // el archivo de otro repo se anota «(repo) ruta»: va entre paréntesis, así que acá es «repo: ruta»
+  const fileOf = (s) => oneLine(s.archivo).replace(/^\(([^()]+)\) /, '$1: ') || null;
   for (const s of list(m.workMode.sumados)) {
-    if (isObj(s) && !reasons.has(s.paso)) reasons.set(s.paso, { who: s.regla === null ? ADDED_TEXT.unmeasured : (s.regla && oneLine(s.nombre)) || oneLine(s.regla) || ADDED_TEXT.unknown, file: oneLine(s.archivo) || null });
+    if (isObj(s) && !reasons.has(s.paso)) reasons.set(s.paso, { who: s.regla === null ? withoutRule(s) : (s.regla && oneLine(s.nombre)) || oneLine(s.regla) || ADDED_TEXT.unknown, file: fileOf(s) });
   }
   // el control fijo anota siempre «Hallazgos» junto con «Revisores»; en un modo que trae la revisión a fondo ya estaba
   const deep = 'adversarial-pass';

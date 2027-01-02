@@ -600,7 +600,9 @@ function addedReasons(m) {
   const list = (v) => (Array.isArray(v) ? v : []);
   const oneLine = (v) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}|\s]+/gu, ' ').trim() : '');
   const put = (step, why) => { if (!out.has(step)) out.set(step, why); };
-  for (const s of list(wm.sumados)) if (s && typeof s === 'object') put(s.paso, s.regla === null ? 'no se pudo medir el cambio' : (s.regla && oneLine(s.nombre)) || oneLine(s.regla) || UNKNOWN_REASON);
+  // sin regla, `texto` trae el motivo después de «<control>: »; «no medido (…)» es que no se pudo medir
+  const withoutRule = (s) => (/^[^:]+: (?!no medido)(.+)$/.exec(oneLine(s.texto)) || [])[1] || 'no se pudo medir el cambio';
+  for (const s of list(wm.sumados)) if (s && typeof s === 'object') put(s.paso, s.regla === null ? withoutRule(s) : (s.regla && oneLine(s.nombre)) || oneLine(s.regla) || UNKNOWN_REASON);
   // el control fijo anota siempre «Hallazgos» junto con «Revisores»; en un modo que trae la revisión a fondo ya estaba
   const deep = 'adversarial-pass';
   const ownFindings = has(m, deep) && !out.has(deep) && !list(wm.nucleo).includes(deep);

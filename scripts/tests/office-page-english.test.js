@@ -331,6 +331,9 @@ test('T12d Added_InEnglish @story-9.18 @ac-12 — lo que sumó una regla, en ing
   assert.strictEqual(traducir('+ Revisión a fondo: control fijo del arnés'), '+ Adversarial pass: fixed harness control');
   assert.strictEqual(traducir('sumado: no se pudo medir el cambio'), 'added: the change could not be measured');
   assert.strictEqual(traducir('sumado: no se sabe qué lo pidió'), 'added: unknown what asked for it');
+  // el motivo de la nube, tal como lo escribe plan-review.js
+  const cloud = /sumaRevision: \{ regla: null, texto: '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'plan-review.js'), 'utf8'))[1];
+  assert.strictEqual(traducir(`sumado Revisar el plan: ${cloud}`), 'added Review the plan: in the cloud the organization adds it, and the mode does not include it');
   assert.strictEqual(traducir('sumado: Facturas de la tienda'), 'added: Facturas de la tienda');
   const { FACTORY_RULES } = require(path.join(__dirname, '..', 'lib', 'work-rules.js'));
   const same = FACTORY_RULES.filter((r) => traducir(`sumado: ${r.name}`) === `added: ${r.name}`).map((r) => r.name);
